@@ -75,6 +75,8 @@ import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
 } from "@t3tools/provider-core/server/subagentProjection";
+import { carryInCopies } from "../privacy/copySessions.ts";
+import * as WorkingCopies from "../privacy/WorkingCopies.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
@@ -3305,7 +3307,7 @@ export const layerWithOptions = (
               const sessionClosed = yield* Deferred.make<void>();
               yield* Scope.addFinalizer(sessionScope, Deferred.done(sessionClosed, Exit.void));
               yield* agentScope.clear(input.threadId);
-              const runtime = yield* installationGate
+              const adapterRuntime = yield* installationGate
                 .execute(
                   input.modelSelection.instanceId,
                   adapter.openSession({
@@ -3359,6 +3361,13 @@ export const layerWithOptions = (
                     attributes: { provider: adapter.driver, operation: "open" },
                   }),
                 );
+              // Where chats run in de-identified copies, what goes to the program is masked and
+              // what it reports is restored here, at the one door every provider session has.
+              const workingCopies = yield* Effect.serviceOption(WorkingCopies.WorkingCopies);
+              // A chat with no copy passes through it untouched.
+              const runtime = Option.isSome(workingCopies)
+                ? carryInCopies(adapterRuntime, workingCopies.value)
+                : adapterRuntime;
               const eventSubscribers = yield* Ref.make<
                 ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
               >(new Map());

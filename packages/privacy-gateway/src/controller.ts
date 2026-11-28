@@ -893,11 +893,6 @@ export interface PrivacyControllerOptions {
   readonly upstream?: GatewayOptions["upstream"];
   readonly evaluation?: PrivacyEvaluationOptions | undefined;
   /**
-   * True for a provider whose chats run in a de-identified copy. Such a provider is given no
-   * proxy, no certificate and no switch: nothing of its requests is changed on the network.
-   */
-  readonly copyEngine?: ((provider: string) => boolean) | undefined;
-  /**
    * Told, once for each action, which files left a folder by being sealed or came back by being
    * unsealed, however that happened: one file, several, a folder, or a sweep of a sealed folder.
    * Awaited, so the host can remove the copies it keeps of a sealed file before anything goes on.
@@ -1400,7 +1395,6 @@ export const startPrivacyController = async (
     if (provider !== undefined && current.directProviders?.includes(provider) === true) {
       return undefined;
     }
-    if (provider !== undefined && options.copyEngine?.(provider) === true) return undefined;
     return { ...gatewayEnvironment, ...sessionSwitches(current) };
   };
   const environmentFor = (provider: string | undefined) => environmentOf(config, provider);

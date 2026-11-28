@@ -60,6 +60,7 @@ export {
   assertConfinable,
   claudeCopySession,
   codexCopyArguments,
+  codexCopyConfig,
   codexCopyEnvironment,
   copyNote,
   COPY_UNCOVERED_ROUTES,
@@ -79,6 +80,7 @@ export {
   neutralCopyRoot,
   newCopyPlace,
   NOTICE_FILE,
+  noticeText,
   onDisk,
   readManifest,
   removeCopy,
@@ -345,3 +347,4 @@ export const startPrivacyGateway = async (
     },
   };
 };
+export { partialPlaceholderStart } from "./placeholders.ts";

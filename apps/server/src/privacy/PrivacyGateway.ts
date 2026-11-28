@@ -28,6 +28,7 @@ import {
   type UnsealFolderResult,
 } from "@t3tools/privacy-gateway";
 import {
+  type ChatPrivacyMode,
   MAX_TURN_SEALED_HANDLES,
   type PrivacyProviderHealth,
   type PrivacyProviders,
@@ -35,6 +36,7 @@ import {
 } from "@t3tools/contracts";
 import { setGatewayRefusalSource } from "@t3tools/provider-core/server/failure";
 import {
+  setChatsRunInCopies,
   setProviderEnvironmentOverlay,
   setSealedFolderLookup,
   setSealedValuesInUse,
@@ -91,6 +93,16 @@ export class PrivacyGateway extends Context.Service<
      * names the provider's program gives the chat. Undefined when the gateway has nothing to say.
      */
     readonly recordTurn: (input: TurnInput) => Effect.Effect<PrivacyTurnRecord | undefined>;
+    /**
+     * True for a provider whose masked and redacted chats run in a de-identified copy. Such a
+     * provider's processes are given nothing of the gateway. See `privacyEngineFromEnvironment`.
+     */
+    readonly carriedByCopy: (driver: string) => Effect.Effect<boolean>;
+    /** Counts what the app did for a chat that runs in a copy, under the chat's own name. */
+    readonly noteCopyTurn: (
+      threadId: string,
+      part: Parameters<PrivacyController["noteCopyTurn"]>[1],
+    ) => Effect.Effect<void>;
     /** A turn's stand-ins beside their real values, for the person at this computer. */
     readonly turnValues: (
       runId: string,
@@ -281,7 +293,9 @@ export const makeSealedChanges = Effect.gen(function* () {
 });
 
 /** The turn record as it is kept: counts by kind, and no stand-in. */
-export const turnRecordOf = (tally: TurnTally): PrivacyTurnRecord => ({
+export const turnRecordOf = (
+  tally: TurnTally,
+): Extract<PrivacyTurnRecord, { readonly state: "masked" }> => ({
   state: "masked",
   ...(tally.removed ? { removed: true } : {}),
   replaced: standInsByKind(tally.replaced),
@@ -302,6 +316,12 @@ interface TurnInput {
   readonly sessions: ReadonlyArray<string>;
   /** The run completed, so it sent at least one request to a model. */
   readonly completed: boolean;
+  /** The chat's own mode when the turn ended. Unset: masked. */
+  readonly chatMode?: ChatPrivacyMode;
+  /** The chat's provider is one whose masked chats run in a copy. */
+  readonly carriedByCopy?: boolean;
+  /** What the turn came to in the chat's de-identified copy, when it ran in one. */
+  readonly copy?: { readonly files: number; readonly carried: number; readonly held: number };
 }
 
 /** What to keep on a turn that just ended, or undefined when the gateway has nothing to say. */
@@ -327,8 +347,36 @@ const requestsRecordWith = (
   controller: Pick<PrivacyController, "takeTurn" | "environmentFor" | "status">,
   input: TurnInput,
 ): PrivacyTurnRecord | undefined => {
+  if (input.copy !== undefined) {
+    // The turn ran in a copy: no request was rewritten. What the app replaced before handing
+    // over, and what the copy holds, was counted under the chat's own name.
+    const counted = controller.takeTurn(input.runId, [copySessionName(input.threadId)]);
+    return {
+      ...turnRecordOf(
+        counted ?? {
+          rewritten: 0,
+          refused: 0,
+          replaced: [],
+          redacted: 0,
+          read: 0,
+          withheld: 0,
+          sealed: 0,
+          attribution: "session",
+          asWritten: 0,
+          removed: input.chatMode === "redacted",
+        },
+      ),
+      attribution: "session",
+      copy: input.copy,
+    };
+  }
   // What the gateway saw decides first: a turn that began masked stays a masked turn.
   const tally = controller.takeTurn(input.runId, input.sessions);
+  // A provider the copy carries is given nothing of the gateway, yet a chat of it that ran
+  // without a copy was not switched to direct: the person chose to send this chat as written.
+  if (tally === undefined && input.chatMode === "unmasked" && input.carriedByCopy === true) {
+    return { state: "unmasked", reason: "chat" };
+  }
   // One request sent as written makes the turn an unmasked one, whatever else it sent.
   if (tally !== undefined && tally.asWritten > 0) return { state: "unmasked", reason: "chat" };
   if (tally !== undefined) return turnRecordOf(tally);
@@ -424,8 +472,31 @@ export const evaluationOptionsFromEnvironment = (
     : undefined;
 };
 
+/** The name a chat that runs in a copy goes by in the turn ledger: it names no provider conversation. */
+export const copySessionName = (threadId: string): string => `copy:${threadId}`;
+
+/** Providers whose programs the copy's confinement was measured with. See provider-connections.md. */
+const COPY_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
+
+/**
+ * Which engine carries the masked chats of Claude Code and Codex: the network gateway, or the
+ * de-identified copy (`DOEDESK_PRIVACY_ENGINE=copy`). Read once at startup, like the evaluation
+ * switches, so nothing in the app can move a chat from one to the other. The copy's confinement
+ * is tested on macOS only, so everywhere else the answer is the gateway.
+ */
+export const privacyEngineFromEnvironment = (
+  environment: NodeJS.ProcessEnv,
+  platform: string,
+): ((driver: string) => boolean) => {
+  const copy = environment.DOEDESK_PRIVACY_ENGINE?.trim() === "copy" && platform === "darwin";
+  return (driver) => copy && COPY_DRIVERS.has(driver);
+};
+
 /** For tests of code that only tells the gateway which chat a provider conversation belongs to. */
-export const layerTest = Layer.mock(PrivacyGateway)({ chatModes: Effect.sync(makeChatModes) });
+export const layerTest = Layer.mock(PrivacyGateway)({
+  chatModes: Effect.sync(makeChatModes),
+  carriedByCopy: () => Effect.succeed(false),
+});
 
 /**
  * Evaluation only (`DOEDESK_EVAL_SEALED_ASK_FREELY=1`): agents get `ask_documents` without the
@@ -439,10 +510,23 @@ export const serviceOver = (
   controller: PrivacyController,
   changes: Pick<PrivacyGateway["Service"], "routingChanges" | "sealedChanges"> & {
     readonly chatModes?: ChatModes;
+    readonly carriedByCopy?: (driver: string) => boolean;
   },
 ): PrivacyGateway["Service"] =>
   PrivacyGateway.of({
     chatModes: Effect.succeed(changes.chatModes ?? makeChatModes()),
+    carriedByCopy: Effect.fn("PrivacyGateway.carriedByCopy")((driver: string) =>
+      Effect.sync(
+        () =>
+          changes.carriedByCopy?.(driver) === true &&
+          // Masking off, or off for this provider, is plain: the agent works in the real folder.
+          controller.status().mode !== "off" &&
+          !controller.status().directProviders.includes(driver),
+      ),
+    ),
+    noteCopyTurn: Effect.fn("PrivacyGateway.noteCopyTurn")((threadId, part) =>
+      Effect.sync(() => controller.noteCopyTurn(copySessionName(threadId), part)),
+    ),
     status: Effect.sync(() => controller.status()),
     configure: Effect.fn("PrivacyGateway.configure")((input: PrivacyConfigureInput) =>
       Effect.promise(() => controller.configure(input)),
@@ -465,7 +549,12 @@ export const serviceOver = (
     ),
     activity: Effect.sync(() => controller.activity()),
     recordTurn: Effect.fn("PrivacyGateway.recordTurn")((input) =>
-      Effect.sync(() => recordTurnWith(controller, input)),
+      Effect.sync(() =>
+        recordTurnWith(controller, {
+          ...input,
+          carriedByCopy: changes.carriedByCopy?.(input.driver) === true,
+        }),
+      ),
     ),
     turnValues: Effect.fn("PrivacyGateway.turnValues")((runId: string) =>
       Effect.sync(() => controller.turnValues(runId)),
@@ -632,6 +721,10 @@ export const make = Effect.fn("PrivacyGateway.make")(function* (stateDirectory: 
   const routingChanges = yield* PubSub.unbounded<(provider: string) => boolean>();
   const sealedChanges = yield* makeSealedChanges;
   const chatModes = makeChatModes();
+  const carriedByCopy = privacyEngineFromEnvironment(hostEnvironment, platform);
+  if (carriedByCopy("claudeAgent")) {
+    yield* Effect.logInfo("Claude Code and Codex chats run in a de-identified copy");
+  }
   const controller = yield* Effect.acquireRelease(
     Effect.promise(() =>
       startPrivacyController({
@@ -650,6 +743,7 @@ export const make = Effect.fn("PrivacyGateway.make")(function* (stateDirectory: 
     (running) => Effect.promise(() => running.close()),
   );
   setProviderEnvironmentOverlay(controller.environmentFor);
+  setChatsRunInCopies(carriedByCopy);
   setGatewayRefusalSource(controller.refusingNow);
   setSealedValuesInUse(() => controller.workerOffered());
   setSealedFilesSource((project, cwd) => ({
@@ -672,6 +766,7 @@ export const make = Effect.fn("PrivacyGateway.make")(function* (stateDirectory: 
     routingChanges: Stream.fromPubSub(routingChanges),
     sealedChanges: sealedChanges.stream,
     chatModes,
+    carriedByCopy,
   });
 });
 

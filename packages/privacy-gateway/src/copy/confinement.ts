@@ -325,6 +325,36 @@ export const claudeCopySession = (
 const toml = (value: string): string => JSON.stringify(value);
 
 /**
+ * The same profile as `codexCopyArguments`, as configuration values for one conversation of a
+ * Codex app-server that serves several: each conversation in a copy is given its own. Measured
+ * on Codex 0.172.0: `thread/start` answers with `activePermissionProfile: doedesk_copy`.
+ */
+export const codexCopyConfig = (
+  place: CopyPlace,
+  programFolders: ReadonlyArray<string>,
+): Readonly<Record<string, unknown>> => {
+  assertConfinable(place);
+  if (programFolders.some((folder) => isUnder(folder, resolved(place.real)))) {
+    throw new CopyPlaceError("The folder lies where the agent's own programs are installed.");
+  }
+  return {
+    "permissions.doedesk_copy": {
+      filesystem: {
+        ":minimal": "read",
+        ":slash_tmp": "deny",
+        ...Object.fromEntries(programFolders.map((folder) => [folder, "read"])),
+        [place.temp]: "write",
+        ":workspace_roots": { ".": "write" },
+      },
+    },
+    default_permissions: "doedesk_copy",
+    // An approval would run a command outside the profile: none is asked for.
+    approval_policy: "never",
+    "shell_environment_policy.set.TMPDIR": place.temp,
+  };
+};
+
+/**
  * Arguments that start Codex in the copy under a permission profile of its own: commands read
  * the system's own files and the copy, write the copy and the session's temp folder, and reach
  * no network. The person's folder is closed by not being among them, and is not named.

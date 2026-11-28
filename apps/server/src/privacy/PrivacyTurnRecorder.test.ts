@@ -121,6 +121,8 @@ describe("PrivacyTurnRecorder", () => {
             filter: { readonly runIds: ReadonlyArray<string> },
           ) =>
             Effect.succeed({
+              // No mode was chosen for this chat: it is masked.
+              thread: {},
               runs: stored.filter((candidate) => filter.runIds.includes(candidate.id)),
               providerThreads: [
                 providerThread("provider-thread-1", "session-main"),
@@ -161,6 +163,7 @@ describe("PrivacyTurnRecorder", () => {
           driver,
           sessions: ["session-main", "session-helper"],
           completed: false,
+          chatMode: "masked",
         },
         {
           runId: "run-masked",
@@ -168,6 +171,7 @@ describe("PrivacyTurnRecorder", () => {
           driver,
           sessions: ["session-main", "session-helper"],
           completed: true,
+          chatMode: "masked",
         },
       ]);
       expect(yield* Queue.size(written)).toBe(0);

@@ -136,6 +136,8 @@ export function buildRuntimeInstructions(runtime: {
   readonly privacyMasking?: boolean;
   /** A worker reads sealed files here, so some stand-ins are never restored in a command. */
   readonly sealedValues?: boolean;
+  /** The agent works in a de-identified copy: what the app tells it about that folder. */
+  readonly workingCopyNote?: string | undefined;
 }): string {
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");
@@ -160,6 +162,9 @@ export function buildRuntimeInstructions(runtime: {
     ...(runtime.privacyMasking === true
       ? [privacyStandInInstructions(runtime.sealedValues === true)]
       : []),
+    ...(runtime.workingCopyNote === undefined || runtime.workingCopyNote === ""
+      ? []
+      : [runtime.workingCopyNote]),
   ].join("\n\n");
 }
 

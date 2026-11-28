@@ -217,6 +217,9 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.worktreeSetupCancel]: AuthOrchestrationOperateScope,
   [WS_METHODS.subscribeResourceTelemetry]: AuthDiagnosticsReadScope,
   [WS_METHODS.subscribePrivacySealedChanges]: AuthOrchestrationReadScope,
+  // The copy's listing names files of the person's folder.
+  [WS_METHODS.privacyWorkingCopyGet]: AuthFilesystemReadScope,
+  [WS_METHODS.subscribePrivacyWorkingCopyChanges]: AuthOrchestrationReadScope,
   [WS_METHODS.vcsRefreshStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.gitResolvePullRequest]: AuthOrchestrationReadScope,
   [WS_METHODS.vcsListRefs]: AuthOrchestrationReadScope,

@@ -1146,6 +1146,14 @@ export const PrivacyTurnRecord = Schema.Union([
      * label, not as a stand-in, and nothing was put back in the reply.
      */
     removed: Schema.optionalKey(Schema.Boolean),
+    /**
+     * The chat ran in a de-identified copy: no request was rewritten, the agent worked on files
+     * that were de-identified before it saw them. `files`: files in the copy during the turn.
+     * `carried`: changes carried to the person's folder after it. `held`: changes that were not.
+     */
+    copy: Schema.optionalKey(
+      Schema.Struct({ files: Schema.Number, carried: Schema.Number, held: Schema.Number }),
+    ),
   }),
   /**
    * The turn was sent as written: masking off (`off`), off for its provider (`direct`), or the

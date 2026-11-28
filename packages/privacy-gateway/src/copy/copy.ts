@@ -50,6 +50,9 @@ export const NEVER_MIRRORED: ReadonlySet<string> = new Set([
   "node_modules",
   ".venv",
   ".DS_Store",
+  // Settings the vendors' programs load from the folder they start in: hooks, servers, rules.
+  ".claude",
+  ".codex",
 ]);
 
 /** The note the agent finds in the copy: what the folder is, and what could not be put in it. */

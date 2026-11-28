@@ -1757,6 +1757,16 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:privacy-sealed-changes",
       tag: WS_METHODS.subscribePrivacySealedChanges,
     }),
+    privacyWorkingCopyChanges: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:privacy-working-copy-changes",
+      tag: WS_METHODS.subscribePrivacyWorkingCopyChanges,
+    }),
+    /** A chat's de-identified copy: what the person added, what was held. */
+    privacyWorkingCopy: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:privacy-working-copy",
+      tag: WS_METHODS.privacyWorkingCopyGet,
+      staleTimeMs: 5_000,
+    }),
     resourceTelemetryHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:resource-telemetry-history",
       tag: WS_METHODS.serverGetResourceTelemetryHistory,

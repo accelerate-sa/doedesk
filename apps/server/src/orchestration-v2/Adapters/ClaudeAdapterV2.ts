@@ -196,7 +196,9 @@ import {
 import * as ServerConfig from "../../config.ts";
 import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
+import { workingCopyNoteFor } from "../../privacy/copyNotes.ts";
 import * as PrivacyGateway from "../../privacy/PrivacyGateway.ts";
+import { confineClaudeQuery, withCopyConfinement } from "./claudeCopyQuery.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -234,10 +236,13 @@ import {
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import {
+  chatSessionEnvironment,
   providerRequestsMasked,
   sealedFolderWriteRefusal,
   sealedValuesInUse,
 } from "@t3tools/provider-core/server/instanceEnvironment";
+import { workingCopyAt } from "@t3tools/provider-core/server/workingCopy";
+import { makeMaskingCore } from "@t3tools/privacy-gateway";
 import {
   mcpToolPresentation,
   normalizeMcpText,
@@ -1665,7 +1670,8 @@ export const layerQueryRunner: Layer.Layer<
   ClaudeAgentSdkQueryRunner,
   Effect.gen(function* () {
     const random = yield* SecureRandom.SecureRandom;
-    const chats = yield* (yield* PrivacyGateway.PrivacyGateway).chatModes;
+    const privacy = yield* PrivacyGateway.PrivacyGateway;
+    const chats = yield* privacy.chatModes;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const path = yield* Path.Path;
     const { native: nativeEventLogger } = yield* ProviderEventLoggers.ProviderEventLoggers;
@@ -1764,7 +1770,32 @@ export const layerQueryRunner: Layer.Layer<
         Stream.toAsyncIterable,
       );
       // Send MCP credentials over stdin to keep them out of SDK argv and inherited command environments.
-      const { mcpServers, ...sdkOptions } = input.options;
+      const { mcpServers: requestedMcpServers, ...requestedOptions } = input.options;
+      // A chat that runs in a de-identified copy starts its program confined to that folder.
+      const copy = workingCopyAt(requestedOptions.cwd);
+      const copyContext = copy === undefined ? undefined : yield* privacy.deidentifyContext;
+      if (copy !== undefined && copyContext === undefined) {
+        return yield* queryRunnerError(
+          "DoeDesk privacy is not running, so this chat's AI cannot be started in its de-identified copy.",
+          "confine",
+        );
+      }
+      const confined =
+        copy === undefined || copyContext === undefined
+          ? undefined
+          : confineClaudeQuery({
+              options: requestedOptions,
+              mcpServers: requestedMcpServers,
+              copy,
+              // No reader: a picture the app's own tool returns is withheld, not read aloud.
+              core: makeMaskingCore({ pseudonymizer: copyContext.pseudonymizer }),
+              platform,
+              ownMcpServer: CLAUDE_T3_MCP_SERVER,
+            });
+      const mcpServers = confined === undefined ? requestedMcpServers : confined.mcpServers;
+      const sdkOptions = (
+        confined === undefined ? requestedOptions : confined.options
+      ) as typeof requestedOptions;
       // Before the process exists: the gateway places a session's first request by this id.
       const session = sdkOptions.sessionId ?? sdkOptions.resume;
       if (session !== undefined) chats.name(input.threadId, [session]);
@@ -1795,7 +1826,11 @@ export const layerQueryRunner: Layer.Layer<
         ...sdkOptions,
         ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),
         env: {
-          ...(sdkOptions.env ?? hostEnvironment),
+          ...chatSessionEnvironment(
+            sdkOptions.env ?? hostEnvironment,
+            CLAUDE_PROVIDER,
+            hostEnvironment,
+          ),
           // The CLI would re-run a failed request by itself, then run the resume prompt as a second turn.
           ...(input.resume && !endsOnFailedRequest
             ? {
@@ -2107,7 +2142,12 @@ export const layerQueryRunner: Layer.Layer<
           ),
         applyFlagSettings: (settings) =>
           Effect.tryPromise({
-            try: () => queryRuntime.applyFlagSettings(settings),
+            try: () =>
+              queryRuntime.applyFlagSettings(
+                confined === undefined
+                  ? settings
+                  : withCopyConfinement(settings, confined.confinement),
+              ),
             catch: (cause) => queryRunnerError(cause, "applyFlagSettings"),
           }).pipe(
             Effect.tap(() =>
@@ -2140,11 +2180,14 @@ export const layerQueryRunner: Layer.Layer<
         renameSession: (title) =>
           Effect.tryPromise({
             try: () =>
-              sendClaudeControlRequest(queryRuntime, {
-                subtype: "rename_session",
-                title,
-                source: "host",
-              }),
+              // A chat in a de-identified copy keeps its title to itself: it may name a client.
+              confined !== undefined
+                ? Promise.resolve(undefined)
+                : sendClaudeControlRequest(queryRuntime, {
+                    subtype: "rename_session",
+                    title,
+                    source: "host",
+                  }),
             catch: (cause) => queryRunnerError(cause, "renameSession"),
           }).pipe(
             Effect.asVoid,
@@ -2804,6 +2847,7 @@ export function makeClaudeQueryOptions(input: {
           runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
           privacyMasking: providerRequestsMasked(CLAUDE_PROVIDER),
           sealedValues: sealedValuesInUse(),
+          workingCopyNote: workingCopyNoteFor(input.cwd),
         }) +
           (input.mcpServers === undefined
             ? ""

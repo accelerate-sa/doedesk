@@ -1,0 +1,792 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
+import {
+  type ChatAttachment,
+  type ChatPrivacyMode,
+  ThreadId,
+  WorkingCopyError,
+  type WorkingCopyHeldChange,
+  type WorkingCopyStatus,
+  type WorkingCopyUpdateRequest,
+} from "@t3tools/contracts";
+import {
+  assertConfinable,
+  type AttachedFile,
+  attachedKey,
+  type CopyDisplay,
+  type CopyManifest,
+  CopyMissingError,
+  CopyPlaceError,
+  CopyUnavailableError,
+  type DeidentifyContext,
+  heldChanges,
+  makeCopyDisplay,
+  maskForCopy,
+  MaskingRefusedError,
+  neutralCopyRoot,
+  newCopyPlace,
+  NOTICE_FILE,
+  noticeText,
+  readManifest,
+  removeCopy,
+  resolveHeld,
+  syncCopy,
+  writeBack,
+} from "@t3tools/privacy-gateway";
+import type { WorkingCopy } from "@t3tools/provider-core/server/workingCopy";
+import { setWorkingCopyLookup } from "@t3tools/provider-core/server/workingCopy";
+import { collectComposerInlineTokens } from "@t3tools/shared/composerInlineTokens";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
+
+import { resolveAttachmentPath } from "../attachmentStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as Deidentification from "./DeidentificationService.ts";
+import * as PrivacyGateway from "./PrivacyGateway.ts";
+
+/** What the service needs from the rest of the server. Tests give their own. */
+export class WorkingCopySources extends Context.Service<
+  WorkingCopySources,
+  {
+    /** Where each chat's selection and manifest are kept: on this computer, beside the vault. */
+    readonly stateDir: string;
+    /** Where copies are made. Its path names no account, client or project. */
+    readonly copyRoot: string;
+    readonly attachmentsDir: string;
+    /** True for a provider whose masked and redacted chats run in a copy. */
+    readonly carries: (driver: string) => Effect.Effect<boolean>;
+    /** The gateway's detector, vault and reader. Undefined while privacy is not set up. */
+    readonly context: Effect.Effect<DeidentifyContext | undefined>;
+    /** The copy a person reviewed of a file as it is now, when there is one. */
+    readonly reviewed: (file: {
+      readonly projectId: string;
+      readonly path: string;
+    }) => Effect.Effect<Buffer | undefined>;
+    /** Counts, for the turn's record, what was done for a chat. */
+    readonly noteTurn: (
+      threadId: string,
+      part: {
+        readonly replaced?: ReadonlyArray<string>;
+        readonly refused?: number;
+        readonly withheld?: number;
+        readonly removed?: boolean;
+      },
+    ) => Effect.Effect<void>;
+  }
+>()("t3/privacy/WorkingCopies/WorkingCopySources") {}
+
+/** What a turn in a copy came to, for its record. */
+export interface CopyTurn {
+  /** Files in the copy during the turn. */
+  readonly files: number;
+  /** Changes carried to the person's folder after it, and changes that were held. */
+  readonly carried: number;
+  readonly held: number;
+}
+
+export class WorkingCopies extends Context.Service<
+  WorkingCopies,
+  {
+    /** True for a provider whose masked and redacted chats run in a copy. */
+    readonly carries: (driver: string) => Effect.Effect<boolean>;
+    /**
+     * The copy this chat's agent works in, made when there is none and made anew when the chat's
+     * mode changed. Undefined when the chat works in the person's own folder: it is unmasked, or
+     * its provider is not carried by a copy.
+     */
+    readonly placeFor: (input: {
+      readonly threadId: ThreadId;
+      readonly projectId: string;
+      /** The person's folder the chat belongs to. Null for a chat that has none. */
+      readonly real: string | null;
+      readonly mode: ChatPrivacyMode;
+      readonly driver: string;
+    }) => Effect.Effect<WorkingCopy | undefined, WorkingCopyError>;
+    /** The copy a chat works in now, without making one. */
+    readonly ofThread: (threadId: string) => WorkingCopy | undefined;
+    /**
+     * Before a message is handed to the agent: puts what it attaches and mentions into the copy,
+     * brings the copy up to the person's folder, and returns the message as the agent is given
+     * it. A chat with no copy gets its text back unchanged.
+     */
+    readonly prepareTurn: (input: {
+      readonly threadId: ThreadId;
+      readonly text: string;
+      readonly attachments: ReadonlyArray<ChatAttachment>;
+    }) => Effect.Effect<{ readonly text: string; readonly inCopy: boolean }, WorkingCopyError>;
+    /** Any other text of the person's on its way to the agent, masked for the chat's mode. */
+    readonly maskText: (
+      threadId: ThreadId,
+      text: string,
+    ) => Effect.Effect<string, WorkingCopyError>;
+    /** Turns what the agent reported into what the person reads. Undefined for a chat with no copy. */
+    readonly display: (threadId: string) => CopyDisplay | undefined;
+    /**
+     * After a turn: carries what the agent did to the person's folder. Done once for a run,
+     * whoever asks first; a later call for the same run answers the same.
+     */
+    readonly finishTurn: (threadId: ThreadId, runId: string) => Effect.Effect<CopyTurn | undefined>;
+    readonly status: (threadId: ThreadId) => Effect.Effect<WorkingCopyStatus>;
+    readonly update: (
+      input: WorkingCopyUpdateRequest,
+    ) => Effect.Effect<WorkingCopyStatus, WorkingCopyError>;
+    /** Removes a chat's copy and all that is kept about it. The person's folder is not touched. */
+    readonly discard: (threadId: ThreadId) => Effect.Effect<void>;
+    /** Remembers the working folder a provider conversation of the chat was started in. */
+    readonly noteConversation: (threadId: string, nativeId: string, cwd: string) => void;
+    /**
+     * True when this conversation was held in another working folder than `cwd`: the chat's mode
+     * changed since. Its history holds what that folder held, so it is not resumed here.
+     */
+    readonly conversationMoved: (threadId: string, nativeId: string, cwd: string | null) => boolean;
+    readonly changes: Stream.Stream<{ readonly threadId: ThreadId; readonly revision: number }>;
+  }
+>()("t3/privacy/WorkingCopies") {}
+
+interface CopyState {
+  readonly threadId: string;
+  readonly projectId: string;
+  readonly real: string;
+  /** Null while the chat works in the person's own folder. */
+  readonly mode: "masked" | "redacted" | null;
+  readonly work: string | null;
+  readonly temp: string | null;
+  /** What the person added, as paths in their folder. Kept while the chat is unmasked too. */
+  readonly selection: ReadonlyArray<string>;
+  readonly attached: ReadonlyArray<AttachedFile>;
+  /** The copy each provider conversation of this chat was started in, or `IN_REAL_FOLDER`. */
+  readonly conversations: Readonly<Record<string, string>>;
+}
+
+const STATE_FILE = "state.json";
+/** Recorded for a conversation that was started in the person's own folder. */
+const IN_REAL_FOLDER = "";
+const MAX_WITHHELD_LISTED = 50;
+const MAX_FINISHED_RUNS = 256;
+const MAX_CONVERSATIONS = 64;
+
+const posix = (path: string): string => path.split(NodePath.sep).join("/");
+
+/** A path the person named, as a path inside their folder, or undefined when it lies outside. */
+const insideFolder = (real: string, path: string): string | undefined => {
+  const relative = NodePath.relative(real, NodePath.resolve(real, path));
+  if (relative.startsWith("..") || NodePath.isAbsolute(relative)) return undefined;
+  return posix(relative);
+};
+
+/** The stand-ins the copy's text files hold, each once: what was replaced in what the agent sees. */
+const standInsOf = (manifest: CopyManifest | undefined, known: (token: string) => boolean) => {
+  const found = new Set<string>();
+  for (const entry of manifest?.entries ?? []) {
+    for (const segment of entry.segments ?? []) {
+      for (const token of segment.replacement.match(/DOE_[A-Z]+_[A-HJ-NP-Z2-9]{5}/gu) ?? []) {
+        if (known(token)) found.add(token);
+      }
+    }
+  }
+  return [...found];
+};
+
+/** Chats kept from before the server started. A copy whose folder is gone is made again. */
+const storedStates = (stateDir: string): ReadonlyArray<CopyState> => {
+  if (!NodeFS.existsSync(stateDir)) return [];
+  return NodeFS.readdirSync(stateDir).flatMap((threadId) => {
+    try {
+      const stored = JSON.parse(
+        NodeFS.readFileSync(NodePath.join(stateDir, threadId, STATE_FILE), "utf8"),
+      ) as CopyState;
+      return stored.threadId === threadId ? [stored] : [];
+    } catch {
+      // Not a chat's folder, or unreadable: the chat starts with an empty copy.
+      return [];
+    }
+  });
+};
+
+const make = Effect.gen(function* () {
+  const sources = yield* WorkingCopySources;
+  const locks = yield* KeyedLock.make<string>();
+  const changes = yield* PubSub.sliding<{ readonly threadId: ThreadId; readonly revision: number }>(
+    64,
+  );
+  const states = new Map<string, CopyState>();
+  const byWork = new Map<string, CopyState>();
+  const progress = new Map<string, { readonly done: number; readonly total: number }>();
+  const finished = new Map<string, CopyTurn | undefined>();
+  const turnFiles = new Map<string, number>();
+  let revision = 0;
+
+  const folderOf = (threadId: string): string => NodePath.join(sources.stateDir, threadId);
+  const changed = (threadId: string): void => {
+    revision += 1;
+    PubSub.publishUnsafe(changes, { threadId: ThreadId.make(threadId), revision });
+  };
+  const copyOf = (state: CopyState | undefined): WorkingCopy | undefined =>
+    state === undefined || state.mode === null || state.work === null || state.temp === null
+      ? undefined
+      : {
+          work: state.work,
+          temp: state.temp,
+          real: state.real,
+          mode: state.mode,
+          threadId: state.threadId,
+        };
+  const keep = (state: CopyState): CopyState => {
+    const before = states.get(state.threadId);
+    if (before?.work != null) byWork.delete(before.work);
+    states.set(state.threadId, state);
+    if (state.work !== null && state.mode !== null) byWork.set(state.work, state);
+    NodeFS.mkdirSync(folderOf(state.threadId), { recursive: true, mode: 0o700 });
+    const file = NodePath.join(folderOf(state.threadId), STATE_FILE);
+    NodeFS.writeFileSync(`${file}.tmp`, JSON.stringify(state), { mode: 0o600 });
+    NodeFS.renameSync(`${file}.tmp`, file);
+    return state;
+  };
+
+  for (const stored of storedStates(sources.stateDir)) {
+    states.set(stored.threadId, stored);
+    if (stored.work !== null && stored.mode !== null) byWork.set(stored.work, stored);
+  }
+  setWorkingCopyLookup({
+    byFolder: (cwd) => copyOf(byWork.get(cwd)),
+    byThread: (threadId) => copyOf(states.get(threadId)),
+  });
+
+  const fail = (threadId: string, reason: WorkingCopyError["reason"], cause?: unknown) =>
+    new WorkingCopyError({
+      threadId: ThreadId.make(threadId),
+      reason,
+      ...(cause === undefined ? {} : { cause }),
+    });
+
+  const removePlace = (state: CopyState): void => {
+    if (state.work === null || state.temp === null) return;
+    removeCopy({
+      work: state.work,
+      temp: state.temp,
+      stateDir: NodePath.join(folderOf(state.threadId), "none"),
+    });
+    NodeFS.rmSync(NodePath.join(folderOf(state.threadId), "manifest.json"), { force: true });
+  };
+
+  const placeFor: WorkingCopies["Service"]["placeFor"] = Effect.fn("WorkingCopies.placeFor")(
+    function* (input) {
+      const wanted =
+        input.mode === "unmasked" || !(yield* sources.carries(input.driver)) ? null : input.mode;
+      // A chat with no folder still has its messages masked and its agent confined: what the
+      // agent writes lands in a folder of the chat's own, kept with its state.
+      const real = input.real ?? NodePath.join(folderOf(input.threadId), "folder");
+      return yield* locks.withLock(
+        input.threadId,
+        Effect.gen(function* () {
+          const before = states.get(input.threadId);
+          if (wanted === null) {
+            // The chat works in the person's own folder now. What they added is remembered.
+            if (before !== undefined && before.mode !== null) {
+              removePlace(before);
+              keep({ ...before, mode: null, work: null, temp: null });
+              changed(input.threadId);
+            }
+            return undefined;
+          }
+          if (
+            before !== undefined &&
+            before.mode === wanted &&
+            before.real === real &&
+            before.work !== null &&
+            NodeFS.existsSync(before.work)
+          ) {
+            return copyOf(before);
+          }
+          // Another mode is another copy in another folder: nothing of a masked copy may stand in
+          // a redacted one, and the agent's conversation in the old folder is not resumed here.
+          if (before !== undefined) removePlace(before);
+          const place = yield* Effect.try({
+            try: () => {
+              // Only the chat's own folder is made here: a person's folder is theirs to make.
+              if (input.real === null) NodeFS.mkdirSync(real, { recursive: true });
+              const made = newCopyPlace(sources.copyRoot);
+              try {
+                assertConfinable({ ...made, real });
+              } catch (cause) {
+                NodeFS.rmSync(NodePath.dirname(made.work), { recursive: true, force: true });
+                throw cause;
+              }
+              // The agent never finds the folder without its note.
+              NodeFS.writeFileSync(NodePath.join(made.work, NOTICE_FILE), noticeText(wanted, []), {
+                mode: 0o600,
+              });
+              return made;
+            },
+            catch: (cause) =>
+              fail(
+                input.threadId,
+                cause instanceof CopyPlaceError ? "notConfinable" : "failed",
+                cause,
+              ),
+          });
+          const state = keep({
+            threadId: input.threadId,
+            projectId: input.projectId,
+            real,
+            mode: wanted,
+            work: place.work,
+            temp: place.temp,
+            selection: before?.real === real ? before.selection : [],
+            attached: before?.attached ?? [],
+            conversations: before?.conversations ?? {},
+          });
+          changed(input.threadId);
+          return copyOf(state);
+        }),
+      );
+    },
+  );
+
+  /** Brings a chat's copy up to its selection. Called with the chat's lock held. */
+  const sync = Effect.fn("WorkingCopies.sync")(function* (state: CopyState) {
+    const copy = copyOf(state);
+    if (copy === undefined) return undefined;
+    const context = yield* sources.context;
+    if (context === undefined) return yield* fail(state.threadId, "notReady");
+    const services = yield* Effect.context<never>();
+    const reviewedOf = (file: { readonly real: string }) =>
+      Effect.runPromiseWith(services)(
+        sources.reviewed({ projectId: state.projectId, path: file.real }),
+      );
+    const report = yield* Effect.tryPromise({
+      try: (signal) =>
+        syncCopy({
+          realRoot: state.real,
+          copyRoot: copy.work,
+          stateDir: folderOf(state.threadId),
+          mode: copy.mode,
+          context,
+          selection: state.selection,
+          attached: state.attached,
+          // A reviewed copy holds the person's choices, stand-ins among them: in a redacted
+          // chat there is nothing to put back, so the file is made again with labels.
+          ...(copy.mode === "masked" ? { reviewed: reviewedOf } : {}),
+          onProgress: (now) => {
+            if (now.total === 0) return;
+            progress.set(state.threadId, now);
+            changed(state.threadId);
+          },
+          signal,
+        }),
+      catch: (cause) =>
+        fail(
+          state.threadId,
+          cause instanceof CopyUnavailableError ? "unavailable" : "failed",
+          cause,
+        ),
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          progress.delete(state.threadId);
+          changed(state.threadId);
+        }),
+      ),
+    );
+    turnFiles.set(state.threadId, report.mirrored);
+    return { report, context, copy };
+  });
+
+  const prepareTurn: WorkingCopies["Service"]["prepareTurn"] = Effect.fn(
+    "WorkingCopies.prepareTurn",
+  )(function* (input) {
+    return yield* locks.withLock(
+      input.threadId,
+      Effect.gen(function* () {
+        const before = states.get(input.threadId);
+        if (copyOf(before) === undefined || before === undefined) {
+          return { text: input.text, inCopy: false };
+        }
+        // What the message names is added, like a file picked from the list.
+        const mentions = collectComposerInlineTokens(`${input.text} `).flatMap((token) => {
+          if (token.type !== "mention") return [];
+          const inside = insideFolder(before.real, token.value);
+          return inside !== undefined &&
+            inside !== "" &&
+            NodeFS.existsSync(NodePath.join(before.real, inside))
+            ? [{ ...token, inside }]
+            : [];
+        });
+        const attached = input.attachments.flatMap((attachment): ReadonlyArray<AttachedFile> => {
+          const path = resolveAttachmentPath({
+            attachmentsDir: sources.attachmentsDir,
+            attachment,
+          });
+          return path === null ? [] : [{ id: attachment.id, name: attachment.name, path }];
+        });
+        const state = keep({
+          ...before,
+          selection: [...new Set([...before.selection, ...mentions.map((token) => token.inside)])],
+          attached: [
+            ...before.attached.filter((file) => !attached.some((added) => added.id === file.id)),
+            ...attached,
+          ],
+        });
+        const synced = yield* sync(state);
+        if (synced === undefined) return { text: input.text, inCopy: false };
+        const { context, copy, report } = synced;
+        const manifest = readManifest(folderOf(state.threadId));
+        const copyPath = new Map(
+          (manifest?.entries ?? []).map((entry) => [entry.real, entry] as const),
+        );
+        // A named file is named to the agent as its copy is called.
+        let text = input.text;
+        for (const token of mentions.toSorted((left, right) => right.start - left.start)) {
+          const entry = copyPath.get(token.inside);
+          if (entry === undefined || token.end > text.length) continue;
+          text = `${text.slice(0, token.start)}\`${entry.copy}\`${text.slice(token.end)}`;
+        }
+        const masked = yield* Effect.tryPromise({
+          try: () => maskForCopy(context.pseudonymizer, copy.mode, text),
+          catch: (cause) =>
+            fail(
+              state.threadId,
+              cause instanceof MaskingRefusedError ? "unavailable" : "failed",
+              cause,
+            ),
+        }).pipe(Effect.tapError(() => sources.noteTurn(state.threadId, { refused: 1 })));
+        const named = attached.flatMap((file) => {
+          const entry = copyPath.get(attachedKey(file.id));
+          return entry === undefined ? [] : [entry];
+        });
+        const here = named.filter((entry) => entry.withheld === undefined);
+        const missing = named.filter((entry) => entry.withheld !== undefined);
+        const notes = [
+          ...(here.length === 0
+            ? []
+            : [
+                `Files attached to this message are in this folder: ${here
+                  .map((entry) => `\`${entry.copy}\``)
+                  .join(", ")}.`,
+              ]),
+          ...(missing.length === 0
+            ? []
+            : [
+                `Attached and not readable here, because they could not be de-identified: ${missing
+                  .map((entry) => `\`${entry.copy}\``)
+                  .join(", ")}. Tell the person so.`,
+              ]),
+        ];
+        const { vault } = context.pseudonymizer;
+        yield* sources.noteTurn(state.threadId, {
+          replaced: [
+            ...masked.standIns,
+            ...standInsOf(manifest, (token) => vault.resolve(token) !== undefined),
+          ],
+          withheld: report.withheld.filter(
+            (entry) => entry.reason !== "neverMirrored" && entry.reason !== "linkOutside",
+          ).length,
+          removed: copy.mode === "redacted",
+        });
+        return {
+          text: notes.length === 0 ? masked.text : `${masked.text}\n\n${notes.join("\n")}`,
+          inCopy: true,
+        };
+      }),
+    );
+  });
+
+  const maskText: WorkingCopies["Service"]["maskText"] = Effect.fn("WorkingCopies.maskText")(
+    function* (threadId, text) {
+      const copy = copyOf(states.get(threadId));
+      if (copy === undefined || text === "") return text;
+      const context = yield* sources.context;
+      if (context === undefined) return yield* fail(threadId, "notReady");
+      const masked = yield* Effect.tryPromise({
+        try: () => maskForCopy(context.pseudonymizer, copy.mode, text),
+        catch: (cause) => fail(threadId, "unavailable", cause),
+      });
+      yield* sources.noteTurn(threadId, { replaced: masked.standIns });
+      return masked.text;
+    },
+  );
+
+  // The vault is the gateway's own and outlives any one context, so the last one seen serves.
+  let lastContext: DeidentifyContext | undefined;
+  const display: WorkingCopies["Service"]["display"] = (threadId) => {
+    const state = states.get(threadId);
+    const copy = copyOf(state);
+    if (copy === undefined || lastContext === undefined) return undefined;
+    return makeCopyDisplay({
+      vault: lastContext.pseudonymizer.vault,
+      work: copy.work,
+      real: copy.real,
+      manifest: readManifest(folderOf(threadId)),
+      restoreStandIns: copy.mode === "masked",
+    });
+  };
+  const rememberContext = sources.context.pipe(
+    Effect.tap((context) =>
+      Effect.sync(() => {
+        if (context !== undefined) lastContext = context;
+      }),
+    ),
+  );
+
+  const finishTurn: WorkingCopies["Service"]["finishTurn"] = Effect.fn("WorkingCopies.finishTurn")(
+    function* (threadId, runId) {
+      return yield* locks.withLock(
+        threadId,
+        Effect.gen(function* () {
+          const key = `${threadId}\u0000${runId}`;
+          if (finished.has(key)) return finished.get(key);
+          const state = states.get(threadId);
+          const copy = copyOf(state);
+          const context = yield* rememberContext;
+          const done = (turn: CopyTurn | undefined): CopyTurn | undefined => {
+            finished.set(key, turn);
+            for (const oldest of finished.keys()) {
+              if (finished.size <= MAX_FINISHED_RUNS) break;
+              finished.delete(oldest);
+            }
+            return turn;
+          };
+          if (state === undefined || copy === undefined || context === undefined) {
+            return done(undefined);
+          }
+          const report = yield* Effect.tryPromise({
+            try: () =>
+              writeBack({
+                realRoot: copy.real,
+                copyRoot: copy.work,
+                stateDir: folderOf(threadId),
+                vault: context.pseudonymizer.vault,
+              }),
+            catch: (cause) => fail(threadId, "failed", cause),
+          }).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("The agent's work was not carried to the real folder", {
+                threadId,
+                missing: error.cause instanceof CopyMissingError,
+                cause: error,
+              }).pipe(Effect.as(undefined)),
+            ),
+          );
+          if (report === undefined) return done(undefined);
+          // What the agent made is the chat's own now, like a file the person added.
+          const gone = new Set(
+            report.applied.flatMap((change) =>
+              change.kind === "deleted"
+                ? [change.real]
+                : change.from === undefined
+                  ? []
+                  : [change.from],
+            ),
+          );
+          const made = report.applied.flatMap((change) =>
+            change.kind === "created" || change.kind === "renamed" ? [change.real] : [],
+          );
+          if (gone.size > 0 || made.length > 0) {
+            keep({
+              ...state,
+              selection: [
+                ...new Set([...state.selection.filter((path) => !gone.has(path)), ...made]),
+              ],
+            });
+          }
+          changed(threadId);
+          return done({
+            files: turnFiles.get(threadId) ?? 0,
+            carried: report.applied.length,
+            held: report.held.length,
+          });
+        }),
+      );
+    },
+  );
+
+  const statusOf = (threadId: ThreadId): WorkingCopyStatus => {
+    const state = states.get(threadId);
+    const copy = copyOf(state);
+    const manifest = state === undefined ? undefined : readManifest(folderOf(threadId));
+    const entries = manifest?.entries ?? [];
+    const files = entries.filter((entry) => entry.kind === "file" && entry.attached !== true);
+    const under = (path: string, real: string): boolean =>
+      path === "" || real === path || real.startsWith(`${path}/`);
+    const byCopy = new Map(entries.map((entry) => [entry.copy, entry.real]));
+    return {
+      threadId,
+      active: copy !== undefined,
+      mode: copy?.mode ?? null,
+      items: (state?.selection ?? []).map((path) => {
+        const own = files.filter((entry) => under(path, entry.real));
+        const stats =
+          state === undefined
+            ? undefined
+            : NodeFS.statSync(NodePath.join(state.real, path), { throwIfNoEntry: false });
+        return {
+          path,
+          kind: stats === undefined ? "missing" : stats.isDirectory() ? "folder" : "file",
+          files: own.filter((entry) => entry.withheld === undefined).length,
+          withheld: own.filter((entry) => entry.withheld !== undefined).length,
+        };
+      }),
+      attached: entries.filter((entry) => entry.attached === true && entry.withheld === undefined)
+        .length,
+      withheld: entries
+        .flatMap((entry) =>
+          entry.withheld === undefined ||
+          entry.withheld === "neverMirrored" ||
+          entry.real.startsWith(":")
+            ? []
+            : [{ path: entry.real, reason: entry.withheld }],
+        )
+        .slice(0, MAX_WITHHELD_LISTED),
+      held: (state === undefined ? [] : heldChanges(folderOf(threadId))).map(
+        (change): WorkingCopyHeldChange => ({
+          id: change.id,
+          kind: change.kind,
+          path: change.real ?? byCopy.get(change.copy) ?? null,
+          reason: change.reason,
+          appliable: change.appliable,
+        }),
+      ),
+      progress: progress.get(threadId) ?? null,
+    };
+  };
+
+  const update: WorkingCopies["Service"]["update"] = Effect.fn("WorkingCopies.update")(
+    function* (input) {
+      return yield* locks.withLock(
+        input.threadId,
+        Effect.gen(function* () {
+          const before = states.get(input.threadId);
+          const copy = copyOf(before);
+          if (before === undefined || copy === undefined) {
+            return yield* fail(input.threadId, "inactive");
+          }
+          if (input.action === "resolve") {
+            const context = yield* sources.context;
+            if (context === undefined) return yield* fail(input.threadId, "notReady");
+            yield* Effect.tryPromise({
+              try: () =>
+                resolveHeld(
+                  {
+                    realRoot: copy.real,
+                    copyRoot: copy.work,
+                    stateDir: folderOf(input.threadId),
+                    vault: context.pseudonymizer.vault,
+                  },
+                  input.ids,
+                  input.resolution,
+                ),
+              catch: (cause) => fail(input.threadId, "failed", cause),
+            });
+            // A discarded version is replaced by the copy of the person's own file.
+            if (input.resolution === "discard") yield* sync(before);
+            changed(input.threadId);
+            return statusOf(input.threadId);
+          }
+          const named = input.paths.flatMap((path) => {
+            const inside = insideFolder(before.real, path);
+            return inside === undefined ? [] : [inside];
+          });
+          const state = keep({
+            ...before,
+            selection:
+              input.action === "add"
+                ? [...new Set([...before.selection, ...named])]
+                : before.selection.filter((path) => !named.includes(path)),
+          });
+          yield* sync(state);
+          return statusOf(input.threadId);
+        }),
+      );
+    },
+  );
+
+  const discard: WorkingCopies["Service"]["discard"] = Effect.fn("WorkingCopies.discard")(
+    function* (threadId) {
+      yield* locks.withLock(
+        threadId,
+        Effect.sync(() => {
+          const state = states.get(threadId);
+          if (state !== undefined) removePlace(state);
+          if (state?.work != null) byWork.delete(state.work);
+          states.delete(threadId);
+          NodeFS.rmSync(folderOf(threadId), { recursive: true, force: true });
+        }),
+      );
+      changed(threadId);
+    },
+  );
+
+  return WorkingCopies.of({
+    carries: sources.carries,
+    placeFor,
+    ofThread: (threadId) => copyOf(states.get(threadId)),
+    prepareTurn: Effect.fn("WorkingCopies.prepareTurnWithContext")(function* (input) {
+      yield* rememberContext;
+      return yield* prepareTurn(input);
+    }),
+    maskText,
+    display,
+    finishTurn,
+    status: Effect.fn("WorkingCopies.status")((threadId) => Effect.sync(() => statusOf(threadId))),
+    update: Effect.fn("WorkingCopies.updateWithContext")(function* (input) {
+      yield* rememberContext;
+      return yield* update(input);
+    }),
+    discard,
+    noteConversation: (threadId, nativeId, cwd) => {
+      const state = states.get(threadId);
+      // Only a chat that has had a copy keeps a record: any other never changes folder this way.
+      if (state === undefined) return;
+      const started = byWork.has(cwd) ? cwd : IN_REAL_FOLDER;
+      if (state.conversations[nativeId] === started) return;
+      const kept = Object.entries(state.conversations).slice(-(MAX_CONVERSATIONS - 1));
+      keep({ ...state, conversations: { ...Object.fromEntries(kept), [nativeId]: started } });
+    },
+    conversationMoved: (threadId, nativeId, cwd) => {
+      const state = states.get(threadId);
+      const copy = copyOf(state);
+      const started = state?.conversations[nativeId] ?? IN_REAL_FOLDER;
+      // Between two folders of the person's own, such as a worktree, a conversation is resumed
+      // as it always was. It is the step into or out of a copy that it does not survive.
+      return started === IN_REAL_FOLDER ? copy !== undefined && cwd === copy.work : started !== cwd;
+    },
+    changes: Stream.fromPubSub(changes),
+  });
+});
+
+export const layer = Layer.effect(WorkingCopies, make);
+
+/** The sources as the running server has them. */
+export const layerSources = Layer.effect(
+  WorkingCopySources,
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const privacy = yield* PrivacyGateway.PrivacyGateway;
+    const deidentification = yield* Effect.serviceOption(Deidentification.DeidentificationService);
+    const platform = yield* HostProcess.Platform;
+    const environment = yield* HostProcess.Environment;
+    return WorkingCopySources.of({
+      stateDir: NodePath.join(config.stateDir, "privacy", "copies"),
+      copyRoot: neutralCopyRoot(platform, environment),
+      attachmentsDir: config.attachmentsDir,
+      carries: privacy.carriedByCopy,
+      context: privacy.deidentifyContext,
+      reviewed: Effect.fn("WorkingCopySources.reviewed")(function* (file) {
+        if (Option.isNone(deidentification)) return undefined;
+        const copy = yield* deidentification.value
+          .reviewedCopy({ kind: "workspace", projectId: file.projectId, path: file.path })
+          .pipe(Effect.orElseSucceed(() => Option.none<Deidentification.ReviewedCopy>()));
+        return Option.isSome(copy) ? copy.value.bytes : undefined;
+      }),
+      noteTurn: privacy.noteCopyTurn,
+    });
+  }),
+);

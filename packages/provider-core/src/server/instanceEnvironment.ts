@@ -37,9 +37,46 @@ const REWRITTEN_PROVIDERS: ReadonlySet<string> = new Set([
   "pi",
 ]);
 
-/** Whether this provider's processes start routed through the privacy gateway, which masks them. */
+let chatsInCopies: (provider: string) => boolean = () => false;
+
+/**
+ * Set by the privacy service: true for a provider whose chats run in a de-identified copy. Such
+ * a chat's program is started with nothing of the gateway (`chatSessionEnvironment`). Anything
+ * else that starts the provider's program with a person's text, such as writing a title, still
+ * gets the overlay: it has no copy to work in, and unmasked is not an answer.
+ */
+export const setChatsRunInCopies = (carried: (provider: string) => boolean): void => {
+  chatsInCopies = carried;
+};
+
+/** Whether a chat of this provider has its requests rewritten by the privacy gateway. */
 export const providerRequestsMasked = (provider: string): boolean =>
-  REWRITTEN_PROVIDERS.has(provider) && environmentOverlay?.(provider) !== undefined;
+  REWRITTEN_PROVIDERS.has(provider) &&
+  !chatsInCopies(provider) &&
+  environmentOverlay?.(provider) !== undefined;
+
+/**
+ * The environment a chat's own program is started with. For a provider whose chats run in
+ * copies, every variable the gateway laid over the environment is taken off again and the
+ * host's own value put back: no proxy, no certificate, no switch.
+ */
+export const chatSessionEnvironment = (
+  environment: NodeJS.ProcessEnv,
+  provider: string,
+  hostEnvironment: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv => {
+  const overlay = chatsInCopies(provider) ? environmentOverlay?.(provider) : undefined;
+  if (overlay === undefined) return environment;
+  const plain: NodeJS.ProcessEnv = { ...environment };
+  for (const [name, value] of Object.entries(overlay)) {
+    // A value the instance's own configuration set over the overlay's is the person's: kept.
+    if (plain[name] !== value) continue;
+    const own = hostEnvironment[name];
+    if (own === undefined) delete plain[name];
+    else plain[name] = own;
+  }
+  return plain;
+};
 
 let sealedValues: () => boolean = () => false;
 
