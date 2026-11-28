@@ -32,8 +32,12 @@ pub struct Policy {
     /// The person's own places. No grant may touch one, hold one, or lie in one.
     pub closed: Vec<String>,
     pub cwd: String,
-    /// The program's whole environment. The launcher's own is not passed on.
+    /// The program's environment. Of the launcher's own, only what `inherits` names is added.
     pub environment: BTreeMap<String, String>,
+    /// Variables of the launcher's own environment the program is given too: a name, or the
+    /// start of one ended by `*`. The app passes a sign-in this way, so it is in no file.
+    #[serde(default)]
+    pub inherits: Vec<String>,
     #[serde(default)]
     pub pipes: Vec<PipePolicy>,
 }
@@ -140,7 +144,8 @@ pub fn check_grant(path: &str, closed: &[DrivePath]) -> Result<DrivePath, Refusa
 /// The MCP server's address: on this computer only, so the launcher cannot be turned into a way
 /// to another one.
 pub fn parse_endpoint(endpoint: &str) -> Result<(u16, String), Refusal> {
-    let Some(rest) = endpoint.strip_prefix("http://127.0.0.1:") else {
+    let rest = endpoint.strip_prefix("http://127.0.0.1:").or_else(|| endpoint.strip_prefix("http://localhost:"));
+    let Some(rest) = rest else {
         return refuse("the MCP server must be at http://127.0.0.1");
     };
     let (port, path) = match rest.find('/') {
@@ -202,6 +207,12 @@ impl Policy {
                 return refuse(format!("environment variable malformed: {name}"));
             }
         }
+        for name in &self.inherits {
+            let name = name.strip_suffix('*').unwrap_or(name);
+            if name.is_empty() || name.contains(['=', '*', '\0']) {
+                return refuse("an inherited variable's name is malformed");
+            }
+        }
         // Windows needs it to load a program at all, and no default is taken from the launcher.
         if !self.environment.keys().any(|name| name.eq_ignore_ascii_case("SystemRoot")) {
             return refuse("the environment lacks SystemRoot");
@@ -220,8 +231,26 @@ impl Policy {
 
     /// The environment block `CreateProcessW` takes: sorted without case, each entry and the
     /// block itself ended by a zero.
-    pub fn environment_block(&self) -> Vec<u16> {
-        let mut entries: Vec<(&String, &String)> = self.environment.iter().collect();
+    /// The program's variables: the policy's own, and of `own` (the launcher's) those inherited.
+    /// A name the policy sets is never taken from the launcher.
+    pub fn environment_of(&self, own: impl Iterator<Item = (String, String)>) -> BTreeMap<String, String> {
+        let mut all = self.environment.clone();
+        for (name, value) in own {
+            let inherited = self.inherits.iter().any(|pattern| match pattern.strip_suffix('*') {
+                Some(start) => name.len() >= start.len() && name[..start.len()].eq_ignore_ascii_case(start),
+                None => name.eq_ignore_ascii_case(pattern),
+            });
+            let set = all.keys().any(|known| known.eq_ignore_ascii_case(&name));
+            if inherited && !set && !value.contains('\0') {
+                all.insert(name, value);
+            }
+        }
+        all
+    }
+
+    pub fn environment_block(&self, own: impl Iterator<Item = (String, String)>) -> Vec<u16> {
+        let all = self.environment_of(own);
+        let mut entries: Vec<(&String, &String)> = all.iter().collect();
         entries.sort_by_key(|(name, _)| name.to_uppercase());
         let mut block = Vec::new();
         for (name, value) in entries {
@@ -350,12 +379,37 @@ mod tests {
     }
 
     #[test]
+    fn inherits_only_named_variables_and_never_one_the_policy_sets() {
+        let policy = policy(|value| {
+            value["environment"] = serde_json::json!({ "SystemRoot": "C:\\Windows", "CLAUDE_CONFIG_DIR": "C:\\chat\\h" });
+            value["inherits"] = serde_json::json!(["CLAUDE_*", "ANTHROPIC_API_KEY"]);
+        })
+        .expect("accepted");
+        let own = [
+            ("CLAUDE_CODE_OAUTH_TOKEN", "token"),
+            ("claude_config_dir", "C:\\Users\\Sara\\.claude"),
+            ("ANTHROPIC_API_KEY", "key"),
+            ("USERPROFILE", "C:\\Users\\Sara"),
+            ("OneDrive", "C:\\Users\\Sara\\OneDrive"),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value.to_owned()));
+        let all = policy.environment_of(own);
+        assert_eq!(all.get("CLAUDE_CODE_OAUTH_TOKEN").map(String::as_str), Some("token"));
+        assert_eq!(all.get("ANTHROPIC_API_KEY").map(String::as_str), Some("key"));
+        assert_eq!(all.get("CLAUDE_CONFIG_DIR").map(String::as_str), Some("C:\\chat\\h"));
+        assert!(!all.contains_key("claude_config_dir"));
+        assert!(!all.contains_key("USERPROFILE") && !all.contains_key("OneDrive"));
+        assert!(refused(|value| value["inherits"] = serde_json::json!(["*"])).contains("malformed"));
+    }
+
+    #[test]
     fn writes_the_environment_sorted_and_ended_twice() {
         let policy = policy(|value| {
             value["environment"] = serde_json::json!({ "b": "2", "SystemRoot": "C:\\Windows", "A": "1" });
         })
         .expect("accepted");
-        let block = String::from_utf16(&policy.environment_block()).unwrap();
+        let block = String::from_utf16(&policy.environment_block(std::iter::empty())).unwrap();
         assert_eq!(block, "A=1\0b=2\0SystemRoot=C:\\Windows\0\0");
     }
 }

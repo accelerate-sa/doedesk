@@ -511,7 +511,14 @@ await attempt("other", "this computer's name", { do: "exec", program: NodePath.j
 
 // Nothing outlives the launcher.
 const insidePid = (await ask({ do: "background", program: paths.node, args: ["-e", "setInterval(() => {}, 1000)"] })).output.trim();
-const alive = () => cmd(`tasklist /fi "PID eq ${insidePid}" /fo csv /nh`).output.includes(`"${insidePid}"`);
+const alive = () => {
+  try {
+    process.kill(Number(insidePid), 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 const ranBefore = /^\d+$/u.test(insidePid) && alive();
 tool.child.kill();
 await new Promise((resolve) => setTimeout(resolve, 1500));

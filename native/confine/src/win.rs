@@ -376,7 +376,8 @@ pub fn prepare(policy: &Policy) -> Result<Identity, Failure> {
         if !directory {
             return fail("grant", format!("{path} is not a folder"));
         }
-        grant(&full, false, container, SEE)?;
+        // To the identity every chat's container holds: one entry, however many chats.
+        grant(&full, false, programs, SEE)?;
     }
     Ok(Identity { container, capabilities })
 }
@@ -652,7 +653,7 @@ pub fn run(policy: &Policy, identity: &Identity, program: &str, arguments: &[Str
     .collect();
 
     let mut command = wide(&command_line(program, arguments));
-    let environment = policy.environment_block();
+    let environment = policy.environment_block(std::env::vars());
     // SAFETY: every pointer handed to Windows outlives the call it is handed to; the attribute
     // list is sized by Windows and deleted before returning.
     unsafe {

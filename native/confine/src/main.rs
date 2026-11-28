@@ -1,6 +1,6 @@
 //! Starts one program confined to a chat's de-identified copy on Windows.
 //!
-//! `doedesk-confine run --policy <file> -- <program.exe> [arguments]`
+//! `doedesk-confine run --policy <file | env:NAME> -- <program.exe> [arguments]`
 //! `doedesk-confine remove <container>`
 //! `doedesk-confine mcp <pipe>` (inside the container: relays MCP to the launcher's pipe)
 //!
@@ -146,9 +146,16 @@ fn main() -> ExitCode {
         Ok(invocation) => invocation,
         Err(message) => return refused("arguments", &message),
     };
-    let text = match std::fs::read_to_string(&invocation.policy_file) {
-        Ok(text) => text,
-        Err(cause) => return refused("policy", &format!("{}: {cause}", invocation.policy_file)),
+    // `env:NAME`: the policy is a variable of the launcher's own, and so in no file.
+    let text = match invocation.policy_file.strip_prefix("env:") {
+        Some(name) => match std::env::var(name) {
+            Ok(text) => text,
+            Err(_) => return refused("policy", &format!("the variable {name} holds no policy")),
+        },
+        None => match std::fs::read_to_string(&invocation.policy_file) {
+            Ok(text) => text,
+            Err(cause) => return refused("policy", &format!("{}: {cause}", invocation.policy_file)),
+        },
     };
     let policy = match Policy::parse(text.trim_start_matches('\u{feff}')) {
         Ok(policy) => policy,
