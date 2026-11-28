@@ -201,6 +201,55 @@ describe("V2 session presentation", () => {
       label: "DoeDesk did not send this request",
       detail: "The proxy this computer is set to use refused the connection (it answered 403).",
     });
+    // The server's own reasons are said in the app's language; one it does not know stays as
+    // the server wrote it.
+    const inLanguage = ((message: unknown) =>
+      typeof message === "string" ? "<translated>" : message) as Parameters<
+      typeof providerErrorPresentation
+    >[1];
+    const refused = (failure: { code: string | null; message: string }, title = "Refused") =>
+      providerErrorPresentation(
+        {
+          ...retryItem,
+          title,
+          status: "failed",
+          retry: undefined,
+          failure: { ...retryItem.failure, ...failure },
+        },
+        inLanguage,
+      );
+    expect(
+      refused({
+        code: "doedesk_not_sent",
+        message:
+          "Changes your AI made in this chat are still waiting for you. Apply or discard them first: moving this chat to another folder starts a new copy, and they would be lost.",
+      }),
+    ).toEqual({ label: "<translated>", detail: "<translated>" });
+    expect(
+      refused({
+        code: "doedesk_tool_not_confinable:operatingSystem",
+        message:
+          "DoeDesk cannot keep an AI tool to a de-identified copy of your files on this operating system yet, so your message was not sent. Choose an AI tool that can, or switch this chat to Unmasked.",
+      }).detail,
+    ).toBe("<translated>");
+    expect(
+      refused({ code: "doedesk_not_sent", message: "A reason a later server gives." }).detail,
+    ).toBe("A reason a later server gives.");
+    // A folder that requires review has no code: its title and its sentence are known by text.
+    expect(
+      refused(
+        {
+          code: null,
+          message:
+            '2 files in this folder have not been reviewed yet (lease.docx, annex.docx). Open Review files in the header to review them, or choose another answer than "Always require my review" there.',
+        },
+        "Folder files need review before AI reads them",
+      ),
+    ).toEqual({ label: "<translated>", detail: "<translated>" });
+    expect(refused({ code: null, message: "The provider said no." }, "Provider said no")).toEqual({
+      label: "Provider said no",
+      detail: "The provider said no.",
+    });
     expect(providerErrorPresentation(retryItem)).toEqual({
       label: "Retrying provider (2/10)",
       detail: "Claude API overloaded. Retrying in 1.5s.",

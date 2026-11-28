@@ -44,6 +44,8 @@ export class DesktopEnvironment extends Context.Service<
     readonly resourcesPath: string;
     readonly homeDirectory: string;
     readonly appDataDirectory: string;
+    /** The Chromium profile's folder inside a home the person named, or undefined for the default home. */
+    readonly profileInHome: string | undefined;
     readonly baseDir: string;
     readonly stateDir: string;
     readonly desktopSettingsPath: string;
@@ -197,6 +199,10 @@ const make = Effect.fn("desktop.environment.make")(function* (
     resourcesPath,
     homeDirectory,
     appDataDirectory,
+    profileInHome: Option.match(config.t3Home, {
+      onNone: () => undefined,
+      onSome: (home) => (home.trim() === "" ? undefined : path.join(baseDir, "browser-profile")),
+    }),
     baseDir,
     stateDir,
     desktopSettingsPath: path.join(stateDir, "desktop-settings.json"),

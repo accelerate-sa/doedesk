@@ -25,6 +25,7 @@ import {
   turnItemHasDetail,
   turnItemNeedsDetailFetch,
 } from "@t3tools/client-runtime/work-log/item-detail";
+import { serverSentence } from "@t3tools/shared/serverSentencesCopy";
 import { claudeSkillInvocation } from "@t3tools/shared/toolActivity";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { redactedAsShown } from "~/privacy/redactedShown";
@@ -393,7 +394,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       >
         {!warning ? (
           <p className="ms-7 whitespace-pre-wrap break-words py-1 text-sm leading-relaxed text-foreground/80">
-            {failureItem.failure.message}
+            {serverSentence(failureItem.failure.message, m)}
           </p>
         ) : null}
         {verificationUrl !== undefined ? (

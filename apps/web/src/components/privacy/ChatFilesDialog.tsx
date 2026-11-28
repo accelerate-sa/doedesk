@@ -80,9 +80,12 @@ function FileRow({
         <span className="file-name truncate text-sm">
           <FileName name={name} />
         </span>
-        {note === null && parent === "" ? null : (
+        {note !== null ? (
+          // A note is a sentence: it wraps instead of being cut off at the dialog's width.
+          <span className="text-muted-foreground text-xs">{note}</span>
+        ) : parent === "" ? null : (
           <span className="truncate text-muted-foreground text-xs">
-            {note ?? <bdi dir="ltr">{parent}</bdi>}
+            <bdi dir="ltr">{parent}</bdi>
           </span>
         )}
       </span>
@@ -304,16 +307,19 @@ export function ChatFilesDialog({
                         aria-label={gt("Find a file or folder to add")}
                       />
                     </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busy || wholeFolderGiven}
-                      onClick={onAddWholeFolder}
-                      data-chat-files-add-folder
-                    >
-                      <FolderOpenIcon />
-                      {gt("Add the whole folder")}
-                    </Button>
+                    {/* Once the whole folder is the choice there is nothing more to add this way. */}
+                    {wholeFolderGiven ? null : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={onAddWholeFolder}
+                        data-chat-files-add-folder
+                      >
+                        <FolderOpenIcon />
+                        {gt("Add the whole folder")}
+                      </Button>
+                    )}
                   </div>
                   <ul
                     className="-mx-1 flex max-h-48 flex-col overflow-y-auto"

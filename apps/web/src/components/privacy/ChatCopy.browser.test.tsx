@@ -4,11 +4,16 @@ import type { ChatPrivacyMode, PrivacyStatus, WorkingCopyStatus } from "@t3tools
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult, type Atom } from "effect/reactivity";
-import { useState } from "react";
+import { getTranslationsSnapshot, GTProvider } from "gt-react";
+import { type ReactNode, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { type Locator, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+
+import arabicCatalog from "~/i18n/translations/ar.json";
+import englishCatalog from "~/i18n/translations/en.json";
+import { initializeI18n } from "~/i18n/initializeI18n";
 
 import { clearAddedSinceSend, markSettledSeen } from "~/privacy/chatCopy";
 import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
@@ -246,14 +251,40 @@ const pageDirection = (dir: "ltr" | "rtl"): Disposable => {
   };
 };
 
-const renderChat = (props: ChatProps = {}, frame: { width?: number } = {}) =>
+const renderChat = (
+  props: ChatProps = {},
+  frame: { width?: number; wrap?: (ui: ReactNode) => ReactNode } = {},
+) =>
   render(
-    <AppAtomRegistryProvider>
-      <div style={{ width: `${frame.width ?? 640}px` }}>
-        <Chat {...props} />
-      </div>
-    </AppAtomRegistryProvider>,
+    (frame.wrap ?? ((ui) => ui))(
+      <AppAtomRegistryProvider>
+        <div style={{ width: `${frame.width ?? 640}px` }}>
+          <Chat {...props} />
+        </div>
+      </AppAtomRegistryProvider>,
+    ),
   );
+
+/** The app in Arabic, with the catalog as it is shipped; English again when the test is over. */
+const inArabic = async () => {
+  initializeI18n(() => {});
+  const translations = await getTranslationsSnapshot("ar");
+  return {
+    wrap: (ui: ReactNode): ReactNode => (
+      <GTProvider locale="ar" translations={translations}>
+        {ui}
+      </GTProvider>
+    ),
+    [Symbol.dispose]: () => initializeI18n(() => {}),
+  };
+};
+
+/** What the shipped Arabic catalog says for an English sentence; the English where it has none. */
+const arabicFor = (english: string): string => {
+  const key = Object.entries(englishCatalog).find(([, value]) => value === english)?.[0];
+  const arabic = key === undefined ? undefined : (arabicCatalog as Record<string, unknown>)[key];
+  return typeof arabic === "string" ? arabic : english;
+};
 
 // A real pointer click waits for animation frames, which a test browser in the background
 // does not paint; the element's own click reaches the same handlers.
@@ -374,9 +405,21 @@ describe("the files the AI can see in a chat", () => {
     );
     await using _screen = await renderChat();
     await press(page.getByRole("button", { name: /What your AI can see in this chat/ }));
+    // The control reads as the whole folder with the folder's own count: the file listed beside
+    // it lies inside the folder and is not counted twice.
+    await expect
+      .element(
+        page.getByRole("button", {
+          name: "What your AI can see in this chat: the whole folder, 200 files",
+          includeHidden: true,
+        }),
+      )
+      .toBeInTheDocument();
     await expect
       .element(page.getByText("The whole folder · 200 files · 12 of 200 reviewed by you"))
       .toBeVisible();
+    // Nothing more can be added that way, so the button is not offered.
+    expect(page.getByRole("button", { name: "Add the whole folder" }).query()).toBeNull();
     await expect.element(page.getByText("Reviewed by you", { exact: true })).toBeVisible();
     // The whole folder is taken back as it was given: one item, not its files one by one.
     await press(page.getByRole("button", { name: "Remove Al-Harbi from this chat" }));
@@ -502,15 +545,20 @@ describe("a first message that gives the AI no file", () => {
     expect(screen.container.querySelector("[data-chat]")?.getAttribute("data-newly-given")).toBe(
       ".",
     );
-    await press(screen.getByRole("button", { name: /What your AI can see in this chat/ }));
-    await expect
-      .element(
-        page.getByText(
-          "The whole folder · Checked for personal details when you send your message",
-        ),
-      )
-      .toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Add the whole folder" })).toBeDisabled();
+    // Before the first message its files are not counted: the control says the whole folder.
+    const control = screen.getByRole("button", {
+      name: "What your AI can see in this chat: the whole folder",
+    });
+    await expect.element(control).toHaveTextContent("All");
+    await press(control);
+    const note = page.getByText(
+      "The whole folder · Checked for personal details when you send your message",
+    );
+    await expect.element(note).toBeVisible();
+    // The sentence is read whole: it wraps inside the dialog and is not cut off.
+    expect(note.element().scrollWidth).toBeLessThanOrEqual(note.element().clientWidth + 1);
+    expect(getComputedStyle(note.element()).textOverflow).not.toBe("ellipsis");
+    expect(page.getByRole("button", { name: "Add the whole folder" }).query()).toBeNull();
 
     // Taken back before the first message, the chat is empty-handed again and says so again.
     serverAnswers(draft([]));
@@ -666,6 +714,14 @@ describe("changes that wait for the person", () => {
           (button) => button.dataset.heldAction,
         );
       expect(actionsOf(rows[0])).toEqual(["apply", "discard", "saveAsNew"]);
+      // What can be done sits right under the file's name, above the reason, however long.
+      const action = rows[0]?.querySelector("[data-held-action]");
+      const reason = rows[0]?.querySelector("[data-held-reason]");
+      expect(
+        action &&
+          reason &&
+          action.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
       expect(actionsOf(rows[2])).toEqual(["discard", "saveAsNew"]);
       expect(actionsOf(rows[3])).toEqual(["apply", "discard"]);
       await expect.element(screen.getByRole("button", { name: "Keep my version" })).toBeVisible();
@@ -862,6 +918,46 @@ describe("changes that wait for the person", () => {
     // Waved away, it does not come back.
     await press(screen.getByRole("button", { name: "Dismiss" }));
     await expect.element(screen.getByText(/was discarded/)).not.toBeInTheDocument();
+  });
+
+  it("says a waiting change's reason from its code, in the language of the app", async () => {
+    setServer(
+      copyStatus({
+        held: [
+          held({
+            id: "wait-name",
+            path: "notes/claim.md",
+            reason: "name",
+            appliable: false,
+            where: "B4: Marta Kowalczyk, 4,000",
+          }),
+          // A reason a later server may send, which this version has no sentence for.
+          held({ id: "wait-new", path: "notes/other.md", reason: "notYetKnown" as never }),
+        ],
+      }),
+    );
+    using _direction = pageDirection("rtl");
+    using arabicApp = await inArabic();
+    await using screen = await renderChat({}, { wrap: arabicApp.wrap });
+    const english =
+      "The file's name holds a stand-in or a removed value that cannot be turned back, so it was not put in your folder.";
+    // The catalog's Arabic for this reason is shown, not the English it stands for.
+    const arabic = arabicFor(english);
+    expect(arabic).not.toBe(english);
+    await expect.element(screen.getByText(arabic)).toBeVisible();
+    expect(screen.container.textContent).not.toContain(english);
+    // The place the reason is about, in the person's own words, right under the sentence.
+    const where = screen.container.querySelector("[data-held-where]");
+    expect(where?.textContent).toBe("B4: Marta Kowalczyk, 4,000");
+    expect(where?.previousElementSibling?.hasAttribute("data-held-reason")).toBe(true);
+    // The unknown code is still said in a sentence: the general one, as the catalog has it.
+    await expect
+      .element(
+        screen.getByText(
+          arabicFor("This change was not made to your files. You decide what happens to it."),
+        ),
+      )
+      .toBeVisible();
   });
 
   it("says why a change could not be settled, and leaves it waiting", async () => {

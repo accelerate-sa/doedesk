@@ -64,6 +64,12 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
 const DESKTOP_APP_ID = "com.doedesk.desktop";
+/**
+ * The packaged app's package name. Windows installs into `Programs\<name>`, the updater caches
+ * in `<name>-updater`, and the deb package is called it: never the upstream app's, or the two
+ * apps overwrite each other on a person's computer.
+ */
+const DESKTOP_PACKAGE_NAME = "doedesk";
 const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/u;
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
@@ -461,6 +467,41 @@ export class WindowsDesktopBuildPrerequisitesMissingError extends Schema.TaggedE
       "",
       "Then rerun the desktop artifact command.",
     ].join("\n");
+  }
+}
+
+/**
+ * What of a package to be built still carries the upstream app's names. The package name is the
+ * Windows install folder and the updater's cache; the app id is the macOS bundle identifier and
+ * the Windows uninstall key. With T3 Code's, the two apps overwrite each other on a computer.
+ */
+export const upstreamNameProblems = (input: {
+  readonly packageName: unknown;
+  readonly appId: unknown;
+}): ReadonlyArray<string> => {
+  const upstream = /t3[ -]?code|t3tools/iu;
+  const problems: Array<string> = [];
+  if (typeof input.packageName !== "string" || !/^doedesk$/u.test(input.packageName)) {
+    problems.push(
+      `package name ${JSON.stringify(input.packageName)} (install folder, updater cache)`,
+    );
+  }
+  if (
+    typeof input.appId !== "string" ||
+    upstream.test(input.appId) ||
+    !input.appId.startsWith("com.doedesk.")
+  ) {
+    problems.push(`app id ${JSON.stringify(input.appId)} (bundle identifier, uninstall key)`);
+  }
+  return problems;
+};
+
+export class UpstreamNamesInPackageError extends Schema.TaggedError<UpstreamNamesInPackageError>()(
+  "UpstreamNamesInPackageError",
+  { problems: Schema.Array(Schema.String) },
+) {
+  override get message(): string {
+    return `The desktop package would install under names that are not DoeDesk's own: ${this.problems.join("; ")}.`;
   }
 }
 
@@ -3072,10 +3113,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     buildConfig.deb = {
       // FPM runs outside the staged app directory, so source paths must be absolute.
       fpm: [
-        `${path.join(repoRoot, "apps/desktop/resources/linux/com.t3tools.t3code.metainfo.xml")}=/usr/share/metainfo/com.t3tools.t3code.metainfo.xml`,
-        `${path.join(repoRoot, "LICENSE")}=/usr/share/doc/t3code/copyright`,
-        `${path.join(repoRoot, "NOTICE")}=/usr/share/doc/t3code/NOTICE`,
-        `${path.join(repoRoot, "LICENSE.T3-Code-MIT")}=/usr/share/doc/t3code/LICENSE.T3-Code-MIT`,
+        `${path.join(repoRoot, "apps/desktop/resources/linux/com.doedesk.DoeDesk.metainfo.xml")}=/usr/share/metainfo/com.doedesk.DoeDesk.metainfo.xml`,
+        `${path.join(repoRoot, "LICENSE")}=/usr/share/doc/${DESKTOP_PACKAGE_NAME}/copyright`,
+        `${path.join(repoRoot, "NOTICE")}=/usr/share/doc/${DESKTOP_PACKAGE_NAME}/NOTICE`,
+        `${path.join(repoRoot, "LICENSE.T3-Code-MIT")}=/usr/share/doc/${DESKTOP_PACKAGE_NAME}/LICENSE.T3-Code-MIT`,
       ],
       // Debian 13 and Ubuntu 24.04 use 64-bit-time names; retain old-name fallbacks.
       depends: [
@@ -3260,7 +3301,7 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
     sidecarDependencies,
   );
   const sidecarPackageJson = {
-    name: "t3code-server",
+    name: `${DESKTOP_PACKAGE_NAME}-server`,
     version: input.appVersion,
     private: true,
     packageManager: rootPackageJson.packageManager,
@@ -4074,7 +4115,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       ? path.join(stageAppDir, WINDOWS_SERVER_RESOURCE_SOURCE_DIR, WINDOWS_SERVER_ASAR_RESOURCE)
       : undefined;
   const stagePackageJson: StagePackageJson = {
-    name: "t3code",
+    name: DESKTOP_PACKAGE_NAME,
     version: appVersion,
     buildVersion: appVersion,
     t3codeCommitHash: commitHash,
@@ -4112,6 +4153,13 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     },
   };
 
+  const nameProblems = upstreamNameProblems({
+    packageName: stagePackageJson.name,
+    appId: stagePackageJson.build.appId,
+  });
+  if (nameProblems.length > 0) {
+    return yield* new UpstreamNamesInPackageError({ problems: nameProblems });
+  }
   const stagePackageJsonString = yield* encodeJsonString(stagePackageJson);
   yield* fs.writeFileString(path.join(stageAppDir, "package.json"), `${stagePackageJsonString}\n`);
   const stageWorkspaceConfig = createStageWorkspaceConfig({

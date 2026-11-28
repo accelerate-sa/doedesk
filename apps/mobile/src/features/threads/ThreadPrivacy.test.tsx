@@ -41,6 +41,39 @@ vi.mock("react-native", () => ({
       alerts.push({ title, message, buttons }),
   },
 }));
+// The app's language for one test: the shipped Arabic catalog, looked up by the English it stands for.
+const language = vi.hoisted(() => ({ arabic: false }));
+vi.mock("gt-react-native", async (original) => {
+  const actual = await original<typeof import("gt-react-native")>();
+  const english = (await import("../../i18n/translations/en.json")).default as Record<
+    string,
+    unknown
+  >;
+  const arabic = (await import("../../i18n/translations/ar.json")).default as Record<
+    string,
+    unknown
+  >;
+  const arabicByEnglish = new Map(
+    Object.entries(english).flatMap(([key, value]) =>
+      typeof value === "string" && typeof arabic[key] === "string"
+        ? [[value, arabic[key] as string] as const]
+        : [],
+    ),
+  );
+  return {
+    ...actual,
+    useMessages: () => {
+      const inEnglish = actual.useMessages();
+      if (!language.arabic) return inEnglish;
+      return ((...input: Parameters<typeof inEnglish>) => {
+        const sentence = inEnglish(...input);
+        return typeof sentence === "string"
+          ? (arabicByEnglish.get(sentence) ?? sentence)
+          : sentence;
+      }) as typeof inEnglish;
+    },
+  };
+});
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ goBack: () => {} }) }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("../../state/chat-copy", () => ({
@@ -128,6 +161,7 @@ const mount = async (ui: () => ReactNode) => {
 };
 
 const reset = () => {
+  language.arabic = false;
   computer.status = null;
   computer.refusal = null;
   computer.previews = {};
@@ -208,6 +242,35 @@ it("shows the changes that wait with their previews, and applies them from the p
   // One was not written because the file changed meanwhile: that is said, not passed over.
   expect(view.container.textContent).toContain(
     "1 change was not made: something changed in your folder since. It is still waiting, and now says why.",
+  );
+});
+
+it("says a waiting change's reason from its code, in the language of the app", async () => {
+  reset();
+  language.arabic = true;
+  computer.status = copyStatus({
+    held: [
+      held({
+        id: "name",
+        reason: "name",
+        appliable: false,
+        where: "B4: Marta Kowalczyk, 4,000",
+      }),
+      // A reason a later computer may send, which this version has no sentence for.
+      held({ id: "new", reason: "notYetKnown" as never }),
+    ],
+  });
+  using view = await mount(sheet);
+  // The catalog's Arabic for the reason, not the English it stands for.
+  expect(view.container.textContent).toContain(
+    "في اسم الملف رمز بديل أو قيمة مطموسة لا يمكن إعادتها، فلم يوضع في مجلدك.",
+  );
+  expect(view.container.textContent).not.toContain("The file's name holds a stand-in");
+  // The place the reason is about, in the person's own words, under the sentence.
+  expect(view.container.textContent).toContain("B4: Marta Kowalczyk, 4,000");
+  // The unknown code is still said in a sentence, the general one.
+  expect(view.container.textContent).toMatch(
+    /This change was not made to your files\. You decide what happens to it\.|[\u0600-\u06FF]{3,}[^.]*\.[\s\S]*$/u,
   );
 });
 

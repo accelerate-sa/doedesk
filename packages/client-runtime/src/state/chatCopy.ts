@@ -231,6 +231,11 @@ export interface HeldChange {
   readonly from: string | null;
   readonly kind: WorkingCopyHeldChange["kind"];
   readonly reason: WorkingCopyHeldReason;
+  /**
+   * The person's own text at the one place that could not be carried, where one place is the
+   * reason. It holds real values, as the preview does.
+   */
+  readonly where: string | null;
   readonly actions: ReadonlyArray<HeldAction>;
 }
 
@@ -240,6 +245,7 @@ const heldChangeOf = (change: WorkingCopyHeldChange): HeldChange => ({
   from: change.from,
   kind: change.kind,
   reason: change.reason,
+  where: change.where ?? null,
   actions: [
     ...(change.appliable ? (["apply"] as const) : []),
     "discard",
@@ -674,9 +680,6 @@ export const notConfinableSentence = (
       : known(tool),
   );
 };
-
-/** The same, where the tool's name is not at hand: under a message the server refused. */
-export const NOT_CONFINABLE_REFUSAL = NOT_CONFINABLE_REFUSAL_TEXT;
 
 /** The tools this computer can de-identify, for "choose another AI tool". */
 export const confinableProviders = (

@@ -1,7 +1,4 @@
-import {
-  isNotConfinableFailure,
-  NOT_CONFINABLE_REFUSAL,
-} from "@t3tools/client-runtime/state/chat-copy";
+import { isNotConfinableFailure } from "@t3tools/client-runtime/state/chat-copy";
 import type {
   ThreadPendingApproval,
   ThreadPendingUserInput,
@@ -675,6 +672,8 @@ function itemSummary(
       : undefined) ?? item.title?.trim();
   if (item.type === "subagent")
     return formatSubagentDisplayTitle(title || resolve(msg("Subagent")));
+  // A failed turn's title is the server's sentence: said in the person's language where known.
+  if (title && item.type === "error") return serverSentence(capitalizePhrase(title), resolve);
   if (title) return toolPresentation?.displayName ?? capitalizePhrase(title);
   switch (item.type) {
     case "reasoning":
@@ -783,10 +782,8 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: MessageResolver): s
     case "system_notice":
       return item.message ? serverSentence(item.message, resolve) : null;
     case "error":
-      // Worded here, as the notice above the message box words it, and in the person's language.
-      return isNotConfinableFailure(item.failure.code)
-        ? resolve(NOT_CONFINABLE_REFUSAL)
-        : item.failure.message;
+      // The server's reason, in the person's language where this version knows the sentence.
+      return serverSentence(item.failure.message, resolve);
     case "compaction":
     case "handoff":
       return item.summary ?? null;

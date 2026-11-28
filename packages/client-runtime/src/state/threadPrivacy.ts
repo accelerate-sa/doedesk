@@ -149,6 +149,11 @@ export type TurnPrivacyHeadline =
   | { readonly kind: "nothingFound" }
   /** Messages that could not be checked, and so were not handed to the AI. */
   | { readonly kind: "notSent"; readonly count: number }
+  /**
+   * The AI worked in a de-identified copy. No count: the turn's number covers the message and
+   * the copy's text files only, not Word, Excel, PowerPoint or PDF files, nor removed values.
+   */
+  | { readonly kind: "copy"; readonly redacted: boolean }
   | { readonly kind: "unmasked" };
 
 /** Distinct values replaced in what the AI was given during the turn. */
@@ -175,6 +180,7 @@ export const markedRunIds = (turns: ReadonlyArray<ThreadRunPrivacy>): ReadonlyAr
 export const turnPrivacyHeadline = (record: PrivacyTurnRecord): TurnPrivacyHeadline | null => {
   if (record.state === "unmasked") return { kind: "unmasked" };
   if (record.state !== "masked") return null;
+  if (record.copy !== undefined) return { kind: "copy", redacted: wasRedacted(record) };
   const count = replacedValueCount(record);
   if (count > 0) return { kind: wasRedacted(record) ? "redacted" : "replaced", count };
   // A message that could not be checked was not handed over.

@@ -127,6 +127,12 @@ function HeldChangeCard(props: {
       <Text className="text-sm leading-normal text-foreground-muted">
         {heldReasonSentence(change, m)}
       </Text>
+      {change.where === null ? null : (
+        // The person's own words at the place the reason is about.
+        <Text selectable className="border-s-2 border-border ps-2 text-sm text-foreground">
+          {change.where}
+        </Text>
+      )}
       {change.kind === "link" ? null : (
         <Button
           size="compact"

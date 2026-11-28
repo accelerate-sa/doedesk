@@ -22,7 +22,7 @@ import { WorkspaceDeidentifyDrawer } from "./WorkspaceDeidentifyDrawer";
 // Whether the files of this chat can be opened from here: they can on the chat's own computer.
 const here = vi.hoisted(() => ({ offered: true }));
 vi.mock("./useDeidentificationOffered", () => ({
-  useDeidentificationHere: () => here.offered,
+  useDeidentificationPlace: () => (here.offered ? "here" : "elsewhere"),
   useDeidentificationOffered: () => here.offered,
 }));
 
@@ -408,7 +408,13 @@ describe("the stop before a message gives the AI new files", () => {
     // Review opens the folder's own list of files.
     await press(page.getByRole("button", { name: "Review" }));
     await expect.element(page.getByRole("heading", { name: "Review files" })).toBeVisible();
-    await press(page.getByRole("button", { name: "Close" }));
+    // A file opened from the list and closed brings the person straight back to the question,
+    // with the count moved on: no second step to leave the list.
+    await vi.waitFor(() => expect(document.querySelector("[data-path]")).not.toBeNull());
+    document.querySelector<HTMLElement>("[data-path]")?.click();
+    await press(page.getByRole("button", { name: "Mark reviewed" }));
+    await expect.element(page.getByText("13 of 300 reviewed by you")).toBeVisible();
+    expect(page.getByRole("heading", { name: "Review files" }).query()).toBeNull();
     await press(page.getByRole("button", { name: "Send", exact: true }));
     expect(onSent).toHaveBeenCalledOnce();
   });
@@ -482,7 +488,7 @@ describe("the stop before a message gives the AI new files", () => {
     expect(state.scans).toEqual([]);
   });
 
-  it("does not stop a chat that runs on another computer, where its files cannot be opened", async () => {
+  it("stops a chat on another computer too, names what goes, and offers no review it cannot give", async () => {
     here.offered = false;
     const { client } = fakeServer();
     const onSent = vi.fn();
@@ -496,9 +502,35 @@ describe("the stop before a message gives the AI new files", () => {
       />,
     );
     sendMessage();
-    // That computer checks the files, and keeps its folder's own rule about review.
+    await expect
+      .element(page.getByRole("heading", { name: "Review before sending" }))
+      .toBeVisible();
+    expect(onSent).not.toHaveBeenCalled();
+    // The attachment and the folder by name: nothing of them is counted or opened from here.
+    const rows = [...document.querySelectorAll<HTMLElement>("[data-review-stop] li")];
+    expect(rows.map((row) => row.dataset.status ?? row.dataset.folder)).toEqual([
+      "plain",
+      "folder",
+    ]);
+    expect(rows[0]?.textContent).toContain("Settlement");
+    expect(rows[1]?.textContent).toContain("contracts");
+    expect(
+      document.querySelector(
+        "[data-review-stop] [role=status], [data-review-stop] svg.animate-spin",
+      ),
+    ).toBeNull();
+    // Said plainly, with the one way to review them.
+    await expect
+      .element(
+        page.getByText(
+          "This chat runs on another computer, so its files cannot be opened for review from here. They are checked automatically on that computer. To review them first, open DoeDesk there.",
+        ),
+      )
+      .toBeVisible();
+    expect(page.getByRole("button", { name: "Review" }).query()).toBeNull();
+    await userEvent.click(page.getByRole("button", { name: "Send", exact: true }));
     expect(onSent).toHaveBeenCalledOnce();
-    expect(page.getByRole("heading", { name: "Review before sending" }).query()).toBeNull();
+    // A message that gives nothing new goes without a stop.
     here.offered = true;
   });
 });

@@ -52,6 +52,7 @@ import {
   stageBrowserSecret,
   validateLinuxPackagedPayload,
   validateMacPackagedPayload,
+  upstreamNameProblems,
   validateWindowsPackagedPayload,
   verifyPackagedBundleIsSelfContained,
   WindowsPrimaryNativeProbeError,
@@ -1982,3 +1983,19 @@ it.effect.skipIf(!symlinksSupported)("preserves relative links when replacing di
     assert.equal(yield* fs.readFileString(path.join(output, app, "Current")), "rebuilt-app");
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
+
+it("accepts DoeDesk's own install names and refuses the upstream app's", () => {
+  assert.deepStrictEqual(
+    upstreamNameProblems({ packageName: "doedesk", appId: "com.doedesk.desktop" }),
+    [],
+  );
+  assert.equal(
+    upstreamNameProblems({ packageName: "t3code", appId: "com.doedesk.desktop" }).length,
+    1,
+  );
+  assert.equal(
+    upstreamNameProblems({ packageName: "doedesk", appId: "com.t3tools.t3code" }).length,
+    1,
+  );
+  assert.equal(upstreamNameProblems({ packageName: undefined, appId: undefined }).length, 2);
+});

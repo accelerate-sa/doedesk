@@ -1532,6 +1532,32 @@ describe.each(INTERFACES)("right-to-left content in the $language interface", (s
     expect(drawnAt(first, PHONE).right).toBeLessThan(drawnAt(first, "هاتف").left);
   });
 
+  it("keeps a few letters of the file's name, and its status dot clear of the view switch, on a phone", async () => {
+    using app = await inInterface(shown);
+    const { screen } = await openStudio(
+      "letter.txt",
+      { "letter.txt": TEXT_FILE },
+      [390, 780],
+      app.wrap,
+    );
+    await using _screen = screen;
+    const file = () => document.querySelector<HTMLElement>("[data-studio-file]");
+    await expect.poll(() => file()?.querySelector("[role=img]")).not.toBeNull();
+    const name = file()?.querySelector(".file-name")?.getBoundingClientRect();
+    const dot = file()?.querySelector("[role=img]")?.getBoundingClientRect();
+    const view = page
+      .getByRole("group", { name: arabic ? "العرض" : "View" })
+      .element()
+      .getBoundingClientRect();
+    if (name === undefined || dot === undefined) throw new Error("the header is not drawn");
+    // The name is not squeezed away: a few letters of it stay on screen.
+    expect(name.width).toBeGreaterThanOrEqual(24);
+    // The dot does not touch the switch: the switch is beside it with a gap, or on a line below.
+    const beside = view.top < dot.bottom && view.bottom > dot.top;
+    const gap = Math.max(view.left - dot.right, dot.left - view.right);
+    expect(beside ? gap : 4).toBeGreaterThanOrEqual(4);
+  });
+
   it("shows a whole IBAN in a narrow column, and its whole stand-in", async () => {
     using app = await inInterface(shown);
     const iban = (id: string, row: number): DeidentifyItem => ({
@@ -1911,6 +1937,7 @@ describe.each(INTERFACES)("right-to-left content in the $language interface", (s
         files: [entry(ARABIC_NAMED, 6), entry("statement.pdf", 1)],
         folders: [],
         allReviewed: false,
+        elsewhere: false,
         checking: false,
       },
       sendHeld: () => undefined,
