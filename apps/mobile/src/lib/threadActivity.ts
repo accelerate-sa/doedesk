@@ -1,6 +1,4 @@
-import {
-  isNotConfinableFailure,
-} from "@t3tools/client-runtime/state/chat-copy";
+import { isNotConfinableFailure } from "@t3tools/client-runtime/state/chat-copy";
 import type {
   ThreadPendingApproval,
   ThreadPendingUserInput,

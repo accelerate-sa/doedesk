@@ -1,9 +1,7 @@
 import type { ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
 import { msg } from "gt-react";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
-import {
-  isNotConfinableFailure,
-} from "@t3tools/client-runtime/state/chat-copy";
+import { isNotConfinableFailure } from "@t3tools/client-runtime/state/chat-copy";
 import {
   type AssetResource,
   type OrchestrationV2Checkpoint,
