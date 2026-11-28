@@ -1,3 +1,5 @@
+import { ConfinementRefusedError } from "@t3tools/provider-core/server/confinement";
+import { workingCopyAt } from "@t3tools/provider-core/server/workingCopy";
 import * as Path from "effect/Path";
 import * as Option from "effect/Option";
 import * as NodeURL from "node:url";
@@ -5653,6 +5655,14 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     // spawned server is not idle-stopped under a long tool call.
     openSession: Effect.fn("OpenCode2Adapter.borrowAndOpenSession")(
       function* (input) {
+        // One OpenCode service serves every chat, so it cannot be kept inside one chat's copy.
+        if (workingCopyAt(input.runtimePolicy.cwd) !== undefined) {
+          return yield* new ConfinementRefusedError({
+            driver,
+            detail:
+              "This version of OpenCode runs one shared service for every chat and cannot be kept inside a de-identified copy. Run this chat Unmasked, or use another agent.",
+          });
+        }
         const scope = yield* Scope.make();
         yield* Effect.addFinalizer((exit) => Scope.close(scope, exit));
         const connection = yield* borrow.pipe(Effect.provideService(Scope.Scope, scope));

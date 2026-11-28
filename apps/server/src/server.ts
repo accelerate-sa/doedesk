@@ -251,6 +251,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as PrivacyGateway from "./privacy/PrivacyGateway.ts";
 import * as PrivacyTurnRecorder from "./privacy/PrivacyTurnRecorder.ts";
 import * as WorkingCopies from "./privacy/WorkingCopies.ts";
+import * as ToolConfinement from "./privacy/ToolConfinement.ts";
 import * as WorkingCopyCleanup from "./privacy/WorkingCopyCleanup.ts";
 import * as Deidentification from "./privacy/DeidentificationService.ts";
 import * as PrivacyHttp from "./privacy/http.ts";
@@ -1019,6 +1020,7 @@ const layerMakeServer = Layer.unwrap(
     // Before anything opens the database: one server per T3 home.
     const ownership = yield* ServerOwnership.acquireServerOwnership(config.serverRuntimeStatePath);
     // Before any provider is set up, so every agent process is born routed through the gateway.
+    yield* ToolConfinement.start;
     const privacyGateway = yield* PrivacyGateway.make(config.stateDir);
     const activation = yield* Deferred.make<void>();
     const awaitActivation = Deferred.await(activation);

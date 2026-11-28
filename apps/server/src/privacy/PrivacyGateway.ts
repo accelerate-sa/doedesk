@@ -38,6 +38,10 @@ import {
   type PrivacyTurnRecord,
 } from "@t3tools/contracts";
 import {
+  type ProviderConfinement,
+  providerConfinement,
+} from "@t3tools/provider-core/server/confinement";
+import {
   setProviderEnvironmentOverlay,
   setSealedFolderLookup,
 } from "@t3tools/provider-core/server/instanceEnvironment";
