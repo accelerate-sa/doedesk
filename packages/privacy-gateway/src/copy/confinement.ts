@@ -8,7 +8,7 @@ import {
   MaskingRefusedError,
   type MaskingRoute,
 } from "../core.ts";
-import { makeClaudeHooks } from "../native/claude.ts";
+import { maskClaudeToolResult } from "./claudeToolResults.ts";
 import { placeholderPattern } from "../placeholders.ts";
 import { type Pseudonymizer, REDACTED_LABEL, standInsWritten } from "../pseudonymizer.ts";
 import type { CopyMode } from "./copy.ts";
@@ -226,8 +226,7 @@ export const claudeCopySession = (
   assertConfinable(place);
   const sandboxed = options.platform !== "win32";
   const allowedServers = new Set(options.allowedMcpServers ?? []);
-  const masking = makeClaudeHooks(core);
-  const maskResult = masking.PostToolUse[0]?.hooks[0];
+  const maskResult = maskClaudeToolResult(core);
 
   const deny = (reason: string): ClaudeHookOutput => ({
     hookSpecificOutput: {
@@ -272,7 +271,7 @@ export const claudeCopySession = (
   const postToolUse = async (input: ClaudeHookInput): Promise<ClaudeHookOutput> => {
     // What a file tool or a shell command returns came from the copy. Only what came from
     // elsewhere is checked here.
-    if (serverOf(input.tool_name ?? "") === undefined || maskResult === undefined) return {};
+    if (serverOf(input.tool_name ?? "") === undefined) return {};
     try {
       return await maskResult(input);
     } catch (cause) {

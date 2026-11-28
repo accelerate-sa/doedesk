@@ -37,7 +37,7 @@ import { PreviewSnapshotToolkit, PreviewStandardToolkit } from "./tools.ts";
 const tabId = PreviewTabId.make("tab-1");
 const PAGE = "http://localhost:7780/admin/customer/index/";
 const EMAIL = "emma.lopez@example.com";
-const STAND_IN = /\[EMAIL_[A-Z2-9]{5}\]/;
+const STAND_IN = /DOE_EMAIL_[A-Z2-9]{5}/;
 
 const status = { available: true, visible: false, tabId, url: PAGE, title: EMAIL, loading: false };
 const snapshot = {
@@ -318,10 +318,10 @@ describe("preview tools in an unmasked chat", () => {
 
           const typed = yield* call("preview_act", {
             action: "type",
-            text: "[REDACTED] [EMAIL_AAAAA]",
+            text: "[REDACTED] DOE_EMAIL_AAAAA",
           });
           expect(typed.ok).toBe(true);
-          expect(sentTo(requests, "type")).toEqual({ text: "[REDACTED] [EMAIL_AAAAA]" });
+          expect(sentTo(requests, "type")).toEqual({ text: "[REDACTED] DOE_EMAIL_AAAAA" });
           const started = yield* call("preview_recording_start", {});
           expect(started.ok).toBe(true);
         }),

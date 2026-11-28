@@ -658,13 +658,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
-    id: "privacy-web",
-    title: msg("Web pages and searches"),
-    to: "/settings/privacy",
-    scope: "environment",
-    searchTerms: [msg("web fetch search results public page names research detection check")],
-  },
-  {
     id: "privacy-worker",
     title: msg("Who reads sealed files"),
     to: "/settings/privacy",
@@ -683,13 +676,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [
       msg("seal unseal file confidential contract handle finished files outputs limit answers"),
     ],
-  },
-  {
-    id: "privacy-egress",
-    title: msg("Other hosts"),
-    to: "/settings/privacy",
-    scope: "environment",
-    searchTerms: [msg("egress allowlist hosts network curl download block proxy exfiltration")],
   },
   {
     id: "privacy-redactions",

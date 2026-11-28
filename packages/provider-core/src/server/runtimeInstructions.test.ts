@@ -4,8 +4,6 @@ import {
   AGENT_FEEDBACK_INSTRUCTIONS,
   buildRuntimeInstructions,
   buildSealedFilesInstructions,
-  PRIVACY_STAND_IN_INSTRUCTIONS,
-  privacyStandInInstructions,
   PULL_REQUEST_LINKING_INSTRUCTIONS,
 } from "./runtimeInstructions.ts";
 
@@ -19,45 +17,6 @@ describe("buildRuntimeInstructions", () => {
 
     assert.include(instructions, "through the Antigravity harness, as gemini-3.8-flash.");
     assert.notInclude(instructions, "<pull_request_linking>");
-  });
-
-  it("tells only an agent whose requests are masked what a stand-in is", () => {
-    const masked = buildRuntimeInstructions({ harness: "Claude Code", privacyMasking: true });
-
-    assert.include(masked, PRIVACY_STAND_IN_INSTRUCTIONS);
-    assert.include(masked, "Use stand-ins verbatim; nothing needs decoding.");
-    assert.include(masked, "Never re-read a file in another form (`od`, `xxd`, hex, base64");
-    assert.notInclude(buildRuntimeInstructions({ harness: "Claude Code" }), "<doedesk_privacy>");
-    assert.notInclude(
-      buildRuntimeInstructions({ harness: "Claude Code", privacyMasking: false }),
-      "Stand-ins",
-    );
-  });
-
-  it("does not promise a sealed file's values in commands once sealed values can reach the agent", () => {
-    const sealed = buildRuntimeInstructions({
-      harness: "Claude Code",
-      privacyMasking: true,
-      sealedValues: true,
-    });
-
-    assert.include(
-      sealed,
-      "restores real values locally in your commands, written files, and replies; sealed-file values only in your replies and files finished with `fill_sealed`. Use stand-ins verbatim; nothing needs decoding.",
-    );
-    assert.include(sealed, "Use stand-ins verbatim; nothing needs decoding.");
-    assert.include(sealed, "Never re-read a file in another form (`od`, `xxd`, hex, base64");
-    // Without sealed values the ruled wording stands as it was.
-    assert.strictEqual(privacyStandInInstructions(false), PRIVACY_STAND_IN_INSTRUCTIONS);
-    assert.include(
-      PRIVACY_STAND_IN_INSTRUCTIONS,
-      "restores real values locally in your commands, written files, and replies. Use stand-ins",
-    );
-    // Sealing without masking gives the agent no stand-ins to explain.
-    assert.notInclude(
-      buildRuntimeInstructions({ harness: "Claude Code", sealedValues: true }),
-      "<doedesk_privacy>",
-    );
   });
 
   it("links PRs the agent creates, takes over, or pushes to, and no others", () => {

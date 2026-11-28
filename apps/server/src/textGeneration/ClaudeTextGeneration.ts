@@ -497,11 +497,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
 
   return TextGenerationOperations.fromRunner(
     "ClaudeTextGeneration",
-    TextGenerationOperations.withAppMasking(
-      "claudeAgent",
-      "Claude Code",
-      <S extends Schema.Top>(request: TextGenerationOperations.Request<S>) =>
-        Effect.scoped(runClaudeJson(request)),
-    ),
+    <S extends Schema.Top>(request: TextGenerationOperations.Request<S>) =>
+      Effect.scoped(runClaudeJson(request)),
   );
 });

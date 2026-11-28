@@ -28,7 +28,6 @@ import { ProviderEventLoggers } from "@t3tools/provider-core/server/ProviderEven
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
 import * as PortScanner from "../../preview/PortScanner.ts";
-import { makeChatModes } from "../../privacy/chatModes.ts";
 import * as PrivacyGateway from "../../privacy/PrivacyGateway.ts";
 import {
   ClaudeAgentSdkQueryRunner,
@@ -41,7 +40,6 @@ import {
 vi.mock("@anthropic-ai/claude-agent-sdk", { spy: true });
 
 const FORK_SESSION_ID = "11111111-1111-4111-8111-111111111111";
-const CLEARED_SESSION_ID = "44444444-4444-4444-8444-444444444444";
 
 const sessionEntry = (uuid: string, parentUuid: string | null, message: unknown) => ({
   type: parentUuid === null ? "user" : "assistant",
@@ -575,63 +573,6 @@ it.effect("retries a fresh session once after MCP registration times out", () =>
     const retry = querySpy.mock.calls[1]![0].options;
     assert.isFalse(retry?.sessionId === resume && retry?.resume === undefined);
   }).pipe(Effect.provide(realQueryRunner)),
-);
-
-it.effect.each(["unmasked", "redacted"] as const)(
-  "tells the gateway whose session it is before the CLI starts: %s",
-  (mode) => {
-    const chats = makeChatModes();
-    chats.setMode(resumedMcpQueryInput.threadId, mode);
-    return Effect.gen(function* () {
-      // What the gateway would answer for a model request the new process sent at once.
-      const asked: Array<ReturnType<typeof chats.modeOf>> = [];
-      const querySpy = vi.spyOn(ClaudeSdk, "query").mockImplementation(({ options }) => {
-        const session = options?.sessionId ?? options?.resume;
-        asked.push(chats.modeOf(session === undefined ? [] : [session]));
-        // As after /clear: the CLI reports a session it chose by itself.
-        const messages = (async function* () {
-          yield { type: "system", subtype: "init", session_id: CLEARED_SESSION_ID };
-        })();
-        return {
-          initializationResult: async () => ({}),
-          setMcpServers: async () => ({ added: ["t3-code"], removed: [], errors: {} }),
-          close: vi.fn(),
-          [Symbol.asyncDispose]: async () => {},
-          next: () => messages.next(),
-        } as unknown as ClaudeSdk.Query;
-      });
-      yield* Effect.addFinalizer(() => Effect.sync(() => querySpy.mockRestore()));
-      const runner = yield* ClaudeAgentSdkQueryRunner;
-      const { resume: _resume, ...options } = resumedMcpQueryInput.options;
-      const fresh = yield* runner.open({
-        ...resumedMcpQueryInput,
-        options: { ...options, sessionId: "22222222-2222-4222-8222-222222222222" },
-      });
-      assert.isUndefined(chats.modeOf([CLEARED_SESSION_ID]));
-      yield* Stream.runDrain(fresh.messages);
-      assert.equal(chats.modeOf([CLEARED_SESSION_ID]), mode);
-      yield* fresh.close;
-      const resumed = yield* runner.open(resumedMcpQueryInput);
-      yield* resumed.close;
-
-      assert.deepEqual(asked, [mode, mode]);
-      // A session nobody named is still masked by the gateway.
-      assert.isUndefined(chats.modeOf(["33333333-3333-4333-8333-333333333333"]));
-    }).pipe(
-      Effect.provide(
-        layerQueryRunner.pipe(
-          Layer.provide(
-            Layer.mock(PrivacyGateway.PrivacyGateway)({ chatModes: Effect.succeed(chats) }),
-          ),
-          Layer.provide(PortScanner.layerTest),
-          Layer.provide(
-            Layer.succeed(ProviderEventLoggers, { native: undefined, canonical: undefined }),
-          ),
-          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-        ),
-      ),
-    );
-  },
 );
 
 it.effect.each([

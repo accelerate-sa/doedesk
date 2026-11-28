@@ -249,7 +249,6 @@ import { closeNonPrivateNetworkConnections, loopbackUrlHostForAddress } from "./
 import * as OrchestrationHttp from "./orchestration-v2/http.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as PrivacyGateway from "./privacy/PrivacyGateway.ts";
-import * as ChatPrivacyModes from "./privacy/ChatPrivacyModes.ts";
 import * as PrivacyTurnRecorder from "./privacy/PrivacyTurnRecorder.ts";
 import * as WorkingCopies from "./privacy/WorkingCopies.ts";
 import * as WorkingCopyCleanup from "./privacy/WorkingCopyCleanup.ts";
@@ -802,9 +801,6 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(RuntimeLayer.layerEventSink),
     Layer.provide(IdAllocator.layer),
   ),
-  Layer.effectDiscard(
-    ChatPrivacyModes.make.pipe(Effect.flatMap((service) => service.start())),
-  ).pipe(Layer.provide(ProjectionStoreV2.layer)),
   Layer.effectDiscard(WorkingCopyCleanup.make.pipe(Effect.flatMap((service) => service.start()))),
 ).pipe(
   Layer.provideMerge(layerOrchestrationApplication),

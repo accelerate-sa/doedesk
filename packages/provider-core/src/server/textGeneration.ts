@@ -61,6 +61,14 @@ export interface BranchNameGenerationResult {
   branch: string;
 }
 
+/** Masking the app does itself, for text it hands an AI tool outside a chat's own turn. */
+export interface AppTextMasking {
+  /** The text de-identified. Rejects, having sent nothing, when it could not be checked. */
+  readonly mask: (text: string) => Promise<string>;
+  /** Every stand-in in every string of a value, turned back for the person. */
+  readonly restore: <T>(value: T) => T;
+}
+
 export interface ThreadTitleGenerationInput {
   linkedContext?: string | undefined;
   cwd: string;
@@ -72,6 +80,16 @@ export interface ThreadTitleGenerationInput {
   instructions?: string | undefined;
   modelSelection: ModelSelection;
   projectId?: ProjectId | null | undefined;
+  /**
+   * The mode of the chat the title is for. Masked and Redacted: the app de-identifies this input
+   * before any provider's program sees it. Unset: masked.
+   */
+  chatPrivacyMode?: "masked" | "redacted" | "unmasked" | undefined;
+  /**
+   * The app de-identified this input. The program that writes the title is started where it
+   * reads no file of the person's, and is sent no image.
+   */
+  deidentified?: boolean | undefined;
 }
 
 export interface ThreadTitleGenerationResult {

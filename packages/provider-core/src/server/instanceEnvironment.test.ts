@@ -5,12 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
-import {
-  mergeProviderInstanceEnvironment,
-  providerRequestsMasked,
-  setChatsRunInCopies,
-  setProviderEnvironmentOverlay,
-} from "./instanceEnvironment.ts";
+import { mergeProviderInstanceEnvironment } from "./instanceEnvironment.ts";
 
 describe("mergeProviderInstanceEnvironment", () => {
   it.effect.each([
@@ -160,41 +155,6 @@ describe("mergeProviderInstanceEnvironment", () => {
         Https_Proxy: "http://gateway",
         PATH: "/bin",
       });
-    }),
-  );
-});
-
-describe("a provider whose chats run in copies", () => {
-  it.effect("is started with nothing of the gateway, whatever starts it", () =>
-    Effect.gen(function* () {
-      const overlay = { HTTPS_PROXY: "http://127.0.0.1:4141", NODE_USE_ENV_PROXY: "1" };
-      setProviderEnvironmentOverlay(() => overlay);
-      const host = { PATH: "/usr/bin", HTTPS_PROXY: "http://person.proxy:8080" };
-      const started = (provider?: string) =>
-        mergeProviderInstanceEnvironment(
-          [{ name: "OWN", value: "kept", sensitive: false }],
-          host,
-          provider,
-        ).pipe(
-          Effect.provideService(HostProcess.Platform, "darwin"),
-          Effect.provideService(HostProcess.HomeDirectory, "/Users/ada"),
-        );
-      try {
-        expect(yield* started("codex")).toEqual({ ...host, ...overlay, OWN: "kept" });
-        expect(providerRequestsMasked("codex")).toBe(true);
-
-        setChatsRunInCopies((provider) => provider === "codex");
-        // No proxy, no switch: the person's own proxy stays as they set it.
-        expect(yield* started("codex")).toEqual({ ...host, OWN: "kept" });
-        expect(yield* mergeProviderInstanceEnvironment(undefined, host, "codex")).toEqual(host);
-        expect(providerRequestsMasked("codex")).toBe(false);
-        // Another provider, and a process of no named provider, are still routed.
-        expect(yield* started("claudeAgent")).toEqual({ ...host, ...overlay, OWN: "kept" });
-        expect(yield* started()).toEqual({ ...host, ...overlay, OWN: "kept" });
-      } finally {
-        setChatsRunInCopies(() => false);
-        setProviderEnvironmentOverlay(undefined);
-      }
     }),
   );
 });

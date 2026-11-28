@@ -19,6 +19,7 @@ const status = (fields: Partial<PrivacyStatus> = {}): PrivacyStatus => ({
   problem: null,
   profileAnswered: true,
   directProviders: [],
+  confinableProviders: ["claudeAgent", "codex"],
   ...fields,
 });
 
@@ -29,13 +30,8 @@ const masked = (fields: Partial<Extract<PrivacyTurnRecord, { state: "masked" }>>
       { kind: "PERSON", count: 2 },
       { kind: "IBAN", count: 1 },
     ],
-    rewritten: 3,
     refused: 0,
-    redacted: 0,
-    read: 0,
     withheld: 0,
-    sealed: 0,
-    attribution: "session",
     ...fields,
   }) satisfies PrivacyTurnRecord;
 
@@ -45,7 +41,7 @@ const turns = (...records: ReadonlyArray<PrivacyTurnRecord>): ReadonlyArray<Thre
 describe("chatMaskingState", () => {
   it.each([
     [
-      "masking on, a measured tool",
+      "masking on, a tool that can be confined here",
       status(),
       "claudeAgent",
       turns(),
@@ -80,15 +76,15 @@ describe("chatMaskingState", () => {
       { kind: "masked", sealed: 2, redacted: false },
     ],
     [
-      "not set up yet: requests are refused",
+      "not set up yet: nothing is handed over",
       status({ mode: "unconfigured" }),
       "claudeAgent",
       turns(),
       { kind: "notSending", reason: "notSetUp" },
     ],
     [
-      "the gateway did not start",
-      status({ active: false, problem: "The privacy gateway could not start" }),
+      "masking did not start",
+      status({ active: false, problem: "Masking could not start" }),
       "claudeAgent",
       turns(),
       { kind: "notSending", reason: "stopped" },
@@ -109,39 +105,25 @@ describe("chatMaskingState", () => {
       { kind: "notSending", reason: "terms" },
     ],
     [
-      "a tool whose model hosts the gateway refuses",
+      "a tool that cannot be confined on this computer: a masked message is not sent",
       status(),
       "cursor",
       turns(),
-      { kind: "notSending", reason: "blocked" },
+      { kind: "notSending", reason: "notConfinable" },
     ],
     [
-      "a tool nobody measured, before any turn",
-      status(),
-      "kiro",
+      "the same tool once the server says it can confine it",
+      status({ confinableProviders: ["claudeAgent", "codex", "cursor"] }),
+      "cursor",
       turns(),
-      { kind: "unconfirmed", reason: "unmeasured" },
-    ],
-    [
-      "a tool nobody measured, after a turn that was rewritten",
-      status(),
-      "kiro",
-      turns(masked()),
       { kind: "masked", sealed: 2, redacted: false },
     ],
     [
-      "a measured tool whose last turn the gateway did not see",
-      status(),
-      "claudeAgent",
-      turns(masked(), { state: "unseen" }),
-      { kind: "unconfirmed", reason: "unseen" },
-    ],
-    [
-      "a turn where every request was refused proves nothing about masking",
-      status(),
+      "a server that does not say which tools it confines",
+      (({ confinableProviders: _unsaid, ...rest }) => rest)(status()),
       "kiro",
-      turns(masked({ rewritten: 0, refused: 2, replaced: [] })),
-      { kind: "unconfirmed", reason: "unmeasured" },
+      turns(),
+      { kind: "masked", sealed: 2, redacted: false },
     ],
   ] as const)("%s", (_name, privacyStatus, driver, records, expected) => {
     expect(chatMaskingState({ status: privacyStatus, driver, turns: records, sealed: 2 })).toEqual(
@@ -149,13 +131,14 @@ describe("chatMaskingState", () => {
     );
   });
 
-  it("follows the chat's own mode where the gateway can tell the chat apart", () => {
+  it("follows the chat's own mode, for every tool", () => {
     const of = (driver: string, mode: "redacted" | "unmasked", privacyStatus = status()) =>
       chatMaskingState({ status: privacyStatus, driver, turns: turns(masked()), sealed: 0, mode });
     expect(of("claudeAgent", "unmasked")).toEqual({ kind: "notMasked", reason: "chat" });
     expect(of("codex", "redacted")).toEqual({ kind: "masked", sealed: 0, redacted: true });
-    // A tool whose requests name no chat is masked whatever the chat's mode says.
-    expect(of("opencode", "unmasked")).toEqual({ kind: "masked", sealed: 0, redacted: false });
+    // Unmasked is open to a tool that cannot be confined: it runs as it would without DoeDesk.
+    expect(of("opencode", "unmasked")).toEqual({ kind: "notMasked", reason: "chat" });
+    expect(of("opencode", "redacted")).toEqual({ kind: "notSending", reason: "notConfinable" });
     // A setting outside the chat is said first: it is why the chat is sent as written.
     expect(of("claudeAgent", "redacted", status({ directProviders: ["claudeAgent"] }))).toEqual({
       kind: "notMasked",
@@ -182,7 +165,6 @@ describe("chatMaskingState", () => {
       kind: "notMasked",
       reason: "direct",
     });
-    expect(remote(turns({ state: "unseen" }))).toEqual({ kind: "unconfirmed", reason: "unseen" });
   });
 });
 
@@ -225,7 +207,7 @@ describe("chatModeControl", () => {
       { kind: "unavailable" },
     ],
     [
-      "offers nothing while the gateway is stopped",
+      "offers nothing while masking is stopped",
       status({ active: false }),
       "claudeAgent",
       "unmasked",
@@ -239,18 +221,11 @@ describe("chatModeControl", () => {
       { kind: "unavailable" },
     ],
     [
-      "offers nothing for a tool it blocks",
-      status(),
-      "cursor",
-      "unmasked",
-      { kind: "unavailable" },
-    ],
-    [
-      "offers nothing for a tool whose requests name no chat",
+      "offers the three modes for a tool that cannot be confined: Unmasked is always open",
       status(),
       "opencode",
       "unmasked",
-      { kind: "unavailable" },
+      { kind: "choose", mode: "unmasked" },
     ],
   ] as const)("%s", (_name, privacyStatus, driver, mode, expected) => {
     expect(chatModeControl({ status: privacyStatus, driver, mode })).toEqual(expected);
@@ -268,11 +243,10 @@ describe("turnPrivacyHeadline", () => {
   it.each([
     [masked(), { kind: "replaced", count: 3 }],
     [masked({ replaced: [] }), { kind: "nothingFound" }],
-    [masked({ replaced: [], rewritten: 0, refused: 2 }), { kind: "notSent", count: 2 }],
+    [masked({ replaced: [], refused: 2 }), { kind: "notSent", count: 2 }],
     [masked({ removed: true }), { kind: "redacted", count: 3 }],
     [{ state: "unmasked", reason: "off" }, { kind: "unmasked" }],
     [{ state: "unmasked", reason: "chat" }, { kind: "unmasked" }],
-    [{ state: "unseen" }, { kind: "unseen" }],
   ] as const)("%j", (record, expected) => {
     expect(turnPrivacyHeadline(record)).toEqual(expected);
   });
@@ -282,10 +256,7 @@ describe("markedRunIds", () => {
   it("marks turns with a replacement, and none from before a turn sent without masking", () => {
     const nothingFound = masked({ replaced: [] });
     const unmasked: PrivacyTurnRecord = { state: "unmasked", reason: "direct" };
-    expect(markedRunIds(turns(masked(), nothingFound, { state: "unseen" }, masked()))).toEqual([
-      "run-0",
-      "run-3",
-    ]);
+    expect(markedRunIds(turns(masked(), nothingFound, masked()))).toEqual(["run-0", "run-2"]);
     // The unmasked turn resent the first two as written.
     expect(markedRunIds(turns(masked(), masked(), unmasked, masked()))).toEqual(["run-3"]);
     expect(markedRunIds(turns(masked(), unmasked))).toEqual([]);
@@ -304,13 +275,13 @@ describe("threadRunPrivacy", () => {
       ({ id, ordinal, ...(privacy === undefined ? {} : { privacy }) }) as never;
     expect(
       threadRunPrivacy([
-        run("run-3", 3, { state: "unseen" }),
+        run("run-3", 3, { state: "unmasked", reason: "chat" }),
         run("run-2", 2),
         run("run-1", 1, { state: "unmasked", reason: "off" }),
       ]),
     ).toEqual([
       { runId: "run-1", privacy: { state: "unmasked", reason: "off" } },
-      { runId: "run-3", privacy: { state: "unseen" } },
+      { runId: "run-3", privacy: { state: "unmasked", reason: "chat" } },
     ]);
   });
 });

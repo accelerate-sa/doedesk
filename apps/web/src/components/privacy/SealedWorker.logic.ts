@@ -1,6 +1,5 @@
 import type {
   PrivacyClearAnswer,
-  PrivacyEgressPolicy,
   PrivacyStatus,
   PrivacyWorkerKind,
   PrivacyWorkerRequest,
@@ -99,53 +98,6 @@ export const workerRequest = (
       };
   }
 };
-
-export const EGRESS_CHOICES: ReadonlyArray<{
-  readonly value: PrivacyEgressPolicy;
-  readonly label: string;
-  readonly description: string;
-}> = [
-  {
-    value: "open",
-    label: msg("Any host"),
-    description: msg(
-      "Agents' tools can reach any host. A command an agent runs can send real values there.",
-    ),
-  },
-  {
-    value: "allowlist",
-    label: msg("Listed hosts only"),
-    description: msg(
-      "Agents' tools reach AI hosts and the hosts you list. Everything else is refused.",
-    ),
-  },
-  {
-    value: "closed",
-    label: msg("AI hosts only"),
-    description: msg(
-      "Agents' tools reach AI hosts and nothing else: no downloads, no web pages, no remote tools.",
-    ),
-  },
-];
-
-export const egressOf = (status: PrivacyStatus): NonNullable<PrivacyStatus["egress"]> =>
-  status.egress ?? { policy: "open", hosts: [] };
-
-/** Host names out of what a person typed: one per line or separated by commas or spaces. */
-export const parseHosts = (text: string): ReadonlyArray<string> => [
-  ...new Set(
-    text
-      .split(/[\s,]+/)
-      .map((host) =>
-        host
-          .trim()
-          .toLowerCase()
-          .replace(/^https?:\/\//, "")
-          .replace(/[/:].*$/, ""),
-      )
-      .filter((host) => /^[a-z0-9.-]+\.[a-z0-9-]+$/.test(host) || host === "localhost"),
-  ),
-];
 
 /** An answer that reached the AI as it is, in the person's language. */
 export const describeClearAnswer = (

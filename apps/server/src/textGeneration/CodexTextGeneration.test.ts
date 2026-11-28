@@ -39,11 +39,6 @@ const DEFAULT_TEST_MODEL_SELECTION = createModelSelection(
   "gpt-5.4-mini",
 );
 
-import {
-  setAppTextMasking,
-  setChatsRunInCopies,
-} from "@t3tools/provider-core/server/instanceEnvironment";
-
 const layerCodexTextGenerationTest = ServerConfig.ServerConfig.layerTest(process.cwd(), {
   prefix: "t3code-codex-text-generation-test-",
 }).pipe(Layer.provideMerge(NodeServices.layer));
@@ -275,53 +270,49 @@ function withFakeCodexEnv<A, E, R>(
 }
 
 it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
-  it.effect(
-    "where chats run in copies, masks the prompt itself and starts in an empty folder",
-    () =>
-      Effect.gen(function* () {
-        setChatsRunInCopies((provider) => provider === "codex");
-        setAppTextMasking((provider) =>
-          provider === "codex"
-            ? {
-                mask: (text) =>
-                  Promise.resolve(text.replaceAll("Layla Haddad", "DOE_PERSON_R43U2")),
-                restore: (value) =>
-                  JSON.parse(
-                    JSON.stringify(value).replaceAll("DOE_PERSON_R43U2", "Layla Haddad"),
-                  ) as typeof value,
-              }
-            : undefined,
-        );
-        yield* withFakeCodexEnv(
-          {
-            output: JSON.stringify({ subject: "Add invoice for DOE_PERSON_R43U2", body: "" }),
-            stdinMustContain: "DOE_PERSON_R43U2",
-            stdinMustNotContain: "Layla Haddad",
-            // Codex's shell reads the system's files and the empty folder: the copy's profile.
-            requireArg: 'default_permissions="doedesk_copy"',
-            forbidArg: "read-only",
-            forbidCwd: process.cwd(),
-          },
-          (textGeneration) =>
-            Effect.gen(function* () {
-              const generated = yield* textGeneration.generateCommitMessage({
-                cwd: process.cwd(),
-                branch: "main",
-                stagedSummary: "M invoices.csv",
-                stagedPatch: "+Layla Haddad,4200",
-                modelSelection: DEFAULT_TEST_MODEL_SELECTION,
-              });
-              expect(generated.subject).toBe("Add invoice for Layla Haddad");
-            }),
-        );
-      }).pipe(
-        Effect.ensuring(
-          Effect.sync(() => {
-            setAppTextMasking(() => undefined);
-            setChatsRunInCopies(() => false);
-          }),
-        ),
-      ),
+  it.effect("writes a de-identified title in an empty folder its commands cannot leave", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ title: "Invoice for DOE_PERSON_R43U2" }),
+        stdinMustContain: "DOE_PERSON_R43U2",
+        // Codex has a shell whatever it is asked for: it runs under the copy's profile.
+        requireArg: 'default_permissions="doedesk_copy"',
+        forbidArg: "read-only",
+        forbidCwd: process.cwd(),
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const generated = yield* textGeneration.generateThreadTitle({
+            cwd: process.cwd(),
+            message: "Invoice for DOE_PERSON_R43U2",
+            deidentified: true,
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(generated.title).toBe("Invoice for DOE_PERSON_R43U2");
+        }),
+    ),
+  );
+
+  it.effect("writes a commit message as before: in the folder, as the person wrote it", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ subject: "Add invoice for Layla Haddad", body: "" }),
+        stdinMustContain: "Layla Haddad",
+        requireArg: "read-only",
+        requiredCwd: process.cwd(),
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const generated = yield* textGeneration.generateCommitMessage({
+            cwd: process.cwd(),
+            branch: "main",
+            stagedSummary: "M invoices.csv",
+            stagedPatch: "+Layla Haddad,4200",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(generated.subject).toBe("Add invoice for Layla Haddad");
+        }),
+    ),
   );
 
   it.effect.each(["exec", "mcp list"] as const)(

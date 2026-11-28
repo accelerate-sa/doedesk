@@ -21,6 +21,8 @@ import {
   RunAttemptId,
   NodeId,
   ThreadId,
+  PROVIDER_FAILURE_NOT_CONFINABLE_CODE,
+  PROVIDER_FAILURE_NOT_SENT_CODE,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -757,6 +759,7 @@ export const layer: Layer.Layer<
           readonly title: string;
           readonly error: Error;
           readonly message?: string;
+          readonly code?: string;
         }) {
           yield* settleRunBeforeStart({
             run,
@@ -775,6 +778,7 @@ export const layer: Layer.Layer<
                 cause: failed.error,
                 message: failed.message ?? startFailureMessage(failed.error),
                 class: "provider_error",
+                ...(failed.code === undefined ? {} : { code: failed.code, retryable: false }),
               }),
             },
           });
@@ -1029,11 +1033,18 @@ export const layer: Layer.Layer<
             })
             .pipe(Effect.result);
       if (workingCopy?._tag === "Failure") {
+        // Nothing was handed to the agent: no path from here sends the message as written.
+        const unconfinable = workingCopy.failure.reason === "toolNotConfinable";
         yield* settleStartFailure({
           signal: "working-copy-unavailable",
-          title: "The de-identified copy could not be prepared",
+          title: unconfinable
+            ? "This AI tool cannot be used with masking here"
+            : "The de-identified copy could not be prepared",
           error: workingCopy.failure,
           message: workingCopy.failure.message,
+          code: unconfinable
+            ? PROVIDER_FAILURE_NOT_CONFINABLE_CODE
+            : PROVIDER_FAILURE_NOT_SENT_CODE,
         });
         return;
       }

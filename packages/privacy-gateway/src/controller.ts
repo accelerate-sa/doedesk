@@ -8,15 +8,8 @@ import {
   type BrowserDeidentifier,
   makeBrowserDeidentifier,
 } from "./browser.ts";
-import type { ChatRouting, EgressPolicy, GatewayOptions, GatewayRecord } from "./gateway.ts";
 import { fetchThrough, readHostNetwork } from "./upstream.ts";
-import {
-  MASKED_SESSION_SWITCHES,
-  type PrivacyGateway,
-  startPrivacyGateway,
-  USAGE_REPORTS_OFF_SWITCHES,
-} from "./index.ts";
-import type { ImageHandling } from "./attachments.ts";
+import { type MaskingEngine, startMaskingEngine } from "./index.ts";
 import type { DeidentifyContext } from "./deidentify/formats/shared.ts";
 import {
   DOEDESK_CLOUD,
@@ -46,7 +39,6 @@ import { makeWorkerProvider } from "./providers/workerProviders.ts";
 import { cacheReader, type Reader, type ReaderUsage } from "./reader.ts";
 import { type ImageRedactor, makeImageRedactor } from "./redaction/redactImage.ts";
 import { type RedactionFile, type RedactionRecord, RedactionStore } from "./redaction/store.ts";
-import { ProxyRefusal } from "./refusals.ts";
 import { kindOfStandIn, TurnLedger, type TurnTally } from "./turns.ts";
 import type { StructuredOutput, WorkerDriver, WorkerEndpoint } from "./worker/client.ts";
 import type { FieldSpec } from "./worker/fields.ts";
@@ -75,7 +67,6 @@ import { type FolderCopies, findFolderCopies } from "./folderCopies.ts";
 import { recordNumbersIn } from "./knownParts.ts";
 import { maskedLabels, neutralLabel } from "./sealedLabels.ts";
 import { type AskAnswer, makeSealedWorker, type SealedWorker } from "./worker/sealedWorker.ts";
-import { WITHHELD_SEALED_NOTE } from "./worker/tripwire.ts";
 import {
   localText,
   readLocally,
@@ -88,13 +79,6 @@ import {
   type SealedTurnActivity,
 } from "./worker/store.ts";
 import { sealedTurn, takeSealedTurn } from "./worker/turnActivity.ts";
-
-/**
- * Images go redacted: the image with a labelled box over each detected value (owner's decision,
- * 19 November 2026). An image that cannot be redacted safely, or a service that returns no word
- * positions, falls back to masked text. People can choose masked text or withholding in Settings.
- */
-const DEFAULT_IMAGE_HANDLING: "redacted" | "text" | "withheld" = "redacted";
 
 /**
  * What the app is told. `cloud`: an account is signed in. `selfHosted`: nobody is signed in and
@@ -110,11 +94,10 @@ type StoredMode = "unconfigured" | "cloud" | "off";
  */
 export type ChatPrivacyMode = "masked" | "redacted" | "unmasked";
 
-const CHAT_ROUTING: Readonly<Record<ChatPrivacyMode, ChatRouting>> = {
-  masked: "mask",
-  redacted: "redact",
-  unmasked: "asWritten",
-};
+const CHAT_MODES: ReadonlySet<string> = new Set(["masked", "redacted", "unmasked"]);
+
+/** Added to a tool's own environment when the person turned Claude Code's usage reports off. */
+const USAGE_REPORTS_OFF_SWITCHES: Readonly<Record<string, string>> = { DISABLE_TELEMETRY: "1" };
 
 export type SignInMethod = "phone" | "email";
 
@@ -191,21 +174,17 @@ interface StoredConfig {
   /** DoeDesk Cloud last said its hosted worker is included for this account. Unset: it is not. */
   readonly hostedWorkerEntitled?: boolean;
   readonly hostedWorker?: HostedWorker;
-  /** Which hosts other than model hosts agents may reach. Unset: all of them. */
-  readonly egress?: { readonly policy: EgressPolicy; readonly hosts: ReadonlyArray<string> };
   /** Limits on what may be revealed about sealed documents. Unset: the defaults. */
   readonly sealing?: Partial<SealPolicy>;
   /** True: the worker also checks every text for references and names the first check missed. */
   readonly secondPass?: boolean;
-  /** True: public web pages and search results are checked for new values too. Unset: not. */
-  readonly checkWebResults?: boolean;
   /** The signed-in account's token at DoeDesk Cloud. */
   readonly token?: string;
   /** The email, or the phone number with its middle hidden, of the signed-in account. */
   readonly accountLabel?: string;
   /** The onboarding questions were answered or skipped on this computer. */
   readonly profileAnswered?: boolean;
-  /** Providers the user chose to use without the gateway, and so without masking. */
+  /** Providers the person uses without masking: every chat of theirs is sent as written. */
   readonly directProviders?: ReadonlyArray<string>;
   /** Providers whose notice the user has read, with the notice version they read. */
   readonly noticesRead?: Readonly<Record<string, number>>;
@@ -220,8 +199,6 @@ interface StoredConfig {
   };
   /** False when the user turned Claude Code's usage reports off. Sent by default. */
   readonly usageReports?: boolean;
-  /** How images are sent. Unset: redacted. */
-  readonly imageHandling?: ImageHandling;
   /** False when the user turned the masked-text reading tool off. Offered by default. */
   readonly readingTool?: boolean;
   /** The signed-in account's identifier at DoeDesk Cloud. */
@@ -385,31 +362,19 @@ export interface PrivacyControllerStatus {
   readonly mode: PrivacyMode;
   readonly providers: { readonly [Service in ServiceKind]: PrivacyProviderState };
   readonly worker: PrivacyWorkerStatus;
-  /** The rule the person chose for hosts that are not AI hosts. Sealing does not change it. */
-  readonly egress: {
-    readonly policy: EgressPolicy;
-    readonly hosts: ReadonlyArray<string>;
-    /** Hosts the rule refused since the app started and that are still refused, newest first. */
-    readonly refused: ReadonlyArray<{ readonly host: string; readonly at: string }>;
-  };
   /** Sealed documents held on this device, over all projects. */
   readonly sealedDocuments: number;
   /** Turns that have not started because a file is still arriving in a sealed folder. */
   readonly sealingBeforeTurn: ReadonlyArray<SealedFolderHold>;
   /** Whether the worker also checks every text for references and names. */
   readonly secondPass: boolean;
-  /**
-   * Whether public web pages and search results are checked for new personal data. False: only
-   * values already known are replaced in them (see `webResults.ts`).
-   */
-  readonly webResultsChecked: boolean;
   readonly active: boolean;
   readonly accountLabel: string | null;
   readonly endpoint: string | null;
   readonly vaultSize: number;
   readonly problem: string | null;
   readonly profileAnswered: boolean;
-  /** Providers used without the gateway by the user's choice. They are not masked. */
+  /** Providers used without masking by the person's choice: their chats are sent as written. */
   readonly directProviders: ReadonlyArray<string>;
   /** Providers whose current notice the user has read. */
   readonly noticesRead: ReadonlyArray<string>;
@@ -424,12 +389,8 @@ export interface PrivacyControllerStatus {
   };
   /** Whether Claude Code's usage reports are left on. */
   readonly usageReports: boolean;
-  /** How images are sent: redacted, as masked text, or not at all. */
-  readonly imageHandling: ImageHandling;
   /** Whether agents are offered the tool that reads a file as masked text. */
   readonly readingTool: boolean;
-  /** The vendor switches DoeDesk sets for a masked session, exactly as set. */
-  readonly sessionSwitches: Readonly<Record<string, string>>;
   readonly accountId: string | null;
   /** The signed-in account's region. Null when signed out, or DoeDesk Cloud has not yet said. */
   readonly accountRegion: AccountRegion | null;
@@ -474,17 +435,8 @@ export type PrivacyPreferenceInput =
   | { readonly kind: "unmaskedWarningRead" }
   | { readonly kind: "sealConfirmed"; readonly reader: string; readonly neutralLabel: boolean }
   | { readonly kind: "usageReports"; readonly send: boolean }
-  | { readonly kind: "imageHandling"; readonly handling: ImageHandling }
   | { readonly kind: "readingTool"; readonly offered: boolean }
-  | {
-      readonly kind: "egress";
-      readonly policy: EgressPolicy;
-      readonly hosts: ReadonlyArray<string>;
-    }
-  | { readonly kind: "secondPass"; readonly on: boolean }
-  /** Lets one refused host through: until the app closes, or for good by adding it to the list. */
-  | { readonly kind: "allowHost"; readonly host: string; readonly lasting: boolean }
-  | { readonly kind: "webResults"; readonly check: boolean };
+  | { readonly kind: "secondPass"; readonly on: boolean };
 
 /** What the masked-text reading tool answers. */
 export type PrivacyReadMaskedResult =
@@ -575,19 +527,18 @@ export interface PrivacyController {
   readonly saveProfile: (input: PrivacyProfileInput) => Promise<void>;
   readonly setPreference: (input: PrivacyPreferenceInput) => void;
   /**
-   * The variables to add to a provider's process, or `undefined` for none. None are added when
-   * masking is off or the user uses this provider without the gateway: the vendor's tool then
-   * starts exactly as it would without DoeDesk.
+   * The variables to add to a provider's process, or `undefined` for none: only the switch that
+   * turns Claude Code's usage reports off, when the person asked for that. DoeDesk points no
+   * tool at a proxy and gives none a certificate.
    */
   readonly environmentFor: (
     provider: string | undefined,
   ) => Readonly<Record<string, string>> | undefined;
   /** A short-lived signed token proving the signed-in account to another DoeDesk service. */
   readonly accountToken: (audience: string) => Promise<string | null>;
-  readonly activity: () => ReadonlyArray<GatewayRecord>;
   /**
-   * What de-identifying a file works with: this gateway's detector and vault, and the reading
-   * service while one is connected. Undefined when the gateway could not start.
+   * What de-identifying a file works with: the detector and the vault, and the reading service
+   * while one is connected. Undefined when masking could not start.
    */
   readonly deidentifyContext: () => DeidentifyContext | undefined;
   /**
@@ -627,17 +578,12 @@ export interface PrivacyController {
    */
   readonly setValueMasked: (token: string, masked: boolean) => boolean;
   /**
-   * What the gateway did for the chats that go by these names since it was last asked, or
-   * undefined when it did nothing. The stand-ins are kept under `id` for `turnValues`.
+   * What the app did for this chat since it was last asked, or undefined when it did nothing.
+   * The stand-ins are kept under `id` for `turnValues`.
    */
-  readonly takeTurn: (id: string, sessions: ReadonlyArray<string>) => TurnTally | undefined;
+  readonly takeTurn: (id: string, chat: string) => TurnTally | undefined;
   /** Counts what the app did for a chat that runs in a de-identified copy. See `TurnLedger`. */
-  readonly noteCopyTurn: (session: string, part: Parameters<TurnLedger["addCopy"]>[1]) => void;
-  /**
-   * Why no request is getting out right now: what the computer's proxy last refused, when
-   * nothing has been sent since. For a failure whose own words do not say it.
-   */
-  readonly refusingNow: () => string | undefined;
+  readonly noteCopyTurn: (chat: string, part: Parameters<TurnLedger["add"]>[1]) => void;
   /** A kept turn's stand-ins beside their real values. Undefined when the turn is not kept. */
   readonly turnValues: (id: string) => ReadonlyArray<PrivacyTurnValue> | undefined;
   /**
@@ -841,15 +787,8 @@ export interface PrivacyController {
  */
 export interface PrivacyEvaluationOptions {
   /**
-   * With a detection service connected, images and files are still replaced by the text read from
-   * them, but no value is replaced by a placeholder. Personal data reaches the model.
-   */
-  readonly attachmentsOnly?: boolean | undefined;
-  /** Receives every request body sent to a model, as written, one JSON object per line. */
-  readonly sentBodiesPath?: string | undefined;
-  /**
-   * Receives what the gateway did, one JSON object per line: each request, each call to the
-   * detection service, each file read, and the vault when the gateway closes.
+   * Receives what masking did, one JSON object per line: each call to the detection service,
+   * each file read, each redacted image, and the vault when the server closes.
    */
   readonly eventsPath?: string | undefined;
   /**
@@ -857,22 +796,16 @@ export interface PrivacyEvaluationOptions {
    * line. Sealed documents are in it, unmasked.
    */
   readonly workerPath?: string | undefined;
-  /** Receives every connection to a host that is not a model host, and whether it passed. */
-  readonly otherHostsPath?: string | undefined;
   /** The worker's answers are not checked against the document, and not asked for again. */
   readonly workerUnchecked?: boolean | undefined;
   /** Agents get a tool that returns the worker's own words about each document, unchecked. */
   readonly workerFreeText?: boolean | undefined;
   /**
    * Browser tools follow the chat's own mode even when its provider is switched to direct. For
-   * measuring de-identification at the source with no request rewritten on the network.
+   * measuring de-identification at the source.
    */
   readonly browserAtSource?: boolean | undefined;
 }
-
-const ATTACHMENTS_ONLY_WARNING =
-  "Evaluation mode (DOEDESK_EVAL_OCR_ONLY): images and files are read as text, " +
-  "but personal data is NOT masked.";
 
 const appendLine = (filePath: string, value: unknown): void => {
   NodeFS.mkdirSync(NodePath.dirname(filePath), { recursive: true });
@@ -891,14 +824,6 @@ export interface PrivacyControllerOptions {
   readonly onRoutingChange?:
     | ((changed: (provider: string | undefined) => boolean) => void)
     | undefined;
-  /**
-   * The mode of the chat that goes by one of these names, which are the ones its provider's
-   * program gives it, or undefined when no such chat is known. Asked for every model request, so
-   * a change holds from the chat's next request. Unknown, and without this option, means masked.
-   */
-  readonly chatModeOf?:
-    | ((sessions: ReadonlyArray<string>) => ChatPrivacyMode | undefined)
-    | undefined;
   readonly fetch?: typeof fetch;
   /** Waits between tries of the detection service. Tests pass one that does not wait. */
   readonly sleep?: ((milliseconds: number) => Promise<void>) | undefined;
@@ -906,12 +831,10 @@ export interface PrivacyControllerOptions {
   readonly platform?: string;
   /** This app's version, recorded with an acceptance of the Terms. */
   readonly appVersion?: string | undefined;
-  /** The folders agents work in. See `PrivacyGatewayConfig.workspaceRoots`. */
+  /** The folders agents work in. See `MaskingEngineConfig.workspaceRoots`. */
   readonly workspaceRoots?: (() => ReadonlyArray<string>) | undefined;
-  /** The person's own proxy and certificates. See `PrivacyGatewayConfig.hostEnvironment`. */
+  /** The person's own proxy and certificates. See `MaskingEngineConfig.hostEnvironment`. */
   readonly hostEnvironment?: NodeJS.ProcessEnv | undefined;
-  /** Where an AI company's host is reached. Tests point this at a local server. */
-  readonly upstream?: GatewayOptions["upstream"];
   readonly evaluation?: PrivacyEvaluationOptions | undefined;
   /**
    * Told, once for each action, which files left a folder by being sealed or came back by being
@@ -936,8 +859,6 @@ const TERMS_NOT_ACCEPTED =
   "DoeDesk Cloud did not check this request, because this account has not accepted the current " +
   "Terms of Use. Open DoeDesk to read and accept them, or connect your own detection service in " +
   "Settings, under Privacy.";
-
-const MAX_ACTIVITY = 300;
 
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === "object" && !Array.isArray(value)
@@ -1081,13 +1002,13 @@ const readConfig = (filePath: string): StoredConfig => {
 };
 
 /**
- * Owns the gateway for one DoeDesk server: which detection service it uses, the account it is
- * signed in with, and the record of what it did.
+ * Owns masking for one DoeDesk server: which detection service it uses, the account it is
+ * signed in with, the vault, and the record of what was done for each turn.
  */
 export const startPrivacyController = async (
   options: PrivacyControllerOptions,
 ): Promise<PrivacyController> => {
-  // Detection, reading, the worker and DoeDesk Cloud: through the person's proxy, as the gateway.
+  // Detection, reading, the worker and DoeDesk Cloud go through the person's own proxy.
   const fetchImpl =
     options.fetch ?? fetchThrough(readHostNetwork(options.hostEnvironment ?? process.env));
   const configPath = NodePath.join(options.dataDirectory, "config.json");
@@ -1097,17 +1018,14 @@ export const startPrivacyController = async (
   ).replace(/\/+$/, "");
   let config = readConfig(configPath);
   let problem: string | null = null;
-  const activity: Array<GatewayRecord> = [];
   // Stand-ins and counts of recent turns, never a value. See turns.ts.
   const turns = new TurnLedger(NodePath.join(options.dataDirectory, "turns.json"));
-  const proxyRefusal = new ProxyRefusal();
   const evaluation = options.evaluation ?? {};
   const logEvent = (event: { readonly type: string } & Record<string, unknown>) => {
     if (evaluation.eventsPath === undefined) return;
     appendLine(evaluation.eventsPath, { at: new Date().toISOString(), ...event });
   };
   const onRead = (read: ReaderUsage) => logEvent({ type: "read", ...read });
-  const sentBodiesPath = evaluation.sentBodiesPath;
 
   // Counts refusals for Terms that were not accepted, so the caller of a detection can tell one
   // happened during its own call.
@@ -1249,64 +1167,16 @@ export const startPrivacyController = async (
       ),
   ];
   const sealedCount = () => sealedStore.tripwire.size;
-  // A sealed value is never restored in a tool call, so sealing leaves this rule as chosen.
-  const egressPolicy = (): EgressPolicy => config.egress?.policy ?? "open";
-  const hostsUntilClose = new Set<string>();
-  const refusedHosts = new Map<string, string>();
-  const MAX_REFUSED_HOSTS = 20;
   let redactor: ImageRedactor | undefined;
-  let gateway: PrivacyGateway | undefined;
+  let gateway: MaskingEngine | undefined;
   // Built once the worker's settings can be read, further down.
   let secondPass: Detector | undefined;
   try {
-    gateway = await startPrivacyGateway({
+    gateway = startMaskingEngine({
       dataDirectory: options.dataDirectory,
       workspaceRoots: options.workspaceRoots,
       hostEnvironment: options.hostEnvironment,
-      upstream: options.upstream,
-      webResults: () => (config.checkWebResults === true ? "detect" : "known"),
       secondPass: () => (config.secondPass === true ? secondPass : undefined),
-      egress: () => ({
-        policy: egressPolicy(),
-        hosts: config.egress?.hosts ?? [],
-        untilClose: [...hostsUntilClose],
-      }),
-      // Evaluation only: with the worker answering in free prose, its answers are let through
-      // whole, so that what is measured is the prose and not this check on it.
-      withholdSealedText: (text, typed) =>
-        evaluation.workerFreeText === true
-          ? undefined
-          : typed
-            ? sealedStore.tripwire.withoutPassages(text)
-            : sealedStore.tripwire.flags(text)
-              ? WITHHELD_SEALED_NOTE
-              : undefined,
-      onOtherHost: (host, port, outcome) => {
-        const at = new Date().toISOString();
-        if (outcome === "blocked") {
-          refusedHosts.delete(host);
-          refusedHosts.set(host, at);
-          for (const oldest of [...refusedHosts.keys()].slice(0, -MAX_REFUSED_HOSTS)) {
-            refusedHosts.delete(oldest);
-          }
-        }
-        if (evaluation.otherHostsPath !== undefined) {
-          appendLine(evaluation.otherHostsPath, { at, host, port, outcome });
-        }
-      },
-      attachments: () => ({
-        images: config.imageHandling ?? DEFAULT_IMAGE_HANDLING,
-        // A reader that cannot say where words are leaves `redacted` to be carried out as text.
-        redactor: reader?.readLayout === undefined ? undefined : redactor,
-        onReplaced: (replaced) => {
-          redactionStore.save({
-            original: replaced.original,
-            kind: replaced.kind,
-            outcome: "text",
-            text: replaced.text,
-          });
-        },
-      }),
       // Looked up on every call, so a new choice applies to agents that are already running.
       detector: {
         detect: async (texts) => {
@@ -1329,26 +1199,6 @@ export const startPrivacyController = async (
           }
           return found;
         },
-      },
-      masking: () => config.mode !== "off",
-      chatRouting: (sessions) => CHAT_ROUTING[options.chatModeOf?.(sessions) ?? "masked"] ?? "mask",
-      reader: () => reader,
-      // Without a reader nothing is connected, and the ordinary path refuses the request.
-      attachmentsOnly: () => evaluation.attachmentsOnly === true && reader !== undefined,
-      ...(sentBodiesPath === undefined
-        ? {}
-        : {
-            onSentBody: (host: string, path: string, body: string) =>
-              appendLine(sentBodiesPath, { at: new Date().toISOString(), host, path, body }),
-          }),
-      onRestored: ({ sessions, tokens }) => turns.restored(sessions, tokens),
-      onRecord: (record) => {
-        proxyRefusal.note(record, Date.now());
-        activity.push(record);
-        if (activity.length > MAX_ACTIVITY) activity.splice(0, activity.length - MAX_ACTIVITY);
-        turns.add(record);
-        const { replaced: _replaced, sessions: _sessions, ...logged } = record;
-        logEvent({ type: "request", ...logged });
       },
     });
     fileLabels = gateway.vault.fileLabels;
@@ -1390,7 +1240,7 @@ export const startPrivacyController = async (
       },
     });
   } catch (cause) {
-    problem = `The privacy gateway could not start: ${String(cause)}`;
+    problem = `Masking could not start: ${String(cause)}`;
   }
   const maskingGateway = gateway;
   const browser =
@@ -1405,35 +1255,14 @@ export const startPrivacyController = async (
     | { readonly readLayout: Reader["readLayout"]; readonly context: DeidentifyContext }
     | undefined;
 
-  // If the gateway could not start, agents get a proxy address nothing listens on. Their model
-  // requests fail instead of leaving unmasked.
-  const gatewayEnvironment: Readonly<Record<string, string>> = gateway?.environment ?? {
-    HTTPS_PROXY: "http://127.0.0.1:9",
-    https_proxy: "http://127.0.0.1:9",
-    NODE_USE_ENV_PROXY: "1",
-  };
-  const sessionSwitches = (current: StoredConfig): Readonly<Record<string, string>> => ({
-    ...MASKED_SESSION_SWITCHES,
-    ...(current.usageReports === false ? USAGE_REPORTS_OFF_SWITCHES : {}),
-  });
-  const environmentOf = (
-    current: StoredConfig,
-    provider: string | undefined,
-  ): Readonly<Record<string, string>> | undefined => {
-    if (current.mode === "off") return undefined;
-    if (provider !== undefined && current.directProviders?.includes(provider) === true) {
-      return undefined;
-    }
-    return { ...gatewayEnvironment, ...sessionSwitches(current) };
-  };
-  const environmentFor = (provider: string | undefined) => environmentOf(config, provider);
+  const environmentOf = (current: StoredConfig): Readonly<Record<string, string>> | undefined =>
+    current.mode === "off" || current.usageReports !== false
+      ? undefined
+      : USAGE_REPORTS_OFF_SWITCHES;
+  const environmentFor = () => environmentOf(config);
   /** Everything `environmentFor` depends on, to tell when agents need a restart. */
   const routingKey = (current: StoredConfig): string =>
-    JSON.stringify([
-      current.mode === "off",
-      [...(current.directProviders ?? [])].toSorted(),
-      current.usageReports !== false,
-    ]);
+    JSON.stringify(environmentOf(current) ?? null);
 
   /**
    * What stays when the account changes: answers, per-provider choices and the three services.
@@ -1451,19 +1280,15 @@ export const startPrivacyController = async (
       : { unmaskedWarningRead: config.unmaskedWarningRead }),
     ...(config.sealConfirmed === undefined ? {} : { sealConfirmed: config.sealConfirmed }),
     ...(config.usageReports === undefined ? {} : { usageReports: config.usageReports }),
-    ...(config.imageHandling === undefined ? {} : { imageHandling: config.imageHandling }),
     ...(config.readingTool === undefined ? {} : { readingTool: config.readingTool }),
     ...(config.providers === undefined ? {} : { providers: config.providers }),
-    ...(config.egress === undefined ? {} : { egress: config.egress }),
     ...(config.sealing === undefined ? {} : { sealing: config.sealing }),
     ...(config.secondPass === undefined ? {} : { secondPass: config.secondPass }),
-    ...(config.checkWebResults === undefined ? {} : { checkWebResults: config.checkWebResults }),
   });
 
   // Set once the worker exists, further down.
   let onWorkerRouteChange: () => void = () => undefined;
   const apply = (next: StoredConfig) => {
-    const before = config;
     const routingBefore = routingKey(config);
     const workerRouteBefore = workerRouteOf(config);
     config = next;
@@ -1474,13 +1299,8 @@ export const startPrivacyController = async (
     NodeFS.writeFileSync(configPath, JSON.stringify(next), { mode: 0o600 });
     // The mode above is only given to a new file, and this one now holds the services' keys.
     NodeFS.chmodSync(configPath, 0o600);
-    if (routingKey(next) !== routingBefore) {
-      options.onRoutingChange?.(
-        (provider) =>
-          JSON.stringify(environmentOf(before, provider)) !==
-          JSON.stringify(environmentOf(next, provider)),
-      );
-    }
+    // The switch is given to every provider's program alike.
+    if (routingKey(next) !== routingBefore) options.onRoutingChange?.(() => true);
     // Another worker answers from now on: what the last one answered and how it failed do not carry over.
     if (workerRouteOf(next) !== workerRouteBefore) onWorkerRouteChange();
   };
@@ -2681,39 +2501,27 @@ export const startPrivacyController = async (
         worker: providerState("worker"),
       },
       worker: workerStatus(),
-      egress: {
-        policy: egressPolicy(),
-        hosts: config.egress?.hosts ?? [],
-        refused: [...refusedHosts].map(([host, at]) => ({ host, at })).toReversed(),
-      },
       sealedDocuments: sealedCount(),
       sealingBeforeTurn: sealedFolders.holds(),
       secondPass: config.secondPass === true,
-      webResultsChecked: config.checkWebResults === true,
       active: gateway !== undefined && config.mode !== "off",
       accountLabel: signedIn() ? (config.accountLabel ?? null) : null,
       endpoint: modeOf(config) === "selfHosted" ? ownDetectionAddress() : null,
       vaultSize: gateway?.vault.size ?? 0,
-      problem:
-        problem ??
-        (evaluation.attachmentsOnly === true && config.mode !== "off" && reader !== undefined
-          ? ATTACHMENTS_ONLY_WARNING
-          : null),
+      problem,
       profileAnswered: config.profileAnswered === true,
       directProviders: config.directProviders ?? [],
       noticesRead: Object.entries(config.noticesRead ?? {}).flatMap(([provider, version]) =>
         version >= PROVIDER_NOTICE_VERSION ? [provider] : [],
       ),
       lastChatMode:
-        config.lastChatMode !== undefined && config.lastChatMode in CHAT_ROUTING
+        config.lastChatMode !== undefined && CHAT_MODES.has(config.lastChatMode)
           ? config.lastChatMode
           : "masked",
       unmaskedWarningRead: (config.unmaskedWarningRead ?? 0) >= UNMASKED_WARNING_VERSION,
       sealConfirmed: config.sealConfirmed ?? { readers: [], neutralLabel: false },
       usageReports: config.usageReports !== false,
-      imageHandling: config.imageHandling ?? DEFAULT_IMAGE_HANDLING,
       readingTool: config.readingTool !== false,
-      sessionSwitches: sessionSwitches(config),
       accountId: signedIn() ? (config.accountId ?? null) : null,
       accountRegion: signedIn() ? (config.accountRegion ?? null) : null,
       hostedWorkerEntitled: hostedIncluded(config),
@@ -2746,7 +2554,7 @@ export const startPrivacyController = async (
           });
           return;
         case "chatMode":
-          if (input.mode in CHAT_ROUTING && input.mode !== (config.lastChatMode ?? "masked")) {
+          if (CHAT_MODES.has(input.mode) && input.mode !== (config.lastChatMode ?? "masked")) {
             apply({ ...config, lastChatMode: input.mode });
           }
           return;
@@ -2767,9 +2575,6 @@ export const startPrivacyController = async (
           });
           return;
         }
-        case "imageHandling":
-          apply({ ...config, imageHandling: input.handling });
-          break;
         case "readingTool":
           apply({ ...config, readingTool: input.offered });
           break;
@@ -2779,37 +2584,6 @@ export const startPrivacyController = async (
         case "secondPass":
           apply({ ...config, secondPass: input.on });
           return;
-        case "webResults":
-          apply({ ...config, checkWebResults: input.check });
-          return;
-        case "egress":
-          // A new rule is a new question: what the old one refused says nothing about it.
-          refusedHosts.clear();
-          apply({
-            ...config,
-            egress: {
-              policy: input.policy,
-              hosts: [...new Set(input.hosts.map((host) => host.trim().toLowerCase()))].filter(
-                (host) => /^[a-z0-9.-]+$/.test(host),
-              ),
-            },
-          });
-          return;
-        case "allowHost": {
-          const host = input.host.trim().toLowerCase();
-          if (!/^[a-z0-9.-]+$/.test(host)) return;
-          refusedHosts.delete(host);
-          // "AI hosts only" has no list to add to, so one click never loosens it for good.
-          if (!input.lasting || egressPolicy() !== "allowlist") {
-            hostsUntilClose.add(host);
-            return;
-          }
-          const hosts = config.egress?.hosts ?? [];
-          if (!hosts.includes(host)) {
-            apply({ ...config, egress: { policy: "allowlist", hosts: [...hosts, host] } });
-          }
-          return;
-        }
       }
     },
     configure: async (input) => {
@@ -2856,11 +2630,9 @@ export const startPrivacyController = async (
       const answer = await cloud("/v1/auth/token", { audience }, config.token);
       return answer.ok && typeof answer.body.token === "string" ? answer.body.token : null;
     },
-    activity: () => activity.toReversed(),
-    refusingNow: () => proxyRefusal.reason(Date.now()),
-    noteCopyTurn: (session, part) => turns.addCopy(session, part),
-    takeTurn: (id, sessions) => {
-      const tally = turns.take(sessions);
+    noteCopyTurn: (chat, part) => turns.add(chat, part),
+    takeTurn: (id, chat) => {
+      const tally = turns.take(chat);
       if (tally !== undefined) turns.keep(id, tally.replaced);
       return tally;
     },
@@ -2993,7 +2765,7 @@ export const startPrivacyController = async (
       logEvent({ type: "vault", entries: gateway?.vault.entries() ?? [] });
       turns.flush();
       sealedFolders.close();
-      await gateway?.close();
+      gateway?.close();
     },
   };
 };

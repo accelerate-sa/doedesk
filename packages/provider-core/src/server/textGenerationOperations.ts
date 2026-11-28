@@ -5,7 +5,6 @@ import { type ChatAttachment, type ModelSelection, TextGenerationError } from "@
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
 
-import { appTextMaskingFor } from "./instanceEnvironment.ts";
 import type { ProviderTextGeneration } from "./textGeneration.ts";
 import {
   buildBranchNamePrompt,
@@ -40,8 +39,8 @@ export interface Request<S extends Schema.Top> {
       }
     | undefined;
   /**
-   * The app masked the prompt itself (`withAppMasking`) and nothing rewrites the request on its
-   * way: the program is started in an empty folder and reads no file of the person's.
+   * The app de-identified the prompt: the program is started in an empty folder and reads no
+   * file of the person's.
    */
   readonly appMasked?: true | undefined;
 }
@@ -64,47 +63,6 @@ export const withoutInvestigation =
     request.investigate
       ? Effect.fail(investigationUnsupported(request.operation, provider))
       : run(request);
-
-/**
- * For a provider whose requests nothing rewrites on the network: the app masks the prompt before
- * the program is started and restores the answer. Images are not sent: no text stands in for
- * them here. An investigation reads the person's real files with the program's own tools, which
- * nothing masks, so it is refused and the person told why.
- */
-export const withAppMasking =
-  (provider: string, label: string, run: Runner): Runner =>
-  (request) => {
-    const masking = appTextMaskingFor(provider);
-    if (masking === undefined) return run(request);
-    if (request.investigate) {
-      return Effect.fail(
-        new TextGenerationError({
-          operation: request.operation,
-          detail: `${label} writes a review guide by reading the checkout's real files, which cannot be masked. Turn masking off for ${label} to have one written, or choose a review guide model of another provider.`,
-        }),
-      );
-    }
-    return Effect.tryPromise({
-      try: () => masking.mask(request.prompt),
-      catch: (cause) =>
-        new TextGenerationError({
-          operation: request.operation,
-          detail: cause instanceof Error ? cause.message : "DoeDesk could not mask this text.",
-          cause,
-        }),
-    }).pipe(
-      Effect.flatMap((prompt) =>
-        run({
-          ...request,
-          prompt,
-          attachments: undefined,
-          investigate: undefined,
-          appMasked: true,
-        }),
-      ),
-      Effect.map(masking.restore),
-    );
-  };
 
 export const decodeJsonReply = <S extends Schema.Top>(
   request: Pick<Request<S>, "operation" | "outputSchema">,
@@ -243,7 +201,10 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
       operation: "generateThreadTitle",
       cwd: input.cwd,
       modelSelection: input.modelSelection,
-      attachments: input.attachments,
+      // An image cannot be de-identified here: a de-identified title is written from text.
+      ...(input.deidentified === true
+        ? { appMasked: true as const }
+        : { attachments: input.attachments }),
       ...buildThreadTitlePrompt({
         message: input.message,
         projectTitle: input.projectTitle,

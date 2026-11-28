@@ -60,11 +60,6 @@ export const make = Effect.gen(function* () {
       driver: providerThread.driver,
       chatMode: records.thread.privacyMode ?? "masked",
       ...(copy === undefined ? {} : { copy }),
-      completed: run.status === "completed",
-      // Every provider conversation of this chat, so a helper the provider started is counted.
-      sessions: records.providerThreads.flatMap((thread) =>
-        thread.nativeThreadRef?.nativeId == null ? [] : [thread.nativeThreadRef.nativeId],
-      ),
     });
     if (turn === undefined) return;
     const event: OrchestrationV2DomainEvent = {

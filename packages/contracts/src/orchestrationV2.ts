@@ -1749,10 +1749,16 @@ const OrchestrationV2ProviderFailureMessage = TrimmedNonEmptyString.check(
 const OrchestrationV2ProviderFailureCode = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
 
 /**
- * The `code` of a failure that is DoeDesk's own refusal to send a request, not the provider's
- * error: its `message` is DoeDesk's reason, and a client heads it so.
+ * The `code` of a failure that is DoeDesk's own refusal to hand a message to an AI tool, not the
+ * tool's error: its `message` is DoeDesk's reason, and a client heads it so.
  */
 export const PROVIDER_FAILURE_NOT_SENT_CODE = "doedesk_not_sent";
+
+/**
+ * The `code` of the refusal for a tool that cannot be kept inside a de-identified copy on this
+ * computer: a client offers a tool that can, or sending this chat Unmasked.
+ */
+export const PROVIDER_FAILURE_NOT_CONFINABLE_CODE = "doedesk_tool_not_confinable";
 
 export const GoogleAccountVerificationUrl = TrimmedNonEmptyString.check(
   Schema.isMaxLength(4_096),

@@ -79,13 +79,8 @@ const MASKED: PrivacyTurnRecord = {
     { kind: "PERSON", count: 1 },
     { kind: "PHONE", count: 1 },
   ],
-  rewritten: 2,
   refused: 0,
-  redacted: 0,
-  read: 0,
   withheld: 0,
-  sealed: 0,
-  attribution: "session",
 };
 
 let vaultSize = 0;

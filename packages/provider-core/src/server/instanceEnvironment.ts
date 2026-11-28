@@ -13,80 +13,15 @@ export type ProviderEnvironmentOverlay = (
 let environmentOverlay: ProviderEnvironmentOverlay | undefined;
 
 /**
- * Sets what is added to a provider process after its own configuration. The privacy gateway
- * uses it to route a masked provider's agents through itself; it wins over instance
- * configuration so that a provider setting cannot route around masking.
+ * Sets what is added to a provider process after its own configuration: a switch the person
+ * chose in DoeDesk's settings. Never a proxy or a certificate: DoeDesk changes nothing on a
+ * tool's way to its AI company.
  */
 export const setProviderEnvironmentOverlay = (
   overlay: ProviderEnvironmentOverlay | undefined,
 ): void => {
   environmentOverlay = overlay;
 };
-
-/**
- * Providers whose model requests the privacy gateway rewrites when it is in their path. Cursor's
- * model hosts are blocked; Kiro, Muse Code and fx send to hosts the gateway does not open; an ACP
- * registry agent may send anywhere.
- */
-const REWRITTEN_PROVIDERS: ReadonlySet<string> = new Set([
-  "claudeAgent",
-  "codex",
-  "opencode",
-  "grok",
-  "antigravity",
-  "pi",
-]);
-
-let chatsInCopies: (provider: string) => boolean = () => false;
-
-/**
- * Set by the privacy service: true for a provider whose chats run in a de-identified copy. No
- * program of such a provider is given anything of the gateway, whatever starts it: a chat works
- * in its copy, and text the app asks for itself is masked by the app (`appTextMaskingFor`).
- */
-export const setChatsRunInCopies = (carried: (provider: string) => boolean): void => {
-  chatsInCopies = carried;
-};
-
-/** Whether a chat of this provider has its requests rewritten by the privacy gateway. */
-export const providerRequestsMasked = (provider: string): boolean =>
-  REWRITTEN_PROVIDERS.has(provider) &&
-  !chatsInCopies(provider) &&
-  environmentOverlay?.(provider) !== undefined;
-
-/** Masking the app does itself, for text it hands to a provider's program outside any chat. */
-export interface AppTextMasking {
-  /** The text with stand-ins. Rejects, having sent nothing, when it could not be checked. */
-  readonly mask: (text: string) => Promise<string>;
-  /** Every stand-in in every string of a value, turned back for the person. */
-  readonly restore: <T>(value: T) => T;
-}
-
-let textMasking: (provider: string) => AppTextMasking | undefined = () => undefined;
-
-/** Set by the privacy service. Until then no provider's text is masked by the app. */
-export const setAppTextMasking = (
-  source: (provider: string) => AppTextMasking | undefined,
-): void => {
-  textMasking = source;
-};
-
-/**
- * The masking for text the app writes a title, a commit message or the like from, when this
- * provider's requests are not rewritten on the network. Undefined where the gateway rewrites
- * them, or where the person turned masking off.
- */
-export const appTextMaskingFor = (provider: string): AppTextMasking | undefined =>
-  textMasking(provider);
-
-let sealedValues: () => boolean = () => false;
-
-/** Set by the privacy gateway: whether a worker reads sealed files, whose values agents then get as stand-ins. */
-export const setSealedValuesInUse = (inUse: () => boolean): void => {
-  sealedValues = inUse;
-};
-
-export const sealedValuesInUse = (): boolean => sealedValues();
 
 let sealedFolderOf: (path: string) => string | undefined = () => undefined;
 
@@ -116,15 +51,12 @@ const withOverlay = (
   environment: NodeJS.ProcessEnv,
   provider: string | undefined,
 ): NodeJS.ProcessEnv => {
-  // A provider whose chats run in copies is never routed: nothing it sends is rewritten.
-  if (provider !== undefined && chatsInCopies(provider)) return environment;
   const overlay = environmentOverlay?.(provider);
   return overlay === undefined ? environment : { ...environment, ...overlay };
 };
 
 /**
- * `provider` is the driver kind the process belongs to. Without it the process is treated as
- * one of a masked provider whenever masking is on.
+ * `provider` is the driver kind the process belongs to.
  */
 export const mergeProviderInstanceEnvironment = Effect.fn(function* (
   environment: ProviderInstanceEnvironment | undefined,

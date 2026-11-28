@@ -104,6 +104,8 @@ export const WorkingCopyRefusalReason = Schema.Literals([
   /** An agent's turn is running in the copy. */
   "busy",
   "failed",
+  /** The chat's AI tool cannot be kept inside a copy on this computer. */
+  "toolNotConfinable",
 ]);
 export type WorkingCopyRefusalReason = typeof WorkingCopyRefusalReason.Type;
 
@@ -126,6 +128,8 @@ export class WorkingCopyError extends Schema.TaggedError<WorkingCopyError>()("Wo
         return "Your AI is working in this chat's copy right now. Try again when its turn has ended.";
       case "failed":
         return "The de-identified copy could not be prepared.";
+      case "toolNotConfinable":
+        return "This AI tool cannot be kept to a de-identified copy of your files on this computer, so your message was not sent. Choose an AI tool that can, or switch this chat to Unmasked.";
     }
   }
 }

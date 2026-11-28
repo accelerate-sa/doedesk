@@ -4,7 +4,7 @@ import type { Locator } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { ImageHandlingSection, RedactionsSection } from "./ImageRedaction";
-import { describeRedaction, imageHandlingOf } from "./ImageRedaction.logic";
+import { describeRedaction } from "./ImageRedaction.logic";
 
 const client = vi.hoisted(() => ({
   clearPrivacyRedactions: vi.fn(),
@@ -23,7 +23,6 @@ const status = (overrides: Partial<PrivacyStatus> = {}): PrivacyStatus => ({
   vaultSize: 4,
   problem: null,
   profileAnswered: true,
-  imageHandling: "redacted",
   readingTool: true,
   ...overrides,
 });
@@ -54,8 +53,8 @@ const setup = () => {
   client.usePrivacyRedactions.mockReturnValue([]);
 };
 
-describe("how images are sent", () => {
-  it("says what a record holds, and what an older server does with images", () => {
+describe("the reading tool", () => {
+  it("says what a record holds", () => {
     expect(describeRedaction(record())).toBe("Image sent redacted, 15 boxes");
     expect(describeRedaction(record({ valueBoxes: 1, unreadableBoxes: 0 }))).toBe(
       "Image sent redacted, 1 box",
@@ -64,29 +63,6 @@ describe("how images are sent", () => {
       "Document sent as masked text",
     );
     expect(describeRedaction(record({ outcome: "withheld" }))).toBe("Image withheld");
-    // A server from before this setting sends the text read from an image.
-    const { imageHandling: _unset, ...older } = status();
-    expect(imageHandlingOf(older)).toBe("text");
-  });
-
-  it("shows the choice in force and says plainly what is not covered", async () => {
-    setup();
-    await using screen = await render(<ImageHandlingSection status={status()} />, {
-      router: false,
-    });
-    await expect.element(screen.getByText("How images are sent")).toBeVisible();
-    await expect.element(screen.getByText(/a black box over each personal detail/)).toBeVisible();
-    await expect
-      .element(
-        screen.getByText(
-          /Faces, signatures, logos and anything that is not writing are not covered/,
-        ),
-      )
-      .toBeVisible();
-    await expect.element(screen.getByText(/PDFs are always sent as masked text/)).toBeVisible();
-    await expect
-      .element(screen.getByRole("switch", { name: "Reading tool for agents" }))
-      .toBeChecked();
   });
 
   it("turns the reading tool off when its switch is pressed", async () => {
@@ -103,15 +79,12 @@ describe("how images are sent", () => {
     );
   });
 
-  it("describes masked text only when that is the choice, and locks both controls while masking is off", async () => {
+  it("locks the switch while masking is off", async () => {
     setup();
     await using screen = await render(
-      <ImageHandlingSection
-        status={status({ imageHandling: "text", mode: "off", active: false })}
-      />,
+      <ImageHandlingSection status={status({ mode: "off", active: false })} />,
       { router: false },
     );
-    await expect.element(screen.getByText(/No part of the picture is sent/)).toBeVisible();
     await expect
       .element(screen.getByRole("switch", { name: "Reading tool for agents" }))
       .toBeDisabled();

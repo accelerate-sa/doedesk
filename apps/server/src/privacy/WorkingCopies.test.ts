@@ -76,7 +76,14 @@ const withService = <A, E>(
       stateDir: NodePath.join(root, "state"),
       copyRoot: NodePath.join(root, "c"),
       attachmentsDir: NodePath.join(root, "attachments"),
-      carries: (driver) => Effect.succeed(driver === "claudeAgent" || driver === "codex"),
+      masking: (driver) =>
+        Effect.succeed(
+          driver === "claudeAgent" || driver === "codex"
+            ? ("copy" as const)
+            : driver === "direct"
+              ? ("off" as const)
+              : ("unconfinable" as const),
+        ),
       context: Effect.succeed(options.ready === false ? undefined : context),
       reviewed: () => Effect.undefined,
       noteTurn: (_threadId, part) => Effect.sync(() => void noted.push(part)),
@@ -104,8 +111,17 @@ describe("WorkingCopies", () => {
     withService(
       Effect.fn(function* ({ copies, place, real }) {
         assert.isUndefined(yield* place("unmasked"));
-        // A provider the copy does not carry works in the real folder whatever the mode.
-        assert.isUndefined(yield* place("masked", "opencode"));
+        // A provider the person uses without masking works in the real folder whatever the mode.
+        assert.isUndefined(yield* place("masked", "direct"));
+        assert.isUndefined(copies.ofThread(THREAD));
+        // A tool that cannot be kept in a copy here gets no folder at all for a masked or a
+        // redacted chat: the turn is not sent. Unmasked is the person's own choice.
+        for (const mode of ["masked", "redacted"] as const) {
+          const refused = yield* Effect.flip(place(mode, "opencode"));
+          assert.strictEqual(refused.reason, "toolNotConfinable");
+          assert.include(refused.message, "your message was not sent");
+        }
+        assert.isUndefined(yield* place("unmasked", "opencode"));
         assert.isUndefined(copies.ofThread(THREAD));
 
         const copy = yield* place("masked");

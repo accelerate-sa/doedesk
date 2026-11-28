@@ -235,11 +235,7 @@ import {
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
-import {
-  providerRequestsMasked,
-  sealedFolderWriteRefusal,
-  sealedValuesInUse,
-} from "@t3tools/provider-core/server/instanceEnvironment";
+import { sealedFolderWriteRefusal } from "@t3tools/provider-core/server/instanceEnvironment";
 import { workingCopyAt } from "@t3tools/provider-core/server/workingCopy";
 import { makeMaskingCore } from "@t3tools/privacy-gateway";
 import {
@@ -1670,7 +1666,6 @@ export const layerQueryRunner: Layer.Layer<
   Effect.gen(function* () {
     const random = yield* SecureRandom.SecureRandom;
     const privacy = yield* PrivacyGateway.PrivacyGateway;
-    const chats = yield* privacy.chatModes;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const path = yield* Path.Path;
     const { native: nativeEventLogger } = yield* ProviderEventLoggers.ProviderEventLoggers;
@@ -1795,9 +1790,6 @@ export const layerQueryRunner: Layer.Layer<
       const sdkOptions = (
         confined === undefined ? requestedOptions : confined.options
       ) as typeof requestedOptions;
-      // Before the process exists: the gateway places a session's first request by this id.
-      const session = sdkOptions.sessionId ?? sdkOptions.resume;
-      if (session !== undefined) chats.name(input.threadId, [session]);
       // Jobs the agent starts inherit the thread, so port discovery can attribute their servers.
       let resumeSessionAt = sdkOptions.resumeSessionAt;
       let endsOnFailedRequest = false;
@@ -2071,12 +2063,6 @@ export const layerQueryRunner: Layer.Layer<
                 conversationMissing = true;
               }
             }),
-          ),
-          // After /clear the CLI moves to a session of its own choosing and says so here.
-          Stream.tap((message) =>
-            message.type === "system" && message.subtype === "init"
-              ? Effect.sync(() => chats.name(input.threadId, [message.session_id]))
-              : Effect.void,
           ),
           // The result waits for the turn's last tree read, so a session closed on it keeps that job.
           Stream.tap((message) =>
@@ -2840,8 +2826,6 @@ export function makeClaudeQueryOptions(input: {
           harness: "Claude Code",
           agentFeedback,
           runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
-          privacyMasking: providerRequestsMasked(CLAUDE_PROVIDER),
-          sealedValues: sealedValuesInUse(),
           workingCopyNote: workingCopyNoteFor(input.cwd),
         }) +
           (input.mcpServers === undefined

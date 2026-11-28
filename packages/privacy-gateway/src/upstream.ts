@@ -5,13 +5,13 @@ import type * as NodeStream from "node:stream";
 import * as NodeTls from "node:tls";
 
 /*
- * The gateway puts itself where the person's own proxy and certificate bundle were: an agent's
- * process gets the gateway's address and the gateway's bundle. What the person had configured is
- * read here, from the environment DoeDesk itself was started with, so that the gateway sends
- * through their proxy and trusts what they trust.
+ * DoeDesk's own calls (detection, the reading service, the worker, DoeDesk Cloud) go through the
+ * proxy and the certificate bundle the person's computer is set to use, read here from the
+ * environment DoeDesk was started with. No AI tool's traffic is sent this way, or any way, by
+ * DoeDesk: a tool connects as it would without it.
  */
 
-/** The person's own network settings, as the gateway uses them. */
+/** The person's own network settings. */
 export interface HostNetwork {
   /**
    * The proxy to reach `host` through, or undefined to connect directly: none is configured, or
@@ -20,8 +20,6 @@ export interface HostNetwork {
   readonly proxyFor: (host: string, port: number, secure: boolean) => URL | undefined;
   /** Certificates the person trusts beyond the public roots, as PEM blocks. */
   readonly certificates: ReadonlyArray<string>;
-  /** The certificates of their `NODE_EXTRA_CA_CERTS`, which Node adds to its defaults. */
-  readonly nodeExtraCertificates: ReadonlyArray<string>;
 }
 
 const PEM_BLOCK = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g;
@@ -37,7 +35,7 @@ const readCertificates = (path: string | undefined): ReadonlyArray<string> => {
   }
 };
 
-/** A proxy the gateway can tunnel through. SOCKS and other schemes are not chained. */
+/** A proxy DoeDesk's own calls can go through. SOCKS and other schemes are not used. */
 const readProxy = (value: string | undefined): URL | undefined => {
   if (value === undefined || value.trim() === "") return undefined;
   try {
@@ -83,9 +81,8 @@ export const readHostNetwork = (environment: NodeJS.ProcessEnv): HostNetwork => 
       seen.add(key);
       return true;
     });
-  const nodeExtraCertificates = readCertificates(environment.NODE_EXTRA_CA_CERTS);
   const certificates = beyondPublicRoots([
-    ...nodeExtraCertificates,
+    ...readCertificates(environment.NODE_EXTRA_CA_CERTS),
     ...readCertificates(environment.SSL_CERT_FILE),
     ...readCertificates(environment.REQUESTS_CA_BUNDLE),
     ...readCertificates(environment.CURL_CA_BUNDLE),
@@ -99,7 +96,6 @@ export const readHostNetwork = (environment: NodeJS.ProcessEnv): HostNetwork => 
       return exempt(host.toLowerCase(), port) ? undefined : proxy;
     },
     certificates,
-    nodeExtraCertificates,
   };
 };
 
@@ -253,7 +249,7 @@ const bodyBytes = (body: unknown): Buffer | undefined => {
 };
 
 /**
- * `fetch` for the gateway's own calls (detection, the reading service, the worker, DoeDesk
+ * `fetch` for DoeDesk's own calls (detection, the reading service, the worker, DoeDesk
  * Cloud): through the person's proxy when one applies to the address, and through nothing else
  * then. Node's own `fetch` does not look at the proxy variables. The reply is read whole.
  */
@@ -339,6 +335,3 @@ export const fetchThrough =
       request.end(body);
     });
   };
-
-/** The headers that send a plain HTTP request by way of the person's proxy. */
-export const plainProxyHeaders = proxyAuthorization;

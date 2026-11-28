@@ -63,9 +63,9 @@ export class WorkingCopySources extends Context.Service<
     /** Where copies are made. Its path names no account, client or project. */
     readonly copyRoot: string;
     readonly attachmentsDir: string;
-    /** True for a provider whose masked and redacted chats run in a copy. */
-    readonly carries: (driver: string) => Effect.Effect<boolean>;
-    /** The gateway's detector, vault and reader. Undefined while privacy is not set up. */
+    /** How a chat of this provider is carried now. */
+    readonly masking: (driver: string) => Effect.Effect<PrivacyGateway.ChatMasking>;
+    /** The detector, the vault and the reader. Undefined while privacy is not set up. */
     readonly context: Effect.Effect<DeidentifyContext | undefined>;
     /** The copy a person reviewed of a file as it is now, when there is one. */
     readonly reviewed: (file: {
@@ -97,12 +97,11 @@ export interface CopyTurn {
 export class WorkingCopies extends Context.Service<
   WorkingCopies,
   {
-    /** True for a provider whose masked and redacted chats run in a copy. */
-    readonly carries: (driver: string) => Effect.Effect<boolean>;
     /**
      * The copy this chat's agent works in, made when there is none and made anew when the chat's
      * mode changed. Undefined when the chat works in the person's own folder: it is unmasked, or
-     * its provider is not carried by a copy.
+     * masking is off. Fails, so that the turn is not sent, for a Masked or Redacted chat of a
+     * provider whose program cannot be kept in a copy on this computer.
      */
     readonly placeFor: (input: {
       readonly threadId: ThreadId;
@@ -335,8 +334,9 @@ const make = Effect.gen(function* () {
 
   const placeFor: WorkingCopies["Service"]["placeFor"] = Effect.fn("WorkingCopies.placeFor")(
     function* (input) {
-      const wanted =
-        input.mode === "unmasked" || !(yield* sources.carries(input.driver)) ? null : input.mode;
+      const masking = input.mode === "unmasked" ? "off" : yield* sources.masking(input.driver);
+      if (masking === "unconfinable") return yield* fail(input.threadId, "toolNotConfinable");
+      const wanted = input.mode === "unmasked" || masking === "off" ? null : input.mode;
       // A chat with no folder still has its messages masked and its agent confined: what the
       // agent writes lands in a folder of the chat's own, kept with its state.
       const real = input.real ?? NodePath.join(folderOf(input.threadId), "folder");
@@ -806,7 +806,6 @@ const make = Effect.gen(function* () {
   );
 
   return WorkingCopies.of({
-    carries: sources.carries,
     placeFor,
     ofThread: (threadId) => copyOf(states.get(threadId)),
     prepareTurn: Effect.fn("WorkingCopies.prepareTurnWithContext")(function* (input) {
@@ -864,7 +863,7 @@ export const layerSources = Layer.effect(
       stateDir: NodePath.join(config.stateDir, "privacy", "copies"),
       copyRoot: neutralCopyRoot(platform, environment),
       attachmentsDir: config.attachmentsDir,
-      carries: privacy.carriedByCopy,
+      masking: privacy.maskingFor,
       context: privacy.deidentifyContext,
       reviewed: Effect.fn("WorkingCopySources.reviewed")(function* (file) {
         if (Option.isNone(deidentification)) return undefined;

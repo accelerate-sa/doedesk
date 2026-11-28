@@ -80,6 +80,7 @@ const makeService = Effect.fn("test.makeService")(function* (
   const service = serviceOver(controller, {
     routingChanges: Stream.empty,
     sealedChanges: Stream.empty,
+    platform: "darwin",
   });
   return {
     controller,
@@ -432,7 +433,6 @@ it.layer(NodeServices.layer)(
                 structured: "jsonObject",
               },
               directProviders: ["codex"],
-              imageHandling: "text",
             },
             {
               "POST detector.test/v1/ocr": () => ({ body: { text: "Owner Khalid Alharbi" } }),
@@ -453,7 +453,6 @@ it.layer(NodeServices.layer)(
             endpoint: "http://detector.test",
             accountLabel: null,
             directProviders: ["codex"],
-            imageHandling: "text",
             providers: {
               ocr: { provider: "custom", ready: true },
               detect: { provider: "custom", ready: true },

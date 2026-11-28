@@ -11,13 +11,19 @@ import * as DateTime from "effect/DateTime";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import { fallbackTextGenerationModelSelection } from "@t3tools/shared/serverSettings";
 import * as ServerSettings from "../serverSettings.ts";
-import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
+import type {
+  AppTextMasking,
+  ProviderTextGeneration,
+  ThreadTitleGenerationInput,
+} from "@t3tools/provider-core/server/textGeneration";
+import * as Option from "effect/Option";
 import { TextGenerationError } from "@t3tools/contracts";
 
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
+import * as PrivacyGateway from "../privacy/PrivacyGateway.ts";
 import * as ThreadTitleLinks from "./ThreadTitleLinks.ts";
 import * as TextGenerators from "./TextGenerators.ts";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
@@ -67,6 +73,52 @@ const resolveInstance = (
     ),
   );
 
+/**
+ * A title's input as a provider's program is given it for a Masked or Redacted chat: every text
+ * of the person's de-identified by the app, and no image. Fails, handing nothing over, when a
+ * text cannot be checked.
+ */
+export const deidentifiedTitleInput = Effect.fn("TextGeneration.deidentifiedTitleInput")(function* (
+  input: ThreadTitleGenerationInput,
+  masking: AppTextMasking,
+) {
+  const mask = (text: string | undefined) =>
+    text === undefined || text === ""
+      ? Effect.succeed(text)
+      : Effect.tryPromise({
+          try: () => masking.mask(text),
+          catch: (cause) =>
+            new TextGenerationError({
+              operation: "generateThreadTitle",
+              detail: cause instanceof Error ? cause.message : "DoeDesk could not check this text.",
+              cause,
+            }),
+        });
+  // An attached file's name can name a client: it goes in as text, the file itself does not.
+  const names = (input.attachments ?? []).map((attachment) => attachment.name);
+  const message =
+    names.length === 0 ? input.message : `${input.message}\n\nAttached: ${names.join(", ")}`.trim();
+  const { attachments: _attachments, forkSource, ...rest } = input;
+  return {
+    ...rest,
+    message: (yield* mask(message)) ?? "",
+    projectTitle: yield* mask(input.projectTitle),
+    previousTitle: yield* mask(input.previousTitle),
+    linkedContext: yield* mask(input.linkedContext),
+    instructions: yield* mask(input.instructions),
+    ...(forkSource === undefined
+      ? {}
+      : {
+          forkSource: {
+            ...forkSource,
+            title: (yield* mask(forkSource.title)) ?? "",
+            history: (yield* mask(forkSource.history)) ?? "",
+          },
+        }),
+    deidentified: true,
+  } satisfies ThreadTitleGenerationInput;
+});
+
 // Review guides investigate the checkout read-only; the other drivers reject that request.
 const INVESTIGATING_DRIVERS = new Set(["codex", "claudeAgent"]);
 
@@ -77,6 +129,7 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
   const textGenerators = yield* TextGenerators.TextGenerators;
+  const privacy = yield* Effect.serviceOption(PrivacyGateway.PrivacyGateway);
   const generate = Effect.fn("TextGeneration.generate")(function* <A>(
     operation: TextGenerationOp,
     selection: ModelSelection,
@@ -217,28 +270,34 @@ export const make = Effect.gen(function* () {
           service.generateTranscriptionPostProcessing({ ...input, modelSelection }),
       );
     }),
-    generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function (input) {
-      return generate(
+    generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function* (input) {
+      // Read from the message as the person wrote it: a link is looked up by this app, not by
+      // a model, and what it brings is de-identified with the rest.
+      const linkedContext =
+        input.linkedContext ??
+        (yield* ThreadTitleLinks.resolveThreadTitleLinks(input).pipe(
+          Effect.provideService(
+            SourceControlProviderRegistry.SourceControlProviderRegistry,
+            sourceControl,
+          ),
+        ));
+      const masking = Option.isNone(privacy)
+        ? undefined
+        : yield* privacy.value.textMasking(input.chatPrivacyMode ?? "masked");
+      const handed =
+        masking === undefined
+          ? { ...input, linkedContext }
+          : yield* deidentifiedTitleInput({ ...input, linkedContext }, masking);
+      const generated = yield* generate(
         "generateThreadTitle",
-        input.modelSelection,
-        input.projectId,
+        handed.modelSelection,
+        handed.projectId,
         (textGeneration, modelSelection) =>
-          Effect.gen(function* () {
-            const linkedContext =
-              input.linkedContext ??
-              (yield* ThreadTitleLinks.resolveThreadTitleLinks(input).pipe(
-                Effect.provideService(
-                  SourceControlProviderRegistry.SourceControlProviderRegistry,
-                  sourceControl,
-                ),
-              ));
-            return yield* textGeneration.generateThreadTitle({
-              ...input,
-              linkedContext,
-              modelSelection,
-            });
-          }),
+          textGeneration.generateThreadTitle({ ...handed, modelSelection }),
       );
+      return masking === undefined
+        ? generated
+        : { ...generated, title: masking.restore(generated.title) };
     }),
   });
 });

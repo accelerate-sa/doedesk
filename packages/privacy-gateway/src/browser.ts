@@ -1,5 +1,5 @@
 import { describeMaskingFailure } from "./core.ts";
-import { placeholderPattern } from "./placeholders.ts";
+import { mayHoldPlaceholder, placeholderPattern } from "./placeholders.ts";
 import { type Pseudonymizer, REDACTED_LABEL } from "./pseudonymizer.ts";
 import type { ImageRedactor } from "./redaction/redactImage.ts";
 
@@ -14,7 +14,7 @@ export type BrowserChatMode = "masked" | "redacted";
 
 export const BROWSER_NOTES = {
   masked:
-    "Personal values on this page are replaced with stand-ins such as [PERSON_FBJD2]. To type or select one, write its stand-in: DoeDesk puts the real value into the page. Element refs work as usual.",
+    "Personal values on this page are replaced with stand-ins such as DOE_PERSON_FBJD2. To type or select one, write its stand-in: DoeDesk puts the real value into the page. Element refs work as usual.",
   redacted:
     "Personal values on this page are removed and shown as [REDACTED]. They cannot be typed, selected or reported, and DoeDesk cannot put them back. Act on elements by ref (locator='aria-ref=<ref>'). If the task needs a removed value, say that it is redacted instead of guessing.",
   redactedInput:
@@ -416,7 +416,7 @@ export const makeBrowserDeidentifier = (
   };
 
   const redactStandIns = (text: string): string =>
-    text.includes("[")
+    mayHoldPlaceholder(text)
       ? text.replace(placeholderPattern(), (token) =>
           vault.resolve(token) === undefined || vault.isSealed(token) ? token : REDACTED_LABEL,
         )
@@ -424,7 +424,7 @@ export const makeBrowserDeidentifier = (
 
   /** The stand-ins in `text` that the vault can turn back into a value. */
   const standInsIn = (text: string): ReadonlyArray<string> =>
-    text.includes("[")
+    mayHoldPlaceholder(text)
       ? [...new Set(text.match(placeholderPattern()) ?? [])].filter(
           (token) => vault.resolve(token) !== undefined && !vault.isSealed(token),
         )

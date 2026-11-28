@@ -6,8 +6,6 @@ import {
   partialPlaceholderStart,
   placeholderPattern,
 } from "./placeholders.ts";
-import { PieceUnmasker } from "./responseUnmasking.ts";
-import { Vault } from "./vault.ts";
 
 describe("the shape of a stand-in", () => {
   it("means itself as a pattern, in a shell and as a file name", () => {
@@ -23,33 +21,18 @@ describe("the shape of a stand-in", () => {
     }
   });
 
-  it("is found with nothing around it, and the shape written before is still read", () => {
+  it("is found with nothing around it, and the bracketed shape of old is not one", () => {
     const text = "report_DOE_PERSON_R43U2_AlDOE_ID_K2M4P.txt and [PERSON_FBJD2], not DATE_RANGE";
-    expect(text.match(placeholderPattern())).toEqual([
-      "DOE_PERSON_R43U2",
-      "DOE_ID_K2M4P",
-      "[PERSON_FBJD2]",
-    ]);
-    expect(kindOfPlaceholder("[IBAN_FBJD2]")).toBe("IBAN");
+    expect(text.match(placeholderPattern())).toEqual(["DOE_PERSON_R43U2", "DOE_ID_K2M4P"]);
+    expect(kindOfPlaceholder("DOE_IBAN_FBJD2")).toBe("IBAN");
   });
 
-  it("restores a stand-in of either shape wherever a stream splits it", () => {
-    const vault = new Vault();
-    const token = vault.tokenFor("PERSON", "Marta Kowalczyk");
+  it("finds where a stream may have split a stand-in", () => {
     // A code that ends in the letter a stand-in starts with must not be held back for ever.
-    const ending = "DOE_PERSON_ABCDD";
-    expect(partialPlaceholderStart(`Dear ${ending}`)).toBe(-1);
+    expect(partialPlaceholderStart("Dear DOE_PERSON_ABCDD")).toBe(-1);
     expect(partialPlaceholderStart("Dear DOE_PERS")).toBe(5);
-    expect(partialPlaceholderStart("Dear [PERSON_AB")).toBe(5);
+    expect(partialPlaceholderStart("Dear [PERSON_AB")).toBe(-1);
     expect(partialPlaceholderStart("the DOE")).toBe(4);
     expect(partialPlaceholderStart("the DOEs")).toBe(-1);
-    for (let cut = 1; cut < token.length; cut += 1) {
-      const stream = new PieceUnmasker(vault, false, false, undefined);
-      const shown =
-        stream.push(`Dear ${token.slice(0, cut)}`) +
-        stream.push(`${token.slice(cut)},`) +
-        stream.flush();
-      expect(shown, String(cut)).toBe("Dear Marta Kowalczyk,");
-    }
   });
 });

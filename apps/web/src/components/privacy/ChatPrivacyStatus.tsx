@@ -18,7 +18,6 @@ import {
   ShieldAlertIcon,
   ShieldCheckIcon,
   ShieldOffIcon,
-  ShieldQuestionIcon,
 } from "lucide-react";
 import { useEffect } from "react";
 
@@ -39,7 +38,6 @@ import { Popover, PopoverClose, PopoverPopup, PopoverTitle, PopoverTrigger } fro
 const ICONS = {
   masked: ShieldCheckIcon,
   notMasked: ShieldOffIcon,
-  unconfirmed: ShieldQuestionIcon,
   notSending: ShieldAlertIcon,
 } as const;
 
@@ -64,10 +62,6 @@ const labelOf = (state: ChatMaskingState, gt: Translate, resolve: Resolve): stri
       return resolve(CHAT_MODE_LABELS[state.redacted ? "redacted" : "masked"]);
     case "notMasked":
       return resolve(CHAT_MODE_LABELS.unmasked);
-    case "unconfirmed":
-      return gt("Unconfirmed", {
-        $context: "status of a chat: its de-identification could not be confirmed",
-      });
     case "notSending":
       return gt("Held", { $context: "status of a chat: its requests are held back, not sent" });
   }
@@ -123,14 +117,6 @@ const sentencesOf = (
             }),
         gt("That is set in Privacy settings, not in this chat."),
       ];
-    case "unconfirmed":
-      return [
-        state.reason === "unseen"
-          ? gt("DoeDesk could not confirm the last turn. {tool} may have sent it as written.", {
-              tool,
-            })
-          : gt("DoeDesk is not tested with {tool}. It may send this chat as written.", { tool }),
-      ];
     case "notSending":
       switch (state.reason) {
         case "notSetUp":
@@ -145,11 +131,11 @@ const sentencesOf = (
               company,
             }),
           ];
-        case "blocked":
+        case "notConfinable":
           return [
             gt(
-              "DoeDesk cannot de-identify {tool}, so nothing is sent. To use {name} as written, open Privacy settings.",
-              { tool, name },
+              "{tool} cannot be kept to a de-identified copy of your files on this computer, so nothing is sent. Choose another AI tool, or switch this chat to Unmasked.",
+              { tool },
             ),
           ];
       }
@@ -241,7 +227,7 @@ function ChatModeOptions({
 
 /**
  * The state of this chat's protection, beside the composer: de-identified, unprotected,
- * unconfirmed, or held. One word on the pill, the reasons in its popover. It reads what the app
+ * or held. One word on the pill, the reasons in its popover. It reads what the app
  * already holds and asks the server nothing.
  */
 export function ChatPrivacyStatus({
@@ -295,7 +281,7 @@ export function ChatPrivacyStatus({
   );
   const label = labelOf(state, gt, resolve);
   // Sent as written: tinted, so it is seen before Send. Held back: nothing leaves, so only the icon.
-  const exposed = state.kind === "notMasked" || state.kind === "unconfirmed";
+  const exposed = state.kind === "notMasked";
   // The segments already name the mode: beside them the chip keeps its words only for a warning.
   const segments = offered !== null && !compact;
   return (
@@ -317,8 +303,7 @@ export function ChatPrivacyStatus({
             }
           />
           {/* Narrow, the chip is the whole control: it says the mode unless that is plain Masked. */}
-          {(segments && state.kind !== "unconfirmed") ||
-          (compact && state.kind === "masked" && !state.redacted) ? null : (
+          {segments || (compact && state.kind === "masked" && !state.redacted) ? null : (
             <span data-composer-control-label>{label}</span>
           )}
         </PopoverTrigger>
@@ -328,16 +313,6 @@ export function ChatPrivacyStatus({
             {offered === null ? null : <ChatModeOptions control={offered} onChoose={choose} />}
             {[
               ...sentencesOf(state, words, gt, threadRef !== null),
-              // A tool whose requests name no chat is masked whole: one chat cannot be told apart.
-              ...(control.kind === "unavailable" &&
-              (state.kind === "masked" || state.kind === "unconfirmed")
-                ? [
-                    gt(
-                      "DoeDesk cannot tell one {tool} chat from another, so it cannot redact or unmask a single chat.",
-                      { tool: words.tool },
-                    ),
-                  ]
-                : []),
               // Who reads this folder's sealed files, said only where there are some.
               ...(status !== null && state.kind === "masked" && state.sealed > 0
                 ? sealedReaderSentences(status, resolve)

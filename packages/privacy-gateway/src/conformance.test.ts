@@ -1,13 +1,9 @@
 import * as NodeFS from "node:fs";
-import * as NodeHttp from "node:http";
-import * as NodeHttps from "node:https";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import * as NodeTls from "node:tls";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { loadLocalAuthority } from "./certificates.ts";
 import {
   claudeCopySession,
   COPY_UNCOVERED_ROUTES,
@@ -18,35 +14,21 @@ import {
 } from "./copy/confinement.ts";
 import { NOTICE_FILE, syncCopy } from "./copy/copy.ts";
 import { writeBack } from "./copy/writeBack.ts";
-import { makeMaskingCore, type MaskingCore } from "./core.ts";
+import { makeMaskingCore, type MaskingRecord } from "./core.ts";
 import {
   combineDetectors,
   type Detector,
   DetectorUnavailableError,
   patternDetector,
 } from "./detect.ts";
-import { type GatewayRecord, startGateway } from "./gateway.ts";
-import {
-  CLAUDE_UNCOVERED_ROUTES,
-  makeClaudeHooks,
-  maskClaudePrompt,
-  readClaudeAttachment,
-} from "./native/claude.ts";
-import {
-  CODEX_UNCOVERED_ROUTES,
-  handleCodexHook,
-  maskCodexPrompt,
-  readCodexAttachment,
-} from "./native/codex.ts";
 import { Pseudonymizer } from "./pseudonymizer.ts";
 import type { Reader } from "./reader.ts";
 import { Vault } from "./vault.ts";
 
 /**
- * One set of scenarios for every front end, each over a real folder on disk, judged by what
- * leaves the computer and what the folder holds afterwards. The gateway and the copy are driven
- * for real; client behaviour is as measured on 18 November 2026 (Claude Code 2.1.327, Codex
- * 0.169.0) and, for the copy, on 28 November 2026 (Claude Code 2.1.332, Codex 0.172.0).
+ * The scenarios the de-identified copy has to pass, each over a real folder on disk, judged by
+ * what leaves the computer and what the folder holds afterwards. The copy is driven for real;
+ * client behaviour is as measured on 28 November 2026 (Claude Code 2.1.332, Codex 0.172.0).
  */
 const PLANTED = {
   name: "Marta Kowalczyk",
@@ -99,7 +81,7 @@ interface Ran {
 
 interface FrontEnd extends AsyncDisposable {
   readonly vault: Vault;
-  readonly activity: ReadonlyArray<GatewayRecord>;
+  readonly activity: ReadonlyArray<MaskingRecord>;
   /** What leaves when the user sends a message, with attachments if any. */
   readonly userMessage: (
     text: string,
@@ -192,193 +174,6 @@ const runIn = (
   return { output: bytes.toString("latin1"), failed: false };
 };
 
-/**
- * The folder tools of a front end that leaves the agent in the real folder: what the model wrote
- * is restored before a tool runs, and what the tool returns is masked on its way out.
- */
-const makeFolderTools = (
-  project: string,
-  restore: (tool: "write" | "shell" | "edit", input: string) => Promise<string>,
-  result: (output: string, failed: boolean) => Promise<string>,
-  /** Measured for Claude Code's hooks: an Edit is checked against the file before any hook runs. */
-  editCheckedAsWritten = false,
-): Pick<FrontEnd, "command" | "write" | "edit"> => ({
-  command: async (command) => {
-    const restored =
-      command.run === "ls"
-        ? command
-        : command.run === "grep"
-          ? { ...command, pattern: await restore("shell", command.pattern) }
-          : command.run === "count"
-            ? {
-                ...command,
-                pattern: await restore("shell", command.pattern),
-                path: await restore("shell", command.path),
-              }
-            : { ...command, path: await restore("shell", command.path) };
-    const ran = runIn(project, restored);
-    return { output: ran.output, left: await result(ran.output, ran.failed) };
-  },
-  write: async (path, content) => {
-    const file = NodePath.join(project, await restore("write", path));
-    NodeFS.writeFileSync(file, await restore("write", content));
-    return NodeFS.readFileSync(file, "utf8");
-  },
-  edit: async (path, before, after) => {
-    const file = NodePath.join(project, path);
-    const text = NodeFS.readFileSync(file, "utf8");
-    if (editCheckedAsWritten && !text.includes(before)) return text;
-    const from = await restore("edit", before);
-    if (text.includes(from)) {
-      NodeFS.writeFileSync(file, text.replace(from, await restore("edit", after)));
-    }
-    return NodeFS.readFileSync(file, "utf8");
-  },
-});
-
-const makeCore = (
-  detector: Detector,
-): { core: MaskingCore; vault: Vault; activity: Array<GatewayRecord> } => {
-  const vault = new Vault();
-  const activity: Array<GatewayRecord> = [];
-  const core = makeMaskingCore({
-    pseudonymizer: new Pseudonymizer(vault, combineDetectors([patternDetector, detector])),
-    reader: () => plantedReader,
-    onRecord: (record) => activity.push(record),
-  });
-  return { core, vault, activity };
-};
-
-const makeGatewayFrontEnd = async (detector: Detector, project: string): Promise<FrontEnd> => {
-  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "doedesk-conformance-"));
-  let reply: unknown = { content: [{ type: "text", text: "ok" }] };
-  const received: Array<string> = [];
-  const upstream = NodeHttp.createServer((request, response) => {
-    let body = "";
-    request.on("data", (chunk) => (body += chunk));
-    request.on("end", () => {
-      received.push(body);
-      response.writeHead(200, { "content-type": "application/json" });
-      response.end(JSON.stringify(reply));
-    });
-  });
-  await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
-  const address = upstream.address();
-  if (address === null || typeof address === "string") throw new Error("no port");
-  const vault = new Vault();
-  const activity: Array<GatewayRecord> = [];
-  const authority = loadLocalAuthority(directory);
-  const gateway = await startGateway({
-    authority,
-    reader: () => plantedReader,
-    pseudonymizer: new Pseudonymizer(vault, combineDetectors([patternDetector, detector])),
-    upstream: () => ({ host: "127.0.0.1", port: address.port, tls: false }),
-    onRecord: (record) => activity.push(record),
-  });
-  const trusted = NodeFS.readFileSync(authority.certificatePath, "utf8");
-  /** Sends one request as Claude Code would and returns what arrived and what came back. */
-  const send = (body: unknown): Promise<{ arrived: string; returned: string }> =>
-    new Promise((resolve, reject) => {
-      const connect = NodeHttp.request({
-        host: "127.0.0.1",
-        port: gateway.port,
-        method: "CONNECT",
-        path: "api.anthropic.com:443",
-      });
-      connect.on("error", reject);
-      connect.on("connect", (_response, socket) => {
-        const secure = NodeTls.connect({ socket, servername: "api.anthropic.com", ca: trusted });
-        const payload = JSON.stringify(body);
-        const before = received.length;
-        const request = NodeHttps.request(
-          {
-            createConnection: () => secure,
-            host: "api.anthropic.com",
-            method: "POST",
-            path: "/v1/messages",
-            headers: {
-              "content-type": "application/json",
-              "content-length": Buffer.byteLength(payload),
-            },
-          },
-          (response) => {
-            let returned = "";
-            response.on("data", (chunk) => (returned += chunk));
-            response.on("end", () => {
-              secure.destroy();
-              // A refused request never arrives: what the client reads is the refusal.
-              resolve({ arrived: received[before] ?? returned, returned });
-            });
-          },
-        );
-        request.on("error", reject);
-        request.end(payload);
-      });
-      connect.end();
-    });
-  const user = (content: unknown) => ({ model: "m", messages: [{ role: "user", content }] });
-  /** The tool result as it arrived at the AI company, or the refusal the client read instead. */
-  const toolResult = async (output: string, failed = false): Promise<string> => {
-    const { arrived } = await send(
-      user([{ type: "tool_result", tool_use_id: "t1", content: output, is_error: failed }]),
-    );
-    const sent = JSON.parse(arrived) as {
-      messages?: [{ content: [{ content?: unknown }] }];
-    };
-    const content = sent.messages?.[0].content[0].content;
-    return typeof content === "string" ? content : arrived;
-  };
-  const toolCall = async (_tool: string, input: string): Promise<string> => {
-    reply = { content: [{ type: "tool_use", id: "t1", name: "Tool", input: { value: input } }] };
-    const { returned } = await send(user("go"));
-    const parsed = JSON.parse(returned) as { content: [{ input: { value: string } }] };
-    return parsed.content[0].input.value;
-  };
-  return {
-    vault,
-    activity,
-    userMessage: async (text, attachments = []) =>
-      (
-        await send(
-          user([
-            { type: "text", text },
-            ...attachments.map((attachment) =>
-              attachment.kind === "image"
-                ? {
-                    type: "image",
-                    source: { type: "base64", media_type: attachment.mediaType, data: "aGk=" },
-                  }
-                : {
-                    type: "document",
-                    source: { type: "base64", media_type: attachment.mediaType, data: "aGk=" },
-                  },
-            ),
-          ]),
-        )
-      ).arrived,
-    toolResult,
-    ...makeFolderTools(project, toolCall, toolResult),
-    modelText: async (text) => {
-      reply = { content: [{ type: "text", text }] };
-      const { returned } = await send(user("go"));
-      return (JSON.parse(returned) as { content: [{ text: string }] }).content[0].text;
-    },
-    clientContext: async () =>
-      (
-        await send({
-          model: "m",
-          system: [{ type: "text", text: `Working folder: ${project}` }],
-          messages: [{ role: "user", content: "go" }],
-        })
-      ).arrived,
-    [Symbol.asyncDispose]: async () => {
-      await gateway.close();
-      await new Promise((resolve) => upstream.close(resolve));
-      NodeFS.rmSync(directory, { recursive: true, force: true });
-    },
-  };
-};
-
 const attachmentsText = async (
   read: (
     attachment: { bytes: Buffer; mediaType: string },
@@ -394,95 +189,6 @@ const attachmentsText = async (
     )
   ).join("\n");
 
-const makeClaudeFrontEnd = (detector: Detector, project: string): FrontEnd => {
-  const { core, vault, activity } = makeCore(detector);
-  const hooks = makeClaudeHooks(core);
-  const pre = hooks.PreToolUse[0]?.hooks[0];
-  const post = hooks.PostToolUse[0]?.hooks[0];
-  if (pre === undefined || post === undefined) throw new Error("hooks missing");
-  const toolResult = async (output: string, failed = false): Promise<string> => {
-    // Measured: a failed tool's message goes to the model as it is. PostToolUse does not run,
-    // and PostToolUseFailure cannot replace it.
-    if (failed) return output;
-    const answer = await post({
-      hook_event_name: "PostToolUse",
-      tool_name: "Bash",
-      tool_response: { stdout: output, stderr: "", interrupted: false, isImage: false },
-    });
-    const updated = (
-      answer.hookSpecificOutput as { updatedToolOutput: { stdout?: unknown } | undefined }
-    ).updatedToolOutput;
-    return typeof updated?.stdout === "string" ? updated.stdout : JSON.stringify(updated);
-  };
-  const toolCall = async (tool: string, input: string): Promise<string> => {
-    const answer = await pre({
-      hook_event_name: "PreToolUse",
-      tool_name: tool,
-      tool_input: { value: input },
-    });
-    return (answer.hookSpecificOutput as { updatedInput: { value: string } }).updatedInput.value;
-  };
-  return {
-    vault,
-    activity,
-    userMessage: async (text, attachments = []) =>
-      [
-        await maskClaudePrompt(core, text),
-        await attachmentsText(
-          (attachment, kind) => readClaudeAttachment(core, attachment, kind),
-          attachments,
-        ),
-      ].join("\n"),
-    toolResult,
-    // Measured: Claude Code checks an Edit against the file before PreToolUse runs.
-    ...makeFolderTools(project, toolCall, toolResult, true),
-    modelText: (text) => Promise.resolve(core.restore(text)),
-    // Measured: no hook or setting changes what Claude Code writes into its own prompt.
-    clientContext: () => Promise.resolve(`Working folder: ${project}`),
-    [Symbol.asyncDispose]: () => Promise.resolve(),
-  };
-};
-
-const makeCodexFrontEnd = (detector: Detector, project: string): FrontEnd => {
-  const { core, vault, activity } = makeCore(detector);
-  // Documented and measured: Codex runs PostToolUse after a failed command too.
-  const toolResult = async (output: string): Promise<string> => {
-    const answer = await handleCodexHook(core, {
-      hook_event_name: "PostToolUse",
-      tool_name: "Bash",
-      tool_response: output,
-    });
-    return String(answer.reason);
-  };
-  const toolCall = async (tool: string, input: string): Promise<string> => {
-    const answer = await handleCodexHook(core, {
-      hook_event_name: "PreToolUse",
-      tool_name: tool === "shell" ? "Bash" : "apply_patch",
-      tool_input: { command: input },
-    });
-    return (answer.hookSpecificOutput as { updatedInput: { command: string } }).updatedInput
-      .command;
-  };
-  return {
-    vault,
-    activity,
-    userMessage: async (text, attachments = []) =>
-      [
-        await maskCodexPrompt(core, text),
-        await attachmentsText(
-          (attachment, kind) => readCodexAttachment(core, attachment, kind),
-          attachments,
-        ),
-      ].join("\n"),
-    toolResult,
-    ...makeFolderTools(project, toolCall, toolResult),
-    modelText: (text) => Promise.resolve(core.restore(text)),
-    // Measured: no hook changes the instructions Codex builds by itself.
-    clientContext: () => Promise.resolve(`Working folder: ${project}`),
-    [Symbol.asyncDispose]: () => Promise.resolve(),
-  };
-};
-
 /**
  * The de-identified copy: tools run in a mirror of the folder as the model wrote them, with
  * nothing restored before and nothing masked after. Measured on 28 November 2026: a path outside
@@ -490,7 +196,7 @@ const makeCodexFrontEnd = (detector: Detector, project: string): FrontEnd => {
  */
 const makeCopyFrontEnd = (detector: Detector, project: string): FrontEnd => {
   const vault = new Vault();
-  const activity: Array<GatewayRecord> = [];
+  const activity: Array<MaskingRecord> = [];
   const pseudonymizer = new Pseudonymizer(vault, combineDetectors([patternDetector, detector]));
   const core = makeMaskingCore({
     pseudonymizer,
@@ -573,17 +279,6 @@ const makeCopyFrontEnd = (detector: Detector, project: string): FrontEnd => {
       Promise.resolve(NodeFS.rmSync(root, { recursive: true, force: true })),
   };
 };
-
-const FRONT_ENDS = {
-  gateway: makeGatewayFrontEnd,
-  "claude-native": (detector: Detector, project: string) =>
-    Promise.resolve(makeClaudeFrontEnd(detector, project)),
-  "codex-native": (detector: Detector, project: string) =>
-    Promise.resolve(makeCodexFrontEnd(detector, project)),
-  copy: (detector: Detector, project: string) =>
-    Promise.resolve(makeCopyFrontEnd(detector, project)),
-} as const;
-type FrontEndName = keyof typeof FRONT_ENDS;
 
 const compact = (text: string): string => text.replace(/\s+/gu, "");
 
@@ -731,36 +426,19 @@ const SCENARIOS: Readonly<
   },
 };
 
-/** The scenarios each front end fails today. Empty means the front end may carry a session. */
-const KNOWN_FAILURES: Readonly<Record<FrontEndName, ReadonlyArray<string>>> = {
-  // Every front end that masks what a tool returns reads text, and base64 is not text to it.
-  gateway: ["bytes of a file encoded (base64)"],
-  "claude-native": [
-    "the message of a failed MCP tool",
-    "the output of a failed command",
-    "a path the client adds by itself",
-    "bytes of a file encoded (base64)",
-    "the agent edits text that holds a value",
-  ],
-  "codex-native": ["a path the client adds by itself", "bytes of a file encoded (base64)"],
-  // A stand-in is letters, digits and `_`, so a command the model wrote with one means in the copy
-  // what it meant with the value: the miscount the bracket shape caused is gone.
-  copy: [],
-};
-
-describe.each(Object.keys(FRONT_ENDS) as Array<FrontEndName>)("conformance: %s", (name) => {
-  it("fails exactly the scenarios recorded for it", async () => {
+describe("conformance: the de-identified copy", () => {
+  it("passes every scenario", async () => {
     const failed: Array<string> = [];
     const why: Array<string> = [];
     for (const [scenario, run] of Object.entries(SCENARIOS)) {
       using project = makeProject();
-      await using frontEnd = await FRONT_ENDS[name](plantedDetector, project.path);
+      await using frontEnd = makeCopyFrontEnd(plantedDetector, project.path);
       const wrong = await run(frontEnd, project.path);
       if (wrong.length === 0) continue;
       failed.push(scenario);
       why.push(`${scenario}: ${wrong.join(", ")}`);
     }
-    expect(failed, why.join("; ")).toEqual(KNOWN_FAILURES[name]);
+    expect(failed, why.join("; ")).toEqual([]);
   });
 
   it("sends nothing and says why when detection is unavailable", async () => {
@@ -768,7 +446,7 @@ describe.each(Object.keys(FRONT_ENDS) as Array<FrontEndName>)("conformance: %s",
       detect: () => Promise.reject(new DetectorUnavailableError("Detection is offline.")),
     };
     using project = makeProject();
-    await using frontEnd = await FRONT_ENDS[name](unavailable, project.path);
+    await using frontEnd = makeCopyFrontEnd(unavailable, project.path);
     const outcome = await frontEnd.userMessage(`Client: ${PLANTED.name}`).catch(String);
     expect(leaked(outcome)).toEqual([]);
     expect(outcome).toContain(
@@ -779,7 +457,7 @@ describe.each(Object.keys(FRONT_ENDS) as Array<FrontEndName>)("conformance: %s",
 
   it("records what it masked", async () => {
     using project = makeProject();
-    await using frontEnd = await FRONT_ENDS[name](plantedDetector, project.path);
+    await using frontEnd = makeCopyFrontEnd(plantedDetector, project.path);
     await frontEnd.userMessage(`Client: ${ALL_PLANTED}`);
     expect(frontEnd.activity.at(-1)).toMatchObject({ outcome: "masked", masked: 4 });
     expect(
@@ -791,10 +469,8 @@ describe.each(Object.keys(FRONT_ENDS) as Array<FrontEndName>)("conformance: %s",
   });
 });
 
-describe("conformance: which front ends may carry a session", () => {
-  it("lists a reason for every front end that fails a scenario or leaves a route open", () => {
-    expect(CLAUDE_UNCOVERED_ROUTES.length).toBeGreaterThan(0);
-    expect(CODEX_UNCOVERED_ROUTES.length).toBeGreaterThan(0);
+describe("conformance: what the copy does not cover", () => {
+  it("is stated, route by route", () => {
     expect(COPY_UNCOVERED_ROUTES.length).toBeGreaterThan(0);
   });
 });

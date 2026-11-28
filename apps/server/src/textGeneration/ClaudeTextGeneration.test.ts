@@ -22,11 +22,6 @@ import * as TextGeneration from "./TextGeneration.ts";
 import { sanitizeThreadTitle } from "@t3tools/provider-core/server/textGenerationUtils";
 import { makeClaudeTextGeneration } from "./ClaudeTextGeneration.ts";
 import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
-import {
-  setAppTextMasking,
-  setChatsRunInCopies,
-  setProviderEnvironmentOverlay,
-} from "@t3tools/provider-core/server/instanceEnvironment";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
 const layerClaudeTextGenerationTest = ServerConfig.ServerConfig.layerTest(process.cwd(), {
@@ -414,67 +409,45 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("where chats run in copies, masks the prompt itself and is routed nowhere", () =>
+  it.effect("writes a de-identified title where no file of the person's is read", () =>
     Effect.gen(function* () {
-      // The gateway is running for other providers: its route would be laid over this process.
-      setProviderEnvironmentOverlay(() => ({ DOEDESK_TEST_GATEWAY_ROUTE: "http://127.0.0.1:1" }));
-      setChatsRunInCopies((provider) => provider === "claudeAgent");
-      setAppTextMasking((provider) =>
-        provider === "claudeAgent"
-          ? {
-              mask: (text) => Promise.resolve(text.replaceAll("Layla Haddad", "DOE_PERSON_R43U2")),
-              restore: (value) =>
-                JSON.parse(
-                  JSON.stringify(value).replaceAll("DOE_PERSON_R43U2", "Layla Haddad"),
-                ) as typeof value,
-            }
-          : undefined,
-      );
-      const settingsLog = `${yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()}/settings.json`;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const settingsLog = `${yield* fileSystem.makeTempDirectoryScoped()}/settings.json`;
       return yield* withFakeClaudeEnv(
         {
-          output: JSON.stringify({
-            structured_output: { subject: "Add invoice for DOE_PERSON_R43U2", body: "" },
-          }),
+          output: JSON.stringify({ structured_output: { title: "Invoice for DOE_PERSON_R43U2" } }),
           stdinMustContain: "DOE_PERSON_R43U2",
-          stdinMustNotContain: "Layla Haddad",
-          envMustNotHave: "DOEDESK_TEST_GATEWAY_ROUTE",
+          // No settings file and no instruction file of the person's is loaded, the run is not
+          // in their folder, and the image they attached is not sent.
           argsMustContain: "--setting-sources",
           cwdMustNotBe: process.cwd(),
+          stdinMustNotContain: '"type":"image"',
           settingsLog,
         },
         (textGeneration) =>
           Effect.gen(function* () {
-            const generated = yield* textGeneration.generateCommitMessage({
+            const generated = yield* textGeneration.generateThreadTitle({
               cwd: process.cwd(),
-              branch: "main",
-              stagedSummary: "M invoices.csv",
-              stagedPatch: "+Layla Haddad,4200",
+              message: "Invoice for DOE_PERSON_R43U2",
+              deidentified: true,
+              attachments: [
+                {
+                  type: "image",
+                  id: "thread-title-image",
+                  name: "client.png",
+                  mimeType: "image/png",
+                  sizeBytes: 5,
+                },
+              ],
               modelSelection: {
                 instanceId: ProviderInstanceId.make("claudeAgent"),
                 model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
               },
             });
-            // The person reads the real name; the program was given the stand-in.
-            expect(generated.subject).toBe("Add invoice for Layla Haddad");
-
-            // A review guide reads real files with the program's own tools: nothing masks those.
-            const refused = yield* Effect.flip(
-              textGeneration.generateReviewGuide(reviewGuideInput),
-            );
-            expect(refused.detail).toContain("cannot be masked");
+            expect(generated.title).toBe("Invoice for DOE_PERSON_R43U2");
           }),
       );
-    }).pipe(
-      Effect.scoped,
-      Effect.ensuring(
-        Effect.sync(() => {
-          setAppTextMasking(() => undefined);
-          setChatsRunInCopies(() => false);
-          setProviderEnvironmentOverlay(undefined);
-        }),
-      ),
-    ),
+    }).pipe(Effect.scoped),
   );
 
   it.effect("runs Claude text generation with the configured CLAUDE_CONFIG_DIR", () =>
