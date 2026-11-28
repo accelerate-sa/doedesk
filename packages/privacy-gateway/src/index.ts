@@ -55,6 +55,20 @@ export type {
 export { openName } from "./sealedLabels.ts";
 export { standInsByKind } from "./turns.ts";
 export type { TurnTally } from "./turns.ts";
+export {
+  BROWSER_NOTES,
+  BrowserUncheckedError,
+  isOwnAddress,
+  makeBrowserDeidentifier,
+  siteOf,
+} from "./browser.ts";
+export type {
+  BrowserChatMode,
+  BrowserDeidentifier,
+  BrowserImageOutcome,
+  BrowserInputOutcome,
+  BrowserTimings,
+} from "./browser.ts";
 export { describeMaskingFailure, makeMaskingCore, MaskingRefusedError } from "./core.ts";
 export {
   assertConfinable,

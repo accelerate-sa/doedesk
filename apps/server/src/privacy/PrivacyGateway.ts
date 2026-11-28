@@ -28,6 +28,7 @@ import {
   type UnsealFolderResult,
 } from "@t3tools/privacy-gateway";
 import {
+  type ChatPrivacyMode,
   MAX_TURN_SEALED_HANDLES,
   type PrivacyProviderHealth,
   type PrivacyProviders,
@@ -104,6 +105,14 @@ export class PrivacyGateway extends Context.Service<
       bytes: Buffer,
       mediaType: string,
     ) => Effect.Effect<PrivacyReadMaskedResult>;
+    /**
+     * How the browser tools answer a chat of this provider in this mode. Undefined when they
+     * answer as written.
+     */
+    readonly browserFor: (
+      provider: string | undefined,
+      chatMode: ChatPrivacyMode | undefined,
+    ) => Effect.Effect<ReturnType<PrivacyController["browserFor"]>>;
     /** What de-identifying a file works with. Undefined when the gateway could not start. */
     readonly deidentifyContext: Effect.Effect<ReturnType<PrivacyController["deidentifyContext"]>>;
     /** What was sent in place of recent images and documents, newest first. */
@@ -413,10 +422,12 @@ export const evaluationOptionsFromEnvironment = (
     otherHostsPath: path("DOEDESK_EVAL_HOSTS_FILE"),
     workerUnchecked: environment.DOEDESK_EVAL_WORKER_UNCHECKED?.trim() === "1",
     workerFreeText: environment.DOEDESK_EVAL_WORKER_FREETEXT?.trim() === "1",
+    browserAtSource: environment.DOEDESK_EVAL_BROWSER_AT_SOURCE?.trim() === "1",
   };
   return options.attachmentsOnly ||
     options.workerUnchecked ||
     options.workerFreeText ||
+    options.browserAtSource ||
     options.sentBodiesPath !== undefined ||
     options.eventsPath !== undefined ||
     options.workerPath !== undefined ||
@@ -426,7 +437,11 @@ export const evaluationOptionsFromEnvironment = (
 };
 
 /** For tests of code that only tells the gateway which chat a provider conversation belongs to. */
-export const layerTest = Layer.mock(PrivacyGateway)({ chatModes: Effect.sync(makeChatModes) });
+export const layerTest = Layer.mock(PrivacyGateway)({
+  chatModes: Effect.sync(makeChatModes),
+  // Privacy is off in these tests: the browser tools answer as written.
+  browserFor: () => Effect.undefined,
+});
 
 /**
  * Evaluation only (`DOEDESK_EVAL_SEALED_ASK_FREELY=1`): agents get `ask_documents` without the
@@ -476,6 +491,10 @@ export const serviceOver = (
     ),
     readMasked: Effect.fn("PrivacyGateway.readMasked")((bytes: Buffer, mediaType: string) =>
       Effect.promise(() => controller.readMasked(bytes, mediaType)),
+    ),
+    browserFor: Effect.fn("PrivacyGateway.browserFor")(
+      (provider: string | undefined, chatMode: ChatPrivacyMode | undefined) =>
+        Effect.sync(() => controller.browserFor(provider, chatMode)),
     ),
     deidentifyContext: Effect.sync(() => controller.deidentifyContext()),
     redactions: Effect.sync(() => controller.redactions()),
@@ -629,6 +648,7 @@ export const make = Effect.fn("PrivacyGateway.make")(function* (stateDirectory: 
       hostsFile: evaluation.otherHostsPath ?? null,
       workerUnchecked: evaluation.workerUnchecked,
       workerFreeText: evaluation.workerFreeText,
+      browserAtSource: evaluation.browserAtSource,
     });
   }
   // Unbounded: each change names its own providers, so none may be dropped. Changes are rare.

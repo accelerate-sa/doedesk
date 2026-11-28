@@ -34,6 +34,16 @@ import * as ServerConfig from "../../../config.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
+import { BROWSER_NOTES } from "@t3tools/privacy-gateway";
+import {
+  guardFailure,
+  guardInput,
+  guardOf,
+  guardResult,
+  noteFor,
+  type PreviewGuard,
+  type PreviewGuardServices,
+} from "./privacy.ts";
 import { PreviewSnapshotToolkit, PreviewStandardToolkit, PreviewToolkit } from "./tools.ts";
 
 /** Whether a preview the agent
@@ -56,43 +66,83 @@ const invoke = Effect.fn("PreviewToolkit.invoke")(function* <A>(
   timeoutMs?: number,
   tabId?: PreviewTabId,
 ): Effect.fn.Return<
-  { result: A; toolIcon?: ToolActivityIcon },
-  import("@t3tools/contracts").PreviewAutomationError,
-  McpInvocationContext.McpInvocationContext | PreviewAutomationBroker.PreviewAutomationBroker
+  { result: A; toolIcon?: ToolActivityIcon; privacy?: string },
+  import("@t3tools/contracts").PreviewAutomationError | OrchestratorMcpFailure,
+  | McpInvocationContext.McpInvocationContext
+  | PreviewAutomationBroker.PreviewAutomationBroker
+  | PreviewGuardServices
 > {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview");
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const guard = yield* guardOf(scope);
   let targetTabId = tabId;
-  const result = yield* broker.invoke<A>({
-    onTargetTab: (resolvedTabId) => {
-      targetTabId = resolvedTabId;
-    },
-    scope,
-    operation,
-    input,
-    ...(timeoutMs === undefined ? {} : { timeoutMs }),
-    ...(tabId === undefined ? {} : { tabId }),
-  });
-  if (["status", "open", "navigate", "snapshot"].includes(operation)) return { result };
+  const statusOf = (statusTabId: PreviewTabId | undefined) =>
+    broker
+      .invoke<PreviewAutomationStatus>({
+        scope,
+        operation: "status",
+        input: {},
+        timeoutMs: 500,
+        updateCurrentTab: false,
+        ...(statusTabId === undefined ? {} : { tabId: statusTabId }),
+      })
+      .pipe(Effect.orElseSucceed(() => null));
+  const operationInput =
+    guard === undefined
+      ? input
+      : yield* guardInput(
+          guard,
+          operation,
+          input,
+          statusOf(tabId).pipe(Effect.map((page) => page?.url)),
+        );
+  const result = yield* broker
+    .invoke<A>({
+      onTargetTab: (resolvedTabId) => {
+        targetTabId = resolvedTabId;
+      },
+      scope,
+      operation,
+      input: operationInput,
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      ...(tabId === undefined ? {} : { tabId }),
+    })
+    .pipe(
+      Effect.catch((failure) =>
+        guard === undefined
+          ? Effect.fail(failure)
+          : guardFailure(guard, operation, failure).pipe(Effect.flatMap(Effect.fail)),
+      ),
+    );
+  if (["status", "open", "navigate", "snapshot"].includes(operation)) {
+    if (guard === undefined) return { result };
+    const url =
+      typeof result === "object" && result !== null
+        ? (result as { url?: string | null }).url
+        : undefined;
+    const checked = yield* guardResult(guard, operation, result, url);
+    const privacy = noteFor(guard, checked.replaced);
+    return { result: checked.value, ...(privacy === undefined ? {} : { privacy }) };
+  }
   const statusTabId =
     (operation !== "evaluate" && typeof result === "object" && result !== null
       ? (result as { tabId?: PreviewTabId }).tabId
       : undefined) ?? targetTabId;
-  const page = yield* broker
-    .invoke<PreviewAutomationStatus>({
-      scope,
-      operation: "status",
-      input: {},
-      timeoutMs: 500,
-      updateCurrentTab: false,
-      ...(statusTabId === undefined ? {} : { tabId: statusTabId }),
-    })
-    .pipe(Effect.orElseSucceed(() => null));
+  const page = yield* statusOf(statusTabId);
+  const toolIcon =
+    page?.url && /^https?:\/\//i.test(page.url) && page.url.length <= 4096
+      ? { _tag: "website" as const, pageUrl: page.url }
+      : undefined;
+  if (guard === undefined) return { result, ...(toolIcon ? { toolIcon } : {}) };
+  // What a script returned is shaped by the page: nothing in it is taken for an identifier.
+  const checked = yield* guardResult(guard, operation, result, page?.url, operation === "evaluate");
+  const address = yield* guardResult(guard, operation, toolIcon?.pageUrl ?? null, page?.url);
+  const privacy = noteFor(guard, checked.replaced);
   return {
-    result,
-    ...(page?.url && /^https?:\/\//i.test(page.url) && page.url.length <= 4096
-      ? { toolIcon: { _tag: "website" as const, pageUrl: page.url } }
-      : {}),
+    result: checked.value,
+    // The card's icon is found by the page's address: one that holds a value shows no icon.
+    ...(toolIcon && address.value === toolIcon.pageUrl ? { toolIcon } : {}),
+    ...(privacy === undefined ? {} : { privacy }),
   };
 });
 
@@ -106,12 +156,50 @@ const invokeTargeted = <A extends object>(
 ) => {
   const { tabId, ...operationInput } = input;
   return invoke<A>(operation, operationInput, timeoutMs, tabId).pipe(
-    Effect.map(({ result, toolIcon }) => ({
+    Effect.map(({ result, toolIcon, privacy }) => ({
       ...result,
       ...(toolIcon ? { toolIcon } : {}),
+      ...(privacy === undefined ? {} : { privacy }),
     })),
   );
 };
+
+/**
+ * The screenshot of a de-identified snapshot: a box over each value, or no pixels and the reason.
+ * The saved copy is the redacted one too, because the agent can open the file it is given.
+ */
+const guardScreenshot = Effect.fn("PreviewToolkit.guardScreenshot")(function* <
+  S extends {
+    readonly screenshot: {
+      readonly width: number;
+      readonly height: number;
+      readonly data?: string;
+    };
+    readonly privacy?: string;
+  },
+>(guard: PreviewGuard, snapshot: S, wantsPixels: boolean) {
+  const { fullScreenshot: _full, ...page } = snapshot as S & { readonly fullScreenshot?: unknown };
+  const { width, height, data } = snapshot.screenshot;
+  if (data === undefined || !wantsPixels) return { ...page, screenshot: { width, height } };
+  const outcome = yield* Effect.promise(() =>
+    guard.tools.image(Buffer.from(data, "base64"), guard.mode),
+  );
+  const notes = [snapshot.privacy ?? BROWSER_NOTES[guard.mode]];
+  if (outcome.kind === "withheld") {
+    return { ...page, screenshot: { width, height }, privacy: [...notes, outcome.note].join(" ") };
+  }
+  if (outcome.legend.trim().length > 0) notes.push(outcome.legend.trim());
+  return {
+    ...page,
+    screenshot: {
+      mimeType: "image/png" as const,
+      data: outcome.png.toString("base64"),
+      width: outcome.width,
+      height: outcome.height,
+    },
+    privacy: notes.join(" "),
+  };
+});
 
 const decodeActInput = Record.map(PreviewAutomationActInputs, (schema) =>
   Schema.decodeUnknownEffect(schema),
@@ -221,18 +309,23 @@ const handlers = {
   preview_set_appearance: McpToolAccess.actsAsCaller((input) =>
     invokeTargeted<PreviewAutomationSetColorSchemeResult>("setColorScheme", input),
   ),
-  preview_snapshot: McpToolAccess.readsAsCaller((input) => {
-    const { includeImage, save, ...operationInput } = input ?? {};
-    // The saved file is for people, so it keeps the resolution the agent's image is capped below.
-    return invokeTargeted<PreviewAutomationSnapshot | PreviewAutomationSnapshotMetadata>(
-      "snapshot",
-      {
+  preview_snapshot: McpToolAccess.readsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { includeImage, save, ...operationInput } = input ?? {};
+      const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview");
+      const guard = yield* guardOf(scope);
+      const wantsPixels = includeImage === true || save === true;
+      // The saved file is for people, so it keeps the resolution the agent's image is capped below.
+      const snapshot = yield* invokeTargeted<
+        (PreviewAutomationSnapshot | PreviewAutomationSnapshotMetadata) & { privacy?: string }
+      >("snapshot", {
         ...operationInput,
-        ...(save === true ? { fullScreenshot: true } : {}),
-        ...(includeImage === true || save === true ? {} : { pixelsRequired: false }),
-      },
-    );
-  }),
+        ...(save === true && guard === undefined ? { fullScreenshot: true } : {}),
+        ...(wantsPixels ? {} : { pixelsRequired: false }),
+      });
+      return guard === undefined ? snapshot : yield* guardScreenshot(guard, snapshot, wantsPixels);
+    }),
+  ),
   preview_act: McpToolAccess.actsAsCaller(({ action, ...input }) =>
     decodeActInput[action](input).pipe(
       Effect.mapError(
@@ -249,9 +342,10 @@ const handlers = {
   ),
   preview_evaluate: McpToolAccess.actsAsCaller(({ tabId, ...input }) =>
     invoke<unknown>("evaluate", input, undefined, tabId).pipe(
-      Effect.map(({ result, toolIcon }) => ({
+      Effect.map(({ result, toolIcon, privacy }) => ({
         value: result ?? null,
         ...(toolIcon ? { toolIcon } : {}),
+        ...(privacy === undefined ? {} : { privacy }),
       })),
     ),
   ),

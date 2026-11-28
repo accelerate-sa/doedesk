@@ -13,6 +13,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as PrivacyGateway from "../privacy/PrivacyGateway.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 
 const EPOCH = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
 
@@ -100,3 +102,11 @@ export const idleThreadProjection = (
     updatedAt: shell.updatedAt,
   };
 };
+
+/** Privacy off: the browser tools answer as written, as in a chat without DoeDesk's masking. */
+export const browserAsWrittenLayer = Layer.mergeAll(
+  PrivacyGateway.layerTest,
+  Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+    getInstance: () => Effect.undefined,
+  }),
+);

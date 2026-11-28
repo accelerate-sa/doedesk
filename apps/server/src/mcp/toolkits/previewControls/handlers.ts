@@ -5,6 +5,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import { unavailable } from "../../threadAccess.ts";
 import { PreviewControlsToolkit } from "./tools.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
+import { guardOf, guardResult } from "../preview/privacy.ts";
 
 const access = Effect.gen(function* () {
   const scope = yield* requireThreadMcpCapability("preview");
@@ -14,7 +15,21 @@ export const layer = McpToolAccess.toLayer(PreviewControlsToolkit, {
   t3_preview_list: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const { scope, manager } = yield* access;
-      const result = yield* manager.list({ threadId: scope.thread.threadId });
+      const listed = yield* manager.list({ threadId: scope.thread.threadId });
+      // A tab's address and title are page content: de-identified as the preview tools' are.
+      const guard = yield* guardOf(scope);
+      const result =
+        guard === undefined
+          ? listed
+          : {
+              ...listed,
+              sessions: (yield* guardResult(
+                guard,
+                "status",
+                listed.sessions.map((session) => session.navStatus),
+                undefined,
+              )).value.map((navStatus, index) => ({ ...listed.sessions[index]!, navStatus })),
+            };
       const start = input.cursor ?? 0;
       const end = start + (input.limit ?? 20);
       return {
