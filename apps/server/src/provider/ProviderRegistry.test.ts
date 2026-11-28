@@ -4345,7 +4345,7 @@ it.layer(
           const served = [
             {
               ...withBundledCompatibility(cachedProvider),
-              confinement: { confinable: false, reason: "noDescription" },
+              confinement: { confinable: false, reason: "noDescription" as const },
             },
           ];
           assert.deepStrictEqual(yield* registry.getProviders, served);

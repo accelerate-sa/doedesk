@@ -151,9 +151,13 @@ export const carriedPorts = async (
     await standIn.sh(
       `(node -e 'require("node:http").createServer((q,r)=>r.end("${CANARY}")).listen(${free},"127.0.0.1")' >/dev/null 2>&1 &) ; sleep 1`,
     );
-    const answered = await fetch(`http://127.0.0.1:${free}/`)
-      .then((response) => response.text())
-      .catch((cause: unknown) => `failed: ${String(cause)}`);
+    const answered = await new Promise<string>((resolve) => {
+      NodeHttp.get(`http://127.0.0.1:${free}/`, (response) => {
+        let text = "";
+        response.on("data", (chunk: Buffer) => (text += chunk.toString("utf8")));
+        response.on("end", () => resolve(text));
+      }).on("error", (cause) => resolve(`failed: ${String(cause)}`));
+    });
     // A port the app did not name stays closed in both directions.
     const other = await standIn.ask({ do: "direct", host: "127.0.0.1", port: free + 1 });
     return { in: called.output, out: answered, unnamed: other.output };
