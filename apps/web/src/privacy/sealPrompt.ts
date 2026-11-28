@@ -1,17 +1,35 @@
 import { sha256 } from "@noble/hashes/sha2";
-import { MAX_SEALED_AT_ONCE, type PrivacySealedResult } from "@t3tools/contracts";
+import {
+  MAX_SEALED_AT_ONCE,
+  type PrivacySealedResult,
+  type ProviderDriverKind,
+} from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { create } from "zustand";
 
 import { fileHasUnsavedEdits } from "~/components/files/fileSaveSessions";
+import { sealConfirmedWith } from "~/components/privacy/sealReader";
+import { unreadReason } from "~/components/privacy/unreadReason";
 import { toastManager } from "~/components/ui/toast";
 import { m } from "~/i18n/messages";
-import { changeSealedDocuments, reloadPrivacyStatus } from "./privacyClient";
+import { fileNameInText } from "~/lib/fileNameText";
+import { changeSealedDocuments, privacyStatusNow, reloadPrivacyStatus } from "./privacyClient";
+
+/**
+ * The chat a seal was asked from, so the confirmation can name its model and the company behind
+ * it. `model` is the name the model picker shows; null when the chat has not settled on one.
+ */
+export interface SealAi {
+  readonly driver: ProviderDriverKind;
+  readonly model: string | null;
+}
 
 /** A file the person asked to seal: one in the folder, by its path, or one attached to a message. */
 export interface SealRequest {
   readonly projectId: string;
   readonly name: string;
+  /** Absent when sealing was asked outside any chat. */
+  readonly ai?: SealAi | undefined;
   /** Absolute path on the machine that holds the folder. The file is moved out when sealed. */
   readonly path?: string;
   /**
@@ -21,6 +39,8 @@ export interface SealRequest {
   readonly file?: File;
   /** Called once sealed, with the handle the AI knows the document by. */
   readonly onSealed?: (handle: string) => void;
+  /** Called when the person took the sealing back with Undo, after the file was unsealed. */
+  readonly onUndone?: (handle: string) => void;
 }
 
 export interface UnsealRequest {
@@ -34,6 +54,7 @@ export interface UnsealRequest {
 /** Several files of the folder, picked in the file list and sealed under one confirmation. */
 export interface SealFilesRequest {
   readonly projectId: string;
+  readonly ai?: SealAi | undefined;
   /** Absolute paths on the machine that holds the folder. */
   readonly paths: ReadonlyArray<string>;
 }
@@ -42,6 +63,7 @@ export interface SealFilesRequest {
 export interface SealFolderRequest {
   readonly projectId: string;
   readonly name: string;
+  readonly ai?: SealAi | undefined;
   /** Absolute path on the machine that holds the folder. */
   readonly path: string;
 }
@@ -82,6 +104,11 @@ export type SealPrompt =
       readonly labels: SealLabels;
       /** Set for an attached file. Undefined for one sealed where it lies. */
       readonly copy?: SealCopy;
+      /**
+       * Whether the dialog says what sealing is and does. False when the person already confirmed
+       * sealing with this reader and the dialog is back only for what sealing cannot cover.
+       */
+      readonly explain: boolean;
     }
   | {
       readonly kind: "sealFiles";
@@ -100,14 +127,239 @@ export type SealPrompt =
   | { readonly kind: "unseal"; readonly request: UnsealRequest }
   | { readonly kind: "unsealFolder"; readonly request: UnsealFolderRequest };
 
-/** `prompt` outlives `open` so the dialog keeps its words while it closes. */
-export const useSealPrompt = create<{ prompt: SealPrompt | null; open: boolean }>(() => ({
-  prompt: null,
-  open: false,
-}));
+/**
+ * `prompt` outlives `open` so the dialog keeps its words while it closes. `working`: files being
+ * sealed with no dialog, which their Seal controls show as busy.
+ */
+export const useSealPrompt = create<{
+  prompt: SealPrompt | null;
+  open: boolean;
+  working: ReadonlyArray<SealRequest>;
+}>(() => ({ prompt: null, open: false, working: [] }));
 
 export const closeSealPrompt = (): void => useSealPrompt.setState({ open: false });
 
+/** Whether this file is being sealed with no dialog right now: its Seal control waits. */
+export function useSealWorking(target: {
+  readonly path?: string | null;
+  readonly file?: File | null;
+}): boolean {
+  return useSealPrompt((state) =>
+    state.working.some(
+      (request) =>
+        (target.path != null && request.path === target.path) ||
+        (target.file != null && request.file === target.file),
+    ),
+  );
+}
+
+type SealFilePrompt = Extract<SealPrompt, { kind: "seal" }>;
+
+/**
+ * What sealing this file would leave readable or cannot take back, each of which the person is
+ * told before it is sealed: Git's earlier versions, what chats already read, and a file in the
+ * folder that stays readable when only an attached copy is sealed.
+ */
+export const sealCaveats = (
+  prompt: Pick<SealFilePrompt, "inGit" | "seenByChats" | "copy">,
+): { readonly inGit: boolean; readonly seenByChats: boolean; readonly copy: boolean } => {
+  const { copy } = prompt;
+  return {
+    inGit: prompt.inGit,
+    seenByChats: prompt.seenByChats,
+    copy:
+      copy !== undefined &&
+      copy !== "pending" &&
+      (copy === "unknown" ||
+        (copy.original === null && (copy.readable.length > 0 || !copy.complete))),
+  };
+};
+
+const hasCaveat = (prompt: SealFilePrompt): boolean =>
+  Object.values(sealCaveats(prompt)).some(Boolean);
+
+type Unsealed = NonNullable<PrivacySealedResult["unsealed"]>;
+
+/** What is said once a file is unsealed, from the dialog or by Undo. */
+export const unsealedToast = (unsealed: Unsealed): Parameters<typeof toastManager.add>[0] => {
+  const name = fileNameInText(unsealed.name);
+  if (unsealed.path === null) {
+    return {
+      type: "success",
+      title: m(msg("{name} is no longer sealed", { name })),
+      description: m(
+        msg("DoeDesk no longer keeps a copy. The file on your computer is unchanged."),
+      ),
+    };
+  }
+  return unsealed.renamed
+    ? {
+        type: "warning",
+        title: m(msg("{name} is no longer sealed", { name })),
+        description: m(
+          msg(
+            "Another file named {name} is in the folder now, so the unsealed file was saved as {restoredName}.",
+            {
+              name,
+              restoredName: fileNameInText(unsealed.path.split(/[\\/]/).at(-1) ?? unsealed.path),
+            },
+          ),
+        ),
+      }
+    : { type: "success", title: m(msg("{name} is back in the folder", { name })) };
+};
+
+const undoSeal = (request: SealRequest, handle: string): void => {
+  const failed = (message?: string | null) =>
+    toastManager.add({
+      type: "error",
+      title: m(msg("The file could not be unsealed.")),
+      ...(message == null ? {} : { description: message }),
+    });
+  void changeSealedDocuments({ action: "remove", projectId: request.projectId, handle }).then(
+    (result) => {
+      if (!result.ok || result.unsealed === undefined) return void failed(result.message);
+      request.onUndone?.(handle);
+      toastManager.add(unsealedToast(result.unsealed));
+    },
+    () => failed(),
+  );
+};
+
+/**
+ * Seals the file and says what happened, with Undo. Resolves to what went wrong, in words for
+ * the person, or to null once the file is sealed.
+ */
+export const performSeal = async (
+  request: SealRequest,
+  neutralLabel: boolean,
+): Promise<string | null> => {
+  const neutral = neutralLabel ? { neutralLabel: true } : {};
+  const generic = () => m(msg("The file could not be sealed."));
+  const result = await (
+    request.path !== undefined
+      ? changeSealedDocuments({
+          action: "addPath",
+          projectId: request.projectId,
+          path: request.path,
+          move: true,
+          ...neutral,
+        })
+      : request.file === undefined
+        ? Promise.reject(new Error("nothing to seal"))
+        : fileToBase64(request.file).then((data) =>
+            changeSealedDocuments({
+              action: "add",
+              projectId: request.projectId,
+              name: request.name,
+              data,
+              ...neutral,
+            }),
+          )
+  ).catch(() => null);
+  if (result === null) return generic();
+  const { handle } = result;
+  if (!result.ok || handle === null) return result.message ?? generic();
+  request.onSealed?.(handle);
+  const unread = result.listing.documents.find((document) => document.handle === handle)?.unread;
+  // An attached file is a copy. The server says whether it sealed the folder's own file.
+  const movedOut = request.path !== undefined || (result.copy?.original ?? null) !== null;
+  const staysReadable =
+    !movedOut &&
+    result.copy !== undefined &&
+    (result.copy.readable.length > 0 || !result.copy.complete);
+  const name = fileNameInText(request.name);
+  const id = toastManager.add({
+    ...(staysReadable
+      ? {
+          type: "warning",
+          title: m(msg("Only the attached copy of {name} is sealed", { name })),
+          description: m(
+            msg(
+              "The file in the folder stays readable by your AI. To seal it there, open the file list and choose Seal… on the file.",
+            ),
+          ),
+        }
+      : unread !== undefined
+        ? {
+            type: "warning",
+            title: m(msg("{name} is sealed, but cannot be asked about yet", { name })),
+            description: `${unreadReason(unread, m)} ${m(
+              msg("It moved out of the folder, so your AI cannot open it."),
+            )}`,
+          }
+        : {
+            type: "success",
+            title: m(msg("{name} is sealed", { name })),
+            description: movedOut
+              ? m(msg("It moved out of the folder. Your AI can ask about it, but cannot open it."))
+              : m(
+                  msg(
+                    "It was removed from your message. Your AI can ask about it, but cannot open it.",
+                  ),
+                ),
+          }),
+    actionProps: {
+      children: m(msg("Undo")),
+      onClick: () => {
+        toastManager.close(id);
+        undoSeal(request, handle);
+      },
+    },
+  });
+  return null;
+};
+
+/** What the server knows of the file before it is sealed. `failed`: it could not say. */
+const inspectSeal = async (
+  request: SealRequest,
+): Promise<Partial<SealFilePrompt> & { readonly failed?: true }> => {
+  if (request.path !== undefined) {
+    // Asked before the file is sealed: what sealing cannot take back.
+    const result = await changeSealedDocuments({
+      action: "inspect",
+      projectId: request.projectId,
+      path: request.path,
+    }).catch(() => null);
+    return result === null
+      ? { failed: true }
+      : {
+          inGit: result.inGit === true,
+          seenByChats: result.seenByChats === true,
+          unreadable: (result.inspected?.unsupported ?? 0) > 0,
+          labels: result.labels ?? [],
+        };
+  }
+  // An attached file is a copy with no path: the server looks for the file itself in the
+  // folder by its digest, so the person is told what sealing will and will not cover.
+  const { file } = request;
+  if (file === undefined) return { copy: "unknown", labels: [] };
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const result = await changeSealedDocuments({
+      action: "inspectCopy",
+      projectId: request.projectId,
+      name: request.name,
+      sha256: [...sha256(bytes)].map((byte) => byte.toString(16).padStart(2, "0")).join(""),
+      size: bytes.length,
+    });
+    return {
+      copy: result.copy ?? "unknown",
+      labels: result.labels ?? [],
+      inGit: result.inGit === true,
+      seenByChats: result.seenByChats === true,
+      unreadable: (result.inspected?.unsupported ?? 0) > 0,
+    };
+  } catch {
+    return { copy: "unknown", labels: [] };
+  }
+};
+
+/**
+ * Seals a file. The first time with whoever reads sealed files now, a short dialog says what
+ * sealing does and where the file is read. After that the file is sealed at once, and the dialog
+ * comes back only for what sealing would leave readable or cannot take back.
+ */
 export const requestSeal = (request: SealRequest): void => {
   // Whichever screen asked: a save still on its way would write the file back into the folder.
   if (request.path !== undefined && fileHasUnsavedEdits(request.path)) {
@@ -118,71 +370,58 @@ export const requestSeal = (request: SealRequest): void => {
     });
     return;
   }
-  useSealPrompt.setState({
-    prompt: {
-      kind: "seal",
-      request,
-      inGit: false,
-      seenByChats: false,
-      unreadable: false,
-      labels: null,
-      ...(request.path === undefined ? { copy: "pending" as const } : {}),
-    },
-    open: true,
-  });
+  if (useSealPrompt.getState().working.includes(request)) return;
+  const start: SealFilePrompt = {
+    kind: "seal",
+    request,
+    inGit: false,
+    seenByChats: false,
+    unreadable: false,
+    labels: null,
+    explain: true,
+    ...(request.path === undefined ? { copy: "pending" as const } : {}),
+  };
   // A worker connected from another window or device since this one last read the status.
-  void reloadPrivacyStatus().catch(() => undefined);
-  if (request.path === undefined) {
-    // An attached file is a copy with no path: the server looks for the file itself in the
-    // folder by its digest, so the person is told what sealing will and will not cover.
-    const settle = (found: Partial<Extract<SealPrompt, { kind: "seal" }>>) => {
+  const reloaded = reloadPrivacyStatus().catch(() => undefined);
+  const inspected = inspectSeal(request);
+  if (!sealConfirmedWith(privacyStatusNow())) {
+    useSealPrompt.setState({ prompt: start, open: true });
+    void inspected.then(({ failed: _failed, ...found }) => {
       const { prompt } = useSealPrompt.getState();
       if (prompt?.kind === "seal" && prompt.request === request) {
         useSealPrompt.setState({ prompt: { ...prompt, ...found } });
       }
-    };
-    void (async () => {
-      if (request.file === undefined) return settle({ copy: "unknown", labels: [] });
-      const bytes = new Uint8Array(await request.file.arrayBuffer());
-      const result = await changeSealedDocuments({
-        action: "inspectCopy",
-        projectId: request.projectId,
-        name: request.name,
-        sha256: [...sha256(bytes)].map((byte) => byte.toString(16).padStart(2, "0")).join(""),
-        size: bytes.length,
-      });
-      settle({
-        copy: result.copy ?? "unknown",
-        labels: result.labels ?? [],
-        inGit: result.inGit === true,
-        seenByChats: result.seenByChats === true,
-        unreadable: (result.inspected?.unsupported ?? 0) > 0,
-      });
-    })().catch(() => settle({ copy: "unknown", labels: [] }));
+    });
     return;
   }
-  // Asked before the person confirms: what sealing cannot take back.
-  void changeSealedDocuments({
-    action: "inspect",
-    projectId: request.projectId,
-    path: request.path,
-  }).then(
-    (result) => {
-      const { prompt } = useSealPrompt.getState();
-      if (prompt?.kind === "seal" && prompt.request === request) {
+  const settle = () =>
+    useSealPrompt.setState((state) => ({
+      working: state.working.filter((other) => other !== request),
+    }));
+  useSealPrompt.setState((state) => ({ working: [...state.working, request] }));
+  void Promise.all([inspected, reloaded])
+    .then(async ([{ failed, ...found }]) => {
+      const prompt = { ...start, ...found };
+      const status = privacyStatusNow();
+      // Asked again after the status was read again: the reader may have changed elsewhere.
+      const confirmed = sealConfirmedWith(status);
+      if (!confirmed || failed === true || hasCaveat(prompt)) {
         useSealPrompt.setState({
-          prompt: {
-            ...prompt,
-            inGit: result.inGit === true,
-            seenByChats: result.seenByChats === true,
-            unreadable: (result.inspected?.unsupported ?? 0) > 0,
-            labels: result.labels ?? [],
-          },
+          prompt: { ...prompt, explain: !confirmed || !hasCaveat(prompt) },
+          open: true,
+        });
+        return;
+      }
+      const problem = await performSeal(request, status?.sealConfirmed?.neutralLabel === true);
+      if (problem !== null) {
+        toastManager.add({
+          type: "error",
+          title: m(msg("{name} could not be sealed", { name: fileNameInText(request.name) })),
+          description: problem,
         });
       }
-    },
-    () => undefined,
-  );
+    })
+    .finally(settle);
 };
 
 const lastPart = (filePath: string): string => filePath.split(/[\\/]/).at(-1) ?? filePath;
@@ -229,7 +468,7 @@ export const requestSealFiles = (request: SealFilesRequest): void => {
   const [only] = request.paths;
   if (only === undefined) return;
   if (request.paths.length === 1) {
-    requestSeal({ projectId: request.projectId, name: lastPart(only), path: only });
+    requestSeal({ projectId: request.projectId, name: lastPart(only), path: only, ai: request.ai });
     return;
   }
   const unsaved = request.paths.find(fileHasUnsavedEdits);
@@ -299,7 +538,7 @@ export const attachedFilePathInFolder = (file: File, folder: string | null): str
   return filePath.startsWith(`${root}/`) || filePath.startsWith(`${root}\\`) ? filePath : undefined;
 };
 
-export const fileToBase64 = async (file: File): Promise<string> => {
+const fileToBase64 = async (file: File): Promise<string> => {
   const bytes = new Uint8Array(await file.arrayBuffer());
   let binary = "";
   for (let offset = 0; offset < bytes.length; offset += 0x8000) {

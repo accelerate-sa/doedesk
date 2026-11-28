@@ -16,25 +16,7 @@ import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { groupSealedListing, type SealedFolderGroup, worthReadingAgain } from "./sealedFiles.logic";
 import { SentLabel } from "./SentLabel";
-
-type Translate = ReturnType<typeof useGT>;
-
-/** Why a sealed file cannot be asked about yet, in the person's language. */
-export const unreadReason = (
-  unread: NonNullable<PrivacySealedDocument["unread"]>,
-  gt: Translate,
-): string => {
-  switch (unread.kind) {
-    case "unsupported":
-      return gt("DoeDesk cannot read this kind of file.");
-    case "noText":
-      return gt("No text was found in it.");
-    case "tooLarge":
-      return gt("It is too large to be read.");
-    case "service":
-      return gt("The reading service did not answer when it was sealed.");
-  }
-};
+import { unreadReason } from "./unreadReason";
 
 /**
  * Under a sealed file that has no text yet: it is sealed like any other, and says why nothing can
@@ -48,6 +30,7 @@ function UnreadNote({
   readonly document: PrivacySealedDocument;
 }) {
   const gt = useGT();
+  const resolve = useMessages();
   const [reading, setReading] = useState(false);
   const { unread } = document;
   if (unread === undefined) return null;
@@ -76,7 +59,7 @@ function UnreadNote({
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 ps-5.5 text-2xs text-muted-foreground">
       <span className="min-w-0">
-        {gt("Sealed, but cannot be asked about yet.")} {unreadReason(unread, gt)}
+        {gt("Sealed, but cannot be asked about yet.")} {unreadReason(unread, resolve)}
       </span>
       {worthReadingAgain(unread) ? (
         <Button variant="ghost" size="xs" disabled={reading} onClick={readAgain}>
@@ -362,6 +345,7 @@ export function SealedFilePlaceholder({
   readonly folder?: { readonly name: string; readonly path: string; readonly files: number };
 }) {
   const gt = useGT();
+  const resolve = useMessages();
   return (
     <div
       role="status"
@@ -370,7 +354,7 @@ export function SealedFilePlaceholder({
       <FileLock2Icon className="size-6" aria-hidden />
       <p>
         {document.unread !== undefined
-          ? `${gt("This file is sealed. Your AI cannot open it, and cannot ask about it yet.")} ${unreadReason(document.unread, gt)}`
+          ? `${gt("This file is sealed. Your AI cannot open it, and cannot ask about it yet.")} ${unreadReason(document.unread, resolve)}`
           : folder === undefined
             ? gt("This file is sealed. Your AI can ask about it, but cannot open it.")
             : gt(

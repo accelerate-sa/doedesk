@@ -5,6 +5,7 @@ import { use } from "react";
 
 import { type ComposerFileAttachment, composerFileNeedsReattach } from "~/composerDraftStore";
 import { useFileMetadata } from "~/hooks/useFileMetadata";
+import { useSealWorking } from "~/privacy/sealPrompt";
 import { cn } from "~/lib/utils";
 import { projectEnvironment } from "~/state/projects";
 import { useEnvironmentQuery } from "~/state/query";
@@ -43,13 +44,17 @@ const CHIP_ACTION_CLASS =
 function ChipSealAction({
   name,
   suggestion,
+  file = null,
   onSeal,
 }: {
   readonly name: string;
   readonly suggestion: SealSuggestion | null;
+  /** The attached file, so the chip waits while it is sealed with no dialog. */
+  readonly file?: File | null;
   readonly onSeal: () => void;
 }) {
   const gt = useGT();
+  const working = useSealWorking({ file });
   return (
     <SharedTooltipTrigger
       render={
@@ -61,12 +66,13 @@ function ChipSealAction({
             suggestion !== null &&
               "w-auto gap-[0.2em] rounded-full bg-warning/12 px-1.5 text-warning-foreground hover:bg-warning/20 hover:text-warning-foreground",
           )}
+          disabled={working}
           onClick={onSeal}
         />
       }
       label={sealTooltip(suggestion, gt)}
     >
-      <FileLock2Icon aria-hidden />
+      {working ? <Spinner className="size-[0.9em]" /> : <FileLock2Icon aria-hidden />}
       {suggestion === null ? null : (
         <span className="text-xs leading-none">
           {gt("Seal", { $context: "button on an attached file: seal it instead of sending it" })}
@@ -100,7 +106,12 @@ export function ComposerFileChipActions({ file }: { readonly file: ComposerFileA
   return (
     <span data-composer-file-actions className="inline-flex shrink-0 items-center gap-0.5">
       {seal === undefined ? null : (
-        <ChipSealAction name={file.name} suggestion={suggestion} onSeal={() => seal(file.id)} />
+        <ChipSealAction
+          name={file.name}
+          suggestion={suggestion}
+          file={file.file}
+          onSeal={() => seal(file.id)}
+        />
       )}
       {reviewFile === undefined ? null : (
         <SharedTooltipTrigger

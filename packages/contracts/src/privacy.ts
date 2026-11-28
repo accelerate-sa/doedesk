@@ -171,6 +171,14 @@ export const PrivacyStatus = Schema.Struct({
   directProviders: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Provider driver kinds whose notice about masking the user has read. */
   noticesRead: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * What the person settled when they confirmed sealing: the readers of sealed files they were
+   * told about, each as the client keys it, and whether file names go out as neutral labels.
+   * Sealing with a reader in `readers` needs no confirmation again.
+   */
+  sealConfirmed: Schema.optionalKey(
+    Schema.Struct({ readers: Schema.Array(Schema.String), neutralLabel: Schema.Boolean }),
+  ),
   /** Whether Claude Code's usage reports are left on for masked sessions. */
   usageReports: Schema.optionalKey(Schema.Boolean),
   /** How images are sent. Optional so that a client can still read an older server's answer. */
@@ -254,6 +262,12 @@ export const PrivacyPreferenceRequest = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("noticeRead"),
     provider: Schema.String.check(Schema.isMaxLength(64)),
+  }),
+  /** The person confirmed sealing after being told who reads sealed files (`reader`). */
+  Schema.Struct({
+    kind: Schema.Literal("sealConfirmed"),
+    reader: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
+    neutralLabel: Schema.Boolean,
   }),
   Schema.Struct({ kind: Schema.Literal("usageReports"), send: Schema.Boolean }),
   Schema.Struct({ kind: Schema.Literal("imageHandling"), handling: PrivacyImageHandling }),

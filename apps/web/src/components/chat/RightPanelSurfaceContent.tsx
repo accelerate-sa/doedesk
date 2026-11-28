@@ -1,4 +1,5 @@
 import { useGT } from "gt-react";
+import type { SealAi } from "~/privacy/sealPrompt";
 import type {
   EditorId,
   EnvironmentId,
@@ -55,6 +56,8 @@ interface RightPanelPullRequestProps {
 
 interface RightPanelFileProps {
   readonly projectId?: ProjectId | undefined;
+  /** The chat's model, which a seal confirmation names. */
+  readonly sealAi?: SealAi | undefined;
   readonly projectName: string | null;
   readonly workspaceRoot: string | undefined;
   readonly availableEditors: ReadonlyArray<EditorId>;
@@ -283,6 +286,7 @@ export function RightPanelSurfaceContent(props: {
             cwd={files.workspaceRoot ?? ""}
             projectName={files.projectName ?? ""}
             projectId={files.projectId}
+            sealAi={files.sealAi}
             threadRef={threadRef}
             composerDraftTarget={props.composerDraftTarget}
             keybindings={props.keybindings}

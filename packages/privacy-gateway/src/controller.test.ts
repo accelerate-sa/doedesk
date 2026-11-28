@@ -110,12 +110,20 @@ describe("what a provider's process is given", () => {
     await using harness = await makeController({ mode: "unconfigured" });
     harness.controller.setPreference({ kind: "providerRoute", provider: "codex", direct: true });
     harness.controller.setPreference({ kind: "noticeRead", provider: "claudeAgent" });
+    for (const [reader, neutralLabel] of [
+      ["1|own|a", false],
+      ["1|own|b", false],
+      ["1|own|a", true],
+    ] as const) {
+      harness.controller.setPreference({ kind: "sealConfirmed", reader, neutralLabel });
+    }
     await harness.controller.configure({ mode: "off" });
     expect(harness.controller.environmentFor("claudeAgent")).toBeUndefined();
     await harness.controller.configure({ mode: "unconfigured" });
     expect(harness.controller.status()).toMatchObject({
       directProviders: ["codex"],
       noticesRead: ["claudeAgent"],
+      sealConfirmed: { readers: ["1|own|b", "1|own|a"], neutralLabel: true },
     });
     // Reading a notice changes no route.
     expect(harness.routingChanges()).toBe(3);

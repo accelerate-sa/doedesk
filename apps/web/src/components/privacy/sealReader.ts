@@ -177,118 +177,31 @@ const destinationOf = (
         )
       : resolve(DESTINATION[reader.region]);
 
-const SEAL_FILE_HOSTED: Readonly<Record<PrivacyAccountRegion, string>> = {
-  sa: msg(
-    "Each time your AI asks about this file, DoeDesk Cloud (in Saudi Arabia) receives the file's text and, without storing it, sends it to the worker model at deep.sa, in Saudi Arabia according to deep.sa. Your AI company does not receive the file; yes-or-no answers and choices from a list still reach it.",
-  ),
-  eu: msg(
-    "Each time your AI asks about this file, DoeDesk Cloud (in Saudi Arabia) receives the file's text and, without storing it, sends it to the worker model for the European Union region. Your AI company does not receive the file; yes-or-no answers and choices from a list still reach it.",
-  ),
-  global: msg(
-    "Each time your AI asks about this file, DoeDesk Cloud (in Saudi Arabia) receives the file's text and, without storing it, sends it to OpenRouter's global endpoint. Your AI company does not receive the file; yes-or-no answers and choices from a list still reach it.",
-  ),
-};
-
-const whoReadsHosted = (
-  reader: Extract<SealReader, { kind: "hosted" }>,
-  subject: SealSubject,
-  resolve: MessageResolver,
-): string => {
-  const destination = destinationOf(reader, resolve);
-  switch (subject.kind) {
-    case "file":
-      return reader.operator === null && reader.region !== null
-        ? resolve(SEAL_FILE_HOSTED[reader.region])
-        : resolve(
-            msg(
-              "Each time your AI asks about this file, DoeDesk Cloud (in Saudi Arabia) receives the file's text and, without storing it, sends it to {destination}. Your AI company does not receive the file; yes-or-no answers and choices from a list still reach it.",
-              { destination },
-            ),
-          );
-    case "files":
-      // Several were chosen, so one that can be read is one among them, not "this file".
-      return subject.count === 1
-        ? resolve(
-            msg(
-              "Each time your AI asks about the one file here that DoeDesk can read, DoeDesk Cloud (in Saudi Arabia) receives its text and, without storing it, sends it to {destination}. Your AI company does not receive the files; yes-or-no answers and choices from a list still reach it.",
-              { destination },
-            ),
-          )
-        : resolve(
-            msg(
-              "{count, plural, one {Each time your AI asks about this file} other {Each time your AI asks about one of these {count} files}}, DoeDesk Cloud (in Saudi Arabia) receives that file's text and, without storing it, sends it to {destination}. Your AI company does not receive the files; yes-or-no answers and choices from a list still reach it.",
-              { count: subject.count, destination },
-            ),
-          );
-    case "folder":
-      return resolve(
-        msg(
-          "{count, plural, =0 {Each time your AI asks about a file added to this folder} one {Each time your AI asks about the one file in this folder, or about a file added later} other {Each time your AI asks about one of the {count} files in this folder, or about a file added later}}, DoeDesk Cloud (in Saudi Arabia) receives that file's text and, without storing it, sends it to {destination}. Your AI company does not receive the files; yes-or-no answers and choices from a list still reach it.",
-          { count: subject.count, destination },
-        ),
-      );
-  }
-};
-
-const whoReadsOwnServer = (
-  host: string,
-  subject: SealSubject,
-  resolve: MessageResolver,
-): string => {
-  switch (subject.kind) {
-    case "file":
-      return resolve(
-        msg(
-          "The model on your own server at {host} will read this file so your AI can ask about it. Your AI company will not receive the file; yes-or-no answers and choices from a list still reach it.",
-          { host },
-        ),
-      );
-    case "files":
-      return subject.count === 1
-        ? resolve(
-            msg(
-              "The model on your own server at {host} will read the one file here that DoeDesk can read, so your AI can ask about it. Your AI company will not receive the files; yes-or-no answers and choices from a list still reach it.",
-              { host },
-            ),
-          )
-        : resolve(
-            msg(
-              "{count, plural, one {The model on your own server at {host} will read this file so your AI can ask about it.} other {The model on your own server at {host} will read these {count} files so your AI can ask about them.}} Your AI company will not receive the files; yes-or-no answers and choices from a list still reach it.",
-              { count: subject.count, host },
-            ),
-          );
-    case "folder":
-      return resolve(
-        msg(
-          "{count, plural, =0 {The model on your own server at {host} will read every file added to this folder so your AI can ask about it.} one {The model on your own server at {host} will read the one file in this folder, and every file added later, so your AI can ask about them.} other {The model on your own server at {host} will read the {count} files in this folder, and every file added later, so your AI can ask about them.}} Your AI company will not receive the files; yes-or-no answers and choices from a list still reach it.",
-          { count: subject.count, host },
-        ),
-      );
-  }
-};
-
 /**
- * The sentence every seal confirmation leads with: who will read the files, and what still
- * reaches the AI company. A new kind of reader adds its wording here and nowhere else.
+ * The reader as the record of a confirmed seal names it: another kind, host, region or operator
+ * is another reader, and the person is told about it before sealing again. Raise the leading
+ * number when what a confirmation says of a reader changes in meaning.
  */
-export const whoReadsSealedFiles = (
-  reader: SealReader,
-  subject: SealSubject,
-  resolve: MessageResolver = m,
-): string =>
-  reader.kind === "hosted"
-    ? whoReadsHosted(reader, subject, resolve)
-    : whoReadsOwnServer(reader.host, subject, resolve);
+export const sealReaderKey = (reader: SealReader): string =>
+  reader.kind === "ownServer"
+    ? `1|own|${reader.host}`
+    : `1|hosted|${reader.region ?? ""}|${reader.operator?.host ?? ""}|${reader.operator?.location ?? ""}`;
+
+/** Whether the person already confirmed sealing with the reader this status names. */
+export const sealConfirmedWith = (status: PrivacyStatus | null): boolean => {
+  const reader = sealReader(status);
+  return reader !== null && status?.sealConfirmed?.readers.includes(sealReaderKey(reader)) === true;
+};
 
 /**
  * A PDF or an image is read by the reading service before it is sealed. That is DoeDesk Cloud
  * whenever masking is, whoever the worker is. `readFirst`: how many of the files are such.
  */
-const readFirstSentence = (
+export const readFirstSentence = (
   status: PrivacyStatus,
   subject: SealSubject,
   readFirst: number,
-  resolve: MessageResolver,
+  resolve: MessageResolver = m,
 ): string | null => {
   if (readFirst <= 0) return null;
   const cloud =
@@ -338,24 +251,6 @@ const readFirstSentence = (
 };
 
 /**
- * What a seal confirmation says about who reads the files: who, each time, and who first for a
- * PDF or an image. Null: nobody is connected to read them.
- */
-export const sealReaderLines = (
-  status: PrivacyStatus | null,
-  subject: SealSubject,
-  readFirst: number,
-  resolve: MessageResolver = m,
-): ReadonlyArray<string> | null => {
-  const reader = sealReader(status);
-  if (status === null || reader === null) return null;
-  // Several files of which none can be read: they are sealed, and sent to nobody.
-  if (subject.kind === "files" && subject.count === 0) return [];
-  const first = readFirstSentence(status, subject, readFirst, resolve);
-  return [whoReadsSealedFiles(reader, subject, resolve), ...(first === null ? [] : [first])];
-};
-
-/**
  * The worker that gave an answer, as the record of clear answers names it: a hosted region
  * (`sa`, `eu`, `global`) or `custom:<host>`.
  */
@@ -385,6 +280,18 @@ const READ_BY_HOSTED: Readonly<Record<PrivacyAccountRegion, string>> = {
   ),
 };
 
+/** Where sealed files are read, in one line: the disclosure every seal confirmation keeps. */
+export const whereSealedFilesAreRead = (reader: SealReader, resolve: MessageResolver = m): string =>
+  reader.kind === "ownServer"
+    ? resolve(msg("Sealed files are read by your own server at {host}.", { host: reader.host }))
+    : reader.operator === null && reader.region !== null
+      ? resolve(READ_BY_HOSTED[reader.region])
+      : resolve(
+          msg("Sealed files are read through DoeDesk Cloud in Saudi Arabia by {destination}.", {
+            destination: destinationOf(reader, resolve),
+          }),
+        );
+
 /** Beside a chat with sealed files: who reads them now, and whether that worker is answering. */
 export const sealedReaderSentences = (
   status: PrivacyStatus,
@@ -400,19 +307,9 @@ export const sealedReaderSentences = (
           : resolve(msg("No worker is connected, so your AI cannot ask about sealed files.")),
     ];
   }
-  if (reader.kind === "ownServer") {
-    return [
-      resolve(msg("Sealed files are read by your own server at {host}.", { host: reader.host })),
-    ];
-  }
+  if (reader.kind === "ownServer") return [whereSealedFilesAreRead(reader, resolve)];
   return [
-    reader.operator === null && reader.region !== null
-      ? resolve(READ_BY_HOSTED[reader.region])
-      : resolve(
-          msg("Sealed files are read through DoeDesk Cloud in Saudi Arabia by {destination}.", {
-            destination: destinationOf(reader, resolve),
-          }),
-        ),
+    whereSealedFilesAreRead(reader, resolve),
     ...(status.worker?.available === false
       ? [
           resolve(

@@ -213,11 +213,23 @@ button) and choose **Seal…**, press the seal button in the header of an open f
 service first, as it is for masking, and the worker reads that text. With a DoeDesk Cloud
 account the reading service is DoeDesk Cloud, in Saudi Arabia, whichever worker you use, unless
 you chose another under **Document reading**. A file
-you only mentioned with `@` is sealed from the file list or from its header. Before you confirm,
-DoeDesk tells you who will read the file: with your own server, its address; with DoeDesk
-Cloud's worker, your account's region and where the file's text is sent, with **Change** beside
-the region. If nobody is connected to read sealed files, it asks for your own server's address
-first. An account that has DoeDesk Cloud's worker can choose it there instead.
+you only mentioned with `@` is sealed from the file list, from its header, or from its chip in
+the message.
+
+The first time you seal, DoeDesk says in a few lines what sealing does and where sealed files
+are read: your own server's address, or DoeDesk Cloud and your region's worker. **Details**
+holds the rest: the name your AI company will receive, the box for a neutral label, and your
+account's region with **Change** beside it. After you confirm once, **Seal** seals the file at
+once, and the notice that follows has **Undo**, which unseals it. The neutral-label choice you
+made last is used until you change it. DoeDesk remembers this on your computer, not in the
+browser, and asks again when someone else reads sealed files: another server, region or operator.
+
+The question comes back, with the one sentence that matters, only when sealing would leave
+something your AI can still read: Git holds earlier versions of the file, chats already read it,
+or only the attached copy can be sealed while a file in the folder stays readable. Several files
+at once and a folder always ask first. If nobody is connected to read sealed files, DoeDesk asks
+for your own server's address first. An account that has DoeDesk Cloud's worker can choose it
+there instead.
 
 ### What your AI company is told about a sealed file
 
@@ -241,9 +253,9 @@ asked about yet. All of that reaches your AI company. The file's own name does n
   the name of a deal, the kind of document, a date, a reference number. In the example above
   the diagnosis is still sent.
 - **You can send a neutral label instead**: the handle and the file type, such as `DOC_3.txt`,
-  and nothing of the name or the path. The confirmation shows the label that will be sent
-  before you seal, with a box to send only a neutral label: for the file, for all the selected
-  files, or for a folder. For a folder the choice also holds for files that arrive later, and
+  and nothing of the name or the path. Under **Details**, the confirmation shows the label that
+  will be sent, with a box to send only a neutral label: for the file, for all the selected
+  files, or for a folder. Your choice stays the default for files you seal later. For a folder the choice also holds for files that arrive later, and
   the folder's own path is still sent, masked, because the agent can list the folder anyway.
   You can change a sealed file's label afterwards in **Settings → Privacy**, under the file.
 - With a neutral label the agent can still ask about the file and compute over it by its
@@ -260,9 +272,9 @@ asked about yet. All of that reaches your AI company. The file's own name does n
   service is not answering, moves out and is kept encrypted like any other. The list shows it as
   **Sealed, but cannot be asked about yet** with the reason, and the AI is told the same if it
   asks. **Try reading again** reads it from the kept copy, and DoeDesk also tries by itself the
-  next time the AI asks about a file the reading service had not answered for. DoeDesk tells you
-  before you confirm when a file is of a kind it cannot read.
-- A file attached to a message reaches DoeDesk as a copy. Before you confirm, DoeDesk looks in
+  next time the AI asks about a file the reading service had not answered for. The notice after
+  sealing says when a file is of a kind DoeDesk cannot read.
+- A file attached to a message reaches DoeDesk as a copy. Before it is sealed, DoeDesk looks in
   the folder for the file itself. If exactly one file there has the same contents and the same
   name, that file is sealed: it moves out of the folder like any other. If DoeDesk cannot tell
   which file is meant, or the file is not in the folder, only the attached copy is sealed, and
@@ -292,8 +304,9 @@ asked about yet. All of that reaches your AI company. The file's own name does n
   click it.
 
 To seal several files at once, select them in the file list and choose **Seal N files**, in the
-bar under the list or in the menu of one of the selected rows. One confirmation covers them all
-and says how many files your server will read, and how many are sealed without being read.
+bar under the list or in the menu of one of the selected rows. One confirmation covers them all,
+and says how many are sealed without being read. Several files have no **Undo**; unseal them
+one by one.
 
 When you attach a text file or a table that holds many ID numbers, IBANs or phone numbers, or
 whose header row names payroll or identity columns, the lock on the attachment is tinted and
@@ -306,8 +319,9 @@ Only you can seal or unseal. Agents have no tool for either.
 ### Sealing a folder
 
 Right-click a subfolder in the file list and choose **Seal folder…**. A sealed folder holds
-nothing an AI can read: every file in it is sealed, and every file that appears in it later. The
-confirmation says how many files there are and which server will read them. The folder you
+nothing an AI can read: every file in it is sealed, and every file that appears in it later. DoeDesk
+always asks before sealing a folder, because the rule keeps holding for new files, and says
+where they are read. The folder you
 opened in DoeDesk cannot be sealed itself, only a subfolder of it. A folder that holds a Git
 repository of its own, or more than 5,000 files, cannot be sealed.
 

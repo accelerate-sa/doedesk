@@ -102,7 +102,7 @@ import FileBrowserPanel from "./FileBrowserPanel";
 import { SealedFilePlaceholder } from "../privacy/SealedFiles";
 import { fileNameOf, sealedDocumentAt, sealedFolderToUnseal } from "../privacy/sealedFiles.logic";
 import { useFolderSealing } from "../privacy/useFolderSealing";
-import { requestSeal } from "~/privacy/sealPrompt";
+import { requestSeal, type SealAi, useSealWorking } from "~/privacy/sealPrompt";
 import { FileExplorerPane } from "./FileExplorerPane";
 import { FileBreadcrumbs } from "./FileBreadcrumbs";
 import { breadcrumbPathOf, retainedBreadcrumbTrail, trailChildOf } from "./filePath";
@@ -166,6 +166,8 @@ interface FilePreviewPanelProps {
   cwd: string;
   projectName: string;
   projectId?: ProjectId | undefined;
+  /** The chat's model, which a seal confirmation names. */
+  sealAi?: SealAi | undefined;
   relativePath: string | null;
   attachment?: ChatFileAttachment;
   threadRef: ScopedThreadRef;
@@ -1290,6 +1292,7 @@ function FilePreviewPanelContent({
   cwd,
   projectName,
   projectId,
+  sealAi,
   relativePath: requestedPath,
   attachment,
   threadRef,
@@ -1566,6 +1569,7 @@ function FilePreviewPanelContent({
     file.isFile &&
     sealedHere === undefined &&
     !selectedFilePending;
+  const sealWorking = useSealWorking({ path: absolutePath });
   const fileLineReveal = useFileLineReveal(relativePath, revealLine, revealRequestId);
   // Mounting the file read under the workspace mutation id refetches it after each mutation.
   useAtomMount(
@@ -1731,11 +1735,21 @@ function FilePreviewPanelContent({
           {canSeal ? (
             <FileSurfaceAction
               label={gt("Seal this file")}
+              disabled={sealWorking}
               onPress={() =>
-                requestSeal({ projectId, name: fileNameOf(absolutePath), path: absolutePath })
+                requestSeal({
+                  projectId,
+                  name: fileNameOf(absolutePath),
+                  path: absolutePath,
+                  ai: sealAi,
+                })
               }
             >
-              <FileLock2Icon className="size-3.5" />
+              {sealWorking ? (
+                <Spinner className="size-3.5" />
+              ) : (
+                <FileLock2Icon className="size-3.5" />
+              )}
             </FileSurfaceAction>
           ) : null}
           {showsLargeText && absolutePath && relativePath ? (
@@ -2002,6 +2016,7 @@ function FilePreviewPanelContent({
                 environmentId={environmentId}
                 cwd={hostFolderPath ?? cwd}
                 projectId={projectId}
+                sealAi={sealAi}
                 projectName={hostFolderPath ?? projectName}
                 hostFolder={hostFolderPath !== null}
                 selectedPath={
