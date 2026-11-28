@@ -271,8 +271,9 @@ jobs:
           path: ${{ steps.stage_pnpm.outputs.dir }}
           key: ${{ steps.stage_pnpm_cache.outputs.cache-primary-key }}
 
-      # The fonts and the update repository, read from the packaged app itself:
-      # the AppImage's contents, or the unpacked Windows app the installer holds.
+      # The fonts, the update repository and every file the server names beside itself,
+      # read from the packaged app itself: the AppImage's contents, or the unpacked
+      # Windows app the installer holds.
       - name: Check packaged app
         shell: bash
         run: |
@@ -287,6 +288,16 @@ jobs:
           fi
           node scripts/doedesk-check-release.ts payload --resources "$resources" \
             --update-repository "$T3CODE_DESKTOP_UPDATE_REPOSITORY" --fonts "$DOEDESK_BRAND_FONTS_DIR"
+          # Every agent but Claude Code and Codex is kept in bubblewrap during a Masked chat:
+          # the package has to bring it. The AppImage cannot; the app names it when it is absent.
+          if [[ "${{ inputs.platform }}" == "linux" ]]; then
+            for deb in "$GITHUB_WORKSPACE"/release/*.deb; do
+              if ! dpkg-deb -f "$deb" Depends | tr ',' '\n' | grep -qx ' *bubblewrap'; then
+                echo "::error::$(basename "$deb") does not depend on bubblewrap."
+                exit 1
+              fi
+            done
+          fi
           # Without the launcher no Masked chat can run on Windows: never ship without it.
           if [[ "${{ inputs.platform }}" == "win" ]]; then
             launcher="$resources/resource-monitor/doedesk-confine.exe"

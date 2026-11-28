@@ -20,6 +20,9 @@ const { values: args } = NodeUtil.parseArgs({
     home: { type: "string" },
     out: { type: "string" },
     mode: { type: "string", default: "masked" },
+    // An installed app's own server: its program (run as Node.js) and the entry inside it.
+    "server-program": { type: "string" },
+    "server-entry": { type: "string" },
     "timeout-minutes": { type: "string", default: "6" },
   },
 });
@@ -125,16 +128,33 @@ for (const [name, value] of Object.entries(process.env)) {
 }
 Object.assign(environment, {
   T3CODE_HOME: home,
+  T3CODE_DISABLE_AUTO_UPDATE: "1",
+  T3CODE_TELEMETRY_ENABLED: "false",
   DOEDESK_PRIVACY_ENGINE: "copy",
   ...(args.tools === undefined
     ? {}
     : { PATH: `${NodePath.resolve(args.tools)}${NodePath.delimiter}${process.env.PATH ?? ""}` }),
 });
 const log = NodeFS.openSync(NodePath.join(out, "server.log"), "w");
+const packaged = args["server-program"] !== undefined && args["server-entry"] !== undefined;
+if (packaged) environment.ELECTRON_RUN_AS_NODE = "1";
 const server = NodeChildProcess.spawn(
-  process.execPath,
-  ["apps/server/src/bin.ts", "start", "--bootstrap-fd", "3", "--base-dir", home],
-  { cwd: checkout, env: environment, detached: true, stdio: ["ignore", log, log, "pipe"] },
+  args["server-program"] ?? process.execPath,
+  [
+    args["server-entry"] ?? "apps/server/src/bin.ts",
+    "start",
+    "--bootstrap-fd",
+    "3",
+    "--base-dir",
+    home,
+  ],
+  {
+    // An installed app is not started from a checkout.
+    cwd: packaged ? home : checkout,
+    env: environment,
+    detached: true,
+    stdio: ["ignore", log, log, "pipe"],
+  },
 );
 (server.stdio[3] as NodeJS.WritableStream).end(
   JSON.stringify({

@@ -36,6 +36,7 @@ import {
   type WebAssetBrand,
 } from "./lib/brand-assets.ts";
 import { getDefaultBuildArch } from "./lib/build-target-arch.ts";
+import { missingSiblingFiles } from "./lib/packaged-sibling-files.ts";
 import {
   findInlinedExternalPackages,
   selectCliRuntimeExternalDependencies,
@@ -3122,6 +3123,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       depends: [
         "libasound2t64 | libasound2",
         "libatspi2.0-0t64 | libatspi2.0-0",
+        // The sandbox every agent but Claude Code and Codex is kept in during a Masked chat.
+        "bubblewrap",
         "libgbm1",
         "libgtk-3-0t64 | libgtk-3-0",
         "libnotify4",
@@ -3769,6 +3772,50 @@ export const validateMacPackagedPayload = Effect.fn("desktopArtifact.validateMac
   },
 );
 
+export class PackagedSiblingFileMissingError extends Schema.TaggedError<PackagedSiblingFileMissingError>()(
+  "PackagedSiblingFileMissingError",
+  { archive: Schema.String, missing: Schema.Array(Schema.String) },
+) {
+  override get message(): string {
+    return `The packaged server names files beside itself that ${this.archive} does not hold: ${this.missing.join("; ")}. Inline them, or stage them as a resource.`;
+  }
+}
+
+/**
+ * Every platform: the server bundle in the packaged app holds each file it names beside itself.
+ * One that is missing works from source and fails only in the installed app.
+ */
+export const validatePackagedSiblingFiles = Effect.fn(
+  "desktopArtifact.validatePackagedSiblingFiles",
+)(function* (input: { readonly stageDistDir: string }) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const resourceDirs: string[] = [];
+  for (const entry of yield* fs.readDirectory(input.stageDistDir)) {
+    const outputDir = path.join(input.stageDistDir, entry);
+    if (entry.endsWith("-unpacked")) resourceDirs.push(path.join(outputDir, "resources"));
+    if (!entry.startsWith("mac")) continue;
+    for (const app of yield* fs.readDirectory(outputDir).pipe(Effect.orElseSucceed(() => []))) {
+      if (app.endsWith(".app")) resourceDirs.push(path.join(outputDir, app, "Contents/Resources"));
+    }
+  }
+  let checked = 0;
+  for (const resourcesDir of resourceDirs) {
+    const names = yield* fs.readDirectory(resourcesDir).pipe(Effect.orElseSucceed(() => []));
+    for (const name of names.filter((name) => name.endsWith(".asar"))) {
+      const archive = path.join(resourcesDir, name);
+      const missing = missingSiblingFiles(archive);
+      if (missing.length > 0) {
+        return yield* new PackagedSiblingFileMissingError({ archive, missing });
+      }
+      checked += 1;
+    }
+  }
+  yield* Effect.log(
+    `[desktop-artifact] The packaged server holds every file it names beside itself (${String(checked)} archive(s)).`,
+  );
+});
+
 export class LinuxPackagedAppMissingError extends Schema.TaggedError<LinuxPackagedAppMissingError>()(
   "LinuxPackagedAppMissingError",
   { stageDistDir: Schema.String },
@@ -4311,6 +4358,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     });
   }
 
+  yield* validatePackagedSiblingFiles({ stageDistDir });
   if (options.platform === "win") {
     yield* validateWindowsPackagedPayload({
       stageDistDir,

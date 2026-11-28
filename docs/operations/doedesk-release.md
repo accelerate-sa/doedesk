@@ -153,6 +153,9 @@ DOEDESK_BRAND_FONTS_DIR=<folder with the Thmanyah files> \
   --signed --build-version 2026.11.0 --output-dir release
 ```
 
+The build fails if the packaged server names a file beside itself that the app does not carry
+(a helper that exists in a checkout and not in `app.asar`); inline it or stage it as a resource.
+
 `--signed` signs with the Developer ID Application identity. No provisioning profile is needed;
 set `T3CODE_MACOS_PROVISIONING_PROFILE` only to enable passkeys in the in-app browser.
 

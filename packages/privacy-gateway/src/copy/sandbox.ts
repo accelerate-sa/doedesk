@@ -1,9 +1,9 @@
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import * as NodeURL from "node:url";
 
 import { assertConfinable, type CopyPlace, CopyPlaceError } from "./confinement.ts";
+import { SANDBOX_FORWARDER } from "./sandboxForwarder.ts";
 
 /**
  * Confinement for a program with no sandbox of its own to set: the app starts it inside one it
@@ -278,7 +278,6 @@ export const seatbeltProfile = (tool: ConfinedTool, confinement: Confinement): s
   ].join("\n");
 };
 
-const FORWARDER = NodeURL.fileURLToPath(new URL("./sandboxForwarder.mjs", import.meta.url));
 /** Where the tunnel is heard inside the Linux sandbox, which has a network of its own. */
 const LINUX_TUNNEL_PORT = 3128;
 const LINUX_SOCKETS = "/run/doedesk";
@@ -308,13 +307,18 @@ const LINUX_SYSTEM: ReadonlyArray<string> = [
 
 /**
  * Arguments for bubblewrap: a file system that holds only what is bound here, and a network that
- * is its own loopback. `sandboxForwarder.mjs` carries the tunnel, the app's servers (`localPorts`)
+ * is its own loopback. `SANDBOX_FORWARDER` carries the tunnel, the app's servers (`localPorts`)
  * and the program's own (`listenPorts`) over sockets in one folder shared with the app.
  */
 export const bubblewrapArguments = (
   confinement: Confinement,
   /** A Node.js to run the forwarder with, readable inside. */
   node: string,
+  /**
+   * Set when that Node.js is the app's own Electron program, which is Node.js only while
+   * `ELECTRON_RUN_AS_NODE` is set: the value the confined program is to have, or null for none.
+   */
+  electronRunAsNode?: { readonly forProgram: string | null },
 ): ReadonlyArray<string> => {
   if (!("socket" in confinement.tunnel)) {
     throw new SandboxUnavailableError("On Linux the tunnel listens on a socket.");
@@ -322,11 +326,7 @@ export const bubblewrapArguments = (
   const { place, home } = confinement;
   const system = LINUX_SYSTEM.filter((path) => NodeFS.existsSync(path));
   const programs = [
-    ...new Set([
-      ...confinement.programFolders.map(real),
-      ...programFoldersOf(node),
-      NodePath.dirname(FORWARDER),
-    ]),
+    ...new Set([...confinement.programFolders.map(real), ...programFoldersOf(node)]),
   ].filter((folder) => !system.some((root) => isUnder(root, folder)));
   const files = (confinement.programFiles ?? [])
     .flatMap((file) => [...new Set([NodePath.resolve(file), real(file)])])
@@ -347,6 +347,9 @@ export const bubblewrapArguments = (
       port,
       socket: NodePath.join(LINUX_SOCKETS, `out-${port}`),
     })),
+    ...(electronRunAsNode === undefined
+      ? {}
+      : { environment: { ELECTRON_RUN_AS_NODE: electronRunAsNode.forProgram } }),
   };
   return [
     "--unshare-all",
@@ -370,9 +373,13 @@ export const bubblewrapArguments = (
     LINUX_SOCKETS,
     "--chdir",
     real(place.work),
+    ...(electronRunAsNode === undefined ? [] : ["--setenv", "ELECTRON_RUN_AS_NODE", "1"]),
     "--",
     node,
-    FORWARDER,
+    "-e",
+    SANDBOX_FORWARDER,
+    // Ends Node.js's own options: the program's arguments are the program's.
+    "--",
     JSON.stringify(carried),
   ];
 };
@@ -420,6 +427,8 @@ export const confinedCommand = (
     /** Linux: the bubblewrap program and a Node.js for the forwarder. */
     readonly bubblewrap?: string;
     readonly node?: string;
+    /** True when that Node.js is the app's own Electron program, as in an installed app. */
+    readonly nodeIsElectron?: boolean;
   },
 ): ConfinedCommand => {
   assertPlaced(confinement, host.home ?? NodeOS.homedir());
@@ -468,7 +477,20 @@ export const confinedCommand = (
     }
     return {
       command: host.bubblewrap,
-      args: [...bubblewrapArguments(confinement, host.node), program.command, ...program.args],
+      args: [
+        ...bubblewrapArguments(
+          confinement,
+          host.node,
+          host.nodeIsElectron === true
+            ? {
+                forProgram:
+                  (environment as Readonly<Record<string, string>>).ELECTRON_RUN_AS_NODE ?? null,
+              }
+            : undefined,
+        ),
+        program.command,
+        ...program.args,
+      ],
       environment,
       cwd,
     };

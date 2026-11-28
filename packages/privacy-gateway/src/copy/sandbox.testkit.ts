@@ -88,7 +88,15 @@ export const startStandIn = (
 ): StandIn => {
   const host = sandboxHost();
   const program = { command: host.node, args: [STAND_IN] };
-  const inside = confinedCommand(tool, confinement, program, host);
+  // An installed app runs the Linux forwarder with its own Electron program: name it here to
+  // try the sandbox as the installed app starts it (`<install folder>/doedesk`).
+  const electron = process.env.DOEDESK_SANDBOX_ELECTRON;
+  const inside = confinedCommand(
+    tool,
+    confinement,
+    program,
+    electron === undefined ? host : { ...host, node: electron, nodeIsElectron: true },
+  );
   const started = confined ? inside : { ...inside, ...program };
   const child = NodeChildProcess.spawn(started.command, [...started.args], {
     cwd: started.cwd,

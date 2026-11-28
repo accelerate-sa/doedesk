@@ -35,6 +35,8 @@ export const makeConfinementSource = (input: {
   readonly appPort: number;
   /** A Node.js for the Linux forwarder. */
   readonly node: string;
+  /** True in an installed app, where that Node.js is the app's own Electron program. */
+  readonly nodeIsElectron?: boolean;
   /** Windows: the app's launcher (`doedesk-confine.exe`), when this install carries it. */
   readonly windowsLauncher?: string | undefined;
 }) => {
@@ -129,6 +131,7 @@ export const makeConfinementSource = (input: {
           platform: input.platform,
           home: input.home,
           node: input.node,
+          ...(input.nodeIsElectron === true ? { nodeIsElectron: true } : {}),
           ...(host === undefined ? {} : { bubblewrap: host.bubblewrap }),
         },
       });
@@ -181,6 +184,7 @@ export const start = Effect.gen(function* () {
       environment: yield* HostProcess.Environment,
       appPort: config.port,
       node: process.execPath,
+      nodeIsElectron: process.versions.electron !== undefined,
       windowsLauncher: platform === "win32" ? yield* windowsLauncher : undefined,
     }),
   );

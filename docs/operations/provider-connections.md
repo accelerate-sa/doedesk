@@ -597,7 +597,7 @@ real folder with its own environment, no sandbox and no tunnel.
 6. **Ports of this computer.** One is open to the program: the app's own, for its MCP server,
    whose every call needs the chat's token and whose answers the app masks. A program the app
    calls (OpenCode's server) has its port named. On macOS these are rules of the profile. On
-   Linux the sandbox has a network of its own, so `sandboxForwarder.mjs` inside and
+   Linux the sandbox has a network of its own, so a forwarder inside (`SANDBOX_FORWARDER`, text the app passes to Node.js) and
    `carryPorts` outside pass each named port, and the tunnel, over sockets in one folder of
    the chat's.
 7. **The environment** is written from scratch: the app's own variables, which hold keys, are
@@ -740,6 +740,30 @@ pipes, `\\?\` and short paths, junctions, alternate streams, WMI, scheduled task
 remoting, the clipboard); that a child process cannot leave the container; where each program
 keeps its sign-in (the Credential Manager is closed to a container); and the loopback exemption.
 
+### In an installed app
+
+Measured 29 November 2026. The server of an installed app is one bundle inside `app.asar`, and a
+file a module names beside itself is not in it unless something puts it there. The Linux
+forwarder was such a file (`sandboxForwarder.mjs`): present from source, absent from every
+package. It is now text in the bundle, run as `node -e`, where Node.js is the app's own Electron
+program with `ELECTRON_RUN_AS_NODE` set for the forwarder and taken away again for the agent.
+The build now fails when the packaged server names a sibling file its archive does not hold
+(`scripts/lib/packaged-sibling-files.ts`, run by `build-desktop-artifact.ts` on every platform
+and by `doedesk-check-release.ts payload`), and the Linux job fails when the `.deb` does not
+depend on `bubblewrap`. The AppImage cannot bring it: there the server answers
+`sandboxMissing`, and the sentence names the bubblewrap package.
+
+| Installed app                                                  | What ran                                                                                                                                                                                                                             |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| macOS, signed `DoeDesk.app` built from the fix, its own server | One real Masked chat each of OpenCode 1.19.6 (its free model) and Pi 1.7.0 (`openrouter/z-ai/glm-5.3`): real name shown, 4 of 4 real values written back, both reads outside refused, no planted value in the program's home or copy |
+| Ubuntu 24.04.5 (OrbStack machine), the `.deb`, its own server  | `apt` installed bubblewrap with it. One real Masked OpenCode chat, the same outcome. Hostile stand-in with `/opt/DoeDesk/doedesk` as the forwarder's Node.js: 47 ways out, none got out, ports carried both ways                     |
+| The same machine, the AppImage                                 | Hostile stand-in with the AppImage's mounted program as the forwarder's Node.js: 47 ways out, none got out, ports carried. No chat                                                                                                   |
+
+Each chat was driven through the installed app's server (`copy-live-tool.ts --server-program
+<the app's program> --server-entry <app.asar>/apps/server/dist/bin.mjs`), not through its
+window. The hostile run on macOS was not repeated against the installed app: nothing of the
+macOS sandbox is a file, and the two chats above ran in it.
+
 ### What is left
 
 - Antigravity: one sign-in through DoeDesk and one real Masked chat, then `ranOn`.
@@ -749,7 +773,6 @@ keeps its sign-in (the Credential Manager is closed to a container); and the loo
 - A sign-in whose refresh token changes on use (point 4 above): not measured for any program.
 - A model switched, inside one running session, to one another company hosts: its host is
   added when the program is next started for the chat.
-- On Linux the desktop app would run the forwarder with Electron's own Node.js: not run.
 - A description and one run for Grok Build, Cursor, Kiro, Muse Code, fx and each registry agent.
 - Apple's manual page calls `sandbox-exec` deprecated. Cursor and Antigravity document that they
   use it, and Grok Build and Kiro that they use Seatbelt, which it starts.

@@ -17,6 +17,7 @@ import {
   SandboxUnavailableError,
   seatbeltProfile,
 } from "./sandbox.ts";
+import { SANDBOX_FORWARDER } from "./sandboxForwarder.ts";
 import {
   CANARY,
   carriedPorts,
@@ -140,6 +141,68 @@ describe("the sandbox the app writes", () => {
     expect(bound.some((path) => path === "/" || path === "/home" || path?.includes("Marta"))).toBe(
       false,
     );
+  });
+
+  // An installed app's server is one bundle inside an archive: it has no file beside it to run.
+  it("starts its Linux forwarder from text, with no file of the app's own on disk", () => {
+    const args = bubblewrapArguments(
+      confinement({ tunnel: { socket: "/var/tmp/doedesk-1000/tunnel" } }),
+      "/opt/DoeDesk/doedesk",
+      { forProgram: null },
+    );
+    const node = args.indexOf("/opt/DoeDesk/doedesk");
+    expect(args.slice(node + 1, node + 4)).toEqual(["-e", SANDBOX_FORWARDER, "--"]);
+    expect(args.filter((arg) => /\.(mjs|cjs|js|ts)$/u.test(arg))).toEqual([]);
+    // The app's own program is Node.js only while this is set; the agent is not given it.
+    const set = args.indexOf("--setenv");
+    expect(args.slice(set, set + 3)).toEqual(["--setenv", "ELECTRON_RUN_AS_NODE", "1"]);
+    expect(JSON.parse(args[node + 4] ?? "{}")).toMatchObject({
+      environment: { ELECTRON_RUN_AS_NODE: null },
+    });
+    // And no other module of this package may find a file beside itself.
+    const source = NodePath.join(import.meta.dirname, "..");
+    for (const name of NodeFS.readdirSync(source, { recursive: true, encoding: "utf8" })) {
+      if (!/\.(ts|mjs)$/u.test(name) || /\.test\.|testkit/iu.test(name)) continue;
+      const text = NodeFS.readFileSync(NodePath.join(source, name), "utf8");
+      expect(
+        /new URL\(\s*["'`]\.|import\.meta\.dirname|__dirname/u.test(text),
+        `${name} finds a file beside itself, which a packaged app does not carry`,
+      ).toBe(false);
+    }
+  });
+
+  it("the forwarder gives the program its own arguments and environment", async () => {
+    const free = await new Promise<number>((resolve) => {
+      const probe = NodeNet.createServer();
+      probe.listen(0, "127.0.0.1", () => {
+        const { port } = probe.address() as NodeNet.AddressInfo;
+        probe.close(() => resolve(port));
+      });
+    });
+    const carried = {
+      tunnel: { port: free, socket: "/nonexistent" },
+      in: [],
+      out: [],
+      environment: { ELECTRON_RUN_AS_NODE: null, GIVEN: "yes" },
+    };
+    const ran = NodeChildProcess.spawnSync(
+      sandboxHost().node,
+      [
+        "-e",
+        SANDBOX_FORWARDER,
+        "--",
+        JSON.stringify(carried),
+        "/bin/sh",
+        "-c",
+        'echo "${ELECTRON_RUN_AS_NODE:-unset}|$GIVEN|$1|$2"; exit 7',
+        "sh",
+        "--mode",
+        "-e",
+      ],
+      { encoding: "utf8", env: { PATH: "/usr/bin:/bin", ELECTRON_RUN_AS_NODE: "1" } },
+    );
+    expect(ran.stdout.trim()).toBe("unset|yes|--mode|-e");
+    expect(ran.status).toBe(7);
   });
 });
 
