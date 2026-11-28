@@ -80,7 +80,6 @@ const makeService = Effect.fn("test.makeService")(function* (
   const service = serviceOver(controller, {
     routingChanges: Stream.empty,
     sealedChanges: Stream.empty,
-    platform: "darwin",
   });
   return {
     controller,

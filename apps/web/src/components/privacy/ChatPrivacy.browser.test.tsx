@@ -48,7 +48,6 @@ const status = (overrides: Partial<PrivacyStatus> = {}): PrivacyStatus => ({
   problem: null,
   profileAnswered: true,
   directProviders: [],
-  confinableProviders: ["claudeAgent", "codex"],
   ...overrides,
 });
 
@@ -220,6 +219,10 @@ describe("the status beside the message box", () => {
       threadRef={threadRef}
       projectId={projectId}
       driver={ProviderDriverKind.make(driver)}
+      // What the server says of each tool: Claude Code can be kept in a copy here, Kiro cannot.
+      confinement={
+        driver === "kiro" ? { confinable: false, reason: "noDescription" } : { confinable: true }
+      }
       compact={compact}
     />
   );

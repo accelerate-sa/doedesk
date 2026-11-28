@@ -19,7 +19,6 @@ const status = (fields: Partial<PrivacyStatus> = {}): PrivacyStatus => ({
   problem: null,
   profileAnswered: true,
   directProviders: [],
-  confinableProviders: ["claudeAgent", "codex"],
   ...fields,
 });
 
@@ -104,36 +103,40 @@ describe("chatMaskingState", () => {
       turns(),
       { kind: "notSending", reason: "terms" },
     ],
-    [
-      "a tool that cannot be confined on this computer: a masked message is not sent",
-      status(),
-      "cursor",
-      turns(),
-      { kind: "notSending", reason: "notConfinable" },
-    ],
-    [
-      "the same tool once the server says it can confine it",
-      status({ confinableProviders: ["claudeAgent", "codex", "cursor"] }),
-      "cursor",
-      turns(),
-      { kind: "masked", sealed: 2, redacted: false },
-    ],
-    [
-      "a server that does not say which tools it confines",
-      (({ confinableProviders: _unsaid, ...rest }) => rest)(status()),
-      "kiro",
-      turns(),
-      { kind: "masked", sealed: 2, redacted: false },
-    ],
   ] as const)("%s", (_name, privacyStatus, driver, records, expected) => {
     expect(chatMaskingState({ status: privacyStatus, driver, turns: records, sealed: 2 })).toEqual(
       expected,
     );
   });
 
+  it("says a tool the server cannot confine sends nothing, and leaves the others as they are", () => {
+    const of = (confinement: { confinable: boolean; reason?: "operatingSystem" } | undefined) =>
+      chatMaskingState({
+        status: status(),
+        driver: "cursor",
+        turns: turns(),
+        sealed: 2,
+        confinement,
+      });
+    expect(of({ confinable: false, reason: "operatingSystem" })).toEqual({
+      kind: "notSending",
+      reason: "notConfinable",
+    });
+    expect(of({ confinable: true })).toEqual({ kind: "masked", sealed: 2, redacted: false });
+    // Not known here: the client says nothing it was not told.
+    expect(of(undefined)).toEqual({ kind: "masked", sealed: 2, redacted: false });
+  });
+
   it("follows the chat's own mode, for every tool", () => {
     const of = (driver: string, mode: "redacted" | "unmasked", privacyStatus = status()) =>
-      chatMaskingState({ status: privacyStatus, driver, turns: turns(masked()), sealed: 0, mode });
+      chatMaskingState({
+        status: privacyStatus,
+        driver,
+        turns: turns(masked()),
+        sealed: 0,
+        mode,
+        ...(driver === "opencode" ? { confinement: { confinable: false } } : {}),
+      });
     expect(of("claudeAgent", "unmasked")).toEqual({ kind: "notMasked", reason: "chat" });
     expect(of("codex", "redacted")).toEqual({ kind: "masked", sealed: 0, redacted: true });
     // Unmasked is open to a tool that cannot be confined: it runs as it would without DoeDesk.

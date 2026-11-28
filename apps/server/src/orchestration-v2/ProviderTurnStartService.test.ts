@@ -30,6 +30,7 @@ import {
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   type OrchestrationV2ThreadProjection,
   OrchestrationV2DomainEvent,
+  providerNotConfinableReason,
   WorkingCopyError,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -2461,29 +2462,42 @@ effectIt.effect.each([
 );
 
 effectIt.effect.each([
-  {
+  ...(
+    [
+      "noDescription",
+      "notProven",
+      "operatingSystem",
+      "sandboxMissing",
+      "signInUnreachable",
+    ] as const
+  ).map((confinement) => ({
     reason: "toolNotConfinable" as const,
+    confinement,
     title: "This AI tool cannot be used with masking here",
-    code: "doedesk_tool_not_confinable",
-  },
+    // The seam's reason goes with the refusal, so a client can word it and offer what to do.
+    code: `doedesk_tool_not_confinable:${confinement}`,
+  })),
   {
     reason: "unavailable" as const,
+    confinement: undefined,
     title: "The de-identified copy could not be prepared",
     code: "doedesk_not_sent",
   },
   {
     reason: "notConfinable" as const,
+    confinement: undefined,
     title: "The de-identified copy could not be prepared",
     code: "doedesk_not_sent",
   },
 ])(
-  "a masked turn is not sent when its copy cannot be had ($reason), and the chat says why",
-  ({ reason, title, code }) =>
+  "a masked turn is not sent when its copy cannot be had ($reason $confinement), and the chat says why",
+  ({ reason, confinement, title, code }) =>
     Effect.gen(function* () {
       const harness = makeLocalCommandHarness({ text: "Summarise the contracts" });
       const refusal = new WorkingCopyError({
         threadId: harness.projection().thread.id,
         reason,
+        ...(confinement === undefined ? {} : { confinement }),
       });
       yield* harness.start.pipe(
         Effect.provideService(
@@ -2497,6 +2511,7 @@ effectIt.effect.each([
       expect(harness.startTurn).not.toHaveBeenCalled();
       expect(harness.startRootRun).not.toHaveBeenCalled();
       expect(harness.settledRuns).toEqual(["failed"]);
+      expect(providerNotConfinableReason(code)).toBe(confinement);
       expect(harness.projection().turnItems).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
@@ -2511,6 +2526,32 @@ effectIt.effect.each([
         ]),
       );
     }),
+);
+
+effectIt.effect("an unmasked turn of a tool that cannot be confined starts as it always did", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Summarise the contracts",
+      manualContinuation: true,
+      steeringRestart: true,
+      nativeResumeUnsupported: true,
+      sideChat: { contextRun: "delivered" },
+    });
+    yield* harness.start.pipe(
+      Effect.provideService(
+        WorkingCopies.WorkingCopies,
+        WorkingCopies.WorkingCopies.of({
+          // Unmasked: the copy service answers that the chat works in the person's own folder.
+          placeFor: () => Effect.undefined,
+          ofThread: () => undefined,
+          conversationMoved: () => false,
+          noteConversation: () => undefined,
+        } as unknown as WorkingCopies.WorkingCopies["Service"]),
+      ),
+    );
+    expect(harness.startTurn).toHaveBeenCalledTimes(1);
+    expect(harness.settledRuns).not.toContain("failed");
+  }),
 );
 
 effectIt.effect(

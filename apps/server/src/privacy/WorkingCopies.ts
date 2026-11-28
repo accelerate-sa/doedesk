@@ -531,9 +531,19 @@ const make = Effect.gen(function* () {
 
   const placeFor: WorkingCopies["Service"]["placeFor"] = Effect.fn("WorkingCopies.placeFor")(
     function* (input) {
-      const masking = input.mode === "unmasked" ? "off" : yield* sources.masking(input.driver);
-      if (masking === "unconfinable") return yield* fail(input.threadId, "toolNotConfinable");
-      const wanted = input.mode === "unmasked" || masking === "off" ? null : input.mode;
+      const masking =
+        input.mode === "unmasked"
+          ? ({ kind: "off" } as const)
+          : yield* sources.masking(input.driver);
+      if (masking.kind === "unconfinable") {
+        // Nothing is made and nothing is started: the turn is not sent in the real folder either.
+        return yield* new WorkingCopyError({
+          threadId: ThreadId.make(input.threadId),
+          reason: "toolNotConfinable",
+          confinement: masking.reason,
+        });
+      }
+      const wanted = input.mode === "unmasked" || masking.kind === "off" ? null : input.mode;
       // A chat with no folder still has its messages masked and its agent confined: what the
       // agent writes lands in a folder of the chat's own, kept with its state.
       const real = input.real ?? NodePath.join(folderOf(input.threadId), "folder");

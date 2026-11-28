@@ -4260,6 +4260,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     threadRef={routeKind === "server" ? routeThreadRef : null}
                     projectId={activeProjectId}
                     driver={selectedProvider}
+                    confinement={selectedProviderStatus?.confinement}
                     compact={isComposerFooterCompact}
                   />
                 )}

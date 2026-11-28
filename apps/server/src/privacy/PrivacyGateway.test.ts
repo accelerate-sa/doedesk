@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { Pseudonymizer, startPrivacyController, Vault } from "@t3tools/privacy-gateway";
+import { setConfinementSource } from "@t3tools/provider-core/server/confinement";
 import {
   mergeProviderInstanceEnvironment,
   setProviderEnvironmentOverlay,
@@ -22,7 +23,6 @@ import {
   turnRecordOf,
   sealedAskFreelyFromEnvironment,
 } from "./PrivacyGateway.ts";
-import { canConfineProvider } from "./providerConfinement.ts";
 
 describe("evaluationOptionsFromEnvironment", () => {
   it("is off unless a DOEDESK_EVAL variable asks for it", () => {
@@ -133,24 +133,34 @@ it.layer(NodeServices.layer)("how a chat of a provider is carried", (it) => {
         mode: "unconfigured",
         directProviders: ["codex"],
       });
-      const on = (platform: string) =>
-        serviceOver(controller, {
-          routingChanges: Stream.empty,
-          sealedChanges: Stream.empty,
-          platform,
-        });
-      const mac = on("darwin");
-      expect(yield* mac.maskingFor("claudeAgent")).toBe("copy");
+      const mac = serviceOver(controller, {
+        routingChanges: Stream.empty,
+        sealedChanges: Stream.empty,
+      });
+      // The one seam every provider asks: what it says here is what the chat gets.
+      const reasons = {
+        cursor: "noDescription",
+        grok: "notProven",
+        kiro: "operatingSystem",
+        pi: "sandboxMissing",
+        antigravity: "signInUnreachable",
+      } as const;
+      setConfinementSource({
+        of: (driver) =>
+          driver in reasons
+            ? { confinable: false, reason: reasons[driver as keyof typeof reasons] }
+            : { confinable: true },
+        confine: () => Promise.reject(new Error("not started in this test")),
+      });
+      expect(yield* mac.maskingFor("claudeAgent")).toEqual({ kind: "copy" });
+      expect(yield* mac.maskingFor("opencode")).toEqual({ kind: "copy" });
       // The person uses this provider without masking: its chats are in the real folder.
-      expect(yield* mac.maskingFor("codex")).toBe("off");
-      // No other tool is confined yet, and none is sent through anything in its place.
-      for (const driver of ["cursor", "opencode", "grok", "kiro", "pi", "antigravity"]) {
-        expect(yield* mac.maskingFor(driver), driver).toBe("unconfinable");
+      expect(yield* mac.maskingFor("codex")).toEqual({ kind: "off" });
+      // A tool that cannot be confined is not sent through anything in a copy's place, and the
+      // answer carries why.
+      for (const [driver, reason] of Object.entries(reasons)) {
+        expect(yield* mac.maskingFor(driver), driver).toEqual({ kind: "unconfinable", reason });
       }
-      expect(yield* on("linux").maskingFor("claudeAgent")).toBe("copy");
-      expect(yield* on("win32").maskingFor("claudeAgent")).toBe("unconfinable");
-      expect(canConfineProvider("codex", "darwin")).toBe(true);
-      expect(canConfineProvider("codex", "win32")).toBe(false);
 
       // A title is written from de-identified text in a masked and in a redacted chat.
       expect(yield* mac.textMasking("masked")).toBeDefined();
@@ -158,10 +168,20 @@ it.layer(NodeServices.layer)("how a chat of a provider is carried", (it) => {
       expect(yield* mac.textMasking("unmasked")).toBeUndefined();
 
       yield* Effect.promise(() => controller.configure({ mode: "off" }));
-      expect(yield* mac.maskingFor("claudeAgent")).toBe("off");
-      expect(yield* mac.maskingFor("cursor")).toBe("off");
+      expect(yield* mac.maskingFor("claudeAgent")).toEqual({ kind: "off" });
+      expect(yield* mac.maskingFor("cursor")).toEqual({ kind: "off" });
       expect(yield* mac.textMasking("masked")).toBeUndefined();
-    }).pipe(Effect.scoped),
+    }).pipe(
+      Effect.scoped,
+      Effect.ensuring(
+        Effect.sync(() =>
+          setConfinementSource({
+            of: () => ({ confinable: false, reason: "noDescription" }),
+            confine: () => Promise.reject(new Error("Confinement is not set up.")),
+          }),
+        ),
+      ),
+    ),
   );
 });
 

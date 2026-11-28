@@ -38,8 +38,8 @@ import {
   type PrivacyTurnRecord,
 } from "@t3tools/contracts";
 import {
-  type ProviderConfinement,
   providerConfinement,
+  type ProviderConfinementReason,
 } from "@t3tools/provider-core/server/confinement";
 import {
   setProviderEnvironmentOverlay,
@@ -57,7 +57,6 @@ import * as Stream from "effect/Stream";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "../provider/ProviderInstanceRegistryMutator.ts";
-import { canConfineProvider, confinableProviders } from "./providerConfinement.ts";
 import {
   agentWorkspaceRoots,
   sealChanged,
@@ -67,12 +66,14 @@ import {
 } from "./agentWorkspaces.ts";
 
 /**
- * How a chat of a provider is carried. `copy`: in a de-identified copy its program is confined
- * to. `off`: in the person's own folder, as written: masking is off, for everything or for this
- * provider. `unconfinable`: masking is on and this provider's program cannot be kept in a copy
- * on this computer, so a Masked or Redacted turn of it is not sent.
+ * How a chat of a provider is carried: in a de-identified copy its program is confined to; in
+ * the person's own folder as written (masking off, for everything or for this provider); or not
+ * at all, because the program cannot be kept in a copy here (`reason` is the seam's own).
  */
-export type ChatMasking = "copy" | "off" | "unconfinable";
+export type ChatMasking =
+  | { readonly kind: "copy" }
+  | { readonly kind: "off" }
+  | { readonly kind: "unconfinable"; readonly reason: ProviderConfinementReason };
 
 /**
  * Privacy for this server: detection, the vault, sealed files, and what the app masks before it
@@ -490,7 +491,7 @@ export const appTextMaskingWith = (
 export const layerTest = Layer.mock(PrivacyGateway)({
   // Privacy is off in these tests: the browser tools answer as written.
   browserFor: () => Effect.undefined,
-  maskingFor: () => Effect.succeed("off" as const),
+  maskingFor: () => Effect.succeed({ kind: "off" as const }),
   textMasking: () => Effect.undefined,
 });
 
@@ -504,18 +505,21 @@ export const sealedAskFreelyFromEnvironment = (environment: NodeJS.ProcessEnv): 
 /** The service over a running controller: what the transport handlers and the tools call. */
 export const serviceOver = (
   controller: PrivacyController,
-  changes: Pick<PrivacyGateway["Service"], "routingChanges" | "sealedChanges"> & {
-    /** The host's platform: which providers can be confined depends on it. */
-    readonly platform: string;
-  },
+  changes: Pick<PrivacyGateway["Service"], "routingChanges" | "sealedChanges">,
 ): PrivacyGateway["Service"] =>
   PrivacyGateway.of({
     maskingFor: Effect.fn("PrivacyGateway.maskingFor")((driver: string) =>
       Effect.sync((): ChatMasking => {
         const status = controller.status();
         // Masking off, or off for this provider, is plain: the agent works in the real folder.
-        if (status.mode === "off" || status.directProviders.includes(driver)) return "off";
-        return canConfineProvider(driver, changes.platform) ? "copy" : "unconfinable";
+        if (status.mode === "off" || status.directProviders.includes(driver)) {
+          return { kind: "off" };
+        }
+        // The one answer to "can this tool be kept in a copy here": the seam every provider asks.
+        const confinement = providerConfinement(driver);
+        return confinement.confinable
+          ? { kind: "copy" }
+          : { kind: "unconfinable", reason: confinement.reason };
       }),
     ),
     textMasking: Effect.fn("PrivacyGateway.textMasking")((mode: ChatPrivacyMode) =>
@@ -528,10 +532,7 @@ export const serviceOver = (
     noteCopyTurn: Effect.fn("PrivacyGateway.noteCopyTurn")((threadId, part) =>
       Effect.sync(() => controller.noteCopyTurn(copySessionName(threadId), part)),
     ),
-    status: Effect.sync(() => ({
-      ...controller.status(),
-      confinableProviders: confinableProviders(changes.platform),
-    })),
+    status: Effect.sync(() => controller.status()),
     configure: Effect.fn("PrivacyGateway.configure")((input: PrivacyConfigureInput) =>
       Effect.promise(() => controller.configure(input)),
     ),
@@ -758,7 +759,6 @@ export const make = Effect.fn("PrivacyGateway.make")(function* (stateDirectory: 
   return serviceOver(controller, {
     routingChanges: Stream.fromPubSub(routingChanges),
     sealedChanges: sealedChanges.stream,
-    platform,
   });
 });
 

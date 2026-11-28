@@ -21,8 +21,8 @@ import {
   RunAttemptId,
   NodeId,
   ThreadId,
-  PROVIDER_FAILURE_NOT_CONFINABLE_CODE,
   PROVIDER_FAILURE_NOT_SENT_CODE,
+  providerNotConfinableCode,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -1044,7 +1044,7 @@ export const layer: Layer.Layer<
           error: workingCopy.failure,
           message: workingCopy.failure.message,
           code: unconfinable
-            ? PROVIDER_FAILURE_NOT_CONFINABLE_CODE
+            ? providerNotConfinableCode(workingCopy.failure.confinement)
             : PROVIDER_FAILURE_NOT_SENT_CODE,
         });
         return;

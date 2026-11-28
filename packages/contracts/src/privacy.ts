@@ -143,12 +143,6 @@ export const PrivacyStatus = Schema.Struct({
   profileAnswered: Schema.Boolean,
   /** Provider driver kinds the person uses without masking: their chats are sent as written. */
   directProviders: Schema.optionalKey(Schema.Array(Schema.String)),
-  /**
-   * Provider driver kinds whose program DoeDesk can keep inside a de-identified copy on the
-   * computer the server runs on. A Masked or Redacted turn of any other is not sent. The server
-   * decides; a client only shows it.
-   */
-  confinableProviders: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Provider driver kinds whose notice about masking the user has read. */
   noticesRead: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The mode the person last chose for a chat: a new chat of theirs starts in it. */

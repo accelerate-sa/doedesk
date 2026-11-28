@@ -4,6 +4,7 @@ import type {
   PrivacyStatus,
   PrivacyTurnRecord,
   RunId,
+  ServerProviderConfinement,
 } from "@t3tools/contracts";
 
 /** A run and what was done for its privacy. */
@@ -55,6 +56,11 @@ export interface ChatMaskingInput {
   readonly sealed: number;
   /** The chat's own mode, or for a chat not sent yet the one it would start in. Unset: masked. */
   readonly mode?: ChatPrivacyMode | undefined;
+  /**
+   * The server's answer for the chat's provider (`ServerProvider.confinement`): whether its
+   * program can be kept inside a de-identified copy there. Unset: not known here, and not said.
+   */
+  readonly confinement?: ServerProviderConfinement | undefined;
 }
 
 /**
@@ -82,8 +88,8 @@ export const chatMaskingState = (input: ChatMaskingInput): ChatMaskingState | nu
   if (status.acceptance?.blocked === true) return { kind: "notSending", reason: "terms" };
   const mode = input.mode ?? "masked";
   if (mode === "unmasked") return { kind: "notMasked", reason: "chat" };
-  // The server says which tools it can confine. One that does not say is an older server.
-  if (status.confinableProviders?.includes(input.driver) === false) {
+  // The server decides which tools it can confine; a client only shows it.
+  if (input.confinement?.confinable === false) {
     return { kind: "notSending", reason: "notConfinable" };
   }
   return { kind: "masked", sealed: input.sealed, redacted: mode === "redacted" };

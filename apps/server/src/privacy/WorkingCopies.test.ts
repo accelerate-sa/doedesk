@@ -103,10 +103,10 @@ const withService = <A, E>(
       masking: (driver) =>
         Effect.succeed(
           driver === "claudeAgent" || driver === "codex"
-            ? ("copy" as const)
+            ? { kind: "copy" as const }
             : driver === "direct"
-              ? ("off" as const)
-              : ("unconfinable" as const),
+              ? { kind: "off" as const }
+              : { kind: "unconfinable" as const, reason: "operatingSystem" as const },
         ),
       context: Effect.succeed(options.ready === false ? undefined : context),
       reviewed: (file) => {
@@ -152,7 +152,12 @@ describe("WorkingCopies", () => {
         for (const mode of ["masked", "redacted"] as const) {
           const refused = yield* Effect.flip(place(mode, "opencode"));
           assert.strictEqual(refused.reason, "toolNotConfinable");
-          assert.include(refused.message, "your message was not sent");
+          // The seam's own reason goes with the refusal, for a client to word.
+          assert.strictEqual(refused.confinement, "operatingSystem");
+          assert.include(
+            refused.message,
+            "on this operating system yet, so your message was not sent",
+          );
         }
         assert.isUndefined(yield* place("unmasked", "opencode"));
         assert.isUndefined(copies.ofThread(THREAD));

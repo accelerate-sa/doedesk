@@ -9,6 +9,7 @@ import type {
   ProjectId,
   ProviderDriverKind,
   ScopedThreadRef,
+  ServerProviderConfinement,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
@@ -235,6 +236,7 @@ export function ChatPrivacyStatus({
   threadRef,
   projectId,
   driver,
+  confinement,
   compact,
 }: {
   readonly environmentId: EnvironmentId;
@@ -243,6 +245,8 @@ export function ChatPrivacyStatus({
   readonly projectId: ProjectId | null;
   /** The driver kind of the provider this chat uses now. */
   readonly driver: ProviderDriverKind;
+  /** The server's answer for that provider: whether its program can be kept in a copy there. */
+  readonly confinement?: ServerProviderConfinement | undefined;
   /** Icon only, where the composer is narrow. */
   readonly compact: boolean;
 }) {
@@ -271,6 +275,7 @@ export function ChatPrivacyStatus({
     turns,
     sealed: sealed?.documents.length ?? 0,
     mode,
+    confinement,
   });
   if (state === null) return null;
   const offered = control.kind === "choose" || control.kind === "fixed" ? control : null;

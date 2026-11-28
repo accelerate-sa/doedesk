@@ -1758,7 +1758,24 @@ export const PROVIDER_FAILURE_NOT_SENT_CODE = "doedesk_not_sent";
  * The `code` of the refusal for a tool that cannot be kept inside a de-identified copy on this
  * computer: a client offers a tool that can, or sending this chat Unmasked.
  */
-export const PROVIDER_FAILURE_NOT_CONFINABLE_CODE = "doedesk_tool_not_confinable";
+const PROVIDER_FAILURE_NOT_CONFINABLE_CODE = "doedesk_tool_not_confinable";
+
+/**
+ * The code with the server's reason after it (`ServerProviderConfinementReason`), as the
+ * refusal carries it: `doedesk_tool_not_confinable:operatingSystem`.
+ */
+export const providerNotConfinableCode = (reason: string | undefined): string =>
+  reason === undefined
+    ? PROVIDER_FAILURE_NOT_CONFINABLE_CODE
+    : `${PROVIDER_FAILURE_NOT_CONFINABLE_CODE}:${reason}`;
+
+/** The reason a not-confinable refusal carries, `""` when it gives none, or undefined for any other failure. */
+export const providerNotConfinableReason = (code: string | null | undefined): string | undefined =>
+  code === PROVIDER_FAILURE_NOT_CONFINABLE_CODE
+    ? ""
+    : code?.startsWith(`${PROVIDER_FAILURE_NOT_CONFINABLE_CODE}:`) === true
+      ? code.slice(PROVIDER_FAILURE_NOT_CONFINABLE_CODE.length + 1)
+      : undefined;
 
 export const GoogleAccountVerificationUrl = TrimmedNonEmptyString.check(
   Schema.isMaxLength(4_096),
