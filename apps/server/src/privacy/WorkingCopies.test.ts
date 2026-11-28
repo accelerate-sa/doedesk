@@ -8,6 +8,7 @@ import { ThreadId, type ChatPrivacyMode } from "@t3tools/contracts";
 import {
   type DeidentifyContext,
   type Detector,
+  DetectorUnavailableError,
   NOTICE_FILE,
   Pseudonymizer,
   Vault,
@@ -64,6 +65,10 @@ const withService = <A, E>(
   use: (fixture: Fixture) => Effect.Effect<A, E, Scope.Scope>,
   options: {
     readonly ready?: boolean;
+    /** The detection service cannot be reached. */
+    readonly detectionDown?: boolean;
+    /** Where copies are made, when not a folder of the test's own. */
+    readonly copyRoot?: (root: string) => string;
     /** Files a person reviewed, by path: the reviewed copy and what they redacted in it. */
     readonly reviewed?: Readonly<
       Record<string, { readonly text: string; readonly redacted: ReadonlyArray<string> }>
@@ -76,11 +81,21 @@ const withService = <A, E>(
     const real = NodePath.join(root, "real");
     NodeFS.mkdirSync(real);
     const vault = new Vault();
-    const context: DeidentifyContext = { pseudonymizer: new Pseudonymizer(vault, detector) };
+    const context: DeidentifyContext = {
+      pseudonymizer: new Pseudonymizer(
+        vault,
+        options.detectionDown === true
+          ? {
+              detect: () =>
+                Promise.reject(new DetectorUnavailableError("Detection could not be reached.")),
+            }
+          : detector,
+      ),
+    };
     const noted: Fixture["noted"] = [];
     const sources = Layer.succeed(WorkingCopies.WorkingCopySources, {
       stateDir: NodePath.join(root, "state"),
-      copyRoot: NodePath.join(root, "c"),
+      copyRoot: options.copyRoot?.(root) ?? NodePath.join(root, "c"),
       attachmentsDir: NodePath.join(root, "attachments"),
       masking: (driver) =>
         Effect.succeed(
@@ -599,6 +614,93 @@ describe("a provider session that carries chats in copies", () => {
         assert.isFalse(copies.conversationMoved(THREAD, "native-1", copy?.work ?? null));
         assert.isTrue(copies.conversationMoved(THREAD, "native-1", copy?.real ?? null));
       }),
+    ),
+  );
+
+  /** The message a refused turn carries for the person, from the session's own failure. */
+  const refusalOf = (failure: unknown): string =>
+    (failure as { readonly cause?: Error }).cause?.message ?? "";
+
+  it.effect("hands the agent nothing when detection cannot be reached", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real }) {
+        put("notes.txt", `Client: ${NAME}\n`);
+        const copy = yield* place("masked");
+        const { runtime, started } = fakeRuntime([]);
+        const carried = carryInCopies(runtime, copies);
+
+        // A message alone, and a message that names a file: neither is handed over.
+        for (const text of [`Write to ${NAME}.`, `Summarise @notes.txt for ${NAME}.`]) {
+          const refused = yield* Effect.flip(carried.startTurn(turn(text)));
+          assert.strictEqual(refused._tag, "ProviderAdapterTurnStartError");
+          assert.include(refusalOf(refused), "could not be checked for personal data");
+          assert.notInclude(refusalOf(refused), NAME);
+        }
+        assert.lengthOf(started, 0);
+        // Nothing of the file reached the copy either, and the real file is as it was.
+        assert.isFalse(NodeFS.existsSync(NodePath.join(copy?.work ?? "", "notes.txt")));
+        assert.strictEqual(
+          NodeFS.readFileSync(NodePath.join(real, "notes.txt"), "utf8"),
+          `Client: ${NAME}\n`,
+        );
+      }),
+      { detectionDown: true },
+    ),
+  );
+
+  it.effect("hands the agent nothing when a file given with the message cannot be read", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real }) {
+        put("locked.txt", `Client: ${NAME}\n`);
+        NodeFS.chmodSync(NodePath.join(real, "locked.txt"), 0o000);
+        // Bytes that are no text and no document DoeDesk reads.
+        NodeFS.writeFileSync(
+          NodePath.join(real, "scan.bin"),
+          Buffer.from([0xff, 0xfe, 0x00, 0x81]),
+        );
+        put("fine.txt", "Call back on Monday.\n");
+        yield* place("masked");
+        const { runtime, started } = fakeRuntime([]);
+        const carried = carryInCopies(runtime, copies);
+
+        const locked = yield* Effect.flip(carried.startTurn(turn("Summarise @locked.txt")));
+        assert.include(
+          refusalOf(locked),
+          '"locked.txt" could not be given to your AI, so your message was not sent. It could not be opened.',
+        );
+        const unknown = yield* Effect.flip(carried.startTurn(turn("Read @scan.bin and @fine.txt")));
+        assert.include(refusalOf(unknown), '"scan.bin" could not be given to your AI');
+        assert.include(
+          refusalOf(unknown),
+          "This kind of file cannot be checked for personal data.",
+        );
+        assert.lengthOf(started, 0);
+
+        // Without the file that cannot be read, the same chat goes on.
+        yield* carried.startTurn(turn("Read @fine.txt"));
+        assert.strictEqual(started[0]?.message.text, "Read `fine.txt`");
+        NodeFS.chmodSync(NodePath.join(real, "locked.txt"), 0o600);
+      }),
+    ),
+  );
+
+  it.effect("makes no copy where one cannot be made, and says so in plain words", () =>
+    withService(
+      Effect.fn(function* ({ copies, place }) {
+        const refused = yield* Effect.flip(place("masked"));
+        assert.strictEqual(refused.reason, "failed");
+        assert.strictEqual(refused.message, "The de-identified copy could not be prepared.");
+        // The chat has no folder to work in: nothing can be started in the real one by mistake.
+        assert.isUndefined(copies.ofThread(THREAD));
+        assert.isUndefined(workingCopyAt("/"));
+      }),
+      // A file stands where the folder for copies would be made.
+      {
+        copyRoot: (root) => {
+          NodeFS.writeFileSync(NodePath.join(root, "not-a-folder"), "");
+          return NodePath.join(root, "not-a-folder", "copies");
+        },
+      },
     ),
   );
 

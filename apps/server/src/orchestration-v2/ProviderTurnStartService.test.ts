@@ -30,6 +30,7 @@ import {
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   type OrchestrationV2ThreadProjection,
   OrchestrationV2DomainEvent,
+  WorkingCopyError,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -47,6 +48,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import { setSealedFilesSource, setSealedFolderChecks } from "../privacy/agentWorkspaces.ts";
+import * as WorkingCopies from "../privacy/WorkingCopies.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as CheckpointService from "./CheckpointService.ts";
@@ -2456,6 +2458,59 @@ effectIt.effect.each([
         ]),
       );
     }).pipe(Effect.ensuring(Effect.sync(() => setSealedFolderChecks(NO_SEALED_FOLDERS)))),
+);
+
+effectIt.effect.each([
+  {
+    reason: "toolNotConfinable" as const,
+    title: "This AI tool cannot be used with masking here",
+    code: "doedesk_tool_not_confinable",
+  },
+  {
+    reason: "unavailable" as const,
+    title: "The de-identified copy could not be prepared",
+    code: "doedesk_not_sent",
+  },
+  {
+    reason: "notConfinable" as const,
+    title: "The de-identified copy could not be prepared",
+    code: "doedesk_not_sent",
+  },
+])(
+  "a masked turn is not sent when its copy cannot be had ($reason), and the chat says why",
+  ({ reason, title, code }) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({ text: "Summarise the contracts" });
+      const refusal = new WorkingCopyError({
+        threadId: harness.projection().thread.id,
+        reason,
+      });
+      yield* harness.start.pipe(
+        Effect.provideService(
+          WorkingCopies.WorkingCopies,
+          WorkingCopies.WorkingCopies.of({
+            placeFor: () => Effect.fail(refusal),
+          } as unknown as WorkingCopies.WorkingCopies["Service"]),
+        ),
+      );
+      // Nothing was handed to the provider's program, in a copy or in the person's own folder.
+      expect(harness.startTurn).not.toHaveBeenCalled();
+      expect(harness.startRootRun).not.toHaveBeenCalled();
+      expect(harness.settledRuns).toEqual(["failed"]);
+      expect(harness.projection().turnItems).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: "error",
+            title,
+            failure: expect.objectContaining({
+              message: refusal.message,
+              code,
+              retryable: false,
+            }),
+          }),
+        ]),
+      );
+    }),
 );
 
 effectIt.effect(

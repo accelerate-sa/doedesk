@@ -600,6 +600,30 @@ const make = Effect.gen(function* () {
         const copyPath = new Map(
           (manifest?.entries ?? []).map((entry) => [entry.real, entry] as const),
         );
+        // A file given with this message that is not in the copy: the message is not sent. The
+        // agent would otherwise answer about a file it never saw.
+        const notAdded = [
+          ...mentions.flatMap((token) => {
+            const entry = copyPath.get(token.inside);
+            return entry?.kind === "file" && entry.withheld !== undefined
+              ? [{ name: token.inside, reason: entry.withheld }]
+              : [];
+          }),
+          ...attached.flatMap((file) => {
+            const entry = copyPath.get(attachedKey(file.id));
+            return entry?.withheld === undefined
+              ? []
+              : [{ name: file.name, reason: entry.withheld }];
+          }),
+        ];
+        if (notAdded.length > 0) {
+          yield* sources.noteTurn(state.threadId, { refused: 1 });
+          return yield* new WorkingCopyError({
+            threadId: ThreadId.make(state.threadId),
+            reason: "fileNotAdded",
+            files: notAdded,
+          });
+        }
         // A named file is named to the agent as its copy is called.
         let text = input.text;
         for (const token of mentions.toSorted((left, right) => right.start - left.start)) {
