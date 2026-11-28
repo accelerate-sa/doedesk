@@ -62,6 +62,43 @@ const OPAQUE_KEYS = new Set([
   "cache_control",
 ]);
 
+/**
+ * `paths`: system-level text. The vendor wrote it around what its program gathered from this
+ * computer, and expects its own words to arrive as written: only a known value inside a path is
+ * replaced there (see `maskKnownInPaths`).
+ */
+type PlanMode = MaskMode | "paths";
+
+const PATH_BREAK = /[\s"'`<>]/u;
+/** The start of an absolute path and its first folder: `/Users/`, `~/work/`, `C:\Users\`. */
+const PATH_START = /(?<![\p{L}\p{N}:/\\.~_-])(?:~|[A-Za-z]:)?[/\\][^/\\]+[/\\]/u;
+
+/**
+ * Replaces the values the vault knows where they stand inside an absolute path, below its first
+ * folder: the account name in a home folder, a client's name in the working folder. A word of
+ * prose is never touched, nor a web address, nor `/name` on its own. A value that follows a space
+ * in a path is not recognised: nothing tells it from prose.
+ */
+export const maskKnownInPaths = (
+  text: string,
+  vault: Vault,
+): { readonly text: string; readonly tokens: ReadonlyArray<string> } => {
+  const tokens: Array<string> = [];
+  if (!text.includes("/") && !text.includes("\\")) return { text, tokens };
+  let result = "";
+  let cursor = 0;
+  for (const hit of vault.findKnown(text, true)) {
+    if (hit.start < cursor) continue;
+    let from = hit.start;
+    while (from > 0 && !PATH_BREAK.test(text[from - 1] ?? " ")) from -= 1;
+    if (!PATH_START.test(text.slice(from, hit.start))) continue;
+    result += text.slice(cursor, hit.start) + hit.token;
+    cursor = hit.end;
+    tokens.push(hit.token);
+  }
+  return { text: result + text.slice(cursor), tokens };
+};
+
 /** An image as it is sent: its bytes and what kind of file they are. */
 interface SentImage {
   readonly bytes: Buffer;
@@ -104,6 +141,7 @@ export interface ReplacedAttachment {
  */
 class MaskPlan {
   readonly #items: Array<{ text: string; mode: MaskMode; write: (value: string) => void }> = [];
+  readonly #pathTexts: Array<{ text: string; write: (value: string) => void }> = [];
   readonly #attachments: Array<PlannedAttachment> = [];
   /** The tool calls met so far, by the id their result names. */
   readonly #calls = new Map<string, ToolCall>();
@@ -162,16 +200,14 @@ class MaskPlan {
     this.#attachments.push({ blocks, index, attachment, kind, textBlock, imageBlock });
   }
 
-  text(holder: JsonObject | Array<Json>, key: string | number, mode: MaskMode): void {
+  text(holder: JsonObject | Array<Json>, key: string | number, mode: PlanMode): void {
     const value = (holder as Record<string | number, Json>)[key];
     if (typeof value !== "string" || value.length === 0) return;
-    this.#items.push({
-      text: value,
-      mode,
-      write: (next) => {
-        (holder as Record<string | number, Json>)[key] = next;
-      },
-    });
+    const write = (next: string) => {
+      (holder as Record<string | number, Json>)[key] = next;
+    };
+    if (mode === "paths") this.#pathTexts.push({ text: value, write });
+    else this.#items.push({ text: value, mode, write });
   }
 
   /** A JSON document carried inside a string, such as tool call arguments. */
@@ -302,9 +338,9 @@ class MaskPlan {
       blocks.length = 0;
       blocks.push(...flat);
     }
-    // The stand-ins put back below. The client sent the real values, so they count as replaced
-    // in this request like any other: a turn whose values all came from earlier replies would
-    // otherwise say nothing was replaced.
+    // The stand-ins put back below, and those written into paths. The client sent the real
+    // values, so they count as replaced in this request like any other: a turn whose values all
+    // came from earlier replies would otherwise say nothing was replaced.
     const putBack: Array<string> = [];
     if (remask !== undefined) {
       // Text the person read with sealed values restored goes back exactly as the model wrote
@@ -337,6 +373,13 @@ class MaskPlan {
     }
     const { texts, stats } = await pseudonymizer.mask(this.#items, neverMask);
     this.#items.forEach((item, index) => item.write(texts[index] ?? item.text));
+    // After the batch, so that a value first met in this request is known in its paths too.
+    for (const item of this.#pathTexts) {
+      const inPaths = maskKnownInPaths(item.text, pseudonymizer.vault);
+      if (inPaths.tokens.length === 0) continue;
+      item.write(inPaths.text);
+      putBack.push(...inPaths.tokens);
+    }
     for (const finish of this.#finishers) finish();
     for (const { block, planned } of replacedText) {
       if (planned.attachment !== undefined && typeof block.text === "string") {
@@ -382,7 +425,11 @@ const fromDataUrl = (url: Json): Attachment | undefined => {
 const toDataUrl = (image: SentImage): string =>
   `data:${image.mediaType};base64,${image.bytes.toString("base64")}`;
 
-const planAnthropicBlocks = (plan: MaskPlan, blocks: Array<Json>, mode: MaskMode): void => {
+/** The cache marker of a block that text takes the place of: it is the client's, and stays. */
+const cacheMarkerOf = (block: JsonObject): JsonObject =>
+  block.cache_control === undefined ? {} : { cache_control: block.cache_control };
+
+const planAnthropicBlocks = (plan: MaskPlan, blocks: Array<Json>, mode: PlanMode): void => {
   blocks.forEach((block, index) => {
     if (!isObject(block)) return;
     switch (block.type) {
@@ -415,10 +462,7 @@ const planAnthropicBlocks = (plan: MaskPlan, blocks: Array<Json>, mode: MaskMode
           index,
           fromBase64(source.data, source.media_type),
           "image",
-          (text) => ({
-            type: "text",
-            text,
-          }),
+          (text) => ({ type: "text", text, ...cacheMarkerOf(block) }),
           // Everything else on the block, `cache_control` included, stays as it was.
           (image) => ({
             ...block,
@@ -445,7 +489,7 @@ const planAnthropicBlocks = (plan: MaskPlan, blocks: Array<Json>, mode: MaskMode
             index,
             isObject(source) ? fromBase64(source.data, source.media_type) : undefined,
             "file",
-            (text) => ({ type: "text", text }),
+            (text) => ({ type: "text", text, ...cacheMarkerOf(block) }),
           );
         }
         break;
@@ -458,36 +502,43 @@ const planAnthropicBlocks = (plan: MaskPlan, blocks: Array<Json>, mode: MaskMode
   });
 };
 
+const ATTRIBUTION_BLOCK = "x-anthropic-billing-header:";
+
+const hasGlobalScope = (block: Json): boolean =>
+  isObject(block) && isObject(block.cache_control) && block.cache_control.scope === "global";
+
+/** Who speaks at system level: the vendor's program, not the person and not the model. */
+const isSystemRole = (role: Json): boolean => role === "system" || role === "developer";
+
 /**
- * A block cached with `scope: "global"` is shared by everyone who sends the same prefix, and the
- * provider refuses the request when that prefix is not one it knows. From the first system block
- * masking changed, no block keeps that scope; the cache is then the account's own, as for any block.
+ * The system prompt. A block cached with `scope: "global"` is the same for every account, so the
+ * vendor wrote all of it, and the provider refuses a request whose prefix up to that block is not
+ * one it knows: no block up to the last such one is touched. Nor is Claude Code's attribution
+ * block, which Anthropic takes out only when it arrives first and unchanged.
  */
-const giveUpGlobalScope = (system: Array<Json>, before: ReadonlyArray<Json | undefined>): void => {
-  let changed = false;
+const planAnthropicSystem = (plan: MaskPlan, system: Array<Json>): void => {
+  const firstOpen = system.findLastIndex(hasGlobalScope) + 1;
   system.forEach((block, index) => {
-    if (!isObject(block)) return;
-    if (block.text !== before[index]) changed = true;
-    const cache = block.cache_control;
-    if (!changed || !isObject(cache) || cache.scope !== "global") return;
-    const { scope: _scope, ...rest } = cache;
-    block.cache_control = rest;
+    if (index < firstOpen || !isObject(block) || block.type !== "text") return;
+    if (typeof block.text === "string" && block.text.startsWith(ATTRIBUTION_BLOCK)) return;
+    plan.text(block, "text", "paths");
   });
 };
 
 const planAnthropic = (plan: MaskPlan, body: JsonObject): void => {
-  if (typeof body.system === "string") plan.text(body, "system", "known");
-  else if (Array.isArray(body.system)) planAnthropicBlocks(plan, body.system, "known");
+  if (typeof body.system === "string") plan.text(body, "system", "paths");
+  else if (Array.isArray(body.system)) planAnthropicSystem(plan, body.system);
   if (!Array.isArray(body.messages)) return;
   for (const message of body.messages) {
     if (!isObject(message)) continue;
-    const mode = modeForRole(message.role);
+    // Claude Code also sends system text as messages of their own, the environment among them.
+    const mode = isSystemRole(message.role) ? "paths" : modeForRole(message.role);
     if (typeof message.content === "string") plan.text(message, "content", mode);
     else if (Array.isArray(message.content)) planAnthropicBlocks(plan, message.content, mode);
   }
 };
 
-const planResponsesParts = (plan: MaskPlan, parts: Array<Json>, mode: MaskMode): void => {
+const planResponsesParts = (plan: MaskPlan, parts: Array<Json>, mode: PlanMode): void => {
   parts.forEach((part, index) => {
     if (!isObject(part)) return;
     switch (part.type) {
@@ -538,7 +589,7 @@ const planResponsesParts = (plan: MaskPlan, parts: Array<Json>, mode: MaskMode):
 };
 
 const planResponses = (plan: MaskPlan, body: JsonObject): void => {
-  plan.text(body, "instructions", "known");
+  // `instructions` is the vendor's own prompt: never touched.
   if (typeof body.input === "string") {
     plan.text(body, "input", "typed");
     return;
@@ -549,11 +600,14 @@ const planResponses = (plan: MaskPlan, body: JsonObject): void => {
     const type = item.type ?? (item.role !== undefined ? "message" : undefined);
     switch (type) {
       case "message": {
-        const mode = modeForRole(item.role);
+        const mode = isSystemRole(item.role) ? "paths" : modeForRole(item.role);
         if (typeof item.content === "string") plan.text(item, "content", mode);
         else if (Array.isArray(item.content)) planResponsesParts(plan, item.content, mode);
         break;
       }
+      // Tool definitions sent as an item of the conversation are the vendor's, like `tools`.
+      case "additional_tools":
+        break;
       case "function_call":
         plan.call(item.call_id, item.name, item.arguments);
         plan.jsonString(item, "arguments", "known");
@@ -850,10 +904,6 @@ export const maskRequestBody = async (
   options?: MaskRequestOptions,
 ): Promise<MaskedRequest> => {
   const plan = new MaskPlan(options?.webResults ?? "detect");
-  const system = format === "anthropic-messages" && isObject(body) ? body.system : undefined;
-  const systemBefore = Array.isArray(system)
-    ? system.map((block) => (isObject(block) ? block.text : undefined))
-    : undefined;
   if (isObject(body)) {
     switch (format) {
       case "anthropic-messages":
@@ -884,7 +934,6 @@ export const maskRequestBody = async (
     options?.mode ?? "mask",
   );
   if (options?.mode === "redact") redactStandIns(body, pseudonymizer.vault);
-  if (Array.isArray(system) && systemBefore !== undefined) giveUpGlobalScope(system, systemBefore);
   return {
     body,
     stats,
