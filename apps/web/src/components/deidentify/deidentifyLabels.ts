@@ -3,6 +3,7 @@ import type {
   DeidentifyFamily,
   DeidentifyFileStatus,
   DeidentifyItem,
+  DeidentifyOfficePart,
 } from "@t3tools/contracts";
 import { msg } from "gt-react";
 import {
@@ -35,6 +36,51 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
   DEED: msg("Deed", { $context: "a title deed" }),
   CASE: msg("Case", { $context: "a court case" }),
 };
+
+/** What a part of an Office file is called. A body and a slide need no name. */
+const PART_ROLE_LABELS: Readonly<Record<DeidentifyOfficePart["role"], string | null>> = {
+  body: null,
+  slide: null,
+  header: msg("Header", { $context: "the header of a document's pages" }),
+  footer: msg("Footer", { $context: "the footer of a document's pages" }),
+  footnotes: msg("Footnotes"),
+  endnotes: msg("Endnotes"),
+  comments: msg("Comments", { $context: "comments in the margin of a document" }),
+  notes: msg("Notes", { $context: "the speaker's notes under a slide" }),
+  master: msg("Slide master", { $context: "the template every slide of a deck is built on" }),
+  layout: msg("Slide layout", { $context: "the arrangement a slide takes from its template" }),
+  chart: msg("Chart", { $context: "a chart inside a document, shown as a box" }),
+  diagram: msg("Diagram", { $context: "a diagram inside a document, shown as a box" }),
+  workbook: msg("Workbook data", {
+    $context: "the spreadsheet data behind a chart, or a workbook's own names",
+  }),
+  sheet: msg("Formulas and links", {
+    $context: "what a spreadsheet's sheet holds beside the values of its cells",
+  }),
+  properties: msg("Document properties", {
+    $context: "who wrote a file and for which company, as the file records it",
+  }),
+  other: msg("Other text in the file"),
+};
+
+export const partRoleLabel = (
+  role: DeidentifyOfficePart["role"],
+  resolve: MessageResolver,
+): string | null => {
+  const label = PART_ROLE_LABELS[role];
+  return label === null ? null : resolve(label);
+};
+
+/** The kinds of part a file is shown as: the rest are listed only where something is marked. */
+export const isShownPartRole = (role: DeidentifyOfficePart["role"]): boolean =>
+  role === "body" ||
+  role === "slide" ||
+  role === "header" ||
+  role === "footer" ||
+  role === "footnotes" ||
+  role === "endnotes" ||
+  role === "comments" ||
+  role === "notes";
 
 const MARKED_BY_HAND = msg("Marked by hand");
 const UNREAD_WRITING = msg("Unread writing");

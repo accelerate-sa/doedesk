@@ -21,6 +21,45 @@ export interface OfficeTextStyle {
 
 export type OfficePictureLabel = "chart" | "diagram" | "object";
 
+/** A stretch of a part's text: where it starts and where it ends. */
+export type OfficeTextRef = readonly [start: number, end: number];
+
+/**
+ * A chart, from the values the file keeps of the cells it was drawn from. Every word on it is a
+ * stretch of the chart part's text, so it is marked on the chart as it is anywhere else.
+ */
+export interface OfficeChart {
+  /** The chart's part: what its stretches count into. */
+  readonly part: string;
+  /** The chart's kind as the file names it: `barChart`, `scatterChart`. */
+  readonly name: string;
+  /** How it is drawn: on axes, as a circle, or (`other`) as a box that says what it is. */
+  readonly kind: "bar" | "pie" | "other";
+  /** Bars that run across the page. */
+  readonly horizontal?: boolean;
+  readonly stacked?: "stacked" | "percent";
+  /** A doughnut's hole, as a share of its radius. */
+  readonly hole?: number;
+  /** Categories run from the far edge: a chart of a right-to-left document. */
+  readonly reversed?: boolean;
+  readonly title: ReadonlyArray<OfficeTextRef>;
+  readonly categoryTitle: ReadonlyArray<OfficeTextRef>;
+  readonly valueTitle: ReadonlyArray<OfficeTextRef>;
+  readonly legend?: "top" | "bottom" | "left" | "right";
+  readonly categories: ReadonlyArray<OfficeTextRef | null>;
+  readonly series: ReadonlyArray<{
+    readonly name: OfficeTextRef | null;
+    /** Drawn as a line over the bars, or as one of the lines of a line chart. */
+    readonly line?: boolean;
+    readonly color: string;
+    /** A colour for each point: every slice of a pie, a bar the file colours on its own. */
+    readonly colors?: ReadonlyArray<string>;
+    readonly values: ReadonlyArray<number | null>;
+    /** Each value as the file writes it, where the chart shows its values. */
+    readonly labels?: ReadonlyArray<OfficeTextRef | null>;
+  }>;
+}
+
 export type OfficeInline =
   | {
       readonly type: "text";
@@ -46,6 +85,12 @@ export type OfficeInline =
       readonly width: number;
       readonly height: number;
       readonly label?: OfficePictureLabel;
+    }
+  | {
+      readonly type: "chart";
+      readonly width: number;
+      readonly height: number;
+      readonly chart: OfficeChart;
     };
 
 export interface OfficeBorder {
@@ -111,6 +156,8 @@ export interface OfficeTable {
 /** A text box: text in a frame of its own, set in the flow where it is anchored. */
 export interface OfficeBox {
   readonly type: "box";
+  /** The part its text counts into, where that is not the part it is drawn in: a diagram's. */
+  readonly part?: string;
   readonly width?: number;
   readonly fill?: string;
   readonly border?: OfficeBorder;
@@ -158,6 +205,8 @@ export type OfficeFill =
   | { readonly type: "picture"; readonly media: string };
 
 export interface OfficeShape {
+  /** The part its text counts into, where that is not the slide's: its master, a diagram. */
+  readonly part?: string;
   readonly x: number;
   readonly y: number;
   readonly width: number;
@@ -180,6 +229,7 @@ export interface OfficeShape {
     readonly label?: OfficePictureLabel;
   };
   readonly table?: OfficeTable;
+  readonly chart?: OfficeChart;
 }
 
 export interface OfficeSlide {
@@ -188,6 +238,11 @@ export interface OfficeSlide {
   readonly shapes: ReadonlyArray<OfficeShape>;
   /** Text of the slide's part that no shape draws. It is shown under the slide where marked. */
   readonly unseen: ReadonlyArray<OfficeParagraph>;
+  /**
+   * The other parts the slide is drawn from: its layout and master, its charts and diagrams.
+   * What is marked in one of them and drawn nowhere is shown under the slide.
+   */
+  readonly drawnFrom: ReadonlyArray<string>;
   readonly notes: {
     readonly part: string;
     readonly blocks: ReadonlyArray<OfficeParagraph>;
@@ -245,8 +300,42 @@ export type OfficeLayoutWant =
 /** An open file's layout: its outline at once, its pages and slides as they are asked for. */
 export interface OfficeLayout {
   readonly outline: OfficeOutline;
+  /** The slide that shows a part that is not a slide: a master, a chart. Counted from 0. */
+  readonly shownOn: ReadonlyMap<string, number>;
   readonly piece: (want: OfficeLayoutWant) => Promise<OfficeLayoutPiece | undefined>;
 }
+
+/**
+ * A part's text as plain lines, each stretch where a mark can stand on it: for text whose own
+ * layout is not read. `skip` leaves out the stretches that start where it says.
+ */
+export const plainLines = (
+  part: {
+    readonly text: string;
+    readonly textAt: ReadonlyMap<number, { readonly at: number; readonly length: number }>;
+  },
+  style: number,
+  options: { readonly quiet?: "copy"; readonly skip?: ReadonlySet<number> | undefined } = {},
+): Array<OfficeParagraph> => {
+  const lines: Array<OfficeParagraph> = [];
+  let end = 0;
+  for (const place of [...part.textAt.values()].toSorted((left, right) => left.at - right.at)) {
+    if (place.length === 0 || options.skip?.has(place.at) === true) continue;
+    const inline: OfficeInline = {
+      type: "text",
+      start: place.at,
+      end: place.at + place.length,
+      style,
+      ...(options.quiet === undefined ? {} : { quiet: options.quiet }),
+    };
+    const last = lines.at(-1);
+    if (last !== undefined && !part.text.slice(end, place.at).includes("\n")) {
+      (last.inlines as Array<OfficeInline>).push(inline);
+    } else lines.push({ type: "paragraph", style, inlines: [inline] });
+    end = place.at + place.length;
+  }
+  return lines;
+};
 
 /** Text styles told apart by what they say, so a piece names each one once. */
 export class StyleTable {

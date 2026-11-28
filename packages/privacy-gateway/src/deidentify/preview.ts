@@ -6,7 +6,13 @@ import { docxFormat } from "./formats/docx.ts";
 import { openDocxLayout } from "./formats/docxLayout.ts";
 import type { OfficeLayout } from "./formats/officeLayout.ts";
 import type { OfficeFormat } from "./formats/office.ts";
-import { openPackage, partsMatching, readPart, readTextPart } from "./formats/ooxml.ts";
+import {
+  PackageTexts,
+  type PackageKind,
+  type PartRole,
+  WORKBOOK_PARTS,
+} from "./formats/officeParts.ts";
+import { openPackage, partsMatching } from "./formats/ooxml.ts";
 import { paintable, paintItems } from "./formats/pictures.ts";
 import { pptxFormat } from "./formats/pptx.ts";
 import { openPptxLayout } from "./formats/pptxLayout.ts";
@@ -147,8 +153,13 @@ export interface OfficeDocumentModel {
   /**
    * Every part that holds text, as the engine reads it: an item's `start` and `end` count into
    * this text. A paragraph is a line; a table's row is one line with a tab between its cells.
+   * A part of a file embedded in this one is named `embedded.xlsx!part`.
    */
-  readonly parts: ReadonlyArray<{ readonly name: string; readonly text: string }>;
+  readonly parts: ReadonlyArray<{
+    readonly name: string;
+    readonly role: PartRole;
+    readonly text: string;
+  }>;
   /** Every embedded picture. `width` and `height` are absent for one that cannot be opened. */
   readonly media: ReadonlyArray<{
     readonly part: string;
@@ -156,6 +167,28 @@ export interface OfficeDocumentModel {
     readonly height?: number | undefined;
   }>;
 }
+
+/** What holds a file's text beside what is shown as a page, a slide or a grid of cells. */
+const textKindOf = (path: string): { kind: PackageKind; name: string } | undefined => {
+  const format = officeFormatOf(path);
+  if (format !== undefined) return { kind: format.parts, name: format.name };
+  return extensionOf(path) === ".xlsx" ? { kind: WORKBOOK_PARTS, name: "spreadsheet" } : undefined;
+};
+
+/**
+ * The text of an Office file part by part, for whoever shows it to a person. For a workbook
+ * these are the parts beside its cells, which `readSpreadsheet` reads. `only` reads one part.
+ */
+export const readOfficeTexts = async (
+  file: SourceFile,
+  only?: string,
+): Promise<OfficeDocumentModel["parts"]> => {
+  const found = textKindOf(file.path);
+  if (found === undefined) throw new PreviewPlaceError("The file is not an Office document.");
+  const zip = await openPackage(file.bytes, found.name);
+  const texts = await PackageTexts.open(zip, found.kind, only);
+  return texts.parts.map((part) => ({ name: part.name, role: part.role, text: part.text }));
+};
 
 /** The text and the pictures of a Word or PowerPoint file, for whoever shows them to a person. */
 export const readOfficeDocument = async (
@@ -165,12 +198,7 @@ export const readOfficeDocument = async (
   const format = officeFormatOf(file.path);
   if (format === undefined) throw new PreviewPlaceError("The file is not an Office document.");
   const zip = await openPackage(file.bytes, format.name);
-  const parts = await Promise.all(
-    partsMatching(zip, format.textParts).map(async (name) => {
-      const part = readTextPart(name, (await readPart(zip, name)) ?? "", format.grammar);
-      return { name: part.name, text: part.text };
-    }),
-  );
+  const parts = await readOfficeTexts(file);
   const media = await Promise.all(
     partsMatching(zip, format.media).map(async (part) => {
       const bytes = await zip.file(part)?.async("nodebuffer");
@@ -194,5 +222,6 @@ export const openOfficeLayout = async (file: SourceFile): Promise<OfficeLayout> 
   const format = officeFormatOf(file.path);
   if (format === undefined) throw new PreviewPlaceError("The file is not an Office document.");
   const zip = await openPackage(file.bytes, format.name);
-  return format === docxFormat ? openDocxLayout(zip) : openPptxLayout(zip);
+  const texts = (await PackageTexts.open(zip, format.parts)).parts;
+  return format === docxFormat ? openDocxLayout(zip, texts) : openPptxLayout(zip, texts);
 };

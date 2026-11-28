@@ -11,9 +11,16 @@ import type { CSSProperties, ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 
-import { useDeidentifyPicture } from "../DeidentifyControls";
 import { hiddenCount } from "../deidentifyModel";
-import { OfficeText, useOfficeMarks, useOfficeStyle, useParagraphShown } from "./OfficeMarks";
+import { OfficeChart } from "./OfficeChart";
+import {
+  OfficePart,
+  OfficeText,
+  useOfficeMarks,
+  useOfficePicture,
+  useOfficeStyle,
+  useParagraphShown,
+} from "./OfficeMarks";
 import { borderCss, colorOf, edgesCss, textStyleCss, u } from "./officeStyle";
 
 const PICTURE_LABELS = {
@@ -42,12 +49,22 @@ export function OfficePicture({
   const marks = useOfficeMarks();
   const m = useMessages();
   const entry = media === null ? undefined : marks.mediaOf(media);
-  const drawable = entry !== undefined && entry.size !== null && marks.interactive;
-  const { address } = useDeidentifyPicture(
-    marks.pictures,
-    drawable ? entry.urls[marks.view] : null,
-    marks.view === "original" ? marks.layer.fileRevision : marks.layer.revision,
-  );
+  const drawable = entry !== undefined && entry.size !== null;
+  const address = useOfficePicture(media);
+  // On a small picture of a slide the picture is drawn and nothing can be done to it.
+  if (drawable && !marks.interactive) {
+    return (
+      <span
+        className={cn("inline-block overflow-hidden bg-paper-tint align-bottom", className)}
+        data-media={entry.part}
+        style={style}
+      >
+        {address === null ? null : (
+          <img alt="" className="size-full object-fill" draggable={false} src={address} />
+        )}
+      </span>
+    );
+  }
   if (!drawable || entry === undefined) {
     const name = m(PICTURE_LABELS[label ?? "picture"]);
     return (
@@ -112,6 +129,15 @@ function Inline({ inline }: { readonly inline: DeidentifyOfficeInline }) {
           label={inline.label}
           media={inline.media}
           style={{ width: u(inline.width), height: u(inline.height), maxWidth: "100%" }}
+        />
+      );
+    case "chart":
+      return (
+        <OfficeChart
+          chart={inline.chart}
+          className="inline-block max-w-full align-bottom indent-0"
+          height={inline.height}
+          width={inline.width}
         />
       );
   }
@@ -258,9 +284,11 @@ export function OfficeTable({
 }
 
 function OfficeBox({ block }: { readonly block: DeidentifyOfficeBox }) {
+  const blocks = <OfficeBlocks blocks={block.blocks} />;
   return (
     <div
       className="max-w-full"
+      data-part={block.part}
       style={{
         width: block.width === undefined ? undefined : u(block.width),
         padding: `${u(3.6)} ${u(7.2)}`,
@@ -269,7 +297,7 @@ function OfficeBox({ block }: { readonly block: DeidentifyOfficeBox }) {
         border: borderCss(block.border),
       }}
     >
-      <OfficeBlocks blocks={block.blocks} />
+      {block.part === undefined ? blocks : <OfficePart name={block.part}>{blocks}</OfficePart>}
     </div>
   );
 }

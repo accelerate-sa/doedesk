@@ -1,0 +1,506 @@
+{
+  "name": "reports/board-report.docx",
+  "parts": [
+    {
+      "name": "word/document.xml",
+      "role": "body",
+      "text": "BOARD REPORT: Q1 2026\nPrepared for the board by Huda Al-Qahtani. Questions to  HYPERLINK \"mailto:huda.alqahtani@najdharbor.example.com\" the finance office, or \nWrite to Mariam Haddad\nthe analyst.\nFees by milestone\nChart 1\nMariam Haddad\nFigures were checked against the ledger on 20 March.\nWho signs what\nDiagram 2\nText Box 7\nRouting copy for Tariq Bensalem: 0551234567\nRouting copy for Tariq Bensalem: 0551234567\nPicture 8\nSignature of Huda Al-Qahtani\nsignature.png\nAnnex: contacts\nTariq Bensalem, national ID 1098765432, IBAN SA0080000000608010167519.\n"
+    },
+    {
+      "name": "word/header1.xml",
+      "role": "header",
+      "text": "Najd Harbor Logistics Co. · Board report\n"
+    },
+    {
+      "name": "word/header2.xml",
+      "role": "header",
+      "text": "Annex, held by Mariam Haddad\nDraft for Huda Al-Qahtani\n"
+    },
+    {
+      "name": "word/footer1.xml",
+      "role": "footer",
+      "text": "Najd Harbor Logistics Co. · huda.alqahtani@najdharbor.example.com\n"
+    },
+    {
+      "name": "word/comments.xml",
+      "role": "comments",
+      "text": "Mariam Haddad\nMH\nConfirm the figures with Tariq Bensalem first.\n"
+    },
+    {
+      "name": "word/styles.xml",
+      "role": "other",
+      "text": "Normal\nTitle\nheading 1\nheader\nfooter\nStrong\nfootnote text\nNormal Table\nSchedule\n"
+    },
+    {
+      "name": "word/charts/chart1.xml",
+      "role": "chart",
+      "text": "Fees approved by Huda Al-Qahtani\nSheet1!$B$1\nInvoiced\nSheet1!$A$2:$A$3\nTariq Bensalem\nMariam Haddad\nSheet1!$B$2:$B$3\n45\n21.75\nSheet1!$C$1\nPaid\nSheet1!$A$2:$A$3\nTariq Bensalem\nMariam Haddad\nSheet1!$C$2:$C$3\n30\n21.75\nMilestone owner\nSAR thousands\n"
+    },
+    {
+      "name": "word/diagrams/drawing1.xml",
+      "role": "diagram",
+      "text": "Huda Al-Qahtani\nApproves\nTariq Bensalem\nDelivers\n"
+    },
+    {
+      "name": "word/diagrams/data1.xml",
+      "role": "diagram",
+      "text": "[Text]\nHuda Al-Qahtani\nApproves\n[Text]\nTariq Bensalem\nDelivers\n"
+    },
+    {
+      "name": "docProps/core.xml",
+      "role": "properties",
+      "text": "Fixture\nHuda Al-Qahtani\nMariam Haddad\n"
+    },
+    {
+      "name": "docProps/app.xml",
+      "role": "properties",
+      "text": "Huda Al-Qahtani\nNajd Harbor Logistics Co.\n"
+    },
+    {
+      "name": "customXml/item1.xml",
+      "role": "other",
+      "text": "Huda Al-Qahtani\nMariam Haddad\nSA0045000000123456789012\n"
+    },
+    {
+      "name": "word/_rels/document.xml.rels",
+      "role": "other",
+      "text": "mailto:huda.alqahtani@najdharbor.example.com?subject=Board%20report\n"
+    },
+    {
+      "name": "word/embeddings/Microsoft_Excel_Sheet1.xlsx!docProps/core.xml",
+      "role": "workbook",
+      "text": "Fixture\nHuda Al-Qahtani\nMariam Haddad\n"
+    },
+    {
+      "name": "word/embeddings/Microsoft_Excel_Sheet1.xlsx!xl/sharedStrings.xml",
+      "role": "workbook",
+      "text": "Invoiced\nPaid\nTariq Bensalem\nMariam Haddad\n"
+    },
+    {
+      "name": "word/embeddings/Microsoft_Excel_Sheet1.xlsx!xl/workbook.xml",
+      "role": "workbook",
+      "text": "Sheet1\n"
+    },
+    {
+      "name": "word/embeddings/Microsoft_Excel_Sheet1.xlsx!xl/worksheets/sheet1.xml",
+      "role": "workbook",
+      "text": "45\n30\n21.75\n21.75\n"
+    }
+  ],
+  "media": [{ "part": "word/media/signature.png", "width": 360, "height": 120 }],
+  "outline": {
+    "type": "pages",
+    "pages": [
+      {
+        "width": 595.3,
+        "height": 841.9,
+        "places": [
+          { "part": "word/document.xml", "start": 0, "end": 466 },
+          { "part": "word/header1.xml", "start": 0, "end": 41 },
+          { "part": "word/footer1.xml", "start": 0, "end": 66 },
+          { "part": "word/comments.xml", "start": 0, "end": 64 },
+          { "part": "word/charts/chart1.xml", "start": 0, "end": 245 },
+          { "part": "word/diagrams/drawing1.xml", "start": 0, "end": 49 }
+        ]
+      },
+      {
+        "width": 595.3,
+        "height": 841.9,
+        "places": [
+          { "part": "word/document.xml", "start": 466, "end": 553 },
+          { "part": "word/header2.xml", "start": 0, "end": 55 },
+          { "part": "word/footer1.xml", "start": 0, "end": 66 }
+        ]
+      }
+    ],
+    "loose": [
+      "word/styles.xml",
+      "word/diagrams/data1.xml",
+      "docProps/core.xml",
+      "docProps/app.xml",
+      "customXml/item1.xml",
+      "word/_rels/document.xml.rels",
+      "word/embeddings/Microsoft_Excel_Sheet1.xlsx!docProps/core.xml",
+      "word/embeddings/Microsoft_Excel_Sheet1.xlsx!xl/sharedStrings.xml",
+      "word/embeddings/Microsoft_Excel_Sheet1.xlsx!xl/workbook.xml",
+      "word/embeddings/Microsoft_Excel_Sheet1.xlsx!xl/worksheets/sheet1.xml"
+    ]
+  },
+  "shownOn": {},
+  "pieces": [
+    {
+      "want": { "type": "pages", "from": 0, "count": 4 },
+      "piece": {
+        "styles": [
+          { "font": "Cambria", "size": 20, "bold": true, "color": "#1f3864" },
+          { "font": "Calibri", "size": 11 },
+          { "font": "Calibri", "size": 11, "bold": true },
+          { "font": "Calibri", "size": 11, "underline": true, "color": "#0563c1" },
+          { "font": "Calibri", "size": 11, "position": "super" },
+          { "font": "Cambria", "size": 14, "bold": true, "color": "#1f3864" },
+          { "size": 11 },
+          { "size": 10 },
+          { "font": "Calibri", "size": 9, "color": "#595959" }
+        ],
+        "content": {
+          "type": "pages",
+          "pages": [
+            {
+              "index": 0,
+              "part": "word/document.xml",
+              "width": 595.3,
+              "height": 841.9,
+              "margin": {
+                "top": 85.05,
+                "end": 72,
+                "bottom": 72,
+                "start": 72,
+                "header": 28.35,
+                "footer": 28.35
+              },
+              "header": "word/header1.xml",
+              "footer": "word/footer1.xml",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "align": "center",
+                  "before": 6,
+                  "after": 12,
+                  "line": 1.0791666666666666,
+                  "style": 0,
+                  "inlines": [{ "type": "text", "start": 0, "end": 21, "style": 0 }]
+                },
+                {
+                  "type": "paragraph",
+                  "after": 8,
+                  "line": 1.0791666666666666,
+                  "style": 1,
+                  "inlines": [
+                    { "type": "text", "start": 22, "end": 48, "style": 1 },
+                    { "type": "text", "start": 48, "end": 63, "style": 2 },
+                    { "type": "text", "start": 63, "end": 78, "style": 1 },
+                    { "type": "text", "start": 78, "end": 136, "style": 1, "quiet": "code" },
+                    { "type": "text", "start": 136, "end": 154, "style": 3 },
+                    { "type": "text", "start": 154, "end": 159, "style": 1 },
+                    { "type": "text", "start": 183, "end": 194, "style": 3 },
+                    { "type": "text", "start": 194, "end": 195, "style": 1 },
+                    { "type": "static", "text": "[1]", "style": 4 }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "before": 12,
+                  "after": 4,
+                  "line": 1.0791666666666666,
+                  "style": 5,
+                  "inlines": [{ "type": "text", "start": 196, "end": 213, "style": 5 }]
+                },
+                {
+                  "type": "paragraph",
+                  "after": 8,
+                  "line": 1.0791666666666666,
+                  "style": 1,
+                  "inlines": [
+                    {
+                      "type": "chart",
+                      "width": 432,
+                      "height": 230,
+                      "chart": {
+                        "part": "word/charts/chart1.xml",
+                        "name": "barChart",
+                        "kind": "bar",
+                        "title": [[0, 32]],
+                        "categoryTitle": [[215, 230]],
+                        "valueTitle": [[231, 244]],
+                        "legend": "bottom",
+                        "categories": [
+                          [71, 85],
+                          [86, 99]
+                        ],
+                        "series": [
+                          {
+                            "name": [45, 53],
+                            "color": "#1f3864",
+                            "values": [45, 21.75],
+                            "labels": [
+                              [117, 119],
+                              [120, 125]
+                            ]
+                          },
+                          {
+                            "name": [138, 142],
+                            "color": "#4f8a5b",
+                            "values": [30, 21.75],
+                            "labels": [
+                              [206, 208],
+                              [209, 214]
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "after": 8,
+                  "line": 1.0791666666666666,
+                  "style": 1,
+                  "inlines": [{ "type": "text", "start": 236, "end": 288, "style": 1 }]
+                },
+                {
+                  "type": "paragraph",
+                  "before": 12,
+                  "after": 4,
+                  "line": 1.0791666666666666,
+                  "style": 5,
+                  "inlines": [{ "type": "text", "start": 289, "end": 303, "style": 5 }]
+                },
+                {
+                  "type": "paragraph",
+                  "after": 8,
+                  "line": 1.0791666666666666,
+                  "style": 1,
+                  "inlines": []
+                },
+                {
+                  "type": "box",
+                  "part": "word/diagrams/drawing1.xml",
+                  "width": 432,
+                  "border": { "width": 0.75, "color": "#bfbfbf" },
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "style": 6,
+                      "inlines": [{ "type": "text", "start": 0, "end": 15, "style": 6 }]
+                    },
+                    {
+                      "type": "paragraph",
+                      "style": 6,
+                      "inlines": [{ "type": "text", "start": 16, "end": 24, "style": 6 }]
+                    },
+                    {
+                      "type": "paragraph",
+                      "style": 6,
+                      "inlines": [{ "type": "text", "start": 25, "end": 39, "style": 6 }]
+                    },
+                    {
+                      "type": "paragraph",
+                      "style": 6,
+                      "inlines": [{ "type": "text", "start": 40, "end": 48, "style": 6 }]
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "after": 8,
+                  "line": 1.0791666666666666,
+                  "style": 1,
+                  "inlines": [
+                    { "type": "text", "start": 369, "end": 412, "style": 1, "quiet": "copy" }
+                  ]
+                },
+                {
+                  "type": "box",
+                  "width": 270,
+                  "border": { "width": 0.75, "color": "#1f3864" },
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "after": 8,
+                      "line": 1.0791666666666666,
+                      "style": 1,
+                      "inlines": [{ "type": "text", "start": 325, "end": 368, "style": 1 }]
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "after": 8,
+                  "line": 1.0791666666666666,
+                  "style": 1,
+                  "inlines": [
+                    {
+                      "type": "picture",
+                      "media": "word/media/signature.png",
+                      "width": 180,
+                      "height": 60
+                    }
+                  ]
+                }
+              ],
+              "notes": [
+                {
+                  "part": "word/comments.xml",
+                  "kind": "comment",
+                  "mark": "1",
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "after": 8,
+                      "line": 1.0791666666666666,
+                      "style": 1,
+                      "inlines": [{ "type": "text", "start": 17, "end": 63, "style": 1 }]
+                    },
+                    {
+                      "type": "paragraph",
+                      "style": 7,
+                      "inlines": [
+                        { "type": "text", "start": 0, "end": 13, "style": 7, "quiet": "copy" },
+                        { "type": "text", "start": 14, "end": 16, "style": 7, "quiet": "copy" }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "index": 1,
+              "part": "word/document.xml",
+              "width": 595.3,
+              "height": 841.9,
+              "margin": {
+                "top": 85.05,
+                "end": 72,
+                "bottom": 72,
+                "start": 72,
+                "header": 28.35,
+                "footer": 28.35
+              },
+              "header": "word/header2.xml",
+              "footer": "word/footer1.xml",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "before": 12,
+                  "after": 4,
+                  "line": 1.0791666666666666,
+                  "style": 5,
+                  "inlines": [{ "type": "text", "start": 466, "end": 481, "style": 5 }]
+                },
+                {
+                  "type": "paragraph",
+                  "after": 8,
+                  "line": 1.0791666666666666,
+                  "style": 1,
+                  "inlines": [{ "type": "text", "start": 482, "end": 552, "style": 1 }]
+                },
+                {
+                  "type": "paragraph",
+                  "style": 7,
+                  "inlines": [
+                    { "type": "text", "start": 160, "end": 182, "style": 7, "quiet": "copy" },
+                    { "type": "text", "start": 214, "end": 221, "style": 7, "quiet": "copy" },
+                    { "type": "text", "start": 222, "end": 235, "style": 7, "quiet": "copy" },
+                    { "type": "text", "start": 304, "end": 313, "style": 7, "quiet": "copy" },
+                    { "type": "text", "start": 314, "end": 324, "style": 7, "quiet": "copy" },
+                    { "type": "text", "start": 413, "end": 422, "style": 7, "quiet": "copy" },
+                    { "type": "text", "start": 423, "end": 451, "style": 7, "quiet": "copy" },
+                    { "type": "text", "start": 452, "end": 465, "style": 7, "quiet": "copy" }
+                  ]
+                }
+              ],
+              "notes": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "want": { "type": "part", "part": "word/header1.xml" },
+      "piece": {
+        "styles": [
+          { "font": "Cambria", "size": 20, "bold": true, "color": "#1f3864" },
+          { "font": "Calibri", "size": 11 },
+          { "font": "Calibri", "size": 11, "bold": true },
+          { "font": "Calibri", "size": 11, "underline": true, "color": "#0563c1" },
+          { "font": "Calibri", "size": 11, "position": "super" },
+          { "font": "Cambria", "size": 14, "bold": true, "color": "#1f3864" },
+          { "size": 11 },
+          { "size": 10 },
+          { "font": "Calibri", "size": 9, "color": "#595959" }
+        ],
+        "content": {
+          "type": "blocks",
+          "part": "word/header1.xml",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "line": 1,
+              "style": 1,
+              "inlines": [{ "type": "text", "start": 0, "end": 40, "style": 8 }]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "want": { "type": "part", "part": "word/footer1.xml" },
+      "piece": {
+        "styles": [
+          { "font": "Cambria", "size": 20, "bold": true, "color": "#1f3864" },
+          { "font": "Calibri", "size": 11 },
+          { "font": "Calibri", "size": 11, "bold": true },
+          { "font": "Calibri", "size": 11, "underline": true, "color": "#0563c1" },
+          { "font": "Calibri", "size": 11, "position": "super" },
+          { "font": "Cambria", "size": 14, "bold": true, "color": "#1f3864" },
+          { "size": 11 },
+          { "size": 10 },
+          { "font": "Calibri", "size": 9, "color": "#595959" }
+        ],
+        "content": {
+          "type": "blocks",
+          "part": "word/footer1.xml",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "line": 1,
+              "style": 8,
+              "inlines": [{ "type": "text", "start": 0, "end": 65, "style": 8 }]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "want": { "type": "part", "part": "word/header2.xml" },
+      "piece": {
+        "styles": [
+          { "font": "Cambria", "size": 20, "bold": true, "color": "#1f3864" },
+          { "font": "Calibri", "size": 11 },
+          { "font": "Calibri", "size": 11, "bold": true },
+          { "font": "Calibri", "size": 11, "underline": true, "color": "#0563c1" },
+          { "font": "Calibri", "size": 11, "position": "super" },
+          { "font": "Cambria", "size": 14, "bold": true, "color": "#1f3864" },
+          { "size": 11 },
+          { "size": 10 },
+          { "font": "Calibri", "size": 9, "color": "#595959" }
+        ],
+        "content": {
+          "type": "blocks",
+          "part": "word/header2.xml",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "line": 1,
+              "style": 1,
+              "inlines": [{ "type": "text", "start": 0, "end": 28, "style": 8 }]
+            },
+            {
+              "type": "paragraph",
+              "after": 8,
+              "line": 1.0791666666666666,
+              "style": 1,
+              "inlines": []
+            },
+            {
+              "type": "paragraph",
+              "style": 7,
+              "inlines": [{ "type": "text", "start": 29, "end": 54, "style": 7, "quiet": "copy" }]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -158,7 +158,10 @@ export function SpreadsheetDeidentifyView({
   view,
   selectedId,
   onChanges,
+  beside,
 }: {
+  /** What the workbook holds beside the cells of the sheet that is shown, drawn under them. */
+  readonly beside?: ReactNode;
   readonly sheets: ReadonlyArray<DeidentifySheetPreview>;
   /** The sheet that is shown. Null shows the first. */
   readonly sheetName: string | null;
@@ -405,6 +408,7 @@ export function SpreadsheetDeidentifyView({
             </div>
           ) : null}
         </div>
+        {beside}
       </div>
       <div className="flex h-9 shrink-0 items-center gap-2 border-t bg-background px-2">
         {sheets.length > 1 ? (

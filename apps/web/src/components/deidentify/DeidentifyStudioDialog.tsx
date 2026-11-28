@@ -19,7 +19,7 @@ import {
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
-import { type ReactElement, type ReactNode, useEffect, useState } from "react";
+import { lazy, type ReactElement, type ReactNode, Suspense, useEffect, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogClose, DialogPopup, DialogTitle } from "~/components/ui/dialog";
@@ -32,13 +32,17 @@ import { isMacPlatform } from "~/lib/utils";
 import { type DeidentifyClient, liveDeidentifyClient } from "~/privacy/deidentifyClient";
 
 import { DeidentifyItemRail } from "./DeidentifyItemRail";
-import { FAILURE_LABELS, FAMILY_ICONS } from "./deidentifyLabels";
+import { FAILURE_LABELS, FAMILY_ICONS, partRoleLabel } from "./deidentifyLabels";
 import type { ItemPlace } from "./deidentifyModel";
 import { OfficeDeidentifyView } from "./OfficeDeidentifyView";
 import { SpreadsheetDeidentifyView } from "./SpreadsheetDeidentifyView";
 import { TextDeidentifyView } from "./TextDeidentifyView";
 import { useDeidentifyStudio } from "./useDeidentifyStudio";
 import { pagePicture, VisualDeidentifyCanvas } from "./VisualDeidentifyCanvas";
+
+// A workbook's charts and the text beside its cells are drawn by the code that draws a deck's:
+// it is fetched when a workbook that has any is opened.
+const WorkbookBeside = lazy(() => import("./office/WorkbookBeside"));
 
 /** Where the open file stands in a list of files being reviewed one after another. */
 export interface StudioQueue {
@@ -171,17 +175,32 @@ function StudioBody({
       const part = preview.parts.find((candidate) => candidate.name === target.part);
       setLocation({ ...location, media: null, slide: part?.number ?? location.slide });
     }
+    if (target.type === "xml" && preview?.type === "sheets") {
+      // A chart is drawn under its sheet: the sheet comes up with it.
+      const part = preview.parts?.find((candidate) => candidate.name === target.part);
+      const sheet = part?.role === "chart" ? preview.sheets[part.number - 1] : undefined;
+      if (sheet !== undefined) setLocation({ ...location, sheet: sheet.name });
+    }
   };
 
   const placeLabel = (place: ItemPlace): string | null => {
     if (place.type === "page") return gt("Page {number}", { number: place.page + 1 });
     if (place.type === "sheet")
       return preview?.type === "sheets" && preview.sheets.length > 1 ? place.name : null;
-    if (place.type === "file" || preview?.type !== "office") return null;
-    const part = preview.parts.find((candidate) => candidate.name === place.name);
+    if (place.type === "file" || preview === null || preview === undefined) return null;
+    if (preview.type !== "office" && preview.type !== "sheets") return null;
+    const part = preview.parts?.find((candidate) => candidate.name === place.name);
     if (part?.role === "slide") return gt("Slide {number}", { number: part.number });
     if (part?.role === "notes") return gt("Notes of slide {number}", { number: part.number });
-    return part === undefined ? place.name.slice(place.name.lastIndexOf("/") + 1) : null;
+    if (part === undefined) return place.name.slice(place.name.lastIndexOf("/") + 1);
+    // In a deck, what is drawn on a slide is named with its slide: there may be several.
+    if (preview.type === "office" && preview.outline?.type === "slides") {
+      const { number } = part;
+      if (part.role === "chart") return gt("Chart on slide {number}", { number });
+      if (part.role === "diagram") return gt("Diagram on slide {number}", { number });
+      if (part.role === "workbook") return gt("Chart data on slide {number}", { number });
+    }
+    return partRoleLabel(part.role, m);
   };
 
   const download = async () => {
@@ -412,6 +431,27 @@ function StudioBody({
             ) : null}
             {preview.type === "sheets" ? (
               <SpreadsheetDeidentifyView
+                beside={
+                  preview.parts === undefined ? null : (
+                    <Suspense fallback={null}>
+                      <WorkbookBeside
+                        charts={
+                          (
+                            preview.sheets.find((sheet) => sheet.name === location.sheet) ??
+                            preview.sheets[0]
+                          )?.charts ?? []
+                        }
+                        client={client}
+                        layer={layer}
+                        onChanges={apply}
+                        onSelect={onSelectedId}
+                        parts={preview.parts}
+                        selectedId={selectedId}
+                        view={view}
+                      />
+                    </Suspense>
+                  )
+                }
                 layer={layer}
                 onChanges={apply}
                 onSheet={(sheet) => setLocation({ ...location, sheet })}

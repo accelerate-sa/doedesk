@@ -15,7 +15,6 @@ import {
   type DeidentifyLayerChange,
   type DeidentifyOfficeLayoutPiece,
   type DeidentifyOfficeLayoutRequest,
-  type DeidentifyOfficePart,
   type DeidentifyPolicy,
   type DeidentifyPolicyRequest,
   type DeidentifyPreview,
@@ -41,6 +40,7 @@ import {
   manualItem,
   type NormalizedPoint,
   type OfficeLayout,
+  isLayerReadAsNow,
   openOfficeLayout,
   previewPageSizes,
   previewPicture,
@@ -48,6 +48,8 @@ import {
   type PreviewPlace,
   PreviewPlaceError,
   readOfficeDocument,
+  readOfficeTexts,
+  readSpreadsheetCharts,
   readSpreadsheet,
   readSpreadsheetLooks,
   removeLayerItem,
@@ -300,7 +302,7 @@ const cleanTarget = (
       };
     }
     case "xml":
-      return (family === "docx" || family === "pptx") &&
+      return (family === "docx" || family === "pptx" || family === "xlsx") &&
         wholeNumber(target.start) &&
         target.end > target.start
         ? { type: "xml", part: target.part, start: target.start, end: target.end }
@@ -340,26 +342,8 @@ const wireLayer = (layer: DeidentificationLayer): DeidentifyLayer => ({
   revision: revisionOf(layer),
 });
 
-const OFFICE_ROLES: ReadonlyArray<readonly [RegExp, DeidentifyOfficePart["role"]]> = [
-  [/^word\/document\.xml$/u, "body"],
-  [/^word\/header(\d*)\.xml$/u, "header"],
-  [/^word\/footer(\d*)\.xml$/u, "footer"],
-  [/^word\/footnotes\.xml$/u, "footnotes"],
-  [/^word\/endnotes\.xml$/u, "endnotes"],
-  [/^word\/comments\.xml$/u, "comments"],
-  [/^ppt\/slides\/slide(\d+)\.xml$/u, "slide"],
-  [/^ppt\/notesSlides\/notesSlide(\d+)\.xml$/u, "notes"],
-];
-
-const officeRoleOf = (
-  name: string,
-): { readonly role: DeidentifyOfficePart["role"]; readonly number: number } => {
-  for (const [pattern, role] of OFFICE_ROLES) {
-    const match = pattern.exec(name);
-    if (match !== null) return { role, number: Number(match[1] ?? "") || 1 };
-  }
-  return { role: "body", number: 1 };
-};
+/** The number a part goes by where there are several of its kind: the second header, slide 4. */
+const numberOfPart = (name: string): number => Number(/(\d+)\.xml$/u.exec(name)?.[1] ?? "") || 1;
 
 const pictureUrls = (
   file: DeidentifyFileRef,
@@ -573,11 +557,32 @@ const make = Effect.gen(function* () {
       case "csv":
       case "xlsx": {
         const sheets = await readSpreadsheet(source);
+        const workbook = layer.family === "xlsx";
+        // A chart that cannot be read is still listed as its text, with the rest beside the cells.
+        const charts = workbook
+          ? await readSpreadsheetCharts(source).catch(() => new Map<string, never>())
+          : new Map<string, never>();
+        const beside = workbook ? await readOfficeTexts(source) : [];
+        // A chart is found on the sheet that shows it.
+        const sheetOf = new Map<string, number>();
+        sheets.forEach((sheet, index) => {
+          for (const chart of charts.get(sheet.name) ?? []) sheetOf.set(chart.part, index + 1);
+        });
         // How the cells look is for the eye only: a workbook whose styles cannot be read is
         // still shown, as the plain grid it would be without them.
         const looks = await readSpreadsheetLooks(source).catch(() => new Map<string, never>());
         return {
           type: "sheets",
+          ...(beside.length === 0
+            ? {}
+            : {
+                parts: beside.map((part) => ({
+                  name: part.name,
+                  role: part.role,
+                  number: sheetOf.get(part.name) ?? numberOfPart(part.name),
+                  text: part.text,
+                })),
+              }),
           sheets: sheets.map((sheet) => {
             const look = looks.get(sheet.name);
             return {
@@ -590,6 +595,7 @@ const make = Effect.gen(function* () {
                   : { ...row, styles: dressed.styles, shown: dressed.shown };
               }),
               rowCount: sheet.rows.length,
+              ...(charts.has(sheet.name) ? { charts: charts.get(sheet.name) } : {}),
               ...(look === undefined
                 ? {}
                 : {
@@ -608,10 +614,8 @@ const make = Effect.gen(function* () {
       case "pptx": {
         const document = await readOfficeDocument(source, context);
         // A file whose layout cannot be read is still reviewed, as its text.
-        const outline = await layoutOf(source).then(
-          (layout) => layout.outline,
-          () => undefined,
-        );
+        const layout = await layoutOf(source).catch(() => undefined);
+        const outline = layout?.outline;
         // Slides are numbered as they are shown, which the names of their parts need not follow.
         const shownAs = new Map<string, number>();
         if (outline?.type === "slides") {
@@ -624,11 +628,14 @@ const make = Effect.gen(function* () {
           type: "office",
           ...(outline === undefined ? {} : { outline }),
           parts: document.parts.map((part) => {
-            const role = officeRoleOf(part.name);
+            // What is not a slide goes by the slide that shows it: a master, a chart, its workbook.
+            const shownOn = layout?.shownOn.get(part.name);
             return {
               name: part.name,
-              ...role,
-              number: shownAs.get(part.name) ?? role.number,
+              role: part.role,
+              number:
+                shownAs.get(part.name) ??
+                (shownOn === undefined ? numberOfPart(part.name) : shownOn + 1),
               text: part.text,
             };
           }),
@@ -647,19 +654,13 @@ const make = Effect.gen(function* () {
   };
 
   /** The words a person's item marks, so the item can be found again after the file changes. */
-  const wordsAt = async (
-    source: SourceFile,
-    target: ItemTarget,
-    context: DeidentifyContext,
-  ): Promise<string | undefined> => {
+  const wordsAt = async (source: SourceFile, target: ItemTarget): Promise<string | undefined> => {
     if (target.type === "text") {
       return source.bytes.toString("utf8").slice(target.start, target.end);
     }
     if (target.type === "xml") {
-      const document = await readOfficeDocument(source, context);
-      return document.parts
-        .find((part) => part.name === target.part)
-        ?.text.slice(target.start, target.end);
+      const [part] = await readOfficeTexts(source, target.part);
+      return part?.text.slice(target.start, target.end);
     }
     return undefined;
   };
@@ -668,7 +669,6 @@ const make = Effect.gen(function* () {
     layer: DeidentificationLayer,
     change: DeidentifyLayerChange,
     source: SourceFile,
-    context: DeidentifyContext,
     fileChanged: boolean,
   ): Promise<DeidentificationLayer> => {
     switch (change.type) {
@@ -679,7 +679,7 @@ const make = Effect.gen(function* () {
       case "addItem": {
         const target = cleanTarget(change.target, layer.family);
         if (target === undefined) throw refuse("invalid");
-        const preview = await wordsAt(source, target, context);
+        const preview = await wordsAt(source, target);
         if (preview !== undefined && preview.trim() === "") throw refuse("invalid");
         return addLayerItem(layer, manualItem({ target, action: change.action, preview }));
       }
@@ -713,6 +713,10 @@ const make = Effect.gen(function* () {
       stat = NodeFS.statSync(located.absolutePath);
     } catch {
       return "notScanned";
+    }
+    // A layer from before its kind of file was read as it is now has to be looked at again.
+    if (!isLayerReadAsNow(layer)) {
+      return layer.reviewState === "unreviewed" ? "unreviewed" : "stale";
     }
     if (stat.mtimeMs === layer.fileMtimeMs) return layer.reviewState;
     let hash: string;
@@ -845,9 +849,10 @@ const make = Effect.gen(function* () {
         const source = readSource(place);
         const before = store.read(place.namespace, place.layerPath);
         let layer = await currentLayer(place, source, context);
-        const fileChanged = before !== undefined && before.fileHash !== layer.fileHash;
+        const fileChanged =
+          before !== undefined && (before.fileHash !== layer.fileHash || !isLayerReadAsNow(before));
         for (const change of input.changes) {
-          layer = await applyChange(layer, change, source, context, fileChanged);
+          layer = await applyChange(layer, change, source, fileChanged);
         }
         store.write(layer);
         return wireLayer(layer);
@@ -881,7 +886,11 @@ const make = Effect.gen(function* () {
       if (input.view === "original") return previewPicture(source, input.place, context);
       const layer = store.read(place.namespace, place.layerPath);
       // A picture of the copy is only true of the file the layer was made from.
-      if (layer === undefined || layer.fileHash !== hashOfFile(source.bytes)) {
+      if (
+        layer === undefined ||
+        layer.fileHash !== hashOfFile(source.bytes) ||
+        !isLayerReadAsNow(layer)
+      ) {
         throw refuse("invalid");
       }
       return previewPicture(source, input.place, context, layer.items);
@@ -926,7 +935,8 @@ const make = Effect.gen(function* () {
     return yield* attempt(() =>
       oneAtATime(place, async () => {
         const layer = store.read(place.namespace, place.layerPath);
-        if (layer === undefined || layer.reviewState !== "reviewed") return Option.none();
+        if (layer === undefined || layer.reviewState !== "reviewed" || !isLayerReadAsNow(layer))
+          return Option.none();
         const source = readSource(place);
         if (hashOfFile(source.bytes) !== layer.fileHash) return Option.none();
         return Option.some(await copyOf(place, layer, source, context));

@@ -1,6 +1,7 @@
 import type JSZip from "jszip";
 
 import { findFixedFormats, isVerificationUrl } from "../../fixedFormats.ts";
+import type { EntityKind } from "../../placeholders.ts";
 import { type SpanEdit, UnreadableDocumentError } from "./shared.ts";
 
 /**
@@ -72,18 +73,44 @@ export const encodeXml = (text: string): string =>
 
 /** The element names that make up the text of one family of parts. */
 export interface TextGrammar {
-  /** Elements whose content is text a person reads (`w:t`, `a:t`). */
-  readonly text: ReadonlySet<string>;
+  /**
+   * Elements whose content is text a person reads (`w:t`, `a:t`). `all` reads every stretch of
+   * text between two tags: for a part whose elements are not known here.
+   */
+  readonly text: ReadonlySet<string> | "all";
   readonly paragraph: string;
+  /** Other elements that end a line: a chart's point, one of a workbook's strings. */
+  readonly lines?: ReadonlySet<string>;
   readonly tab: ReadonlySet<string>;
   /** Elements that hold settings spelled with the same names as content (`w:tabs`). */
   readonly settings: ReadonlySet<string>;
   readonly lineBreak: ReadonlySet<string>;
   readonly row: string;
   readonly cell: string;
+  /**
+   * Attributes that hold text a person wrote, by the element they are on (`*` for any): a
+   * picture's description, a comment's author. Each is a line of its own.
+   */
+  readonly attributes?: ReadonlyMap<string, ReadonlySet<string> | "all">;
+  /** Elements passed over whole for what their opening tag says: a cell that only points at a string. */
+  readonly skip?: (tag: string, attributes: string) => boolean;
+  /** Attributes are read only from an element this says yes to: a link that leads out of the file. */
+  readonly where?: (tag: string, attributes: string) => boolean;
+  /**
+   * Elements and attributes (`tag`, or `tag@attribute` with `*` for any tag) whose whole text
+   * is one value of a kind, whether or not a detector knows it: who wrote the file, for whom.
+   */
+  readonly whole?: ReadonlyMap<string, EntityKind>;
+  /**
+   * True where elements are known by their names without a prefix: a workbook is written with
+   * `<sheet>` by Excel and with `<x:sheet>` by other programs, and is the same workbook.
+   */
+  readonly local?: boolean;
+  /** What is written for a stretch that changed, where the file takes only some words there. */
+  readonly fit?: (written: string, run: Run) => string;
 }
 
-interface Run {
+export interface Run {
   /** Where the element's opening tag ends: just before its `>`. */
   readonly openEnd: number;
   readonly preserves: boolean;
@@ -92,6 +119,15 @@ interface Run {
   readonly text: string;
   /** Where the run's text starts in the part's text as read. */
   readonly at: number;
+  /** The element the text is in, or the one whose attribute it is. */
+  readonly tag: string;
+  /** How the text is stored, where it is not the content of an element of `text`. */
+  readonly kind?: "attribute" | "raw" | "cdata";
+  /** The attribute's name, and the quote its value is written in. */
+  readonly attribute?: string;
+  readonly quote?: string;
+  /** The kind of value the run's whole text is, for a run that is one value. */
+  readonly whole?: EntityKind;
 }
 
 /** One XML part read as the text a person sees, with where each stretch of it is in the XML. */
@@ -104,10 +140,12 @@ export interface TextPart {
    */
   readonly text: string;
   readonly runs: ReadonlyArray<Run>;
+  readonly grammar: TextGrammar;
 }
 
 const TAG =
   /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<(\/?)([A-Za-z_][\w:.-]*)((?:"[^"]*"|'[^']*'|[^>"'])*?)(\/?)>/gu;
+const ATTRIBUTE = /([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/gu;
 
 export const readTextPart = (name: string, xml: string, grammar: TextGrammar): TextPart => {
   const runs: Array<Run> = [];
@@ -124,43 +162,129 @@ export const readTextPart = (name: string, xml: string, grammar: TextGrammar): T
     else text += separator;
     tail = text.length - 1;
   };
+  const all = grammar.text === "all";
+  const isText = (tag: string) => grammar.text !== "all" && grammar.text.has(tag);
+  const wholeOf = (tag: string, attribute?: string): { whole: EntityKind } | undefined => {
+    const kind =
+      attribute === undefined
+        ? grammar.whole?.get(tag)
+        : (grammar.whole?.get(`${tag}@${attribute}`) ?? grammar.whole?.get(`*@${attribute}`));
+    return kind === undefined ? undefined : { whole: kind };
+  };
+  /** A stretch that stands on a line of its own: an attribute, text between two tags. */
+  const line = (run: Omit<Run, "at" | "openEnd" | "preserves">) => {
+    if (text !== "") separate("\n");
+    runs.push({ ...run, openEnd: run.contentStart, preserves: true, at: text.length });
+    text += run.text;
+    separate("\n");
+  };
+  /** The element the text between two tags is in. */
+  const open: Array<string> = [];
+  let cursor = 0;
+  const between = (end: number) => {
+    if (!all || settings > 0 || end <= cursor) return;
+    const raw = xml.slice(cursor, end);
+    if (raw.trim() === "" || raw.includes("<")) return;
+    line({
+      contentStart: cursor,
+      contentEnd: end,
+      text: decodeXml(raw),
+      tag: open.at(-1) ?? "",
+      kind: "raw",
+      ...wholeOf(open.at(-1) ?? ""),
+    });
+  };
   TAG.lastIndex = 0;
   for (let match = TAG.exec(xml); match !== null; match = TAG.exec(xml)) {
-    const [whole, closing, tag = "", , selfClosing] = match;
-    if (tag === "") continue;
+    const [whole, closing, written = "", attributes = "", selfClosing] = match;
+    // The name the grammar knows the element by; the name as written closes it.
+    const tag = grammar.local === true ? written.slice(written.indexOf(":") + 1) : written;
+    between(match.index);
+    cursor = match.index + whole.length;
+    if (written === "") {
+      if (all && settings === 0 && whole.startsWith("<![CDATA[") && whole.length > 12) {
+        const contentStart = match.index + 9;
+        const contentEnd = cursor - 3;
+        const content = xml.slice(contentStart, contentEnd);
+        if (content.trim() !== "") {
+          line({ contentStart, contentEnd, text: content, tag: open.at(-1) ?? "", kind: "cdata" });
+        }
+      }
+      continue;
+    }
     if (grammar.settings.has(tag)) {
       if (selfClosing !== "/") settings += closing === "/" ? -1 : 1;
       continue;
     }
     if (settings > 0) continue;
     if (closing === "/") {
-      if (tag === grammar.paragraph) separate(cells > 0 ? " " : "\n");
-      else if (tag === grammar.cell) {
+      if (all) open.pop();
+      if (tag === grammar.paragraph || grammar.lines?.has(tag) === true) {
+        separate(cells > 0 ? " " : "\n");
+      } else if (tag === grammar.cell) {
         cells = Math.max(0, cells - 1);
         separate(cells > 0 ? " " : "\t");
       } else if (tag === grammar.row && cells === 0) separate("\n");
       continue;
     }
+    if (selfClosing !== "/" && grammar.skip?.(tag, attributes) === true) {
+      const end = xml.indexOf(`</${written}>`, cursor);
+      if (end === -1) break;
+      cursor = end + written.length + 3;
+      TAG.lastIndex = cursor;
+      continue;
+    }
+    const named = grammar.attributes?.get(tag) ?? grammar.attributes?.get("*");
+    if (
+      named !== undefined &&
+      attributes !== "" &&
+      (grammar.where === undefined || grammar.where(tag, attributes))
+    ) {
+      const from = match.index + 1 + written.length;
+      for (const found of attributes.matchAll(ATTRIBUTE)) {
+        const attribute = found[1] as string;
+        const value = found[2] ?? found[3] ?? "";
+        if (value.trim() === "") continue;
+        if (named === "all" ? attribute.startsWith("xmlns") : !named.has(attribute)) continue;
+        const contentStart = from + found.index + found[0].length - value.length - 1;
+        line({
+          contentStart,
+          contentEnd: contentStart + value.length,
+          text: decodeXml(value),
+          tag,
+          kind: "attribute",
+          attribute,
+          quote: found[2] === undefined ? "'" : '"',
+          ...wholeOf(tag, attribute),
+        });
+      }
+    }
+    if (all && selfClosing !== "/") open.push(tag);
     if (tag === grammar.cell && selfClosing !== "/") cells += 1;
     else if (grammar.tab.has(tag)) text += "\t";
     else if (grammar.lineBreak.has(tag)) text += cells > 0 ? " " : "\n";
-    if (!grammar.text.has(tag) || selfClosing === "/") continue;
+    if (!isText(tag) || selfClosing === "/") continue;
     const contentStart = match.index + whole.length;
-    const contentEnd = xml.indexOf(`</${tag}>`, contentStart);
+    const contentEnd = xml.indexOf(`</${written}>`, contentStart);
     if (contentEnd === -1) break;
     const content = decodeXml(xml.slice(contentStart, contentEnd));
     runs.push({
       openEnd: contentStart - 1,
-      preserves: /xml:space\s*=\s*["']preserve["']/u.test(match[3] ?? ""),
+      preserves: /xml:space\s*=\s*["']preserve["']/u.test(attributes),
       contentStart,
       contentEnd,
       text: content,
       at: text.length,
+      tag,
+      ...wholeOf(tag),
     });
     text += content;
-    TAG.lastIndex = contentEnd + tag.length + 3;
+    cursor = contentEnd + written.length + 3;
+    TAG.lastIndex = cursor;
+    if (grammar.lines?.has(tag) === true) separate("\n");
   }
-  return { name, xml, text, runs };
+  between(xml.length);
+  return { name, xml, text, runs, grammar };
 };
 
 /**
@@ -190,6 +314,17 @@ export const rewriteTextPart = (part: TextPart, edits: ReadonlyArray<SpanEdit>):
       cursor = Math.min(edit.end, to);
     }
     rewritten += run.text.slice(cursor - from);
+    if (part.grammar.fit !== undefined) rewritten = part.grammar.fit(rewritten, run);
+    if (run.kind !== undefined) {
+      const written =
+        run.kind === "cdata"
+          ? rewritten.replaceAll("]]>", "]]]]><![CDATA[>")
+          : run.kind === "attribute" && run.quote === "'"
+            ? encodeXml(rewritten).replaceAll("'", "&apos;")
+            : encodeXml(rewritten);
+      xml = xml.slice(0, run.contentStart) + written + xml.slice(run.contentEnd);
+      continue;
+    }
     const spaced = !run.preserves && rewritten !== rewritten.trim();
     xml =
       xml.slice(0, run.openEnd) +
@@ -208,15 +343,21 @@ const blankElements = (xml: string, names: ReadonlyArray<string>): string =>
     xml,
   );
 
-/** Who wrote the file and where: the properties every Office program fills in unasked. */
-export const scrubProperties = async (zip: Zip): Promise<void> => {
-  const core = await readPart(zip, "docProps/core.xml");
-  if (core !== undefined) {
-    zip.file("docProps/core.xml", blankElements(core, ["dc:creator", "cp:lastModifiedBy"]));
-  }
-  const app = await readPart(zip, "docProps/app.xml");
-  if (app !== undefined) {
-    zip.file("docProps/app.xml", blankElements(app, ["Company", "Manager"]));
+/**
+ * What an Office program writes into a file unasked. A picture of the first page is taken out:
+ * it shows the words the copy has replaced. Who wrote the file is listed and decided with the
+ * rest of its text; for a layer made before that was so (`decided` false), it is blanked.
+ */
+export const scrubProperties = async (zip: Zip, decided: boolean): Promise<void> => {
+  if (!decided) {
+    const core = await readPart(zip, "docProps/core.xml");
+    if (core !== undefined) {
+      zip.file("docProps/core.xml", blankElements(core, ["dc:creator", "cp:lastModifiedBy"]));
+    }
+    const app = await readPart(zip, "docProps/app.xml");
+    if (app !== undefined) {
+      zip.file("docProps/app.xml", blankElements(app, ["Company", "Manager"]));
+    }
   }
   // Properties a person or a system added: any of them may name someone.
   if (zip.file("docProps/custom.xml") !== null) {
@@ -224,6 +365,18 @@ export const scrubProperties = async (zip: Zip): Promise<void> => {
       "docProps/custom.xml",
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
         '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties"/>',
+    );
+  }
+  const thumbnails = partsMatching(zip, /^docProps\/thumbnail\.[^/]+$/iu);
+  for (const name of thumbnails) zip.remove(name);
+  const relations = thumbnails.length === 0 ? undefined : await readPart(zip, "_rels/.rels");
+  if (relations !== undefined) {
+    zip.file(
+      "_rels/.rels",
+      relations.replace(
+        /<Relationship\b[^>]*docProps\/thumbnail\.[^>]*?(?:\/>|>\s*<\/Relationship>)/giu,
+        "",
+      ),
     );
   }
 };

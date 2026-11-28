@@ -519,7 +519,10 @@ describe("Word documents", () => {
     const file = { path: "notes/plan.docx", bytes };
     const context = contextWith();
     let layer = await deidentifyFile(file, context, { projectId: "p1", defaultMode: "redact" });
-    expect(layer.items).toEqual([]);
+    // Nothing in the text; who the file says wrote it is listed for where it stands.
+    expect(
+      layer.items.map((item) => [item.target.type === "xml" && item.target.part, item.preview]),
+    ).toEqual([["docProps/core.xml", "Huda Alsubaie"]]);
     // From "confidential" to "launch": across a run's edge and a paragraph's.
     const text = "Project Falcon is confidential\nuntil launch. Then public.\n";
     layer = addLayerItem(
@@ -605,7 +608,7 @@ describe("PowerPoint files", () => {
         .entries()
         .map((entry) => entry.kind)
         .toSorted(),
-    ).toEqual(["PERSON", "PHONE", "URL"]);
+    ).toEqual(["PERSON", "PERSON", "PHONE", "URL"]);
   });
 });
 

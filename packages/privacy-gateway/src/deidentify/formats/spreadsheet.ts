@@ -1,16 +1,29 @@
 import { kindOfHeader } from "../../labelDetector.ts";
 import type { DeidentificationMode } from "../../pseudonymizer.ts";
 import type { CellsTarget, ItemTarget, LayerItem } from "../layer.ts";
+import { readChart } from "./chartLayout.ts";
+import { readTheme } from "./drawingml.ts";
+import { applyToParts, decidesProperties, detectInParts, OFFICE_SCAN_REVISION } from "./office.ts";
+import type { OfficeChart } from "./officeLayout.ts";
+import {
+  CHART_GRAMMAR,
+  fitSheetName,
+  PackageTexts,
+  type PartText,
+  WORKBOOK_PARTS,
+} from "./officeParts.ts";
 import {
   decodeXml,
   encodeXml,
   openPackage,
   partsMatching,
   readPart,
+  scrubLinks,
   scrubProperties,
   writePackage,
 } from "./ooxml.ts";
 import { readSheetLooks, type SheetLook } from "./spreadsheetLook.ts";
+import { openPart, readRelations } from "./xmlTree.ts";
 import {
   type DeidentifyContext,
   type Detection,
@@ -18,6 +31,7 @@ import {
   findInTexts,
   type FormatHandler,
   foundItem,
+  nearestOccurrence,
   replacementFor,
   rewriteSpans,
   spanEdits,
@@ -26,8 +40,9 @@ import {
 
 /**
  * Spreadsheets: .csv and .xlsx. Each cell is searched with its row and its column's header in
- * view, and a person may also mark whole columns, rows or ranges. The copy keeps every sheet,
- * with the marked cells rewritten and nothing of their old values left in the file.
+ * view, and a person may also mark whole columns, rows or ranges. What a workbook holds beside
+ * its cells (charts, text boxes, comments, the names of its sheets, formulas) is searched as
+ * text. The copy keeps every sheet, with nothing of a hidden value left in the file.
  */
 
 /** One sheet as text: a row's cells from its first column to its last filled one. */
@@ -160,13 +175,15 @@ const detectSheets = async (
   sheets: ReadonlyArray<SheetModel>,
   context: DeidentifyContext,
   mode: DeidentificationMode,
+  /** What the workbook holds beside its cells: searched with them, so a name found in one is found in the other. */
+  beside: ReadonlyArray<PartText> = [],
 ): Promise<ReadonlyArray<LayerItem>> => {
   const read = sheets.map(asText);
-  const found = await findInTexts(
-    context,
-    read.map((sheet) => sheet.text),
-  );
-  const items: Array<LayerItem> = [];
+  const found = await findInTexts(context, [
+    ...read.map((sheet) => sheet.text),
+    ...beside.map((part) => part.text),
+  ]);
+  const items: Array<LayerItem> = [...detectInParts(beside, found.slice(sheets.length), mode)];
   sheets.forEach((sheet, sheetIndex) => {
     const { cells } = read[sheetIndex] as ReturnType<typeof asText>;
     // The cells under a header that names what they hold are taken whole, whatever they look like.
@@ -383,8 +400,10 @@ interface Workbook {
   readonly stringsXml: string | undefined;
 }
 
-const readWorkbook = async (bytes: Buffer): Promise<Workbook> => {
-  const zip = await openPackage(bytes, "spreadsheet");
+const readWorkbook = async (bytes: Buffer): Promise<Workbook> =>
+  readWorkbookIn(await openPackage(bytes, "spreadsheet"));
+
+const readWorkbookIn = async (zip: Workbook["zip"]): Promise<Workbook> => {
   const workbook = await readPart(zip, "xl/workbook.xml");
   const relations = (await readPart(zip, "xl/_rels/workbook.xml.rels")) ?? "";
   if (workbook === undefined) {
@@ -438,26 +457,25 @@ const modelOf = (sheet: XlsxSheet): SheetModel => {
   };
 };
 
-/** Parts of a workbook that can hold values and are not cells: a person is told they exist. */
-const UNSCANNED: ReadonlyArray<readonly [string, RegExp]> = [
-  ["comments", /^xl\/(?:comments|threadedComments)/u],
-  ["drawings", /^xl\/drawings\/[^/]+\.xml$/u],
-  ["pictures", /^xl\/media\//u],
-  ["pivot tables", /^xl\/pivotCache\//u],
-  ["links to other workbooks", /^xl\/externalLinks\//u],
-];
+/** What of a workbook is still not opened: a person is told it is there. */
+const UNSCANNED: ReadonlyArray<readonly [string, RegExp]> = [["pictures", /^xl\/media\//u]];
 
 const xlsxMediaType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
+/**
+ * `plan` is by the names the sheets had when it was made: a sheet whose name was hidden since is
+ * found by its part.
+ */
 const applyToWorkbook = async (
   workbook: Workbook,
   plan: ReadonlyMap<string, ReadonlyMap<string, string>>,
-): Promise<Buffer> => {
+  namedBefore: ReadonlyMap<string, string>,
+): Promise<void> => {
   const { zip } = workbook;
   let formulasRemoved = false;
   const rewritten = new Map<string, string>();
   for (const sheet of workbook.sheets) {
-    const changed = plan.get(sheet.name);
+    const changed = plan.get(namedBefore.get(sheet.part) ?? sheet.name);
     let xml = sheet.xml;
     // From the last cell to the first, so the places of the cells before stay true.
     for (const cell of sheet.cells.toReversed()) {
@@ -514,8 +532,107 @@ const applyToWorkbook = async (
       if (xml !== undefined) zip.file(name, xml.replace(pattern, ""));
     }
   }
-  await scrubProperties(zip);
-  return writePackage(zip);
+};
+
+const SHEET = /<((?:\w+:)?sheet)\b([^>]*?)(\/?)>/gu;
+
+const sheetNamesIn = (workbook: string): ReadonlyArray<string> =>
+  [...workbook.matchAll(SHEET)].map((sheet) => decodeXml(attribute(sheet[2] ?? "", "name") ?? ""));
+
+const escapeForPattern = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+
+/**
+ * After a sheet's name was hidden: no two sheets share the name written, and every formula,
+ * chart and named range that pointed at the sheet by its old name points at it by the new one.
+ */
+const renameSheets = async (zip: Workbook["zip"], before: ReadonlyArray<string>): Promise<void> => {
+  const workbook = await readPart(zip, "xl/workbook.xml");
+  if (workbook === undefined) return;
+  const taken = new Set<string>();
+  const renamed: Array<readonly [was: string, name: string, written: string]> = [];
+  let index = -1;
+  const rewritten = workbook.replace(SHEET, (whole, _tag: string, attributes: string) => {
+    index += 1;
+    const was = before[index] ?? "";
+    const written = decodeXml(attribute(attributes, "name") ?? "");
+    let name = written === was ? was : fitSheetName(written);
+    for (let count = 2; taken.has(name.toLowerCase()); count += 1) {
+      name = `${fitSheetName(written).slice(0, 28)} ${count}`;
+    }
+    taken.add(name.toLowerCase());
+    if (name === was) return whole;
+    renamed.push([was, name, written]);
+    return whole.replace(/(\sname\s*=\s*")[^"]*(")/u, `$1${encodeXml(name)}$2`);
+  });
+  if (renamed.length === 0) return;
+  zip.file("xl/workbook.xml", rewritten);
+  const quoted = (name: string) => `'${name.replaceAll("'", "''")}'!`;
+  for (const part of partsMatching(zip, /^xl\/.*\.xml$/u)) {
+    const xml = await readPart(zip, part);
+    if (xml === undefined || !xml.includes("!")) continue;
+    let next = xml;
+    for (const [was, name, written] of renamed) {
+      const to = encodeXml(quoted(name));
+      // A formula that named the sheet had the same words replaced in it: it is brought to the
+      // name the sheet was given, which leaves out what a sheet's name cannot hold.
+      for (const old of new Set([was, written])) {
+        const from = quoted(old);
+        for (const form of new Set([from, encodeXml(from), from.replaceAll("'", "&apos;")])) {
+          next = next.replaceAll(form, to);
+        }
+      }
+      // A name with no space in it is also written bare: `Staff!A1`.
+      if (/^[\p{L}_][\p{L}\p{N}_.]*$/u.test(was)) {
+        next = next.replace(
+          new RegExp(`(^|[^\\p{L}\\p{N}_.'])${escapeForPattern(encodeXml(was))}!`, "gu"),
+          (_whole, lead: string) => `${lead}${to}`,
+        );
+      }
+    }
+    if (next !== xml) zip.file(part, next);
+  }
+};
+
+/**
+ * A printer's settings, as its driver wrote them: a binary that names the printer and often the
+ * computer. A workbook opens the same without it.
+ */
+const dropPrinterSettings = async (zip: Workbook["zip"]): Promise<void> => {
+  for (const relations of partsMatching(
+    zip,
+    /^xl\/(?:work|chart|dialog)sheets\/_rels\/[^/]+\.rels$/u,
+  )) {
+    const xml = await readPart(zip, relations);
+    if (xml === undefined || !xml.includes("printerSettings")) continue;
+    const ids: Array<string> = [];
+    const kept = xml.replace(
+      /<Relationship\b[^>]*printerSettings[^>]*?(?:\/>|>\s*<\/Relationship>)/gu,
+      (whole) => {
+        const id = attribute(whole.slice("<Relationship".length), "Id");
+        if (id !== undefined) ids.push(id);
+        return "";
+      },
+    );
+    zip.file(relations, kept);
+    const sheet = relations.replace("_rels/", "").replace(/\.rels$/u, "");
+    const sheetXml = await readPart(zip, sheet);
+    if (sheetXml === undefined) continue;
+    zip.file(
+      sheet,
+      ids.reduce(
+        (current, id) =>
+          current.replace(
+            new RegExp(
+              `(<(?:\\w+:)?pageSetup\\b[^>]*?)\\s+r:id\\s*=\\s*"${escapeForPattern(id)}"`,
+              "u",
+            ),
+            "$1",
+          ),
+        sheetXml,
+      ),
+    );
+  }
+  for (const name of partsMatching(zip, /^xl\/printerSettings\//u)) zip.remove(name);
 };
 
 const isCsv = (path: string): boolean => extensionOf(path) === ".csv";
@@ -537,6 +654,39 @@ export const readSpreadsheetLooks = async (file: {
   if (isCsv(file.path)) return new Map();
   const workbook = await readWorkbook(file.bytes);
   return readSheetLooks(workbook.zip, workbook.sheets);
+};
+
+/**
+ * The charts drawn on each sheet of an .xlsx file, by the sheet's name. A chart that cannot be
+ * read is left out: its text is still listed with the rest of what stands beside the cells.
+ */
+export const readSpreadsheetCharts = async (file: {
+  readonly path: string;
+  readonly bytes: Buffer;
+}): Promise<ReadonlyMap<string, ReadonlyArray<OfficeChart>>> => {
+  const charts = new Map<string, ReadonlyArray<OfficeChart>>();
+  if (isCsv(file.path)) return charts;
+  const { zip, sheets } = await readWorkbook(file.bytes);
+  const palette = {
+    theme: readTheme(await readPart(zip, "xl/theme/theme1.xml")),
+    map: new Map<string, string>(),
+  };
+  const linked = async (part: string, type: string) =>
+    [...(await readRelations(zip, part)).values()].flatMap((relation) =>
+      relation.type === type && !relation.external ? [relation.target] : [],
+    );
+  for (const sheet of sheets) {
+    const drawn: Array<OfficeChart> = [];
+    for (const drawing of await linked(sheet.part, "drawing")) {
+      for (const target of await linked(drawing, "chart")) {
+        const part = await openPart(zip, target, CHART_GRAMMAR);
+        const chart = part === undefined ? undefined : readChart(part, palette);
+        if (chart !== undefined) drawn.push(chart);
+      }
+    }
+    if (drawn.length > 0) charts.set(sheet.name, drawn);
+  }
+  return charts;
 };
 
 const detectIn = async (
@@ -567,26 +717,57 @@ export const csvHandler: FormatHandler = {
 export const xlsxHandler: FormatHandler = {
   family: "xlsx",
   extensions: [".xlsx"],
+  revision: OFFICE_SCAN_REVISION,
   detect: async (file, context, mode) => {
     const workbook = await readWorkbook(file.bytes);
-    const unscanned = UNSCANNED.filter(
-      ([, pattern]) => partsMatching(workbook.zip, pattern).length > 0,
-    );
-    return detectIn(
-      workbook.sheets.map(modelOf),
-      context,
-      mode,
-      unscanned.length === 0
-        ? []
-        : [`unscanned-parts: ${unscanned.map(([name]) => name).join(", ")}`],
-    );
+    const texts = await PackageTexts.open(workbook.zip, WORKBOOK_PARTS);
+    const unscanned = [
+      ...UNSCANNED.flatMap(([name, pattern]) =>
+        partsMatching(workbook.zip, pattern).length > 0 ? [name] : [],
+      ),
+      ...texts.unread,
+    ];
+    return {
+      items: await detectSheets(workbook.sheets.map(modelOf), context, mode, texts.parts),
+      warnings: unscanned.length === 0 ? [] : [`unscanned-parts: ${unscanned.join(", ")}`],
+    };
   },
   apply: async (file, items, context) => {
-    const workbook = await readWorkbook(file.bytes);
+    const original = await readWorkbook(file.bytes);
     const replacements = new Map<string, string>();
-    const plan = planCells(workbook.sheets.map(modelOf), items, context, replacements);
-    return { bytes: await applyToWorkbook(workbook, plan), mediaType: xlsxMediaType, replacements };
+    const plan = planCells(original.sheets.map(modelOf), items, context, replacements);
+    const { zip } = original;
+    // What stands beside the cells first: a cell is found again by its place, whatever changed
+    // around it, and a sheet by its part, whatever it is called now.
+    const texts = await PackageTexts.open(zip, WORKBOOK_PARTS);
+    const namesBefore = sheetNamesIn((await readPart(zip, "xl/workbook.xml")) ?? "");
+    applyToParts(texts, items, context, replacements);
+    await texts.close();
+    await renameSheets(zip, namesBefore);
+    await applyToWorkbook(
+      await readWorkbookIn(zip),
+      plan,
+      new Map(original.sheets.map((sheet) => [sheet.part, sheet.name])),
+    );
+    await dropPrinterSettings(zip);
+    await scrubProperties(zip, decidesProperties(items));
+    const previews = (hidden: boolean) =>
+      items.flatMap((item) =>
+        item.preview !== undefined && (item.action !== "keep") === hidden ? [item.preview] : [],
+      );
+    await scrubLinks(zip, previews(true), previews(false));
+    return { bytes: await writePackage(zip), mediaType: xlsxMediaType, replacements };
   },
-  reanchor: async (file, items) =>
-    reanchorCells((await readWorkbook(file.bytes)).sheets.map(modelOf), items),
+  reanchor: async (file, items) => {
+    const workbook = await readWorkbook(file.bytes);
+    const anchors = new Map(reanchorCells(workbook.sheets.map(modelOf), items));
+    const texts = await PackageTexts.open(workbook.zip, WORKBOOK_PARTS);
+    for (const item of items) {
+      if (item.target.type !== "xml") continue;
+      const { part, start } = item.target;
+      const found = nearestOccurrence(texts.part(part)?.text ?? "", item.preview, start);
+      if (found !== undefined) anchors.set(item.id, { type: "xml", part, ...found });
+    }
+    return anchors;
+  },
 };

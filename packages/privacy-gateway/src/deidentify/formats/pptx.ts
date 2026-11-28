@@ -1,6 +1,11 @@
 import { makeOfficeHandler, type OfficeFormat } from "./office.ts";
+import { DECK_PARTS, SLIDE_GRAMMAR } from "./officeParts.ts";
 
-/** PowerPoint files: every slide, the speaker's notes under each, and every embedded picture. */
+/**
+ * PowerPoint files: every slide and the speaker's notes under each, the masters and layouts
+ * slides stand on, charts and diagrams with the workbooks they were drawn from, comments, what
+ * the file says of who wrote it, and every embedded picture.
+ */
 export const pptxFormat: OfficeFormat = {
   family: "pptx",
   extension: ".pptx",
@@ -8,15 +13,8 @@ export const pptxFormat: OfficeFormat = {
   name: "PowerPoint file",
   textParts: /^ppt\/(?:slides\/slide|notesSlides\/notesSlide)\d+\.xml$/u,
   media: /^ppt\/media\/[^/]+$/u,
-  grammar: {
-    text: new Set(["a:t"]),
-    paragraph: "a:p",
-    tab: new Set(),
-    settings: new Set(),
-    lineBreak: new Set(["a:br"]),
-    row: "a:tr",
-    cell: "a:tc",
-  },
+  grammar: SLIDE_GRAMMAR,
+  parts: DECK_PARTS,
 };
 
 export const pptxHandler = makeOfficeHandler(pptxFormat);

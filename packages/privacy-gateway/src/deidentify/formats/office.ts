@@ -1,10 +1,9 @@
 import { encodeRasterAs, sniffImageFormat } from "../../redaction/raster.ts";
 import type { FormatFamily, ItemTarget, LayerItem } from "../layer.ts";
+import { type PackageKind, PackageTexts, type PartText } from "./officeParts.ts";
 import {
   openPackage,
   partsMatching,
-  readPart,
-  readTextPart,
   rewriteTextPart,
   scrubLinks,
   scrubProperties,
@@ -13,6 +12,7 @@ import {
 } from "./ooxml.ts";
 import { analysePicture, paintable, paintItems, pictureItem } from "./pictures.ts";
 import {
+  type DeidentifyContext,
   findInTexts,
   type FormatHandler,
   foundItem,
@@ -32,12 +32,125 @@ export interface OfficeFormat {
   readonly mediaType: string;
   /** For a person, in an error: "Word document". */
   readonly name: string;
-  /** The parts that hold text a person reads. */
+  /** The parts a page or a slide is laid out from, and how their text is read. */
   readonly textParts: RegExp;
+  readonly grammar: TextGrammar;
+  /** Every part that holds text, those included. */
+  readonly parts: PackageKind;
   /** The pictures embedded in the file. */
   readonly media: RegExp;
-  readonly grammar: TextGrammar;
 }
+
+/**
+ * How many times the way Office files are read has changed. A layer made by an earlier reading
+ * counts into text that is read differently now, and never saw the parts read since: the file
+ * is searched again and the layer brought up to it.
+ */
+export const OFFICE_SCAN_REVISION = 2;
+
+type Spanned = LayerItem & { readonly span: { readonly start: number; readonly end: number } };
+
+/** The automatic items of a file's text parts: what a detector finds, and what is a value whole. */
+export const detectInParts = (
+  parts: ReadonlyArray<PartText>,
+  found: ReadonlyArray<ReadonlyArray<{ start: number; end: number; kind: LayerItem["kind"] }>>,
+  mode: LayerItem["action"] & ("mask" | "redact"),
+): ReadonlyArray<LayerItem> => {
+  const items: Array<LayerItem> = [];
+  /** Values that are listed where they are shown: their second copies are not listed again. */
+  const shown = new Set<string>();
+  const wholes = new Set<string>();
+  const drafts: Array<{ part: PartText; start: number; end: number; kind: LayerItem["kind"] }> = [];
+  parts.forEach((part, index) => {
+    const whole = part.runs.filter((run) => run.whole !== undefined);
+    for (const run of whole) {
+      const value = run.text.trim();
+      const key = `${run.whole}\u0000${value}`;
+      // The name on every comment and every tracked change is one name: it is listed once.
+      if (value === "" || wholes.has(key)) continue;
+      wholes.add(key);
+      const start = run.at + run.text.indexOf(value);
+      drafts.push({ part, start, end: start + value.length, kind: run.whole as LayerItem["kind"] });
+    }
+    for (const span of found[index] ?? []) {
+      const inside = whole.some(
+        (run) => span.start < run.at + run.text.length && span.end > run.at,
+      );
+      if (!inside) drafts.push({ part, start: span.start, end: span.end, kind: span.kind });
+    }
+  });
+  for (const draft of drafts) {
+    if (!draft.part.echo) shown.add(draft.part.text.slice(draft.start, draft.end));
+  }
+  const listed = new Set<string>();
+  for (const { part, start, end, kind } of drafts) {
+    const preview = part.text.slice(start, end);
+    if (part.echo && shown.has(preview)) continue;
+    if (part.once) {
+      const key = `${part.name}\u0000${preview}`;
+      if (listed.has(key)) continue;
+      listed.add(key);
+    }
+    items.push(foundItem({ type: "xml", part: part.name, start, end }, kind, preview, mode));
+  }
+  return items;
+};
+
+const occurrences = (text: string, words: string): ReadonlyArray<number> => {
+  const places: Array<number> = [];
+  for (let at = text.indexOf(words); at !== -1; at = text.indexOf(words, at + words.length)) {
+    places.push(at);
+  }
+  return places;
+};
+
+/**
+ * Carries the items out on every text part. An item names one place; a value that is hidden
+ * there is also hidden in the second copies the file keeps of it, and wherever it stands whole
+ * as the name of who wrote the file.
+ */
+export const applyToParts = (
+  texts: PackageTexts,
+  items: ReadonlyArray<LayerItem>,
+  context: DeidentifyContext,
+  replacements: Map<string, string>,
+): void => {
+  const hidden = new Map<string, LayerItem>();
+  for (const item of items) {
+    const words = item.target.type === "xml" || item.target.type === "cells";
+    if (!words || item.action === "keep") continue;
+    const value = item.preview ?? "";
+    if (value.trim() !== "" && !hidden.has(value)) hidden.set(value, item);
+  }
+  for (const part of texts.parts) {
+    const here: Array<Spanned> = items.flatMap((item) =>
+      item.target.type === "xml" && item.target.part === part.name
+        ? [{ ...item, span: { start: item.target.start, end: item.target.end } }]
+        : [],
+    );
+    for (const run of part.runs) {
+      const value = run.text.trim();
+      const item = run.whole === undefined ? undefined : hidden.get(value);
+      if (item === undefined) continue;
+      const start = run.at + run.text.indexOf(value);
+      here.push({ ...item, span: { start, end: start + value.length } });
+    }
+    if (part.echo || part.once) {
+      for (const [value, item] of hidden) {
+        for (const start of occurrences(part.text, value)) {
+          here.push({ ...item, span: { start, end: start + value.length } });
+        }
+      }
+    }
+    if (here.length === 0) continue;
+    const edits = spanEdits(part.text, here, context, replacements);
+    if (edits.length > 0) texts.write(part.name, rewriteTextPart(part, edits));
+  }
+};
+
+/** True when a layer decided what the file says of who wrote it: one from before did not. */
+export const decidesProperties = (items: ReadonlyArray<LayerItem>): boolean =>
+  items.some((item) => item.target.type === "xml" && item.target.part.startsWith("docProps/"));
 
 /** Picture formats that can be opened and written back as the same kind of file. */
 const WRITABLE = new Set(["png", "jpeg", "webp", "gif", "tiff"] as const);
@@ -53,31 +166,17 @@ const writableFormat = (bytes: Buffer): Writable | undefined => {
 export const makeOfficeHandler = (format: OfficeFormat): FormatHandler => ({
   family: format.family,
   extensions: [format.extension],
+  revision: OFFICE_SCAN_REVISION,
   detect: async (file, context, mode) => {
     const zip = await openPackage(file.bytes, format.name);
-    const items: Array<LayerItem> = [];
     const warnings = new Set<string>();
-    const parts = await Promise.all(
-      partsMatching(zip, format.textParts).map(async (name) =>
-        readTextPart(name, (await readPart(zip, name)) ?? "", format.grammar),
-      ),
-    );
+    const texts = await PackageTexts.open(zip, format.parts);
     const found = await findInTexts(
       context,
-      parts.map((part) => part.text),
+      texts.parts.map((part) => part.text),
     );
-    parts.forEach((part, index) => {
-      for (const span of found[index] ?? []) {
-        items.push(
-          foundItem(
-            { type: "xml", part: part.name, start: span.start, end: span.end },
-            span.kind,
-            part.text.slice(span.start, span.end),
-            mode,
-          ),
-        );
-      }
-    });
+    const items: Array<LayerItem> = [...detectInParts(texts.parts, found, mode)];
+    for (const name of texts.unread) warnings.add(`unscanned-parts: ${name}`);
     for (const name of partsMatching(zip, format.media)) {
       const bytes = await zip.file(name)?.async("nodebuffer");
       if (bytes === undefined) continue;
@@ -99,16 +198,9 @@ export const makeOfficeHandler = (format: OfficeFormat): FormatHandler => ({
   apply: async (file, items, context) => {
     const zip = await openPackage(file.bytes, format.name);
     const replacements = new Map<string, string>();
-    for (const name of partsMatching(zip, format.textParts)) {
-      const here = items.flatMap((item) =>
-        item.target.type === "xml" && item.target.part === name
-          ? [{ ...item, span: { start: item.target.start, end: item.target.end } }]
-          : [],
-      );
-      if (here.length === 0) continue;
-      const part = readTextPart(name, (await readPart(zip, name)) ?? "", format.grammar);
-      zip.file(name, rewriteTextPart(part, spanEdits(part.text, here, context, replacements)));
-    }
+    const texts = await PackageTexts.open(zip, format.parts);
+    applyToParts(texts, items, context, replacements);
+    await texts.close();
     for (const name of partsMatching(zip, format.media)) {
       const boxes = items.flatMap((item) =>
         item.target.type === "media" && item.target.part === name && item.action !== "keep"
@@ -121,7 +213,7 @@ export const makeOfficeHandler = (format: OfficeFormat): FormatHandler => ({
       const painted = paintItems(await paintable(bytes, context), boxes, context, replacements);
       zip.file(name, await encodeRasterAs(painted, written));
     }
-    await scrubProperties(zip);
+    await scrubProperties(zip, decidesProperties(items));
     const previews = (hidden: boolean) =>
       items.flatMap((item) =>
         item.preview !== undefined && (item.action !== "keep") === hidden ? [item.preview] : [],
@@ -131,14 +223,14 @@ export const makeOfficeHandler = (format: OfficeFormat): FormatHandler => ({
   },
   reanchor: async (file, items) => {
     const zip = await openPackage(file.bytes, format.name);
+    const texts = await PackageTexts.open(zip, format.parts);
     const anchors = new Map<string, ItemTarget>();
     for (const item of items) {
       const { target } = item;
       if (target.type === "media" && zip.file(target.part) !== null) anchors.set(item.id, target);
       if (target.type !== "xml") continue;
-      const xml = await readPart(zip, target.part);
-      if (xml === undefined) continue;
-      const { text } = readTextPart(target.part, xml, format.grammar);
+      const text = texts.part(target.part)?.text;
+      if (text === undefined) continue;
       const found = nearestOccurrence(text, item.preview, target.start);
       if (found !== undefined) anchors.set(item.id, { type: "xml", part: target.part, ...found });
     }

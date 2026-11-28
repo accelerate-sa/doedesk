@@ -1,5 +1,6 @@
 import type JSZip from "jszip";
 
+import { readChart } from "./chartLayout.ts";
 import {
   type ColorMap,
   colorIn,
@@ -30,6 +31,7 @@ import {
   shadeColor,
   StyleTable,
 } from "./officeLayout.ts";
+import { CHART_GRAMMAR, type PartRole } from "./officeParts.ts";
 import { partsMatching, readPart } from "./ooxml.ts";
 import { pptxFormat } from "./pptx.ts";
 import {
@@ -41,7 +43,6 @@ import {
   findFirst,
   numberAttr,
   openPart,
-  parseXml,
   readRelations,
   type ReadPart,
   type Relation,
@@ -90,13 +91,26 @@ interface ParaLook {
 
 type Levels = ReadonlyArray<ParaLook | undefined>;
 
-/** A layout or a master: read for what a slide takes from it, and never for its own text. */
-interface Sheet {
-  readonly name: string;
+/** A layout or a master: what a slide takes from it, and the text it puts on every slide. */
+type Sheet = ReadPart;
+
+/** Where the shapes of a tree come from, and whose text theirs is. */
+interface ShapeSource {
   readonly xml: string;
-  readonly root: XmlNode;
+  readonly part?: ReadPart | undefined;
   readonly relations: ReadonlyMap<string, Relation>;
+  /** A layout's or master's tree: its placeholders are patterns, not something to show. */
+  readonly inherited?: boolean;
+  /** The part the shapes' text counts into, where that is not the slide's own. */
+  readonly foreign?: string;
 }
+
+/** The same tree with a diagram's own names for a shape's elements read as a slide's. */
+const asSlideShapes = (node: XmlNode): XmlNode => ({
+  ...node,
+  tag: node.tag.startsWith("dsp:") ? `p:${node.tag.slice(4)}` : node.tag,
+  children: node.children.map(asSlideShapes),
+});
 
 interface Frame {
   readonly scaleX: number;
@@ -157,11 +171,7 @@ class DeckReader {
     if (name === undefined) return Promise.resolve(undefined);
     let sheet = this.#sheets.get(name);
     if (sheet === undefined) {
-      sheet = readPart(this.zip, name).then(async (xml) =>
-        xml === undefined
-          ? undefined
-          : { name, xml, root: parseXml(xml), relations: await readRelations(this.zip, name) },
-      );
+      sheet = openPart(this.zip, name, pptxFormat.grammar);
       this.#sheets.set(name, sheet);
     }
     return sheet;
@@ -184,7 +194,12 @@ const relationOf = (sheet: { relations: ReadonlyMap<string, Relation> }, type: s
 /** Reads one slide, with the layout and master it stands on already in hand. */
 class SlideReader {
   readonly styles = new StyleTable();
-  readonly seen = new Set<number>();
+  /** Where the text that was drawn starts, by its part. */
+  readonly seen = new Map<string, Set<number>>();
+  /** The charts and diagram drawings the slide and what it stands on refer to, by part. */
+  readonly linked = new Map<string, ReadPart>();
+  /** The drawing a diagram's data is shown as, by the data's part. */
+  readonly drawings = new Map<string, string>();
   readonly palette: Palette;
   readonly theme: Theme;
   readonly #defaults: Levels;
@@ -409,7 +424,9 @@ class SlideReader {
         if (source.part !== undefined && place !== undefined) {
           if (place.length === 0) continue;
           const stretch = source.part.text.slice(place.at, place.at + place.length);
-          this.seen.add(place.at);
+          let seen = this.seen.get(source.part.name);
+          if (seen === undefined) this.seen.set(source.part.name, (seen = new Set()));
+          seen.add(place.at);
           words += stretch;
           inlines.push(
             compact({
@@ -500,14 +517,7 @@ class SlideReader {
     return box;
   }
 
-  table(
-    node: XmlNode,
-    source: {
-      readonly xml: string;
-      readonly part?: ReadPart | undefined;
-      readonly relations: ReadonlyMap<string, Relation>;
-    },
-  ): OfficeTable {
+  table(node: XmlNode, source: ShapeSource): OfficeTable {
     const tblPr = child(node, "a:tblPr");
     const styled = child(tblPr, "a:tableStyleId") !== undefined;
     const accent = this.theme.colors.get("accent1") ?? "#4472c4";
@@ -602,21 +612,14 @@ class SlideReader {
   }
 
   /**
-   * The shapes of one tree, back to front. `part` is the slide's own part: its text can be
-   * marked. A layout's or master's shapes are drawn as they are, and only those that are not
-   * placeholders: a placeholder there is a pattern for a slide's own, not something to show.
+   * The shapes of one tree, back to front, each with the text of the part it is in. A layout's
+   * or master's shapes are drawn as they are, and only those that are not placeholders: a
+   * placeholder there is a pattern for a slide's own, not something to show.
    */
-  shapes(
-    tree: XmlNode | undefined,
-    source: {
-      readonly xml: string;
-      readonly part?: ReadPart | undefined;
-      readonly relations: ReadonlyMap<string, Relation>;
-    },
-    frame: Frame = WHOLE,
-  ): Array<OfficeShape> {
+  shapes(tree: XmlNode | undefined, source: ShapeSource, frame: Frame = WHOLE): Array<OfficeShape> {
     const shapes: Array<OfficeShape> = [];
-    const inherited = source.part === undefined;
+    const inherited = source.inherited === true;
+    const whose = source.foreign === undefined ? {} : { part: source.foreign };
     for (const node of tree?.children ?? []) {
       if (node.tag === "mc:AlternateContent") {
         const chosen = this.shapes(child(node, "mc:Choice"), source, frame);
@@ -660,10 +663,45 @@ class SlideReader {
           const read = this.table(table, source);
           const width = read.columns.reduce((sum, column) => sum + column, 0);
           shapes.push({
+            ...whose,
             ...(box ?? this.#stack(read.rows.length)),
             ...(box === undefined ? {} : { width: box.width || width }),
             table: read,
           });
+          continue;
+        }
+        const linkedTo = (node: XmlNode | undefined, name: string) =>
+          source.relations.get(attr(node, name) ?? "")?.target;
+        const chartPart = this.linked.get(linkedTo(findFirst(data, "c:chart"), "r:id") ?? "");
+        const chart = chartPart === undefined ? undefined : readChart(chartPart, this.palette);
+        if (chart !== undefined) {
+          shapes.push({ ...(box ?? this.#stack(8)), chart });
+          continue;
+        }
+        // A diagram is drawn from the shapes the file keeps of how it last looked.
+        const drawing = this.linked.get(
+          this.drawings.get(linkedTo(findFirst(data, "dgm:relIds"), "r:dm") ?? "") ?? "",
+        );
+        const xfrm = child(node, "p:xfrm");
+        const drawn =
+          drawing === undefined
+            ? []
+            : this.shapes(
+                asSlideShapes(descend(drawing.root, "dsp:drawing", "dsp:spTree") ?? drawing.root),
+                {
+                  xml: drawing.xml,
+                  part: drawing,
+                  relations: drawing.relations,
+                  foreign: drawing.name,
+                },
+                {
+                  ...frame,
+                  moveX: frame.moveX + frame.scaleX * (numberAttr(child(xfrm, "a:off"), "x") ?? 0),
+                  moveY: frame.moveY + frame.scaleY * (numberAttr(child(xfrm, "a:off"), "y") ?? 0),
+                },
+              );
+        if (drawn.length > 0) {
+          shapes.push(...drawn);
           continue;
         }
         const picture = findFirst(data, "p:pic");
@@ -760,6 +798,7 @@ class SlideReader {
       const geometry = GEOMETRY[geometryName];
       shapes.push(
         compact({
+          ...whose,
           ...box,
           geometry,
           fill: fill ?? undefined,
@@ -806,8 +845,9 @@ class SlideReader {
   /** Text of a part that nothing drew: it is kept as text that shows where it is marked. */
   unseen(part: ReadPart): Array<OfficeParagraph> {
     const inlines: Array<OfficeInline> = [];
+    const seen = this.seen.get(part.name);
     for (const place of part.textAt.values()) {
-      if (place.length === 0 || this.seen.has(place.at)) continue;
+      if (place.length === 0 || seen?.has(place.at) === true) continue;
       inlines.push({
         type: "text",
         start: place.at,
@@ -822,7 +862,24 @@ class SlideReader {
   }
 }
 
-export const openPptxLayout = async (zip: JSZip): Promise<OfficeLayout> => {
+const LINKED: Readonly<Record<string, "chart" | "data" | "drawing">> = {
+  chart: "chart",
+  diagramData: "data",
+  diagramDrawing: "drawing",
+};
+
+/** The charts and diagram parts a part refers to. */
+const linkedFrom = (part: { readonly relations: ReadonlyMap<string, Relation> } | undefined) =>
+  [...(part?.relations.values() ?? [])].flatMap((relation) => {
+    const kind = relation.external ? undefined : LINKED[relation.type];
+    return kind === undefined ? [] : [{ kind, target: relation.target }];
+  });
+
+/** `texts` names every part of the file that holds text, with what each is. */
+export const openPptxLayout = async (
+  zip: JSZip,
+  texts: ReadonlyArray<{ readonly name: string; readonly role: PartRole }> = [],
+): Promise<OfficeLayout> => {
   const deck = new DeckReader(zip);
   const presentation = await deck.sheet("ppt/presentation.xml");
   const top = child(presentation?.root, "p:presentation");
@@ -845,6 +902,51 @@ export const openPptxLayout = async (zip: JSZip): Promise<OfficeLayout> => {
   );
   const linked = new Set(slides.map((slide) => slide.notes));
 
+  // Which slide shows each part that is not one: what brings an item found there into view.
+  const drawnOn = new Map<string, number>();
+  const fallback = new Map<string, number>();
+  for (const [index, slide] of slides.entries()) {
+    const relations = { relations: await readRelations(zip, slide.part) };
+    const layout = relationOf(relations, "slideLayout");
+    const layoutRelations =
+      layout === undefined ? undefined : { relations: await readRelations(zip, layout) };
+    const master =
+      layoutRelations === undefined ? undefined : relationOf(layoutRelations, "slideMaster");
+    const from = [
+      ...linkedFrom(relations),
+      ...linkedFrom(layoutRelations),
+      ...(master === undefined ? [] : linkedFrom({ relations: await readRelations(zip, master) })),
+    ].map((entry) => entry.target);
+    // A slide or a layout may leave the master's shapes out: the master is then shown elsewhere.
+    const hides = async (name: string | undefined) =>
+      name !== undefined &&
+      /<p:sld(?:Layout)?\b[^>]*\bshowMasterSp\s*=\s*"(?:0|false)"/u.test(
+        (await readPart(zip, name)) ?? "",
+      );
+    const bare = (await hides(slide.part)) || (await hides(layout));
+    for (const name of [layout, bare ? undefined : master, ...from]) {
+      if (name !== undefined && !drawnOn.has(name)) drawnOn.set(name, index);
+    }
+    if (master !== undefined && !fallback.has(master)) fallback.set(master, index);
+  }
+  for (const [name, index] of fallback) if (!drawnOn.has(name)) drawnOn.set(name, index);
+  const shownOn = new Map(drawnOn);
+  const held = await Promise.all(
+    [...drawnOn].map(async ([name, index]) => ({
+      index,
+      // What a chart was drawn from, and what is drawn over it, is found on the chart's slide.
+      names: [...(await readRelations(zip, name)).values()].map((relation) => relation.target),
+    })),
+  );
+  for (const { name } of texts) {
+    const holder = held.find(({ names }) =>
+      names.some((target) => target !== "" && (name === target || name.startsWith(`${target}!`))),
+    );
+    if (holder !== undefined && !shownOn.has(name) && !SLIDE.test(name)) {
+      shownOn.set(name, holder.index);
+    }
+  }
+
   const read = async (entry: { part: string; notes: string | null }) => {
     const part = await openPart(zip, entry.part, pptxFormat.grammar);
     if (part === undefined) return undefined;
@@ -864,15 +966,45 @@ export const openPptxLayout = async (zip: JSZip): Promise<OfficeLayout> => {
       layout,
       size,
     });
+    const drawnFrom: Array<string> = [];
+    for (const sheet of [layout, master]) if (sheet !== undefined) drawnFrom.push(sheet.name);
+    for (const { kind, target } of [part, layout, master].flatMap(linkedFrom)) {
+      if (reader.linked.has(target) || drawnFrom.includes(target)) continue;
+      const opened = await openPart(
+        zip,
+        target,
+        kind === "chart" ? CHART_GRAMMAR : pptxFormat.grammar,
+      );
+      if (opened === undefined) continue;
+      drawnFrom.push(target);
+      if (kind !== "data") reader.linked.set(target, opened);
+      else {
+        // The data names the drawing that shows it, by the id the slide knows the drawing by.
+        const id = /<dsp:dataModelExt\b[^>]*\brelId\s*=\s*"([^"]*)"/u.exec(opened.xml)?.[1];
+        for (const holder of [part, layout, master]) {
+          const drawing = holder?.relations.get(id ?? "");
+          if (drawing?.type === "diagramDrawing") reader.drawings.set(target, drawing.target);
+        }
+      }
+    }
     const slideRoot = child(part.root, "p:sld");
     const treeOf = (root: XmlNode | undefined) => descend(root, "p:cSld", "p:spTree");
+    const sheetSource = (sheet: Sheet): ShapeSource => ({
+      xml: sheet.xml,
+      part: sheet,
+      relations: sheet.relations,
+      inherited: true,
+      foreign: sheet.name,
+    });
     const withMaster = flagOf(slideRoot, "showMasterSp") !== false;
     const layoutRoot = child(layout?.root, "p:sldLayout");
     const shapes = [
       ...(withMaster && master !== undefined && flagOf(layoutRoot, "showMasterSp") !== false
-        ? reader.shapes(treeOf(child(master.root, "p:sldMaster")), master)
+        ? reader.shapes(treeOf(child(master.root, "p:sldMaster")), sheetSource(master))
         : []),
-      ...(withMaster && layout !== undefined ? reader.shapes(treeOf(layoutRoot), layout) : []),
+      ...(withMaster && layout !== undefined
+        ? reader.shapes(treeOf(layoutRoot), sheetSource(layout))
+        : []),
       ...reader.shapes(treeOf(slideRoot), { xml: part.xml, part, relations: part.relations }),
     ];
     const unseen = reader.unseen(part);
@@ -930,6 +1062,7 @@ export const openPptxLayout = async (zip: JSZip): Promise<OfficeLayout> => {
       ]),
       shapes,
       unseen,
+      drawnFrom,
       notes,
     };
     return { styles: reader.styles.list, content: { type: "slide" as const, slide } };
@@ -979,6 +1112,7 @@ export const openPptxLayout = async (zip: JSZip): Promise<OfficeLayout> => {
               },
             ],
       unseen: [],
+      drawnFrom: [],
       notes:
         entry.notes === null ? null : { part: entry.notes, blocks: await linesOf(entry.notes) },
     };
@@ -990,8 +1124,15 @@ export const openPptxLayout = async (zip: JSZip): Promise<OfficeLayout> => {
       type: "slides",
       ...size,
       slides,
-      loose: partsMatching(zip, NOTES).filter((name) => !linked.has(name)),
+      // Text no slide shows: notes that belong to none, the workbook under a chart, comments.
+      loose: [
+        ...new Set([
+          ...partsMatching(zip, NOTES),
+          ...texts.map((part) => part.name).filter((name) => !SLIDE.test(name)),
+        ]),
+      ].filter((name) => !linked.has(name) && !drawnOn.has(name)),
     },
+    shownOn,
     piece: async (want) => {
       const entry =
         want.type === "part" ? slides.find((slide) => slide.part === want.part) : undefined;

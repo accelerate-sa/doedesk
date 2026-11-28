@@ -129,3 +129,19 @@ export const placeOfText = (
 
 /** How many pages are asked for at once: a screen or two of a long document. */
 export const PAGES_AT_ONCE = 4;
+
+/** Round numbers that span the values: where an axis is ruled. */
+export const ticksFor = (low: number, high: number): ReadonlyArray<number> => {
+  const from = Math.min(0, low);
+  // A chart of nothing but zeros is still ruled: from nought to one.
+  const to = Math.max(0, high) === from ? from + 1 : Math.max(0, high);
+  const rough = (to - from) / 5;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = ([1, 2, 2.5, 5, 10].find((each) => each * power >= rough) ?? 10) * power;
+  const first = Math.floor(from / step);
+  const ticks: Array<number> = [];
+  for (let count = first; count * step < to + step * 0.999; count += 1) {
+    ticks.push(Number((count * step).toPrecision(12)));
+  }
+  return ticks;
+};

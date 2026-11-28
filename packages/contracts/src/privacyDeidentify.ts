@@ -161,6 +161,48 @@ const PagePreview = Schema.Struct({
 });
 export type DeidentifyPagePreview = typeof PagePreview.Type;
 
+/** A stretch of a part's text: where it starts and where it ends. */
+const OfficeTextRef = Schema.Tuple([Schema.Number, Schema.Number]);
+export type DeidentifyOfficeTextRef = typeof OfficeTextRef.Type;
+
+/**
+ * A chart, from the values the file keeps of the cells it was drawn from. Every word on it is a
+ * stretch of the chart part's text, so it is marked on the chart as it is anywhere else.
+ */
+const OfficeChart = Schema.Struct({
+  /** The chart's part: what its stretches count into. */
+  part: Schema.String,
+  /** The chart's kind as the file names it: `barChart`, `scatterChart`. */
+  name: Schema.String,
+  /** How it is drawn: on axes, as a circle, or (`other`) as a box that says what it is. */
+  kind: Schema.Literals(["bar", "pie", "other"]),
+  horizontal: Schema.optional(Schema.Boolean),
+  stacked: Schema.optional(Schema.Literals(["stacked", "percent"])),
+  /** A doughnut's hole, as a share of its radius. */
+  hole: Schema.optional(Schema.Number),
+  /** Categories run from the far edge: a chart of a right-to-left document. */
+  reversed: Schema.optional(Schema.Boolean),
+  title: Schema.Array(OfficeTextRef),
+  categoryTitle: Schema.Array(OfficeTextRef),
+  valueTitle: Schema.Array(OfficeTextRef),
+  legend: Schema.optional(Schema.Literals(["top", "bottom", "left", "right"])),
+  categories: Schema.Array(Schema.NullOr(OfficeTextRef)),
+  series: Schema.Array(
+    Schema.Struct({
+      name: Schema.NullOr(OfficeTextRef),
+      /** Drawn as a line over the bars, or as one of the lines of a line chart. */
+      line: Schema.optional(Schema.Boolean),
+      color: Schema.String,
+      /** A colour for each point: every slice of a pie, a bar the file colours on its own. */
+      colors: Schema.optional(Schema.Array(Schema.String)),
+      values: Schema.Array(Schema.NullOr(Schema.Number)),
+      /** Each value as the file writes it, where the chart shows its values. */
+      labels: Schema.optional(Schema.Array(Schema.NullOr(OfficeTextRef))),
+    }),
+  ),
+});
+export type DeidentifyOfficeChart = typeof OfficeChart.Type;
+
 const SheetCellStyle = Schema.Struct({
   bold: Schema.optional(Schema.Boolean),
   italic: Schema.optional(Schema.Boolean),
@@ -206,6 +248,8 @@ const SheetPreview = Schema.Struct({
   /** Rows the sheet has in all; more than `rows` holds when the sheet is long. */
   rowCount: Schema.Number,
   look: Schema.optional(SheetLook),
+  /** The charts drawn on the sheet. */
+  charts: Schema.optional(Schema.Array(OfficeChart)),
 });
 export type DeidentifySheetPreview = typeof SheetPreview.Type;
 
@@ -222,6 +266,16 @@ const OfficePartPreview = Schema.Struct({
     "comments",
     "slide",
     "notes",
+    "master",
+    "layout",
+    "chart",
+    "diagram",
+    /** The workbook a chart was drawn from, or what a workbook holds beside its cells. */
+    "workbook",
+    "sheet",
+    /** What the file says of itself: who wrote it, for whom. */
+    "properties",
+    "other",
   ]),
   number: Schema.Number,
   text: Schema.String,
@@ -284,6 +338,12 @@ const OfficeInline = Schema.Union([
     width: Schema.Number,
     height: Schema.Number,
     label: Schema.optional(OfficePictureLabel),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("chart"),
+    width: Schema.Number,
+    height: Schema.Number,
+    chart: OfficeChart,
   }),
 ]);
 export type DeidentifyOfficeInline = typeof OfficeInline.Type;
@@ -353,6 +413,8 @@ export interface DeidentifyOfficeTable {
 /** A text box: text in a frame of its own, set in the flow where it is anchored. */
 export interface DeidentifyOfficeBox {
   readonly type: "box";
+  /** The part its text counts into, where that is not the part it is drawn in: a diagram's. */
+  readonly part?: string | undefined;
   readonly width?: number | undefined;
   readonly fill?: string | undefined;
   readonly border?: DeidentifyOfficeBorder | undefined;
@@ -396,6 +458,7 @@ const OfficeTable: Schema.Codec<DeidentifyOfficeTable> = Schema.Struct({
 
 const OfficeBox: Schema.Codec<DeidentifyOfficeBox> = Schema.Struct({
   type: Schema.Literal("box"),
+  part: Schema.optional(Schema.String),
   width: Schema.optional(Schema.Number),
   fill: Schema.optional(Schema.String),
   border: Schema.optional(OfficeBorder),
@@ -445,6 +508,8 @@ const OfficeFill = Schema.Union([
 export type DeidentifyOfficeFill = typeof OfficeFill.Type;
 
 const OfficeShape = Schema.Struct({
+  /** The part its text counts into, where that is not the slide's: its master, a diagram. */
+  part: Schema.optional(Schema.String),
   x: Schema.Number,
   y: Schema.Number,
   width: Schema.Number,
@@ -473,6 +538,7 @@ const OfficeShape = Schema.Struct({
     }),
   ),
   table: Schema.optional(OfficeTable),
+  chart: Schema.optional(OfficeChart),
 });
 export type DeidentifyOfficeShape = typeof OfficeShape.Type;
 
@@ -482,6 +548,11 @@ const OfficeSlide = Schema.Struct({
   shapes: Schema.Array(OfficeShape),
   /** Text of the slide's part that no shape draws. It is shown under the slide where marked. */
   unseen: Schema.Array(OfficeParagraph),
+  /**
+   * The other parts the slide is drawn from: its layout and master, its charts and diagrams.
+   * What is marked in one of them and drawn nowhere is shown under the slide.
+   */
+  drawnFrom: Schema.Array(Schema.String),
   notes: Schema.NullOr(
     Schema.Struct({ part: Schema.String, blocks: Schema.Array(OfficeParagraph) }),
   ),
@@ -550,7 +621,12 @@ export type DeidentifyOfficeLayoutPiece = typeof DeidentifyOfficeLayoutPiece.Typ
 export const DeidentifyPreview = Schema.Union([
   Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }),
   Schema.Struct({ type: Schema.Literal("pages"), pages: Schema.Array(PagePreview) }),
-  Schema.Struct({ type: Schema.Literal("sheets"), sheets: Schema.Array(SheetPreview) }),
+  Schema.Struct({
+    type: Schema.Literal("sheets"),
+    sheets: Schema.Array(SheetPreview),
+    /** What a workbook holds beside its cells, as text: a chart, a comment, its sheets' names. */
+    parts: Schema.optional(Schema.Array(OfficePartPreview)),
+  }),
   Schema.Struct({
     type: Schema.Literal("office"),
     parts: Schema.Array(OfficePartPreview),
