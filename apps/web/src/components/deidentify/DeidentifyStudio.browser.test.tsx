@@ -23,6 +23,7 @@ import { DeidentifyStudioDialog } from "./DeidentifyStudioDialog";
 import arabicContract from "./office/fixtures/contract-ar.json";
 import contract from "./office/fixtures/contract.json";
 import deck from "./office/fixtures/deck.json";
+import report from "./office/fixtures/report.json";
 import { WorkspaceDeidentifyDrawer } from "./WorkspaceDeidentifyDrawer";
 
 const IBAN = "SA0380000000608010167519";
@@ -56,7 +57,13 @@ interface FakeFile {
  * equal to what its reader makes of the real documents (`officeLayout.test.ts`).
  */
 interface OfficeFixture {
-  readonly parts: ReadonlyArray<{ readonly name: string; readonly text: string }>;
+  readonly parts: ReadonlyArray<{
+    readonly name: string;
+    readonly role: DeidentifyOfficePart["role"];
+    readonly text: string;
+  }>;
+  /** The slide that shows a part that is not one, counted from 0. */
+  readonly shownOn: Readonly<Record<string, number>>;
   readonly media: ReadonlyArray<{
     readonly part: string;
     readonly width?: number;
@@ -69,15 +76,6 @@ interface OfficeFixture {
   }>;
 }
 
-const OFFICE_ROLES: ReadonlyArray<readonly [RegExp, DeidentifyOfficePart["role"]]> = [
-  [/header/u, "header"],
-  [/footer/u, "footer"],
-  [/footnotes/u, "footnotes"],
-  [/comments/u, "comments"],
-  [/notesSlide/u, "notes"],
-  [/slide/u, "slide"],
-];
-
 /** A Word or PowerPoint fixture as a file of the fake server, with values found where they stand. */
 const officeFile = (
   family: "docx" | "pptx",
@@ -86,20 +84,18 @@ const officeFile = (
 ): FakeFile => {
   const fixture = source as OfficeFixture;
   const { outline } = fixture;
-  const numberOf = (name: string): number =>
-    outline.type === "slides"
-      ? outline.slides.findIndex((slide) => slide.part === name || slide.notes === name) + 1
-      : 1;
+  // A slide and its notes go by the slide's place; a master or a chart by the slide that shows it.
+  const numberOf = (name: string): number => {
+    if (outline.type !== "slides") return 1;
+    const own = outline.slides.findIndex((slide) => slide.part === name || slide.notes === name);
+    return (own === -1 ? (fixture.shownOn[name] ?? 0) : own) + 1;
+  };
   return {
     family,
     preview: {
       type: "office",
       outline,
-      parts: fixture.parts.map((part) => ({
-        ...part,
-        role: OFFICE_ROLES.find(([pattern]) => pattern.test(part.name))?.[1] ?? "body",
-        number: numberOf(part.name),
-      })),
+      parts: fixture.parts.map((part) => ({ ...part, number: numberOf(part.name) })),
       media: fixture.media.map((media) => ({
         part: media.part,
         name: media.part.slice(media.part.lastIndexOf("/") + 1),
@@ -158,6 +154,30 @@ const DECK_FILE = officeFile("pptx", deck, [
   ["said", "ppt/notesSlides/notesSlide1.xml", "1098765432"],
   ["row", "ppt/slides/slide3.xml", "Mariam Haddad"],
   ["arabic", "ppt/slides/slide5.xml", SCHEDULE_IBAN],
+]);
+
+const MASTER = "ppt/slideMasters/slideMaster1.xml";
+const DECK_CHART = "ppt/charts/chart1.xml";
+const DIAGRAM = "ppt/diagrams/drawing1.xml";
+const CHART_DATA = "ppt/embeddings/Microsoft_Excel_Sheet1.xlsx!xl/sharedStrings.xml";
+
+/** The deck with what was found beside its slides: in the master, a chart, a diagram, the file. */
+const DECK_BESIDE_FILE = officeFile("pptx", deck, [
+  ["print", MASTER, "Huda Al-Qahtani"],
+  ["printArabic", MASTER, "شركة ميناء نجد للخدمات اللوجستية"],
+  ["series", DECK_CHART, "Tariq Bensalem"],
+  ["lead", DECK_CHART, "Mariam Haddad"],
+  ["leadArabic", "ppt/charts/chart2.xml", "طارق بن سالم"],
+  ["box", DIAGRAM, "Mariam Haddad"],
+  ["described", "ppt/slides/slide6.xml", "Mariam Haddad"],
+  ["data", "ppt/diagrams/data1.xml", "Tariq Bensalem"],
+  ["author", "docProps/core.xml", "Huda Al-Qahtani"],
+  ["source", CHART_DATA, "Jubail port"],
+]);
+
+const REPORT_FILE = officeFile("docx", report, [
+  ["owner", "word/charts/chart1.xml", "Tariq Bensalem"],
+  ["signer", "word/diagrams/drawing1.xml", "Huda Al-Qahtani"],
 ]);
 
 /** A document of many pages, each a line of its own: what a long contract costs to open. */
@@ -317,6 +337,80 @@ const WORKBOOK_FILE: FakeFile = {
     ],
   },
   items: [],
+};
+
+const SHEET_CHART = "xl/charts/chart1.xml";
+const SHEET_CHART_TEXT =
+  "Net pay for March\nNet pay\nHuda Al-Qahtani\nMariam Haddad\n38500\n21750\n";
+const SHEET_COMMENT_TEXT = "Mariam Haddad\nConfirm this IBAN with Tariq Bensalem before paying.\n";
+const stretchOf = (text: string, words: string): [number, number] => {
+  const start = text.indexOf(words);
+  return [start, start + words.length];
+};
+
+/** The same workbook with what it holds beside its cells: a doughnut of pay, and a comment. */
+const WORKBOOK_BESIDE_FILE: FakeFile = {
+  family: "xlsx",
+  preview: {
+    type: "sheets",
+    parts: [
+      { name: SHEET_CHART, role: "chart", number: 1, text: SHEET_CHART_TEXT },
+      { name: "xl/comments1.xml", role: "comments", number: 1, text: SHEET_COMMENT_TEXT },
+      { name: "xl/workbook.xml", role: "workbook", number: 1, text: "March 2026\nالرواتب\n" },
+    ],
+    sheets:
+      WORKBOOK_FILE.preview.type !== "sheets"
+        ? []
+        : WORKBOOK_FILE.preview.sheets.map((sheet, index) =>
+            index > 0
+              ? sheet
+              : {
+                  ...sheet,
+                  charts: [
+                    {
+                      part: SHEET_CHART,
+                      name: "doughnutChart",
+                      kind: "pie" as const,
+                      hole: 0.55,
+                      title: [stretchOf(SHEET_CHART_TEXT, "Net pay for March")],
+                      categoryTitle: [],
+                      valueTitle: [],
+                      legend: "right" as const,
+                      categories: [
+                        stretchOf(SHEET_CHART_TEXT, "Huda Al-Qahtani"),
+                        stretchOf(SHEET_CHART_TEXT, "Mariam Haddad"),
+                      ],
+                      series: [
+                        {
+                          name: stretchOf(SHEET_CHART_TEXT, "Net pay"),
+                          color: "#1f3864",
+                          colors: ["#1f3864", "#f2b233"],
+                          values: [38500, 21750],
+                          labels: [
+                            stretchOf(SHEET_CHART_TEXT, "38500"),
+                            stretchOf(SHEET_CHART_TEXT, "21750"),
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+          ),
+  },
+  items: [
+    found("slice", "Mariam Haddad", {
+      type: "xml",
+      part: SHEET_CHART,
+      start: stretchOf(SHEET_CHART_TEXT, "Mariam Haddad")[0],
+      end: stretchOf(SHEET_CHART_TEXT, "Mariam Haddad")[1],
+    }),
+    found("asked", "Tariq Bensalem", {
+      type: "xml",
+      part: "xl/comments1.xml",
+      start: stretchOf(SHEET_COMMENT_TEXT, "Tariq Bensalem")[0],
+      end: stretchOf(SHEET_COMMENT_TEXT, "Tariq Bensalem")[1],
+    }),
+  ],
 };
 
 const keyOf = (file: DeidentifyFileRef): string =>
@@ -873,8 +967,8 @@ describe("Word and PowerPoint files in the studio", () => {
     const photo = boundsOf('[data-media="ppt/media/quay.png"]', shown);
     expect(photo.width / photo.height).toBeCloseTo(360 / 225, 1);
     expect(box.top).toBeGreaterThan(photo.bottom);
-    // What the master draws on every slide is shown, and is not the slide's to mark.
-    expect(shown.textContent).toContain("Board papers · Confidential");
+    // What the master draws on every slide is shown on this one.
+    expect(shown.textContent).toContain("Prepared by Huda Al-Qahtani · Confidential");
 
     await (markOf("box", shown) as HTMLElement).click();
     await actions().getByRole("button", { name: "Redact" }).click();
@@ -902,9 +996,9 @@ describe("Word and PowerPoint files in the studio", () => {
       .click();
     await expect.poll(() => stage()?.getAttribute("data-part")).toBe("ppt/slides/slide3.xml");
     await expect.poll(() => markOf("row", stage() as Element)?.closest("td")).not.toBeNull();
-    // A chart is a box of its own size that says what it is.
+    // A chart is drawn in its own frame, from what the file keeps of it.
     await strip.getByRole("button", { name: "Slide 4" }).click();
-    await expect.element(page.getByRole("img", { name: "Chart" })).toBeVisible();
+    await expect.poll(() => stage()?.querySelector("[data-office-chart=bar]")).not.toBeNull();
 
     // A slide in Arabic reads from the right, and its text box is marked like any other.
     await strip.getByRole("button", { name: "Slide 5" }).click();
@@ -921,6 +1015,262 @@ describe("Word and PowerPoint files in the studio", () => {
     // Each slide was asked for once, however often it was drawn large or small.
     const parts = asked.flatMap((want) => (want.type === "part" ? [want.part] : []));
     expect(new Set(parts).size).toBe(parts.length);
+  });
+
+  it("marks a master's small print, a chart's words and a diagram's on the slide, and switches them", async () => {
+    const { screen, layers } = await openStudio("board.pptx", {
+      "board.pptx": DECK_BESIDE_FILE,
+    });
+    await using _screen = screen;
+    const stage = () =>
+      document.querySelector<HTMLElement>(
+        "[data-slot=deidentify-office-surface] [data-slot=deidentify-office-slide]",
+      );
+    const strip = page.getByRole("navigation", { name: "Slides" });
+    const actionOf = (id: string) =>
+      layers.get("board.pptx")?.items.find((item) => item.id === id)?.action;
+    await strip.getByRole("button", { name: "Slide 4" }).click();
+    await expect.poll(() => stage()?.getAttribute("data-part")).toBe("ppt/slides/slide4.xml");
+    const slide = (stage() as HTMLElement).getBoundingClientRect();
+
+    // The chart is drawn from the file's own values: two series of three bars, on the theme's
+    // colour and the file's own.
+    const chart = () => stage()?.querySelector<HTMLElement>("[data-office-chart=bar]") ?? null;
+    await expect.poll(chart).not.toBeNull();
+    const bars = [...(chart() as HTMLElement).querySelectorAll("rect")];
+    expect(bars.map((bar) => bar.getAttribute("fill"))).toEqual([
+      ...Array.from({ length: 3 }, () => "#1f3864"),
+      ...Array.from({ length: 3 }, () => "#f2b233"),
+    ]);
+    const frame = (chart() as HTMLElement).getBoundingClientRect();
+    expect(frame.width / frame.height).toBeCloseTo(552 / 324, 1);
+    const plot = bars.map((bar) => bar.getBoundingClientRect());
+    const foot = Math.max(...plot.map((bar) => bar.bottom));
+    // The tallest bar is the largest value, and every bar stands on the same line.
+    expect(Math.min(...plot.map((bar) => bar.top))).toBe(plot[0]?.top);
+    expect(plot.every((bar) => Math.abs(bar.bottom - foot) < 1)).toBe(true);
+
+    // A category under its bars and a series in the legend are the chart's own text: each is
+    // marked where it is drawn, and switched there.
+    const lead = markOf("lead", chart() as HTMLElement) as HTMLElement;
+    expect(lead.textContent).toBe("Mariam Haddad");
+    expect(lead.getBoundingClientRect().top).toBeGreaterThan(foot - 1);
+    const series = markOf("series", chart() as HTMLElement) as HTMLElement;
+    expect(series.getBoundingClientRect().top).toBeGreaterThan(lead.getBoundingClientRect().bottom);
+    await series.click();
+    await actions().getByRole("button", { name: "Redact" }).click();
+    await expect
+      .poll(() => markOf("series", chart() as HTMLElement)?.dataset.action)
+      .toBe("redact");
+    await lead.click();
+    await actions().getByRole("button", { name: "Keep" }).click();
+    await expect.poll(() => actionOf("lead")).toBe("keep");
+    expect(actionOf("series")).toBe("redact");
+    // Words selected on the chart are marked in the chart's part.
+    const label = [...(chart() as HTMLElement).querySelectorAll("[data-offset]")].find(
+      (stretch) => stretch.textContent === "Jubail port",
+    )?.firstChild as Text;
+    await act(() => {
+      window.getSelection()?.setBaseAndExtent(label, 0, label, 6);
+      label.parentElement?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+    await page
+      .getByTestId("deidentify-selection-actions")
+      .getByRole("button", { name: "Mask", exact: true })
+      .click();
+    const chartText =
+      (deck as unknown as OfficeFixture).parts.find((part) => part.name === DECK_CHART)?.text ?? "";
+    await expect
+      .poll(() => layers.get("board.pptx")?.items.find((item) => item.source === "manual")?.target)
+      .toEqual({
+        type: "xml",
+        part: DECK_CHART,
+        start: chartText.indexOf("Jubail"),
+        end: chartText.indexOf("Jubail") + 6,
+      });
+
+    // The master's small print is at the foot of the slide, in the master's own part.
+    const print = markOf("print", stage() as HTMLElement) as HTMLElement;
+    expect(print.closest(`[data-part="${MASTER}"]`)).not.toBeNull();
+    expect(print.getBoundingClientRect().top).toBeGreaterThan(slide.top + slide.height * 0.85);
+    await print.click();
+    await actions().getByRole("button", { name: "Redact" }).click();
+    await expect.poll(() => actionOf("print")).toBe("redact");
+    // It is one item, shown once in the list, and the same mark on every slide of the master.
+    const rail = page.getByRole("complementary", { name: "Items" });
+    expect(rail.element().querySelectorAll('[data-item-id="print"]')).toHaveLength(1);
+    await strip.getByRole("button", { name: "Slide 2" }).click();
+    await expect.poll(() => stage()?.getAttribute("data-part")).toBe("ppt/slides/slide2.xml");
+    await expect.poll(() => markOf("print", stage() as HTMLElement)?.dataset.action).toBe("redact");
+    // The small pictures of the slides draw their pictures too.
+    await expect
+      .poll(() => strip.element().querySelector('[data-media="ppt/media/quay.png"] img'))
+      .not.toBeNull();
+
+    // An item of a chart, chosen from the list, brings up the slide the chart is on; as the
+    // copy, the chart shows what stands in the value's place.
+    await rail
+      .getByRole("button", { name: /Tariq Bensalem$/u })
+      .first()
+      .click();
+    await expect.poll(() => stage()?.getAttribute("data-part")).toBe("ppt/slides/slide4.xml");
+    await page.getByRole("button", { name: "De-identified" }).click();
+    await expect
+      .poll(() => chart()?.querySelector("[data-stand-in=redact]")?.textContent)
+      .toBe("[REDACTED]");
+    expect(chart()?.textContent).toContain("Mariam Haddad");
+    expect(chart()?.textContent).not.toContain("Tariq Bensalem");
+    await page.getByRole("button", { name: "Original" }).click();
+
+    // What is found where no slide shows it (the workbook under the chart, who the file says
+    // wrote it) is listed after the slide, by what it is.
+    const beside = (part: string) =>
+      document.querySelector<HTMLElement>(`section[data-part="${part}"]`);
+    await expect
+      .poll(() => beside("docProps/core.xml")?.textContent)
+      .toContain("Document properties");
+    expect(beside(CHART_DATA)?.textContent).toContain("Workbook data");
+    await (markOf("author", beside("docProps/core.xml") as HTMLElement) as HTMLElement).click();
+    await page.getByTestId("deidentify-span-actions").getByRole("button", { name: "Keep" }).click();
+    await expect.poll(() => actionOf("author")).toBe("keep");
+
+    // A diagram is drawn as its shapes, each with its own words; how a shape is described is
+    // drawn nowhere, and is listed under the slide.
+    await strip.getByRole("button", { name: "Slide 6" }).click();
+    await expect.poll(() => stage()?.getAttribute("data-part")).toBe("ppt/slides/slide6.xml");
+    const box = markOf("box", stage() as HTMLElement) as HTMLElement;
+    const shape = box.closest<HTMLElement>(`[data-part="${DIAGRAM}"]`);
+    expect(shape).not.toBeNull();
+    const boxes = [...(stage() as HTMLElement).querySelectorAll(`[data-part="${DIAGRAM}"]`)];
+    expect(boxes).toHaveLength(3);
+    expect(boxes.indexOf(shape as HTMLElement)).toBe(1);
+    await box.click();
+    await actions().getByRole("button", { name: "Redact" }).click();
+    await expect.poll(() => actionOf("box")).toBe("redact");
+    const under = (stage() as HTMLElement).getBoundingClientRect().bottom;
+    const described = markOf("described") as HTMLElement;
+    expect(described.closest("[data-quiet=copy]")).not.toBeNull();
+    expect(described.getBoundingClientRect().top).toBeGreaterThanOrEqual(under);
+    // So is what the diagram's data says a second time: found there, it is marked there.
+    const data = markOf("data") as HTMLElement;
+    expect(data.closest('[data-office-undrawn="ppt/diagrams/data1.xml"]')).not.toBeNull();
+    expect(data.getBoundingClientRect().top).toBeGreaterThanOrEqual(under);
+    await data.click();
+    await actions().getByRole("button", { name: "Keep" }).click();
+    await expect.poll(() => actionOf("data")).toBe("keep");
+  });
+
+  it("marks a master's Arabic small print and a chart that runs from the right, in an app that reads right to left", async () => {
+    // The app itself in a right-to-left language, as it is for a person who reads Arabic.
+    document.documentElement.dir = "rtl";
+    using _direction = { [Symbol.dispose]: () => document.documentElement.removeAttribute("dir") };
+    const { screen, layers } = await openStudio("board.pptx", {
+      "board.pptx": DECK_BESIDE_FILE,
+    });
+    await using _screen = screen;
+    const stage = () =>
+      document.querySelector<HTMLElement>(
+        "[data-slot=deidentify-office-surface] [data-slot=deidentify-office-slide]",
+      );
+    const actionOf = (id: string) =>
+      layers.get("board.pptx")?.items.find((item) => item.id === id)?.action;
+    await page
+      .getByRole("navigation", { name: "Slides" })
+      .getByRole("button", { name: "Slide 5" })
+      .click();
+    await expect.poll(() => stage()?.getAttribute("data-part")).toBe("ppt/slides/slide5.xml");
+    const slide = (stage() as HTMLElement).getBoundingClientRect();
+
+    // The master's Arabic small print reads from the right, at the slide's far edge.
+    const print = markOf("printArabic", stage() as HTMLElement) as HTMLElement;
+    expect(print.closest("p")?.dir).toBe("rtl");
+    expect(print.closest(`[data-part="${MASTER}"]`)).not.toBeNull();
+    expect(print.getBoundingClientRect().right).toBeGreaterThan(slide.left + slide.width * 0.9);
+    await print.click();
+    await actions().getByRole("button", { name: "Redact" }).click();
+    await expect.poll(() => actionOf("printArabic")).toBe("redact");
+    // The choice opens beside the mark, inside the window.
+    const choice = actions().element().getBoundingClientRect();
+    expect(choice.left).toBeGreaterThanOrEqual(0);
+    expect(choice.right).toBeLessThanOrEqual(window.innerWidth);
+
+    // The chart's first category stands at the right, as the file has it, and is marked there.
+    const chart = stage()?.querySelector<HTMLElement>("[data-office-chart=bar]") as HTMLElement;
+    const lead = markOf("leadArabic", chart) as HTMLElement;
+    const second = page.getByText("هدى القحطاني").last().element().getBoundingClientRect();
+    expect(lead.getBoundingClientRect().left).toBeGreaterThan(second.right);
+    const [first, last] = [...chart.querySelectorAll("rect")].map((bar) =>
+      bar.getBoundingClientRect(),
+    );
+    expect(first!.left).toBeGreaterThan(last!.right);
+    // The value axis is ruled at the right of the plot.
+    const ruled = [...chart.querySelectorAll("text")].map((tick) => tick.getBoundingClientRect());
+    expect(Math.min(...ruled.map((tick) => tick.left))).toBeGreaterThan(first!.right);
+    await lead.click();
+    await actions().getByRole("button", { name: "Keep" }).click();
+    await expect.poll(() => actionOf("leadArabic")).toBe("keep");
+    await expect.poll(() => markOf("leadArabic", chart)?.dataset.action).toBe("keep");
+  });
+
+  it("draws a report's chart and diagram on the page, and a workbook's chart under its sheet", async () => {
+    const opened = await openStudio("report.docx", { "report.docx": REPORT_FILE });
+    {
+      await using _screen = opened.screen;
+      const sheet = () => document.querySelector<HTMLElement>("[data-slot=deidentify-office-page]");
+      await expect.poll(() => sheet()?.querySelector("[data-office-chart=bar]")).not.toBeNull();
+      const chart = sheet()?.querySelector<HTMLElement>("[data-office-chart=bar]") as HTMLElement;
+      // The chart stands in the text where the file anchors it, inside the page's margins.
+      const paper = (sheet() as HTMLElement).getBoundingClientRect();
+      const frame = chart.getBoundingClientRect();
+      expect(frame.left).toBeGreaterThan(paper.left);
+      expect(frame.right).toBeLessThan(paper.right);
+      expect(frame.top).toBeGreaterThan(
+        page.getByText("Fees by milestone").element().getBoundingClientRect().bottom - 1,
+      );
+      const owner = markOf("owner", chart) as HTMLElement;
+      await owner.click();
+      await actions().getByRole("button", { name: "Redact" }).click();
+      await expect.poll(() => markOf("owner", chart)?.dataset.action).toBe("redact");
+      // A diagram is its words in a frame, each marked in the diagram's own part.
+      const signer = markOf("signer", sheet() as HTMLElement) as HTMLElement;
+      expect(signer.closest('[data-part="word/diagrams/drawing1.xml"]')).not.toBeNull();
+      await signer.click();
+      await actions().getByRole("button", { name: "Keep" }).click();
+      await expect
+        .poll(() => opened.layers.get("report.docx")?.items.map((item) => item.action))
+        .toEqual(["redact", "keep"]);
+    }
+
+    const { screen, layers } = await openStudio("payroll.xlsx", {
+      "payroll.xlsx": WORKBOOK_BESIDE_FILE,
+    });
+    await using _screen = screen;
+    const chart = () => document.querySelector<HTMLElement>("[data-office-chart=pie]");
+    await expect.poll(chart).not.toBeNull();
+    // A doughnut of two slices in the file's colours, under the grid of the sheet it is on.
+    const slices = [...(chart() as HTMLElement).querySelectorAll("path")];
+    expect(slices.map((slice) => slice.getAttribute("fill"))).toEqual(["#1f3864", "#f2b233"]);
+    const grid = (document.querySelector("table") as HTMLElement).getBoundingClientRect();
+    expect((chart() as HTMLElement).getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      grid.bottom,
+    );
+    const slice = markOf("slice", chart() as HTMLElement) as HTMLElement;
+    await slice.click();
+    await actions().getByRole("button", { name: "Redact" }).click();
+    await expect.poll(() => markOf("slice", chart() as HTMLElement)?.dataset.action).toBe("redact");
+    // A comment is no cell's value: it is listed under the sheet, and marked like a page.
+    const comment = document.querySelector<HTMLElement>('section[data-part="xl/comments1.xml"]');
+    expect(comment?.textContent).toContain("Comments");
+    // A part nothing was found in is not listed.
+    expect(document.querySelector('section[data-part="xl/workbook.xml"]')).toBeNull();
+    await (markOf("asked", comment as HTMLElement) as HTMLElement).click();
+    await actions().getByRole("button", { name: "Keep" }).click();
+    await expect
+      .poll(() => layers.get("payroll.xlsx")?.items.map((item) => item.action))
+      .toEqual(["redact", "keep"]);
+    // The chart belongs to its sheet: another sheet does not show it.
+    await page.getByRole("group", { name: "Sheets" }).getByText("الرواتب").click();
+    await expect.poll(chart).toBeNull();
   });
 
   it("draws only the pages near the screen of a long document", async () => {

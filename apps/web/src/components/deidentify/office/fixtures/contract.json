@@ -2,24 +2,40 @@
   "name": "contracts/service-agreement.docx",
   "parts": [
     {
-      "name": "word/comments.xml",
-      "text": "Ask Huda Al-Qahtani whether weekly is enough: huda.alqahtani@najdharbor.example.com\n"
+      "name": "word/document.xml",
+      "role": "body",
+      "text": "SERVICE AGREEMENT\nThis Agreement is made on 14 March 2026 between Najd Harbor Logistics Co. (“the Company”), represented by Ms. Huda Al-Qahtani, and Mr. Tariq Bensalem, national ID 1098765432, of 12 Palm Street, Riyadh (“the Contractor”).\nScope of services\nThe Contractor will survey the Company’s coastal routes and deliver a written route study.\nThe study covers the ports of Jubail and Yanbu.\nFieldwork is reported weekly to Mariam Haddad.\nThe Contractor keeps the Company’s records confidential for five years.\nFees and payment\nThe Company pays the fees below by bank transfer. \nReviewer\nPayments were to go to Mariam Haddad. Late payment carries no interest.\nMilestone\tAmount (SAR)\tPaid to\nSigning of this Agreement\t45,000.00\tTariq Bensalem, IBAN SA0080000000608010167519\nDelivery of the route study\t60,000.00\nFinal acceptance\t30,000.00\tMariam Haddad, IBAN SA0045000000123456789012\nTotal\t135,000.00\tPayable within 30 days of each invoice\nAll amounts exclude VAT. Queries to huda.alqahtani@najdharbor.example.com\nThe Contractor provides:\na tax registration certificate;\nproof of professional insurance.\nText Box\nConfidential: prepared for Tariq Bensalem only\nConfidential: prepared for Tariq Bensalem only\n\nSignatures\nSigned in Riyadh in two originals, one for each party.\nFor the Company\nPicture\nPicture Huda Al-Qahtani Chief Financial Officer\tThe Contractor Tariq Bensalem Mobile 0551234567\n"
     },
     {
-      "name": "word/document.xml",
-      "text": "SERVICE AGREEMENT\nThis Agreement is made on 14 March 2026 between Najd Harbor Logistics Co. (“the Company”), represented by Ms. Huda Al-Qahtani, and Mr. Tariq Bensalem, national ID 1098765432, of 12 Palm Street, Riyadh (“the Contractor”).\nScope of services\nThe Contractor will survey the Company’s coastal routes and deliver a written route study.\nThe study covers the ports of Jubail and Yanbu.\nFieldwork is reported weekly to Mariam Haddad.\nThe Contractor keeps the Company’s records confidential for five years.\nFees and payment\nThe Company pays the fees below by bank transfer. Payments were to go to Mariam Haddad. Late payment carries no interest.\nMilestone\tAmount (SAR)\tPaid to\nSigning of this Agreement\t45,000.00\tTariq Bensalem, IBAN SA0080000000608010167519\nDelivery of the route study\t60,000.00\nFinal acceptance\t30,000.00\tMariam Haddad, IBAN SA0045000000123456789012\nTotal\t135,000.00\tPayable within 30 days of each invoice\nAll amounts exclude VAT. Queries to huda.alqahtani@najdharbor.example.com\nThe Contractor provides:\na tax registration certificate;\nproof of professional insurance.\nConfidential: prepared for Tariq Bensalem only\nConfidential: prepared for Tariq Bensalem only\n\nSignatures\nSigned in Riyadh in two originals, one for each party.\nFor the Company Huda Al-Qahtani Chief Financial Officer\tThe Contractor Tariq Bensalem Mobile 0551234567\n"
+      "name": "word/header1.xml",
+      "role": "header",
+      "text": "Picture\nPicture\n  Najd Harbor Logistics Co.\t\tAgreement NHL-2026-0418\n"
     },
     {
       "name": "word/footer1.xml",
+      "role": "footer",
       "text": "Najd Harbor Logistics Co. · King Fahd Road, Riyadh · huda.alqahtani@najdharbor.example.com\t\tPage  PAGE 1\n"
     },
     {
       "name": "word/footnotes.xml",
+      "role": "footnotes",
       "text": "\n As shown on the national ID that Tariq Bensalem presented at signing.\n"
     },
     {
-      "name": "word/header1.xml",
-      "text": "  Najd Harbor Logistics Co.\t\tAgreement NHL-2026-0418\n"
+      "name": "word/comments.xml",
+      "role": "comments",
+      "text": "Reviewer\nR\nAsk Huda Al-Qahtani whether weekly is enough: huda.alqahtani@najdharbor.example.com\n"
+    },
+    { "name": "word/numbering.xml", "role": "other", "text": "%1.\n(%2)\n\n" },
+    {
+      "name": "word/styles.xml",
+      "role": "other",
+      "text": "Normal\nTitle\nheading 1\nheader\nfooter\nStrong\nfootnote text\nNormal Table\nSchedule\n"
+    },
+    {
+      "name": "docProps/core.xml",
+      "role": "properties",
+      "text": "Fixture\nHuda Al-Qahtani\nMariam Haddad\n"
     }
   ],
   "media": [
@@ -33,25 +49,26 @@
         "width": 595.3,
         "height": 841.9,
         "places": [
-          { "part": "word/document.xml", "start": 0, "end": 1192 },
-          { "part": "word/header1.xml", "start": 0, "end": 53 },
+          { "part": "word/document.xml", "start": 0, "end": 1211 },
+          { "part": "word/header1.xml", "start": 0, "end": 69 },
           { "part": "word/footer1.xml", "start": 0, "end": 105 },
           { "part": "word/footnotes.xml", "start": 0, "end": 72 },
-          { "part": "word/comments.xml", "start": 0, "end": 84 }
+          { "part": "word/comments.xml", "start": 0, "end": 95 }
         ]
       },
       {
         "width": 595.3,
         "height": 841.9,
         "places": [
-          { "part": "word/document.xml", "start": 1192, "end": 1362 },
-          { "part": "word/header1.xml", "start": 0, "end": 53 },
+          { "part": "word/document.xml", "start": 1211, "end": 1397 },
+          { "part": "word/header1.xml", "start": 0, "end": 69 },
           { "part": "word/footer1.xml", "start": 0, "end": 105 }
         ]
       }
     ],
-    "loose": []
+    "loose": ["word/numbering.xml", "word/styles.xml", "docProps/core.xml"]
   },
+  "shownOn": {},
   "pieces": [
     {
       "want": { "type": "pages", "from": 0, "count": 4 },
@@ -64,6 +81,7 @@
           { "font": "Cambria", "size": 14, "bold": true, "color": "#1f3864" },
           { "font": "Calibri", "size": 11, "italic": true },
           { "font": "Calibri", "size": 11, "bold": true, "color": "#ffffff" },
+          { "size": 10 },
           { "font": "Calibri", "size": 9 },
           { "font": "Calibri", "size": 9, "color": "#595959" },
           { "font": "Calibri", "size": 14, "bold": true, "color": "#1f3864" }
@@ -178,8 +196,8 @@
                   "style": 1,
                   "inlines": [
                     { "type": "text", "start": 532, "end": 582, "style": 1 },
-                    { "type": "text", "start": 582, "end": 620, "style": 1, "deleted": true },
-                    { "type": "text", "start": 620, "end": 653, "style": 5 }
+                    { "type": "text", "start": 592, "end": 630, "style": 1, "deleted": true },
+                    { "type": "text", "start": 630, "end": 663, "style": 5 }
                   ]
                 },
                 {
@@ -202,7 +220,7 @@
                               "type": "paragraph",
                               "line": 1,
                               "style": 6,
-                              "inlines": [{ "type": "text", "start": 654, "end": 663, "style": 6 }]
+                              "inlines": [{ "type": "text", "start": 664, "end": 673, "style": 6 }]
                             }
                           ]
                         },
@@ -221,7 +239,7 @@
                               "align": "end",
                               "line": 1,
                               "style": 6,
-                              "inlines": [{ "type": "text", "start": 664, "end": 676, "style": 6 }]
+                              "inlines": [{ "type": "text", "start": 674, "end": 686, "style": 6 }]
                             }
                           ]
                         },
@@ -239,7 +257,7 @@
                               "type": "paragraph",
                               "line": 1,
                               "style": 6,
-                              "inlines": [{ "type": "text", "start": 677, "end": 684, "style": 6 }]
+                              "inlines": [{ "type": "text", "start": 687, "end": 694, "style": 6 }]
                             }
                           ]
                         }
@@ -261,7 +279,7 @@
                               "type": "paragraph",
                               "line": 1,
                               "style": 1,
-                              "inlines": [{ "type": "text", "start": 685, "end": 710, "style": 1 }]
+                              "inlines": [{ "type": "text", "start": 695, "end": 720, "style": 1 }]
                             }
                           ]
                         },
@@ -280,7 +298,7 @@
                               "align": "end",
                               "line": 1,
                               "style": 1,
-                              "inlines": [{ "type": "text", "start": 711, "end": 720, "style": 1 }]
+                              "inlines": [{ "type": "text", "start": 721, "end": 730, "style": 1 }]
                             }
                           ]
                         },
@@ -298,7 +316,7 @@
                               "type": "paragraph",
                               "line": 1,
                               "style": 1,
-                              "inlines": [{ "type": "text", "start": 721, "end": 766, "style": 1 }]
+                              "inlines": [{ "type": "text", "start": 731, "end": 776, "style": 1 }]
                             }
                           ],
                           "rowSpan": 2
@@ -320,7 +338,7 @@
                               "type": "paragraph",
                               "line": 1,
                               "style": 1,
-                              "inlines": [{ "type": "text", "start": 767, "end": 794, "style": 1 }]
+                              "inlines": [{ "type": "text", "start": 777, "end": 804, "style": 1 }]
                             }
                           ]
                         },
@@ -338,7 +356,7 @@
                               "align": "end",
                               "line": 1,
                               "style": 1,
-                              "inlines": [{ "type": "text", "start": 795, "end": 804, "style": 1 }]
+                              "inlines": [{ "type": "text", "start": 805, "end": 814, "style": 1 }]
                             }
                           ]
                         }
@@ -360,7 +378,7 @@
                               "type": "paragraph",
                               "line": 1,
                               "style": 1,
-                              "inlines": [{ "type": "text", "start": 805, "end": 821, "style": 1 }]
+                              "inlines": [{ "type": "text", "start": 815, "end": 831, "style": 1 }]
                             }
                           ]
                         },
@@ -379,7 +397,7 @@
                               "align": "end",
                               "line": 1,
                               "style": 1,
-                              "inlines": [{ "type": "text", "start": 822, "end": 831, "style": 1 }]
+                              "inlines": [{ "type": "text", "start": 832, "end": 841, "style": 1 }]
                             }
                           ]
                         },
@@ -397,7 +415,7 @@
                               "type": "paragraph",
                               "line": 1,
                               "style": 1,
-                              "inlines": [{ "type": "text", "start": 832, "end": 876, "style": 1 }]
+                              "inlines": [{ "type": "text", "start": 842, "end": 886, "style": 1 }]
                             }
                           ]
                         }
@@ -418,7 +436,7 @@
                               "type": "paragraph",
                               "line": 1,
                               "style": 1,
-                              "inlines": [{ "type": "text", "start": 877, "end": 882, "style": 2 }]
+                              "inlines": [{ "type": "text", "start": 887, "end": 892, "style": 2 }]
                             }
                           ]
                         },
@@ -436,7 +454,7 @@
                               "align": "end",
                               "line": 1,
                               "style": 1,
-                              "inlines": [{ "type": "text", "start": 883, "end": 893, "style": 2 }]
+                              "inlines": [{ "type": "text", "start": 893, "end": 903, "style": 2 }]
                             }
                           ]
                         },
@@ -453,7 +471,7 @@
                               "type": "paragraph",
                               "line": 1,
                               "style": 1,
-                              "inlines": [{ "type": "text", "start": 894, "end": 932, "style": 1 }]
+                              "inlines": [{ "type": "text", "start": 904, "end": 942, "style": 1 }]
                             }
                           ]
                         }
@@ -478,8 +496,8 @@
                               "line": 1,
                               "style": 1,
                               "inlines": [
-                                { "type": "text", "start": 933, "end": 969, "style": 1 },
-                                { "type": "text", "start": 969, "end": 1006, "style": 1 }
+                                { "type": "text", "start": 943, "end": 979, "style": 1 },
+                                { "type": "text", "start": 979, "end": 1016, "style": 1 }
                               ]
                             }
                           ]
@@ -494,7 +512,7 @@
                   "after": 8,
                   "line": 1.0791666666666666,
                   "style": 1,
-                  "inlines": [{ "type": "text", "start": 1007, "end": 1031, "style": 1 }]
+                  "inlines": [{ "type": "text", "start": 1017, "end": 1041, "style": 1 }]
                 },
                 {
                   "type": "paragraph",
@@ -503,7 +521,7 @@
                   "line": 1.0791666666666666,
                   "marker": { "text": "•", "style": 1 },
                   "style": 1,
-                  "inlines": [{ "type": "text", "start": 1032, "end": 1063, "style": 1 }]
+                  "inlines": [{ "type": "text", "start": 1042, "end": 1073, "style": 1 }]
                 },
                 {
                   "type": "paragraph",
@@ -512,7 +530,7 @@
                   "line": 1.0791666666666666,
                   "marker": { "text": "•", "style": 1 },
                   "style": 1,
-                  "inlines": [{ "type": "text", "start": 1064, "end": 1096, "style": 1 }]
+                  "inlines": [{ "type": "text", "start": 1074, "end": 1106, "style": 1 }]
                 },
                 {
                   "type": "paragraph",
@@ -520,7 +538,7 @@
                   "line": 1.0791666666666666,
                   "style": 1,
                   "inlines": [
-                    { "type": "text", "start": 1144, "end": 1190, "style": 1, "quiet": "copy" }
+                    { "type": "text", "start": 1163, "end": 1209, "style": 1, "quiet": "copy" }
                   ]
                 },
                 {
@@ -534,7 +552,7 @@
                       "align": "center",
                       "line": 1.0791666666666666,
                       "style": 1,
-                      "inlines": [{ "type": "text", "start": 1097, "end": 1143, "style": 2 }]
+                      "inlines": [{ "type": "text", "start": 1116, "end": 1162, "style": 2 }]
                     }
                   ]
                 }
@@ -548,8 +566,8 @@
                     {
                       "type": "paragraph",
                       "line": 1,
-                      "style": 7,
-                      "inlines": [{ "type": "text", "start": 1, "end": 71, "style": 7 }]
+                      "style": 8,
+                      "inlines": [{ "type": "text", "start": 1, "end": 71, "style": 8 }]
                     }
                   ]
                 },
@@ -563,7 +581,15 @@
                       "after": 8,
                       "line": 1.0791666666666666,
                       "style": 1,
-                      "inlines": [{ "type": "text", "start": 0, "end": 83, "style": 1 }]
+                      "inlines": [{ "type": "text", "start": 11, "end": 94, "style": 1 }]
+                    },
+                    {
+                      "type": "paragraph",
+                      "style": 7,
+                      "inlines": [
+                        { "type": "text", "start": 0, "end": 8, "style": 7, "quiet": "copy" },
+                        { "type": "text", "start": 9, "end": 10, "style": 7, "quiet": "copy" }
+                      ]
                     }
                   ]
                 }
@@ -591,14 +617,14 @@
                   "after": 4,
                   "line": 1.0791666666666666,
                   "style": 4,
-                  "inlines": [{ "type": "text", "start": 1192, "end": 1202, "style": 4 }]
+                  "inlines": [{ "type": "text", "start": 1211, "end": 1221, "style": 4 }]
                 },
                 {
                   "type": "paragraph",
                   "after": 8,
                   "line": 1.0791666666666666,
                   "style": 1,
-                  "inlines": [{ "type": "text", "start": 1203, "end": 1257, "style": 1 }]
+                  "inlines": [{ "type": "text", "start": 1222, "end": 1276, "style": 1 }]
                 },
                 {
                   "type": "table",
@@ -615,7 +641,7 @@
                               "line": 1.0791666666666666,
                               "style": 1,
                               "inlines": [
-                                { "type": "text", "start": 1258, "end": 1273, "style": 2 }
+                                { "type": "text", "start": 1277, "end": 1292, "style": 2 }
                               ]
                             },
                             {
@@ -638,7 +664,7 @@
                               "line": 1.0791666666666666,
                               "style": 1,
                               "inlines": [
-                                { "type": "text", "start": 1274, "end": 1289, "style": 1 }
+                                { "type": "text", "start": 1309, "end": 1324, "style": 1 }
                               ]
                             },
                             {
@@ -647,7 +673,7 @@
                               "line": 1.0791666666666666,
                               "style": 1,
                               "inlines": [
-                                { "type": "text", "start": 1290, "end": 1313, "style": 1 }
+                                { "type": "text", "start": 1325, "end": 1348, "style": 1 }
                               ]
                             }
                           ]
@@ -661,7 +687,7 @@
                               "line": 1.0791666666666666,
                               "style": 1,
                               "inlines": [
-                                { "type": "text", "start": 1314, "end": 1328, "style": 2 }
+                                { "type": "text", "start": 1349, "end": 1363, "style": 2 }
                               ]
                             },
                             {
@@ -677,7 +703,7 @@
                               "line": 1.0791666666666666,
                               "style": 1,
                               "inlines": [
-                                { "type": "text", "start": 1329, "end": 1343, "style": 1 }
+                                { "type": "text", "start": 1364, "end": 1378, "style": 1 }
                               ]
                             },
                             {
@@ -686,13 +712,23 @@
                               "line": 1.0791666666666666,
                               "style": 1,
                               "inlines": [
-                                { "type": "text", "start": 1344, "end": 1361, "style": 1 }
+                                { "type": "text", "start": 1379, "end": 1396, "style": 1 }
                               ]
                             }
                           ]
                         }
                       ]
                     }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "style": 7,
+                  "inlines": [
+                    { "type": "text", "start": 583, "end": 591, "style": 7, "quiet": "copy" },
+                    { "type": "text", "start": 1107, "end": 1115, "style": 7, "quiet": "copy" },
+                    { "type": "text", "start": 1293, "end": 1300, "style": 7, "quiet": "copy" },
+                    { "type": "text", "start": 1301, "end": 1308, "style": 7, "quiet": "copy" }
                   ]
                 }
               ],
@@ -713,6 +749,7 @@
           { "font": "Cambria", "size": 14, "bold": true, "color": "#1f3864" },
           { "font": "Calibri", "size": 11, "italic": true },
           { "font": "Calibri", "size": 11, "bold": true, "color": "#ffffff" },
+          { "size": 10 },
           { "font": "Calibri", "size": 9 },
           { "font": "Calibri", "size": 9, "color": "#595959" },
           { "font": "Calibri", "size": 14, "bold": true, "color": "#1f3864" }
@@ -729,13 +766,21 @@
               "style": 1,
               "inlines": [
                 { "type": "picture", "media": "word/media/logo.png", "width": 34, "height": 34 },
-                { "type": "text", "start": 0, "end": 27, "style": 9 },
+                { "type": "text", "start": 16, "end": 43, "style": 10 },
                 { "type": "tab" },
                 { "type": "tab" },
-                { "type": "text", "start": 29, "end": 52, "style": 8 }
+                { "type": "text", "start": 45, "end": 68, "style": 9 }
               ]
             },
-            { "type": "paragraph", "line": 1, "style": 1, "inlines": [] }
+            { "type": "paragraph", "line": 1, "style": 1, "inlines": [] },
+            {
+              "type": "paragraph",
+              "style": 7,
+              "inlines": [
+                { "type": "text", "start": 0, "end": 7, "style": 7, "quiet": "copy" },
+                { "type": "text", "start": 8, "end": 15, "style": 7, "quiet": "copy" }
+              ]
+            }
           ]
         }
       }
@@ -751,6 +796,7 @@
           { "font": "Cambria", "size": 14, "bold": true, "color": "#1f3864" },
           { "font": "Calibri", "size": 11, "italic": true },
           { "font": "Calibri", "size": 11, "bold": true, "color": "#ffffff" },
+          { "size": 10 },
           { "font": "Calibri", "size": 9 },
           { "font": "Calibri", "size": 9, "color": "#595959" },
           { "font": "Calibri", "size": 14, "bold": true, "color": "#1f3864" }
@@ -764,14 +810,14 @@
               "line": 1,
               "borders": { "top": { "width": 0.5, "color": "#a6a6a6" } },
               "spread": true,
-              "style": 8,
+              "style": 9,
               "inlines": [
-                { "type": "text", "start": 0, "end": 90, "style": 8 },
+                { "type": "text", "start": 0, "end": 90, "style": 9 },
                 { "type": "tab" },
                 { "type": "tab" },
-                { "type": "text", "start": 92, "end": 97, "style": 8 },
-                { "type": "text", "start": 97, "end": 103, "style": 8, "quiet": "code" },
-                { "type": "text", "start": 103, "end": 104, "style": 8 }
+                { "type": "text", "start": 92, "end": 97, "style": 9 },
+                { "type": "text", "start": 97, "end": 103, "style": 9, "quiet": "code" },
+                { "type": "text", "start": 103, "end": 104, "style": 9 }
               ]
             }
           ]

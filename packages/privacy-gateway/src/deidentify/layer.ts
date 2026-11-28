@@ -96,6 +96,8 @@ export interface DeidentificationLayer {
   /** SHA-256 of the file's bytes, in hex, as they were when the items were found. */
   readonly fileHash: string;
   readonly fileMtimeMs: number;
+  /** Which reading of this kind of file found the items (`FormatHandler.revision`). 1 if absent. */
+  readonly scan?: number | undefined;
   readonly defaultMode: DeidentificationMode;
   readonly reviewState: ReviewState;
   readonly items: ReadonlyArray<LayerItem>;
@@ -262,6 +264,8 @@ export interface FileSnapshot {
   /** The automatic items of the file as it is now. */
   readonly items: ReadonlyArray<LayerItem>;
   readonly warnings?: ReadonlyArray<string> | undefined;
+  /** Set when the file was read in a newer way than the layer was made by: same file, new items. */
+  readonly scan?: number | undefined;
   /**
    * Where a person's item is in the file as it is now, or nothing when what it marked is gone.
    * Without it, items that mark a place (a box, cells) stay and items that mark words go.
@@ -284,16 +288,15 @@ const marksAPlace = (target: ItemTarget): boolean =>
   target.type === "region" || target.type === "media" || target.type === "cells";
 
 /**
- * Brings a layer up to a file that was edited outside DoeDesk. The same hash: nothing to do.
- * Another hash: what detection finds now replaces what it found before, a person's choice for a
- * value is kept where that value is found again, their own items are kept where what they marked
- * is still there, and a layer that was reviewed is `stale` until someone looks again.
+ * Brings a layer up to a file edited outside DoeDesk, or read in a newer way (`scan`): what is
+ * found now replaces what was found before, a person's choice for a value and their own items
+ * are kept where they still hold, and a reviewed layer is `stale` until someone looks again.
  */
 export const reconcileLayerOnFileChange = (
   layer: DeidentificationLayer,
   current: FileSnapshot,
 ): Reconciled => {
-  if (current.fileHash === layer.fileHash) {
+  if (current.fileHash === layer.fileHash && current.scan === undefined) {
     const same = current.fileMtimeMs === layer.fileMtimeMs;
     return {
       layer: same ? layer : { ...layer, fileMtimeMs: current.fileMtimeMs },
@@ -330,6 +333,7 @@ export const reconcileLayerOnFileChange = (
     layer: touched(layer, {
       fileHash: current.fileHash,
       fileMtimeMs: current.fileMtimeMs,
+      ...(current.scan === undefined ? {} : { scan: current.scan }),
       reviewState: layer.reviewState === "unreviewed" ? "unreviewed" : "stale",
       items: [...found, ...kept],
       warnings: current.warnings ?? [],

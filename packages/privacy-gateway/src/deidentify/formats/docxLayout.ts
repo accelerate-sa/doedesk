@@ -1,5 +1,6 @@
 import type JSZip from "jszip";
 
+import { readChart } from "./chartLayout.ts";
 import { docxFormat } from "./docx.ts";
 import {
   fillIn,
@@ -32,7 +33,9 @@ import {
   type OfficeTextStyle,
   shadeColor,
   StyleTable,
+  plainLines,
 } from "./officeLayout.ts";
+import { CHART_GRAMMAR, SLIDE_GRAMMAR } from "./officeParts.ts";
 import { partsMatching, readPart } from "./ooxml.ts";
 import {
   attr,
@@ -637,6 +640,10 @@ class DocumentReader {
   hinted = false;
   /** Where every stretch of text that was drawn starts, by part. */
   readonly seen = new Map<string, Set<number>>();
+  /** The charts and diagram drawings the document refers to, by part. */
+  linked: ReadonlyMap<string, ReadPart> = new Map();
+  /** The drawing a diagram's data is shown as, by the data's part. */
+  drawings: ReadonlyMap<string, string> = new Map();
   #marks = { footnote: 0, endnote: 0, comment: 0 };
   readonly marks = new Map<string, string>();
 
@@ -876,9 +883,41 @@ class DocumentReader {
         } else if (entry.tag === "v:imagedata") {
           const relation = walk.part.relations.get(attr(entry, "r:id") ?? "");
           picture(relation === undefined || relation.external ? null : relation.target, frame);
-        } else if (entry.tag === "c:chart") picture(null, frame, "chart");
-        else if (entry.tag === "dgm:relIds") picture(null, frame, "diagram");
-        else if (entry.tag === "o:OLEObject") {
+        } else if (entry.tag === "c:chart") {
+          const part = this.linked.get(
+            walk.part.relations.get(attr(entry, "r:id") ?? "")?.target ?? "",
+          );
+          const chart = part === undefined ? undefined : readChart(part, this.palette);
+          if (chart === undefined) picture(null, frame, "chart");
+          else {
+            piece.inlines.push({ type: "chart", ...frame, chart });
+            if (frame.height > size * 2) piece.tall += frame.height;
+          }
+        } else if (entry.tag === "dgm:relIds") {
+          const shown = this.linked.get(
+            this.drawings.get(walk.part.relations.get(attr(entry, "r:dm") ?? "")?.target ?? "") ??
+              "",
+          );
+          // A diagram is set as the words on it, in a frame of its width.
+          const lines = shown === undefined ? [] : plainLines(shown, this.table.of({ size: 11 }));
+          if (shown === undefined || lines.length === 0) picture(null, frame, "diagram");
+          else {
+            this.seen.set(shown.name, new Set([...shown.textAt.values()].map((place) => place.at)));
+            boxes.push({
+              block: {
+                type: "box",
+                part: shown.name,
+                width: frame.width,
+                border: { width: 0.75, color: "#bfbfbf" },
+                blocks: lines,
+              },
+              breakBefore: false,
+              height: lines.length * 16 + 8,
+              start: undefined,
+              refs: [],
+            });
+          }
+        } else if (entry.tag === "o:OLEObject") {
           if (pictures.length === 0) picture(null, frame, "object");
         } else {
           const look = findFirst(within, "wps:spPr");
@@ -1235,8 +1274,50 @@ const NOTE_PARTS = {
   comment: { part: "word/comments.xml", root: "w:comments", tag: "w:comment" },
 } as const;
 
-export const openDocxLayout = async (zip: JSZip): Promise<OfficeLayout> => {
-  const open = (name: string) => openPart(zip, name, docxFormat.grammar);
+/** `texts` names every part of the file that holds text. */
+export const openDocxLayout = async (
+  zip: JSZip,
+  texts: ReadonlyArray<{ readonly name: string }> = [],
+): Promise<OfficeLayout> => {
+  const linking = new Map<string, Promise<void>>();
+  const linked = new Map<string, ReadPart>();
+  const drawings = new Map<string, string>();
+  /** Reads the charts and diagrams a part refers to, before the part itself is laid out. */
+  const link = async (part: ReadPart): Promise<void> => {
+    for (const relation of part.relations.values()) {
+      const kind = relation.external
+        ? undefined
+        : relation.type === "chart" || relation.type === "diagramDrawing"
+          ? "drawn"
+          : relation.type === "diagramData"
+            ? "data"
+            : undefined;
+      if (kind === undefined) continue;
+      let loading = linking.get(relation.target);
+      if (loading === undefined) {
+        loading = openPart(
+          zip,
+          relation.target,
+          relation.type === "chart" ? CHART_GRAMMAR : SLIDE_GRAMMAR,
+        ).then((opened) => {
+          if (opened === undefined) return;
+          if (kind === "drawn") linked.set(relation.target, opened);
+          else {
+            const id = /<dsp:dataModelExt\b[^>]*\brelId\s*=\s*"([^"]*)"/u.exec(opened.xml)?.[1];
+            const drawing = part.relations.get(id ?? "");
+            if (drawing?.type === "diagramDrawing") drawings.set(relation.target, drawing.target);
+          }
+        });
+        linking.set(relation.target, loading);
+      }
+      await loading;
+    }
+  };
+  const open = async (name: string) => {
+    const part = await openPart(zip, name, docxFormat.grammar);
+    if (part !== undefined) await link(part);
+    return part;
+  };
   const body = await open(BODY);
   if (body === undefined) throw new Error("The document has no body.");
   const themeName = [...body.relations.values()].find((relation) => relation.type === "theme");
@@ -1246,6 +1327,9 @@ export const openDocxLayout = async (zip: JSZip): Promise<OfficeLayout> => {
     styles,
     new Numbering(await readPart(zip, "word/numbering.xml"), styles),
   );
+
+  reader.linked = linked;
+  reader.drawings = drawings;
 
   const root = descend(body.root, "w:document", "w:body");
   const closing = sectionOf(child(root, "w:sectPr"), body.relations, undefined);
@@ -1339,25 +1423,30 @@ export const openDocxLayout = async (zip: JSZip): Promise<OfficeLayout> => {
     }
   }
 
-  // Text of the body that nothing above drew is kept at the end: it shows where it is marked.
-  const drawn = reader.seen.get(BODY) ?? new Set<number>();
-  const missed = [...body.textAt.values()].filter(
-    (place) => place.length > 0 && !drawn.has(place.at),
-  );
-  if (missed.length > 0) {
+  // Text of a part that nothing drew (a picture's description, a comment's author) is kept at
+  // the part's end: it shows where it is marked.
+  const missedIn = (part: ReadPart): ReadonlyArray<OfficeBlock> => {
+    const drawn = reader.seen.get(part.name);
+    const missed = [...part.textAt.values()].filter(
+      (place) => place.length > 0 && drawn?.has(place.at) !== true,
+    );
+    if (missed.length === 0) return [];
     const plain = reader.table.of({ size: 10 });
-    (current as Draft).blocks.push({
-      type: "paragraph",
-      style: plain,
-      inlines: missed.map((place) => ({
-        type: "text",
-        start: place.at,
-        end: place.at + place.length,
+    return [
+      {
+        type: "paragraph",
         style: plain,
-        quiet: "copy",
-      })),
-    });
-  }
+        inlines: missed.map((place) => ({
+          type: "text",
+          start: place.at,
+          end: place.at + place.length,
+          style: plain,
+          quiet: "copy",
+        })),
+      },
+    ];
+  };
+  (current as Draft).blocks.push(...missedIn(body));
 
   // Footnotes, endnotes and comments: each on the page that refers to it.
   const noteParts = new Map<OfficeNote["kind"], ReadPart>();
@@ -1381,6 +1470,8 @@ export const openDocxLayout = async (zip: JSZip): Promise<OfficeLayout> => {
     }
   }
   for (const part of noteParts.values()) {
+    const last = [...notes.values()].findLast((found) => found.place.part === part.name);
+    if (last !== undefined) (last.note.blocks as Array<OfficeBlock>).push(...missedIn(part));
     // The stretch a note's place covers runs to the next note, so no character between is lost.
     const here = [...notes.values()].filter((found) => found.place.part === part.name);
     here.sort((left, right) => left.place.start - right.place.start);
@@ -1425,12 +1516,13 @@ export const openDocxLayout = async (zip: JSZip): Promise<OfficeLayout> => {
           part === undefined ? undefined : (child(part.root, "w:hdr") ?? child(part.root, "w:ftr"));
         if (part === undefined || top === undefined) return undefined;
         lengths.set(name, part.text.length);
-        return reader
+        const blocks = reader
           .blocks(top.children, {
             part,
             width: closing.width - closing.margin.start - closing.margin.end,
           })
           .map((flow) => flow.block);
+        return [...blocks, ...missedIn(part)];
       });
       partBlocks.set(name, blocks);
     }
@@ -1467,10 +1559,21 @@ export const openDocxLayout = async (zip: JSZip): Promise<OfficeLayout> => {
   for (let index = 1; index < starts.length; index += 1) {
     starts[index] = Math.max(starts[index] as number, starts[index - 1] as number);
   }
+  /** The charts and diagrams a page shows: parts of their own, found with the page. */
+  const drawnIn = (blocks: ReadonlyArray<OfficeBlock>): ReadonlyArray<string> =>
+    blocks.flatMap((block) =>
+      block.type === "paragraph"
+        ? block.inlines.flatMap((inline) => (inline.type === "chart" ? [inline.chart.part] : []))
+        : block.type === "box"
+          ? [...(block.part === undefined ? [] : [block.part]), ...drawnIn(block.blocks)]
+          : block.rows.flatMap((row) => row.cells.flatMap((cell) => drawnIn(cell.blocks))),
+    );
+  const drawnOn = pages.map((page) => [...new Set(drawnIn(page.blocks))]);
   const shown = new Set<string>([
     BODY,
     ...edges,
     ...[...noteParts.values()].map((part) => part.name),
+    ...drawnOn.flat(),
   ]);
   return {
     outline: {
@@ -1488,10 +1591,21 @@ export const openDocxLayout = async (zip: JSZip): Promise<OfficeLayout> => {
             name === null ? [] : [{ part: name, start: 0, end: lengths.get(name) ?? 0 }],
           ),
           ...(pageNotes[index] ?? []).map((found) => found.place),
+          ...(drawnOn[index] ?? []).map((part) => ({
+            part,
+            start: 0,
+            end: reader.linked.get(part)?.text.length ?? 0,
+          })),
         ],
       })),
-      loose: partsMatching(zip, docxFormat.textParts).filter((name) => !shown.has(name)),
+      loose: [
+        ...new Set([
+          ...partsMatching(zip, docxFormat.textParts),
+          ...texts.map((part) => part.name),
+        ]),
+      ].filter((name) => !shown.has(name)),
     },
+    shownOn: new Map(),
     piece: async (want) => {
       if (want.type === "pages") {
         const from = Math.max(0, Math.trunc(want.from));

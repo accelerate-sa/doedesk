@@ -1,17 +1,32 @@
 {
   "name": "contracts/agreement-ar.docx",
   "parts": [
-    { "name": "word/comments.xml", "text": "" },
     {
       "name": "word/document.xml",
+      "role": "body",
       "text": "عقد تقديم خدمات\nأُبرم هذا العقد في 14 مارس 2026 بين شركة ميناء نجد للخدمات اللوجستية (”الشركة“)، وتمثلها السيدة هدى القحطاني، والسيد طارق بن سالم، هوية وطنية رقم 1098765432، وعنوانه 12 شارع النخيل، الرياض (”المتعاقد“).\nنطاق الخدمات\nيمسح المتعاقد مسارات الشركة الساحلية ويسلّم دراسة مكتوبة.\nيحفظ المتعاقد سجلات الشركة سرية لمدة خمس سنوات.\nالأتعاب والدفع\nالمرحلة\tالمبلغ (ريال)\tيُدفع إلى\nتوقيع هذا العقد\t45,000.00\tطارق بن سالم، آيبان SA0080000000608010167519\nتسليم دراسة المسارات\t60,000.00\tطارق بن سالم، آيبان SA0080000000608010167519\n"
     },
     {
+      "name": "word/header1.xml",
+      "role": "header",
+      "text": "Picture\nPicture\n  شركة ميناء نجد للخدمات اللوجستية\n"
+    },
+    {
       "name": "word/footer1.xml",
+      "role": "footer",
       "text": "شركة ميناء نجد للخدمات اللوجستية · طريق الملك فهد، الرياض · huda.alqahtani@najdharbor.example.com\n"
     },
-    { "name": "word/footnotes.xml", "text": "\n" },
-    { "name": "word/header1.xml", "text": "  شركة ميناء نجد للخدمات اللوجستية\n" }
+    { "name": "word/numbering.xml", "role": "other", "text": "%1.\n(%2)\n\n" },
+    {
+      "name": "word/styles.xml",
+      "role": "other",
+      "text": "Normal\nTitle\nheading 1\nheader\nfooter\nStrong\nfootnote text\nNormal Table\nSchedule\n"
+    },
+    {
+      "name": "docProps/core.xml",
+      "role": "properties",
+      "text": "Fixture\nHuda Al-Qahtani\nMariam Haddad\n"
+    }
   ],
   "media": [
     { "part": "word/media/logo.png", "width": 240, "height": 240 },
@@ -25,13 +40,14 @@
         "height": 841.9,
         "places": [
           { "part": "word/document.xml", "start": 0, "end": 532 },
-          { "part": "word/header1.xml", "start": 0, "end": 35 },
+          { "part": "word/header1.xml", "start": 0, "end": 51 },
           { "part": "word/footer1.xml", "start": 0, "end": 98 }
         ]
       }
     ],
-    "loose": []
+    "loose": ["word/numbering.xml", "word/styles.xml", "docProps/core.xml"]
   },
+  "shownOn": {},
   "pieces": [
     {
       "want": { "type": "pages", "from": 0, "count": 4 },
@@ -48,7 +64,8 @@
           { "font": "Calibri", "size": 11, "bold": true, "color": "#ffffff" },
           { "font": "Arial", "size": 9, "color": "#595959" },
           { "font": "Calibri", "size": 9, "color": "#595959" },
-          { "font": "Arial", "size": 14, "bold": true, "color": "#1f3864" }
+          { "font": "Arial", "size": 14, "bold": true, "color": "#1f3864" },
+          { "size": 10 }
         ],
         "content": {
           "type": "pages",
@@ -343,7 +360,8 @@
           { "font": "Calibri", "size": 11, "bold": true, "color": "#ffffff" },
           { "font": "Arial", "size": 9, "color": "#595959" },
           { "font": "Calibri", "size": 9, "color": "#595959" },
-          { "font": "Arial", "size": 14, "bold": true, "color": "#1f3864" }
+          { "font": "Arial", "size": 14, "bold": true, "color": "#1f3864" },
+          { "size": 10 }
         ],
         "content": {
           "type": "blocks",
@@ -357,7 +375,15 @@
               "style": 4,
               "inlines": [
                 { "type": "picture", "media": "word/media/logo.png", "width": 34, "height": 34 },
-                { "type": "text", "start": 0, "end": 34, "style": 11 }
+                { "type": "text", "start": 16, "end": 50, "style": 11 }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "style": 12,
+              "inlines": [
+                { "type": "text", "start": 0, "end": 7, "style": 12, "quiet": "copy" },
+                { "type": "text", "start": 8, "end": 15, "style": 12, "quiet": "copy" }
               ]
             }
           ]
@@ -379,7 +405,8 @@
           { "font": "Calibri", "size": 11, "bold": true, "color": "#ffffff" },
           { "font": "Arial", "size": 9, "color": "#595959" },
           { "font": "Calibri", "size": 9, "color": "#595959" },
-          { "font": "Arial", "size": 14, "bold": true, "color": "#1f3864" }
+          { "font": "Arial", "size": 14, "bold": true, "color": "#1f3864" },
+          { "size": 10 }
         ],
         "content": {
           "type": "blocks",

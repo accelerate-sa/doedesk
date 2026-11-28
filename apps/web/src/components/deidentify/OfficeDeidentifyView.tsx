@@ -7,7 +7,7 @@ import type {
   DeidentifyOfficeOutline,
   DeidentifyOfficePart,
 } from "@t3tools/contracts";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { ArrowLeftIcon, ImageIcon } from "lucide-react";
 import { lazy, Suspense } from "react";
 
@@ -18,6 +18,7 @@ import { cn } from "~/lib/utils";
 import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 
 import { useDeidentifyPicture } from "./DeidentifyControls";
+import { isShownPartRole, partRoleLabel } from "./deidentifyLabels";
 import { hiddenCount, occurrencesOf, spansIn } from "./deidentifyModel";
 import { MarkedText } from "./MarkedText";
 import { mediaPicture, VisualDeidentifyCanvas } from "./VisualDeidentifyCanvas";
@@ -25,17 +26,6 @@ import { mediaPicture, VisualDeidentifyCanvas } from "./VisualDeidentifyCanvas";
 // Pages and slides are drawn by code only a Word or PowerPoint file needs: it is fetched when
 // the first one is opened.
 const OfficeLayoutView = lazy(() => import("./office/OfficeLayoutView"));
-
-const ROLE_LABELS = {
-  body: null,
-  slide: null,
-  header: msg("Header", { $context: "the header of a document's pages" }),
-  footer: msg("Footer", { $context: "the footer of a document's pages" }),
-  footnotes: msg("Footnotes"),
-  endnotes: msg("Endnotes"),
-  comments: msg("Comments", { $context: "comments in the margin of a document" }),
-  notes: msg("Notes", { $context: "the speaker's notes under a slide" }),
-} as const;
 
 function MediaThumbnail({
   client,
@@ -137,11 +127,14 @@ export function OfficeDeidentifyView({
   const m = useMessages();
   const slides = parts.filter((part) => part.role === "slide");
   const isDeck = slides.length > 0;
-  const shown = isDeck
-    ? parts.filter(
-        (part) => (part.role === "slide" || part.role === "notes") && part.number === slide,
-      )
-    : parts;
+  const marked = new Set(
+    layer.items.flatMap((item) => (item.target.type === "xml" ? [item.target.part] : [])),
+  );
+  // A master, a chart's data, who the file says wrote it: listed where something in it is
+  // found or marked, and otherwise out of the way.
+  const listed = (part: DeidentifyOfficePart) =>
+    isShownPartRole(part.role) || marked.has(part.name);
+  const shown = parts.filter((part) => listed(part) && (!isDeck || part.number === slide));
   const opened = media.find((entry) => entry.part === openMedia);
   const picture = opened === undefined ? undefined : mediaPicture(opened);
 
@@ -189,7 +182,7 @@ export function OfficeDeidentifyView({
   };
 
   const partCard = (part: DeidentifyOfficePart) => {
-    const caption = ROLE_LABELS[part.role];
+    const caption = partRoleLabel(part.role, m);
     return (
       <section
         className={cn(
@@ -201,7 +194,7 @@ export function OfficeDeidentifyView({
         key={part.name}
       >
         {caption === null ? null : (
-          <h3 className="mb-2 text-muted-foreground text-xs">{m(caption)}</h3>
+          <h3 className="mb-2 text-muted-foreground text-xs">{caption}</h3>
         )}
         <MarkedText
           className="text-sm leading-7"
@@ -303,12 +296,16 @@ export function OfficeDeidentifyView({
                   key={layer.fileRevision}
                   layer={layer}
                   loose={
-                    outline.loose.length === 0 ? null : (
+                    !parts.some(
+                      (part) => outline.loose.includes(part.name) && listed(part),
+                    ) ? null : (
                       <div className="flex w-full max-w-3xl flex-col gap-3 self-center">
                         <h3 className="text-muted-foreground text-xs">
                           <T>Also in this file</T>
                         </h3>
-                        {parts.filter((part) => outline.loose.includes(part.name)).map(partCard)}
+                        {parts
+                          .filter((part) => outline.loose.includes(part.name) && listed(part))
+                          .map(partCard)}
                       </div>
                     )
                   }

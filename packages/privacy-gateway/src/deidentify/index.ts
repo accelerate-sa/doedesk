@@ -69,6 +69,14 @@ const handlerFor = (path: string): FormatHandler => {
   );
 };
 
+/**
+ * True when the layer was made by the way its kind of file is read today. One that was not
+ * counts into text that reads differently now: it is never applied, only brought up to date by
+ * `deidentifyFile`.
+ */
+export const isLayerReadAsNow = (layer: DeidentificationLayer): boolean =>
+  (layer.scan ?? 1) === (formatOf(layer.filePath)?.revision ?? 1);
+
 export interface DeidentifyFileOptions {
   /** The project the file belongs to: with its path, what the layer is kept under. */
   readonly projectId: string;
@@ -80,8 +88,8 @@ export interface DeidentifyFileOptions {
 
 /**
  * Finds what is in a file and returns its layer. With a layer from before: the same content
- * gives the same layer back without looking again; changed content is searched again and the
- * layer reconciled (see `reconcileLayerOnFileChange`). Nothing is written to the vault.
+ * gives the same layer back without looking again; changed content, or a layer from before this
+ * kind of file was read as it is now, is searched again and the layer reconciled (see `reconcileLayerOnFileChange`). Nothing is written to the vault.
  */
 export const deidentifyFile = async (
   file: SourceFile,
@@ -92,7 +100,9 @@ export const deidentifyFile = async (
   const fileHash = hashOfFile(file.bytes);
   const fileMtimeMs = file.mtimeMs ?? 0;
   const { existing } = options;
-  if (existing !== undefined && existing.fileHash === fileHash) {
+  const scan = handler.revision ?? 1;
+  const reread = existing !== undefined && (existing.scan ?? 1) !== scan;
+  if (existing !== undefined && existing.fileHash === fileHash && !reread) {
     return reconcileLayerOnFileChange(existing, { fileHash, fileMtimeMs, items: [] }).layer;
   }
   const defaultMode = options.defaultMode ?? existing?.defaultMode ?? "mask";
@@ -105,6 +115,7 @@ export const deidentifyFile = async (
       family: handler.family,
       fileHash,
       fileMtimeMs,
+      ...(scan === 1 ? {} : { scan }),
       defaultMode,
       reviewState: "unreviewed",
       items: detection.items,
@@ -121,6 +132,7 @@ export const deidentifyFile = async (
     fileMtimeMs,
     items: detection.items,
     warnings: detection.warnings,
+    ...(reread ? { scan } : {}),
     reanchor: (item) => anchors.get(item.id),
   }).layer;
 };
@@ -146,7 +158,7 @@ export const applyLayer = async (
   context: DeidentifyContext,
 ): Promise<AppliedLayer> => {
   const handler = handlerFor(file.path);
-  if (hashOfFile(file.bytes) !== layer.fileHash) {
+  if (hashOfFile(file.bytes) !== layer.fileHash || (layer.scan ?? 1) !== (handler.revision ?? 1)) {
     throw new StaleLayerError(
       "The file was changed after it was checked. Check it again before making a copy.",
     );
@@ -231,11 +243,18 @@ export type {
 } from "./layer.ts";
 export type { DeidentifyContext, FormatHandler, SourceFile } from "./formats/shared.ts";
 export { UnreadableDocumentError } from "./formats/shared.ts";
-export { CSV_SHEET, readSpreadsheet, readSpreadsheetLooks } from "./formats/spreadsheet.ts";
+export {
+  CSV_SHEET,
+  readSpreadsheet,
+  readSpreadsheetCharts,
+  readSpreadsheetLooks,
+} from "./formats/spreadsheet.ts";
+export type { PartRole } from "./formats/officeParts.ts";
 export type { SheetModel } from "./formats/spreadsheet.ts";
 export type { SheetCellStyle, SheetLook } from "./formats/spreadsheetLook.ts";
 export type {
   OfficeBlock,
+  OfficeChart,
   OfficeLayout,
   OfficeLayoutPiece,
   OfficeLayoutWant,
@@ -254,6 +273,7 @@ export {
   previewPicture,
   PreviewPlaceError,
   readOfficeDocument,
+  readOfficeTexts,
 } from "./preview.ts";
 export type { OfficeDocumentModel, PreviewPicture, PreviewPlace } from "./preview.ts";
 export type { OpenedPdf, PdfRenderOptions, RenderedPage } from "./pdfPages.ts";

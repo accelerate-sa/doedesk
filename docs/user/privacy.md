@@ -149,6 +149,48 @@ Scanned pages and images have no text to highlight. Settings → Privacy → **W
 place of files** shows the copies that were sent in their place. In a web browser, PDFs open in
 the browser's own viewer and are not highlighted; the desktop app highlights them.
 
+## Word, PowerPoint and Excel files in the De-identification Studio
+
+The Studio shows a Word file as its pages, a PowerPoint file as its slides and an Excel file as
+its sheets, with every value DoeDesk found marked where it stands. Click a mark to mask it,
+redact it or keep it, or select words to mark them yourself. The copy DoeDesk writes is the same
+file with those values replaced.
+
+A file holds more text than its pages show, and DoeDesk searches all of it:
+
+- **What a deck's master and layouts put on every slide**, such as a "Confidential" line that
+  names a client. It is marked on each slide that shows it and listed once: one choice changes
+  every slide.
+- **Charts.** The title, the axis titles, the names of the series, the labels and the values are
+  marked on the chart itself. Column, bar, line, pie and doughnut charts are drawn; another
+  kind is shown as a box that names the kind and the title. The workbook a chart was drawn from
+  travels inside the file. A value you hide on the chart is hidden in that workbook too, and
+  anything found only in the workbook is listed under **Also in this file**.
+- **Diagrams** (SmartArt), drawn as their shapes in a deck and as their words in a Word file.
+- **Comments, headers and footers of every section, footnotes, text boxes, field codes, deleted
+  text that is still tracked, watermarks and the descriptions of pictures.**
+- **Who the file says wrote it**: the author, the last person to save it, the manager and the
+  company in the file's properties, and the name on each comment and tracked change. These are
+  listed whether or not a detector knows the name, and one name is one item wherever it stands.
+- **In a workbook, what stands beside the cells**: the names of sheets, formulas, named ranges,
+  comments, text boxes, link texts and page headers. A sheet whose name is hidden is renamed in
+  the copy, and the formulas and charts that point at it still work.
+- **The addresses of links.** A link whose address is hidden leads nowhere in the copy.
+
+Text that is drawn nowhere, such as a picture's description or a chart's source, is listed
+under the page or slide, or under **Also in this file**, once something in it is found or marked.
+
+The copy also leaves out the small picture of the first page that Office saves in a file, and a
+workbook's printer settings, which name a printer and often a computer.
+
+A file you reviewed with an earlier version of DoeDesk comes back as **Changed** and is searched
+again, because that version did not read all of the above. Your choices for values that are
+found again are kept.
+
+What DoeDesk cannot read in a file, it says: the Studio shows that some parts could not be
+checked. That covers a drawing that is not made of pixels (EMF, WMF), a file of another kind
+embedded in the document, and pictures inside an embedded workbook.
+
 ## Finding the names
 
 Fixed-format identifiers (phones, national IDs, IBANs, emails) are found on your computer.
@@ -513,6 +555,10 @@ an agent that sends to a host or in a format the gateway does not know is sent a
 - An agent can print a file in a form that is not plain text. Characters printed apart, as a
   character dump or a command that spaces out each letter shows them, are read put back together
   and masked. Other forms, such as hexadecimal or base64, are sent as they are.
+- In a Word, PowerPoint or Excel file, a name that only a detector could recognize is hidden
+  where the detector finds it. The initials on a comment, and names that appear only in the
+  names of styles or in settings DoeDesk does not read as text, can stay in the copy. Look
+  through **Also in this file** when the material matters.
 - The model's own reasoning is shown with stand-ins, not real values.
 - Sealing limits what a sealed file's answers reveal; it does not make them reveal nothing. An
   agent that asks many yes-or-no questions about one file learns a little with each, up to the

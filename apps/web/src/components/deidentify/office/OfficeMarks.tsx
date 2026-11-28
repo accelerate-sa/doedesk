@@ -8,7 +8,7 @@ import type {
   DeidentifyOfficeTextStyle,
 } from "@t3tools/contracts";
 import { T, useMessages } from "gt-react";
-import { createContext, type ReactNode, use, useRef, useState } from "react";
+import { createContext, type ReactNode, use, useEffect, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
@@ -31,9 +31,59 @@ export interface OfficeMarkRange {
   readonly end: number;
 }
 
+/**
+ * The file's pictures as they were fetched, each once for however many places draw it: a logo
+ * of the master is on every slide, large and small.
+ */
+class PictureCache {
+  readonly #server: DeidentifyClient;
+  readonly #held = new Map<
+    string,
+    { revision: string; address: string | null; arriving: Promise<void> }
+  >();
+
+  constructor(server: DeidentifyClient) {
+    this.#server = server;
+  }
+
+  /** The picture as it was last fetched, which may be of an earlier state of the file. */
+  peek(url: string): string | null {
+    return this.#held.get(url)?.address ?? null;
+  }
+
+  /** Resolves once the picture of this state of the file is the one `peek` gives. */
+  want(url: string, revision: string): Promise<void> {
+    const held = this.#held.get(url);
+    if (held !== undefined && held.revision === revision) return held.arriving;
+    const entry = {
+      revision,
+      address: held?.address ?? null,
+      arriving: this.#server.picture(url, revision).then((address) => {
+        // Asked for again since: the answer to the later asking is the one that is kept.
+        if (this.#held.get(url) !== entry) {
+          if (address !== null) URL.revokeObjectURL(address);
+          return;
+        }
+        const before = entry.address;
+        entry.address = address;
+        if (before !== null) URL.revokeObjectURL(before);
+      }),
+    };
+    this.#held.set(url, entry);
+    return entry.arriving;
+  }
+
+  release(): void {
+    for (const entry of this.#held.values()) {
+      if (entry.address !== null) URL.revokeObjectURL(entry.address);
+    }
+    this.#held.clear();
+  }
+}
+
 interface Marks {
   /** Where the file's pictures are fetched from. */
-  readonly pictures: DeidentifyClient;
+  readonly pictures: PictureCache;
   readonly layer: DeidentifyLayer;
   readonly view: "original" | "deidentified";
   readonly selectedId: string | null;
@@ -96,10 +146,13 @@ export function OfficeMarksProvider({
     ]),
   );
   const mediaByPart = new Map(media.map((entry) => [entry.part, entry]));
+  const [pictures] = useState(() => new PictureCache(client));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases the fetched pictures' memory when the file is closed
+  useEffect(() => () => pictures.release(), [pictures]);
   return (
     <MarksContext
       value={{
-        pictures: client,
+        pictures,
         layer,
         view,
         selectedId,
@@ -114,6 +167,33 @@ export function OfficeMarksProvider({
       {children}
     </MarksContext>
   );
+}
+
+/**
+ * One of the file's pictures as an address an `<img>` can show, as the copy would show it when
+ * the copy is what is looked at. Null until it has been fetched, and for a picture that cannot
+ * be opened.
+ */
+export function useOfficePicture(part: string | null | undefined): string | null {
+  const marks = useOfficeMarks();
+  const entry = part === null || part === undefined ? undefined : marks.mediaOf(part);
+  const url = entry === undefined || entry.size === null ? null : entry.urls[marks.view];
+  const revision = marks.view === "original" ? marks.layer.fileRevision : marks.layer.revision;
+  const { pictures } = marks;
+  const [shown, setShown] = useState<{ readonly url: string; readonly address: string | null }>();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the picture with the session's credentials, which an <img> address cannot carry
+  useEffect(() => {
+    if (url === null) return;
+    let live = true;
+    void pictures.want(url, revision).then(() => {
+      if (live) setShown({ url, address: pictures.peek(url) });
+    });
+    return () => {
+      live = false;
+    };
+  }, [pictures, url, revision]);
+  // What was fetched of an earlier state of the file stays up until this one has arrived.
+  return shown !== undefined && shown.url === url ? shown.address : null;
 }
 
 const StylesContext = createContext<ReadonlyArray<DeidentifyOfficeTextStyle>>([]);

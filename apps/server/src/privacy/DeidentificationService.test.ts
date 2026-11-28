@@ -389,6 +389,48 @@ describe("DeidentificationService", () => {
   );
 
   it.effect(
+    "looks again at a reviewed Office file whose layer was made by an earlier reading",
+    () =>
+      withService(({ service, write, file, stateDir }) =>
+        Effect.gen(function* () {
+          write("decks/board.pptx", yield* Effect.promise(boardDeckPptx));
+          yield* service.inspect({ file: file("decks/board.pptx") });
+          yield* service.updateLayer({
+            file: file("decks/board.pptx"),
+            changes: [{ type: "setReviewState", state: "reviewed" }],
+          });
+          assert.isTrue(Option.isSome(yield* service.reviewedCopy(file("decks/board.pptx"))));
+          // The layer as an earlier version of the app left it: no word of which reading made it,
+          // and nothing from the parts that reading never opened.
+          const layers = NodePath.join(stateDir, "privacy", "layers");
+          const [stored] = NodeFS.readdirSync(layers);
+          const path = NodePath.join(layers, stored ?? "");
+          const { scan: _scan, ...before } = JSON.parse(NodeFS.readFileSync(path, "utf8")) as {
+            scan?: number;
+            items: ReadonlyArray<{ target: { part?: string } }>;
+          };
+          const old = {
+            ...before,
+            items: before.items.filter((item) => item.target.part?.includes("/slides/") === true),
+          };
+          NodeFS.writeFileSync(path, JSON.stringify(old));
+
+          // It is not taken for reviewed, no copy is made from it, and opening it searches again.
+          assert.strictEqual(yield* service.status(file("decks/board.pptx")), "stale");
+          assert.isTrue(Option.isNone(yield* service.reviewedCopy(file("decks/board.pptx"))));
+          const again = yield* service.inspect({ file: file("decks/board.pptx") });
+          assert.strictEqual(again.layer.reviewState, "stale");
+          assert.isTrue(
+            again.layer.items.some(
+              (item) => item.target.type === "xml" && item.target.part.includes("slideMasters"),
+            ),
+          );
+          assert.strictEqual(yield* service.status(file("decks/board.pptx")), "stale");
+        }),
+      ),
+  );
+
+  it.effect(
     "sends how an Office file is laid out: its outline at once, its pages as asked for",
     () =>
       withService(({ service, write, file }) =>
@@ -446,6 +488,48 @@ describe("DeidentificationService", () => {
             want: { type: "part", part: "ppt/slides/slide2.xml" },
           });
           assert.strictEqual(slide.content.type, "slide");
+          // What is not a slide goes by the slide that shows it, and says what it is: the
+          // master on the first slide that draws its shapes, a chart and its workbook on theirs.
+          const partOf = (name: string) => {
+            const part = deck.preview.type === "office" ? deck.preview.parts : [];
+            const found = part.find((entry) => entry.name === name);
+            return found === undefined ? undefined : [found.role, found.number];
+          };
+          assert.deepStrictEqual(partOf("ppt/slideMasters/slideMaster1.xml"), ["master", 2]);
+          assert.deepStrictEqual(partOf("ppt/charts/chart1.xml"), ["chart", 4]);
+          assert.deepStrictEqual(
+            partOf("ppt/embeddings/Microsoft_Excel_Sheet1.xlsx!xl/sharedStrings.xml"),
+            ["workbook", 4],
+          );
+          assert.deepStrictEqual(partOf("docProps/core.xml"), ["properties", 1]);
+          const chartSlide = yield* service.officeLayout({
+            file: file("decks/board.pptx"),
+            want: { type: "part", part: "ppt/slides/slide4.xml" },
+          });
+          if (chartSlide.content.type !== "slide") return assert.fail("a slide was asked for");
+          assert.strictEqual(
+            chartSlide.content.slide.shapes.find((shape) => shape.chart !== undefined)?.chart?.kind,
+            "bar",
+          );
+          // A person's own mark on a chart's words is kept by the words it covers.
+          const chartPart = deck.preview.parts.find(
+            (part) => part.name === "ppt/charts/chart1.xml",
+          );
+          const at = chartPart?.text.indexOf("Jubail port") ?? -1;
+          const marked = yield* service.updateLayer({
+            file: file("decks/board.pptx"),
+            changes: [
+              {
+                type: "addItem",
+                action: "redact",
+                target: { type: "xml", part: "ppt/charts/chart1.xml", start: at, end: at + 11 },
+              },
+            ],
+          });
+          assert.strictEqual(
+            marked.items.find((item) => item.source === "manual")?.preview,
+            "Jubail port",
+          );
 
           // A workbook's cells come with how they look; what they hold is as it was.
           const workbook = yield* service.inspect({ file: file("payroll/march.xlsx") });
@@ -464,6 +548,36 @@ describe("DeidentificationService", () => {
             "1 Mar 2026",
             "SAR 38,500.00",
           ]);
+          // The chart drawn on a sheet comes with the sheet, and what the workbook holds beside
+          // its cells comes as text: each chart's part numbered by the sheet that shows it.
+          assert.deepStrictEqual(
+            march?.charts?.map((chart) => [chart.part, chart.kind]),
+            [["xl/charts/chart1.xml", "bar"]],
+          );
+          assert.strictEqual(arabic?.charts, undefined);
+          const beside = workbook.preview.parts ?? [];
+          assert.deepStrictEqual(
+            beside.flatMap((part) => (part.role === "chart" ? [[part.name, part.number]] : [])),
+            [["xl/charts/chart1.xml", 1]],
+          );
+          assert.isTrue(beside.some((part) => part.role === "comments"));
+          // A mark on words beside the cells is taken for a workbook as it is for a document.
+          const comments = beside.find((part) => part.name === "xl/comments1.xml");
+          const from = comments?.text.indexOf("before paying") ?? -1;
+          const noted = yield* service.updateLayer({
+            file: file("payroll/march.xlsx"),
+            changes: [
+              {
+                type: "addItem",
+                action: "mask",
+                target: { type: "xml", part: "xl/comments1.xml", start: from, end: from + 13 },
+              },
+            ],
+          });
+          assert.strictEqual(
+            noted.items.find((item) => item.source === "manual")?.preview,
+            "before paying",
+          );
         }),
       ),
   );

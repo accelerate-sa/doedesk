@@ -47,6 +47,11 @@ export interface AppliedFile {
 export interface FormatHandler {
   readonly family: FormatFamily;
   readonly extensions: ReadonlyArray<string>;
+  /**
+   * Raised when the way this kind of file is read changes: a layer made before is searched
+   * again, as if its file had changed. 1 where it is not said.
+   */
+  readonly revision?: number;
   /** Finds what is in the file. Makes no stand-in and writes nothing to the vault. */
   readonly detect: (
     file: SourceFile,

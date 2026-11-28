@@ -22,7 +22,9 @@ import {
 import {
   arabicContractDocx,
   boardDeckPptx,
+  boardReportDocx,
   contractDocx,
+  DECK_FOOTER,
   FIXTURE_NAMES,
   FIXTURE_PEOPLE,
   longContractDocx,
@@ -142,6 +144,7 @@ const studioFixture = async (name: string, bytes: Buffer) => {
       parts: document.parts,
       media: document.media,
       outline: layout.outline,
+      shownOn: Object.fromEntries(layout.shownOn),
       pieces,
     }),
   ) as unknown;
@@ -166,7 +169,12 @@ describe("Word documents as pages", () => {
       [595, 842],
       [595, 842],
     ]);
-    expect(outline.loose).toEqual([]);
+    // What no page shows is listed after the last: here, what the file says of itself.
+    expect(outline.loose.toSorted()).toEqual([
+      "docProps/core.xml",
+      "word/numbering.xml",
+      "word/styles.xml",
+    ]);
     const piece = await mustPiece(layout, { type: "pages", from: 0, count: 8 });
     if (piece.content.type !== "pages") throw new Error("pages were asked for");
     const [first, second] = piece.content.pages;
@@ -413,20 +421,32 @@ describe("PowerPoint files as slides", () => {
       null,
       "ppt/notesSlides/notesSlide2.xml",
       null,
+      null,
     ]);
-    expect(outline.loose).toEqual([]);
+    // A chart, a diagram and the master are on their slides; the workbook under a chart and
+    // what the file says of itself are on none.
+    expect(outline.loose.filter((name) => !name.includes("!"))).toEqual([
+      "docProps/core.xml",
+      "docProps/app.xml",
+    ]);
     const slideAt = async (index: number) => {
       const part = outline.slides[index]?.part as string;
       const piece = await mustPiece(layout, { type: "part", part });
       if (piece.content.type !== "slide") throw new Error("a slide was asked for");
       const { slide } = piece.content;
       const text = textOf(part);
-      const blocks = slide.shapes.flatMap((shape) => [
-        ...(shape.text?.blocks ?? []),
-        ...(shape.table === undefined ? [] : [shape.table]),
-      ]);
+      // The slide's own shapes: what its master draws counts into the master's text.
+      const blocks = slide.shapes.flatMap((shape) =>
+        shape.part === undefined
+          ? [...(shape.text?.blocks ?? []), ...(shape.table === undefined ? [] : [shape.table])]
+          : [],
+      );
       expectEveryCharacterDrawn(text, [...textsIn(blocks), ...textsIn(slide.unseen)]);
-      expect(slide.unseen).toEqual([]);
+      // What no shape draws is what a shape is called and described as, shown where marked.
+      expect(textsIn(slide.unseen).every((inline) => inline.quiet === "copy")).toBe(true);
+      expect(textsIn(slide.unseen).map((inline) => text.slice(inline.start, inline.end))).toEqual(
+        expect.arrayContaining(index === 3 ? ["Chart", "Callout"] : []),
+      );
       return { piece, slide, text, read: readerOf(piece, text) };
     };
 
@@ -452,7 +472,7 @@ describe("PowerPoint files as slides", () => {
 
     // A content slide: the master's band, logo and small print, then the slide's own shapes.
     const people = await slideAt(1);
-    const [band, logo, print, heading2, bullets, photo, account] = people.slide.shapes;
+    const [band, logo, print, printArabic, heading2, bullets, photo, account] = people.slide.shapes;
     expect(people.slide.background).toEqual({ type: "solid", color: "#ffffff" });
     expect(band).toMatchObject({
       x: 0,
@@ -462,14 +482,20 @@ describe("PowerPoint files as slides", () => {
       fill: { type: "solid", color: "#1f3864" },
     });
     expect(logo?.picture).toEqual({ media: "ppt/media/logo.png" });
-    // Small print of the master is not the slide's own text: it is shown, and cannot be marked.
-    expect(print?.text?.blocks[0]?.inlines).toEqual([
-      {
-        type: "static",
-        text: "Najd Harbor Logistics · Board papers · Confidential",
-        style: expect.any(Number),
-      },
+    // Small print of the master is the master's own text: it is drawn on every slide that
+    // stands on the master, and marked there as one stretch of one part.
+    const masterPart = "ppt/slideMasters/slideMaster1.xml";
+    expect([band?.part, logo?.part, print?.part, heading2?.part]).toEqual([
+      masterPart,
+      masterPart,
+      masterPart,
+      undefined,
     ]);
+    const small = print?.text?.blocks[0]?.inlines[0];
+    if (small?.type !== "text") throw new Error("the small print can be marked");
+    expect(textOf(masterPart).slice(small.start, small.end)).toBe(DECK_FOOTER);
+    expect(printArabic?.text?.blocks[0]).toMatchObject({ rtl: true, align: "right" });
+    expect(people.slide.drawnFrom).toEqual(["ppt/slideLayouts/slideLayout2.xml", masterPart]);
     // The title has no place of its own: it stands where the master puts titles.
     expect(heading2).toMatchObject({ x: 48, y: 36, width: 792, height: 90 });
     expect(people.read.find(heading2?.text?.blocks ?? [], "People and accounts").style).toEqual({
@@ -527,14 +553,14 @@ describe("PowerPoint files as slides", () => {
     });
     expect(table?.table?.rows[4]?.cells.map((cell) => cell.span)).toEqual([2, undefined]);
 
-    // A chart is a box of its size that says what it is; a styled shape takes the theme's colours.
+    // A chart is drawn in its frame from its own part; a styled shape takes the theme's colours.
     const revenue = await slideAt(3);
-    expect(revenue.slide.shapes.find((shape) => shape.picture?.label === "chart")).toMatchObject({
+    expect(revenue.slide.shapes.find((shape) => shape.chart !== undefined)).toMatchObject({
       x: 48,
       y: 138,
       width: 552,
       height: 324,
-      picture: { media: null, label: "chart" },
+      chart: { part: "ppt/charts/chart1.xml", kind: "bar" },
     });
     const callout = revenue.slide.shapes.find((shape) => shape.geometry === "roundRect");
     expect(callout).toMatchObject({
@@ -551,7 +577,7 @@ describe("PowerPoint files as slides", () => {
     // A slide in Arabic reads right to left, in the theme's font for its script.
     const arabic = await slideAt(4);
     const said = arabic.slide.shapes
-      .flatMap((shape) => shape.text?.blocks ?? [])
+      .flatMap((shape) => (shape.part === undefined ? (shape.text?.blocks ?? []) : []))
       .filter((block) => block.inlines.some((inline) => inline.type === "text"));
     expect(said.every((block) => block.rtl === true && block.align === "right")).toBe(true);
     expect(arabic.read.find(said, FIXTURE_PEOPLE.contractorArabic).style.font).toBe("Arial");
@@ -576,7 +602,7 @@ describe("PowerPoint files as slides", () => {
       "ppt/slides/slide2.xml",
     ]);
     // Notes nothing links to a slide are listed on their own, and so can still be reviewed.
-    expect(bare.outline.loose).toEqual(["ppt/notesSlides/notesSlide1.xml"]);
+    expect(bare.outline.loose).toEqual(["ppt/notesSlides/notesSlide1.xml", "docProps/core.xml"]);
     const piece = await mustPiece(bare, { type: "part", part: "ppt/slides/slide1.xml" });
     if (piece.content.type !== "slide") throw new Error("a slide was asked for");
     const [shape] = piece.content.slide.shapes;
@@ -661,6 +687,7 @@ describe("what the app's tests draw", () => {
     ["contract.json", "contracts/service-agreement.docx", contractDocx],
     ["contract-ar.json", "contracts/agreement-ar.docx", arabicContractDocx],
     ["deck.json", "decks/board-update.pptx", boardDeckPptx],
+    ["report.json", "reports/board-report.docx", boardReportDocx],
   ] as const)("%s is what this reader makes of the fixture today", async (name, path, build) => {
     const made = await studioFixture(path, await build());
     const kept = NodePath.join(WEB_FIXTURES, name);

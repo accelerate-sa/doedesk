@@ -2,6 +2,7 @@ import type {
   DeidentifyOfficeFill,
   DeidentifyOfficeLayoutPiece,
   DeidentifyOfficeOutline,
+  DeidentifyOfficeParagraph,
   DeidentifyOfficeShape,
   DeidentifyOfficeSlide,
 } from "@t3tools/contracts";
@@ -12,10 +13,16 @@ import { Spinner } from "~/components/ui/spinner";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 
-import { useDeidentifyPicture } from "../DeidentifyControls";
 import { OfficeBlocks, OfficeParagraph, OfficePicture, OfficeTable } from "./OfficeBlocks";
+import { OfficeChart } from "./OfficeChart";
 import { type OfficeLayoutStore, useOfficePiece } from "./officeLayoutStore";
-import { OfficePart, OfficeStyles, useOfficeMarks } from "./OfficeMarks";
+import {
+  OfficePart,
+  OfficeStyles,
+  OfficeText,
+  useOfficeMarks,
+  useOfficePicture,
+} from "./OfficeMarks";
 import { borderCss, colorOf, fillCss, FULL_SCALE, u } from "./officeStyle";
 
 type SlidesOutline = Extract<DeidentifyOfficeOutline, { type: "slides" }>;
@@ -32,18 +39,8 @@ const CLIPS = {
 const ANCHORS = { top: "justify-start", middle: "justify-center", bottom: "justify-end" } as const;
 
 /** A fill that is a picture needs its picture fetched: the address it was fetched to, or null. */
-function usePictureFill(fill: DeidentifyOfficeFill | null | undefined): string | null {
-  const marks = useOfficeMarks();
-  const entry = fill?.type === "picture" ? marks.mediaOf(fill.media) : undefined;
-  const { address } = useDeidentifyPicture(
-    marks.pictures,
-    entry === undefined || entry.size === null || !marks.interactive
-      ? null
-      : entry.urls[marks.view],
-    marks.view === "original" ? marks.layer.fileRevision : marks.layer.revision,
-  );
-  return address;
-}
+const usePictureFill = (fill: DeidentifyOfficeFill | null | undefined): string | null =>
+  useOfficePicture(fill?.type === "picture" ? fill.media : null);
 
 function Shape({ shape }: { readonly shape: DeidentifyOfficeShape }) {
   const picture = usePictureFill(shape.fill);
@@ -78,28 +75,17 @@ function Shape({ shape }: { readonly shape: DeidentifyOfficeShape }) {
       </svg>
     );
   }
-  return (
-    <div
-      className="absolute"
-      style={{
-        ...frame,
-        ...fillCss(shape.fill, picture),
-        border: borderCss(shape.line),
-        borderRadius:
-          geometry === "ellipse"
-            ? "50%"
-            : geometry === "roundRect"
-              ? u(Math.min(shape.width, shape.height) * 0.1667)
-              : undefined,
-        clipPath: geometry === "triangle" || geometry === "diamond" ? CLIPS[geometry] : undefined,
-      }}
-    >
+  const inside = (
+    <>
       {shape.picture === undefined ? null : (
         <OfficePicture
           className="absolute inset-0 size-full"
           label={shape.picture.label}
           media={shape.picture.media}
         />
+      )}
+      {shape.chart === undefined ? null : (
+        <OfficeChart chart={shape.chart} height={shape.height} width={shape.width} />
       )}
       {shape.table === undefined ? null : <OfficeTable block={shape.table} fill />}
       {shape.text === undefined ? null : (
@@ -122,6 +108,27 @@ function Shape({ shape }: { readonly shape: DeidentifyOfficeShape }) {
           ))}
         </div>
       )}
+    </>
+  );
+  return (
+    <div
+      className="absolute"
+      // What a master or a diagram puts on the slide is its own part's text, marked as its own.
+      data-part={shape.part}
+      style={{
+        ...frame,
+        ...fillCss(shape.fill, picture),
+        border: borderCss(shape.line),
+        borderRadius:
+          geometry === "ellipse"
+            ? "50%"
+            : geometry === "roundRect"
+              ? u(Math.min(shape.width, shape.height) * 0.1667)
+              : undefined,
+        clipPath: geometry === "triangle" || geometry === "diamond" ? CLIPS[geometry] : undefined,
+      }}
+    >
+      {shape.part === undefined ? inside : <OfficePart name={shape.part}>{inside}</OfficePart>}
     </div>
   );
 }
@@ -155,6 +162,70 @@ function SlideSurface({
         {slide.shapes.map((shape, index) => (
           // oxlint-disable-next-line react/no-array-index-key -- a laid-out slide never changes
           <Shape key={index} shape={shape} />
+        ))}
+      </OfficePart>
+    </div>
+  );
+}
+
+type Stretch = readonly [start: number, end: number];
+
+/** The stretches of a part's text that a slide draws: what its shapes say of it. */
+const drawnOf = (slide: DeidentifyOfficeSlide, part: string): ReadonlyArray<Stretch> => {
+  const drawn: Array<Stretch> = [];
+  const paragraphs = (blocks: ReadonlyArray<DeidentifyOfficeParagraph>) => {
+    for (const block of blocks) {
+      for (const inline of block.inlines) {
+        if (inline.type === "text") drawn.push([inline.start, inline.end]);
+      }
+    }
+  };
+  for (const shape of slide.shapes) {
+    if (shape.part !== part) continue;
+    paragraphs(shape.text?.blocks ?? []);
+    for (const row of shape.table?.rows ?? []) {
+      for (const cell of row.cells) {
+        paragraphs(cell.blocks.filter((block) => block.type === "paragraph"));
+      }
+    }
+  }
+  return drawn;
+};
+
+/**
+ * What is marked in a part the slide is drawn from and drawn nowhere on it: the words a master
+ * keeps for a placeholder, a diagram's data, how a shape is described. It is listed under the
+ * slide, so no mark is out of sight. A chart lists its own.
+ */
+function Undrawn({
+  slide,
+  part,
+  width,
+}: {
+  readonly slide: DeidentifyOfficeSlide;
+  readonly part: string;
+  readonly width: number;
+}) {
+  const marks = useOfficeMarks();
+  if (slide.shapes.some((shape) => shape.chart?.part === part)) return null;
+  const drawn = drawnOf(slide, part);
+  const left = marks
+    .spansOf(part)
+    .filter((span) => !drawn.some(([start, end]) => span.start < end && span.end > start));
+  if (left.length === 0) return null;
+  return (
+    <div
+      className="flex flex-wrap gap-x-2 bg-white px-2 py-1 text-black"
+      data-office-undrawn={part}
+      data-part={part}
+      style={{ ...scaleVar(FULL_SCALE), width, fontSize: u(9) }}
+    >
+      <OfficePart name={part}>
+        {left.map((span) => (
+          <OfficeText
+            inline={{ type: "text", start: span.start, end: span.end, style: -1 }}
+            key={span.start}
+          />
         ))}
       </OfficePart>
     </div>
@@ -349,6 +420,9 @@ export function OfficeSlidesView({
                     </OfficePart>
                   </div>
                 )}
+                {slide.drawnFrom.map((part) => (
+                  <Undrawn key={part} part={part} slide={slide} width={outline.width * scale} />
+                ))}
                 {slide.notes === null ? null : (
                   <section
                     aria-label={gt("Speaker notes")}

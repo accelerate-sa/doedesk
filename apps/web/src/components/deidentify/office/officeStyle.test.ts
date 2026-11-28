@@ -1,7 +1,7 @@
 import type { DeidentifyOfficeOutline } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { colorOf, fillCss, fontFamilyOf, placeOfText, textStyleCss } from "./officeStyle";
+import { colorOf, fillCss, fontFamilyOf, placeOfText, textStyleCss, ticksFor } from "./officeStyle";
 
 describe("a file's fonts and colours on a page", () => {
   it("names the file's font, then one of its class that this computer has", () => {
@@ -92,5 +92,18 @@ describe("where an item is shown", () => {
     expect(placeOfText(slides, "ppt/slides/slide2.xml", 0)).toBe(1);
     expect(placeOfText(slides, "ppt/notesSlides/notesSlide1.xml", 12)).toBe(1);
     expect(placeOfText(slides, "ppt/notesSlides/notesSlide9.xml", 0)).toBeUndefined();
+  });
+});
+
+describe("where a chart's axis is ruled", () => {
+  it.each([
+    [0, 41.2, [0, 10, 20, 30, 40, 50]],
+    [0, 45000, [0, 10000, 20000, 30000, 40000, 50000]],
+    [-12, 30, [-20, -10, 0, 10, 20, 30]],
+    [3, 7, [0, 2, 4, 6, 8]],
+    [0, 0, [0, 0.2, 0.4, 0.6, 0.8, 1]],
+    [0, 100, [0, 20, 40, 60, 80, 100]],
+  ])("from %s to %s", (low, high, ticks) => {
+    expect(ticksFor(low, high)).toEqual(ticks);
   });
 });
