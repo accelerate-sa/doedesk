@@ -146,7 +146,7 @@ export const programFoldersOf = (executable: string): ReadonlyArray<string> => {
   folders.add(folder);
   // Only inside an installed package: a `package.json` in the home folder is no program's.
   const packaged = resolvedPath.includes(`${NodePath.sep}node_modules${NodePath.sep}`);
-  for (let depth = 0; packaged && depth < 4; depth += 1) {
+  for (let depth = 0; depth < (packaged ? 4 : 0); depth += 1) {
     if (NodeFS.existsSync(NodePath.join(folder, "package.json"))) {
       folders.add(folder);
       break;
