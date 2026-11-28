@@ -93,7 +93,11 @@ export const assertConfinable = (
  * program gives an app for instructions. It keeps the agent's work right; it is no part of the
  * confinement.
  */
-export const copyNote = (mode: CopyMode): string =>
+export const copyNote = (
+  mode: CopyMode,
+  /** In a Windows container a command reaches the internet, and the shell is PowerShell. */
+  windows: boolean = windowsFileSystem,
+): string =>
   "You are working in a folder that holds de-identified copies of the files the person added to " +
   "this chat. It is not their whole folder: they have other files, which you cannot see or open " +
   "from here. When a task needs a file that is not here, say which one and ask the person to add " +
@@ -112,7 +116,9 @@ export const copyNote = (mode: CopyMode): string =>
   "A `.claude` or `.codex` folder here is your own program's bookkeeping, not a file of the " +
   "person's: leave it alone and do not mention it. " +
   "What you change and create here is carried to the person's real folder after your turn. " +
-  "Nothing outside this folder can be read, and no network is reachable from a command.";
+  (windows
+    ? "Nothing outside this folder can be read. Run commands with the PowerShell tool: Bash is not available here."
+    : "Nothing outside this folder can be read, and no network is reachable from a command.");
 
 /**
  * What this front end does not cover, each a stated limit and none a silent one. The first two

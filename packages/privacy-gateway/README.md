@@ -108,7 +108,19 @@ run time. Things that are easy to get wrong there:
   does not. `registryRead` is also why parts of `HKCU` can be read; a deny entry does not
   close them.
 - **Rust programs do not start**: `std::fs::canonicalize` asks the mount manager, which is
-  closed to a container (Codex 0.172.0: `failed to canonicalize CODEX_HOME … os error 5`).
+  closed to a container, and only an administrator could open it. Codex 0.172.0 stops at once,
+  in a plain container and a less-privileged one alike, with
+  `Error finding codex home: failed to canonicalize CODEX_HOME "C:\…\home\.codex": Access is denied. (os error 5)`.
+  Codex stays refused on Windows (`operatingSystem`) until Codex itself changes.
+- **Parts of the person's registry stay readable** (their environment variables, names of
+  recently opened files, paths typed into Explorer, file-dialog history): Windows opens those
+  keys to every packaged app and to `registryRead`. Tried on 2026-11-29, each without effect: a
+  deny entry for the container, for the identity all DoeDesk containers hold, for `registryRead`
+  and for ALL RESTRICTED APPLICATION PACKAGES, on the key and inherited; and a "no read from
+  below" label at medium. A label at high closes the key, but an ordinary account cannot set
+  one, and it would close the key to the person's own programs. A child process cannot be given
+  another `HKCU`. What is left is taking Windows' own allow entries off those keys, which changes
+  them for every packaged app on the account: a decision, not a fix.
 
 A program is offered on Windows only when it is in `WINDOWS_CONTAINER_TOOLS`, after a real chat
 of it ran through the server there. `scripts/confinement-windows.mjs` is the hostile run; run

@@ -43,6 +43,7 @@ import {
   REDACTED_LABEL,
   removeCopy,
   resolveHeld,
+  removeUnusedCopyRoot,
   sweepCopyPlaces,
   syncCopy,
   writeBack,
@@ -56,6 +57,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Schedule from "effect/Schedule";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
@@ -1233,7 +1235,10 @@ const make = Effect.gen(function* () {
       // Folders this server made that no chat uses any more: a copy made anew left one behind
       // when the server stopped in between.
       const inUse = new Set([...states.values()].flatMap((state) => state.work ?? []));
-      yield* Effect.sync(() => sweepCopyPlaces(sources.copyRoot, owner, inUse));
+      yield* Effect.sync(() => {
+        sweepCopyPlaces(sources.copyRoot, owner, inUse);
+        removeUnusedCopyRoot(sources.copyRoot);
+      });
       return removed;
     },
   );
@@ -1242,14 +1247,28 @@ const make = Effect.gen(function* () {
     function* (threadId) {
       yield* locks.withLock(
         threadId,
-        Effect.sync(() => {
-          const state = states.get(threadId);
-          if (state !== undefined) removePlace(state);
-          if (state?.work != null) byWork.delete(state.work);
-          states.delete(threadId);
-          redactedByChat.delete(threadId);
-          NodeFS.rmSync(folderOf(threadId), { recursive: true, force: true });
-        }),
+        Effect.try({
+          try: () => {
+            const state = states.get(threadId);
+            if (state !== undefined) removePlace(state);
+            if (state?.work != null) byWork.delete(state.work);
+            states.delete(threadId);
+            redactedByChat.delete(threadId);
+            NodeFS.rmSync(folderOf(threadId), { recursive: true, force: true });
+            removeUnusedCopyRoot(sources.copyRoot);
+          },
+          catch: (cause) => fail(threadId, "failed", cause),
+        }).pipe(
+          // Windows refuses to remove a folder a program still stands in, and a deleted chat's
+          // agent takes a moment to end. What still fails is removed at the next start's sweep.
+          Effect.retry({ times: 15, schedule: Schedule.spaced("2 seconds") }),
+          Effect.catch((cause) =>
+            Effect.logWarning("A deleted chat's copy could not be removed yet", {
+              threadId,
+              cause,
+            }),
+          ),
+        ),
       );
       changed(threadId);
     },

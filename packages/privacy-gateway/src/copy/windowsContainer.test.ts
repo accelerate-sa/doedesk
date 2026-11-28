@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { neutralCopyRoot } from "./copy.ts";
+import { neutralCopyRoot, removeUnusedCopyRoot } from "./copy.ts";
 import { SandboxUnavailableError } from "./sandbox.ts";
 import {
   claudeHomeInContainer,
@@ -162,6 +162,23 @@ describe("Claude Code's sign-in for a container", () => {
     expect(() => claude.signIn({ home: late.home, inside, environment: {}, now })).toThrow(
       /renewed/u,
     );
+  });
+});
+
+describe("the copy root when the last chat is gone", () => {
+  it("is removed on Windows with the program files in it, and kept while a chat has a place", () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "root-"));
+    NodeFS.mkdirSync(NodePath.join(root, "tools", "program-1"), { recursive: true });
+    NodeFS.mkdirSync(NodePath.join(root, "9f8e7d6c", "work"), { recursive: true });
+    removeUnusedCopyRoot(root, true);
+    expect(NodeFS.existsSync(NodePath.join(root, "9f8e7d6c", "work"))).toBe(true);
+    NodeFS.rmSync(NodePath.join(root, "9f8e7d6c"), { recursive: true });
+    // Elsewhere the root is shared by every DoeDesk on the computer.
+    removeUnusedCopyRoot(root, false);
+    expect(NodeFS.existsSync(root)).toBe(true);
+    removeUnusedCopyRoot(root, true);
+    expect(NodeFS.existsSync(root)).toBe(false);
+    removeUnusedCopyRoot(root, true);
   });
 });
 

@@ -14,6 +14,7 @@ import { makeMaskingCore } from "../core.ts";
 import {
   claudeCopySession,
   codexCopyArguments,
+  copyNote,
   CopyPlaceError,
   isInsideCopy,
   maskForCopy,
@@ -621,6 +622,21 @@ describe("confinement", () => {
     expect(await decide("win32", "PowerShell", { command: "dir" })).toBe("deny");
     expect(await decide("darwin", "mcp__other__read", {})).toBe("deny");
     expect(await decide("darwin", "mcp__office__lookup", {})).toBe("runs");
+  });
+});
+
+describe("what the agent is told about its folder", () => {
+  it("says of the network and the shell what is true on each system", () => {
+    for (const mode of ["masked", "redacted"] as const) {
+      expect(copyNote(mode, false)).toContain("no network is reachable from a command");
+      const windows = copyNote(mode, true);
+      // A command in a Windows container reaches the internet: the note does not say otherwise.
+      expect(windows).not.toContain("network");
+      expect(windows).toContain("PowerShell tool: Bash is not available");
+      expect(windows.replace(/Nothing outside[^]*$/u, "")).toBe(
+        copyNote(mode, false).replace(/Nothing outside[^]*$/u, ""),
+      );
+    }
   });
 });
 
