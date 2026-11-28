@@ -3,15 +3,18 @@ import {
   type HeldChange,
   HELD_KIND_LABELS,
   heldActionLabel,
+  heldPreviewLines,
   heldReasonSentence,
   type HeldPreviewLine,
 } from "@t3tools/client-runtime/state/chat-copy";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { fileBasename } from "@t3tools/shared/path";
 import { useGT, useMessages } from "gt-react";
-import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import { ArrowRightIcon, ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 
 import { cn } from "~/lib/utils";
+import { useHeldPreview } from "~/privacy/chatCopy";
 import { fileNameInText } from "~/lib/fileNameText";
 import { FileName } from "../FileName";
 import {
@@ -40,10 +43,9 @@ const LINE_MARK: Readonly<Record<HeldPreviewLine["kind"], string>> = {
   gap: "⋯",
 };
 
-/** What a waiting change does to the file's text, with the person's real values. */
-function ChangePreview({ lines }: { readonly lines: ReadonlyArray<HeldPreviewLine> }) {
+/** The lines of a change, each reading its own way: a contract in Arabic runs right to left. */
+function PreviewLines({ lines }: { readonly lines: ReadonlyArray<HeldPreviewLine> }) {
   return (
-    // The file's own text decides each line's direction: a contract in Arabic reads right to left.
     <div
       className="max-h-56 overflow-auto rounded-md border border-border/60 bg-background/60 py-1 font-mono text-xs"
       data-held-preview
@@ -67,13 +69,53 @@ function ChangePreview({ lines }: { readonly lines: ReadonlyArray<HeldPreviewLin
   );
 }
 
+/**
+ * What a waiting change does to the file's text, with the person's real values. Asked of the
+ * computer the chat runs on when the person opens it, so a list of many changes costs nothing.
+ */
+function ChangePreview({
+  threadRef,
+  id,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly id: string;
+}) {
+  const gt = useGT();
+  const state = useHeldPreview(threadRef, id);
+  if (state.kind === "loading") {
+    return <p className="text-muted-foreground text-xs">{gt("Loading…")}</p>;
+  }
+  const lines = state.kind === "shown" ? heldPreviewLines(state.preview) : null;
+  if (lines === null) {
+    return (
+      <p className="text-muted-foreground text-xs" data-held-preview-none>
+        {state.kind === "failed"
+          ? gt("This change could not be shown.")
+          : gt("This change cannot be shown as text. Open the file to see it.")}
+      </p>
+    );
+  }
+  return (
+    <>
+      <PreviewLines lines={lines} />
+      {state.kind === "shown" && state.preview.truncated ? (
+        <p className="text-muted-foreground text-xs">
+          {gt("The file is long: only its beginning is shown.")}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 function HeldRow({
   change,
+  threadRef,
   busy,
   canSettle,
   onSettle,
 }: {
   readonly change: HeldChange;
+  readonly threadRef: ScopedThreadRef;
   readonly busy: boolean;
   readonly canSettle: boolean;
   readonly onSettle: (action: HeldAction) => void;
@@ -82,12 +124,22 @@ function HeldRow({
   const resolve = useMessages();
   const [shown, setShown] = useState(false);
   const name = change.path === null ? null : fileBasename(change.path);
+  const oldName =
+    change.kind === "renamed" && change.from !== null ? fileBasename(change.from) : null;
   return (
     <li className="flex flex-col gap-1.5 py-2" data-held-change={change.reason}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Badge variant="outline" size="sm">
           {resolve(HELD_KIND_LABELS[change.kind])}
         </Badge>
+        {oldName === null ? null : (
+          <>
+            <span className="file-name min-w-0 text-muted-foreground text-sm wrap-anywhere">
+              <FileName name={oldName} />
+            </span>
+            <ArrowRightIcon aria-hidden className="size-3 shrink-0 rtl:rotate-180" />
+          </>
+        )}
         {name === null ? null : (
           <span className="file-name min-w-0 font-medium text-sm wrap-anywhere">
             <FileName name={name} />
@@ -95,20 +147,21 @@ function HeldRow({
         )}
       </div>
       <p className="text-muted-foreground text-sm">{heldReasonSentence(change, resolve)}</p>
-      {change.preview === null ? null : (
+      {change.kind === "link" ? null : (
         <div className="flex flex-col gap-1.5">
           <div className="-ms-2">
             <Button
               size="xs"
               variant="ghost"
               aria-expanded={shown}
+              data-held-show
               onClick={() => setShown(!shown)}
             >
               {shown ? <ChevronDownIcon /> : <ChevronRightIcon className="rtl:rotate-180" />}
               {shown ? gt("Hide the change") : gt("Show the change")}
             </Button>
           </div>
-          {shown ? <ChangePreview lines={change.preview} /> : null}
+          {shown ? <ChangePreview threadRef={threadRef} id={change.id} /> : null}
         </div>
       )}
       {canSettle ? (
@@ -138,10 +191,12 @@ function HeldRow({
  */
 export function HeldChangesList({
   held,
+  threadRef,
   canSettle,
   onSettle,
 }: {
   readonly held: ReadonlyArray<HeldChange>;
+  readonly threadRef: ScopedThreadRef;
   /** False where this connection may only read the chat. */
   readonly canSettle: boolean;
   /** Settles changes one way. Resolves once the server has answered. */
@@ -163,6 +218,7 @@ export function HeldChangesList({
           <HeldRow
             key={change.id}
             change={change}
+            threadRef={threadRef}
             busy={busy}
             canSettle={canSettle}
             onSettle={(action) =>

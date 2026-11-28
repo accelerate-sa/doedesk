@@ -7,7 +7,11 @@ import {
   settleRequest,
 } from "@t3tools/client-runtime/state/chat-copy";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { ScopedThreadRef, WorkingCopyStatus } from "@t3tools/contracts";
+import type {
+  ScopedThreadRef,
+  WorkingCopyHeldPreview,
+  WorkingCopyStatus,
+} from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { create } from "zustand";
 
@@ -33,6 +37,33 @@ export function useChatCopyStatus(threadRef: ScopedThreadRef | null): WorkingCop
         }),
   );
   return AsyncResult.getOrElse(result, () => null);
+}
+
+const NO_PREVIEW = Atom.make(AsyncResult.initial<WorkingCopyHeldPreview, never>()).pipe(
+  Atom.withLabel("privacy:no-held-preview"),
+);
+
+/** `loading` until the server answers; `failed` when the change is no longer waiting there. */
+export type HeldPreviewState =
+  | { readonly kind: "loading" }
+  | { readonly kind: "failed" }
+  | { readonly kind: "shown"; readonly preview: WorkingCopyHeldPreview };
+
+/** What a waiting change would do to its file. Asked of the server only while `id` is given. */
+export function useHeldPreview(
+  threadRef: ScopedThreadRef | null,
+  id: string | null,
+): HeldPreviewState {
+  const result = useAtomValue(
+    threadRef === null || id === null
+      ? NO_PREVIEW
+      : serverEnvironment.privacyWorkingCopyHeldPreview({
+          environmentId: threadRef.environmentId,
+          input: { threadId: threadRef.threadId, id },
+        }),
+  );
+  if (AsyncResult.isSuccess(result)) return { kind: "shown", preview: result.value };
+  return AsyncResult.isFailure(result) ? { kind: "failed" } : { kind: "loading" };
 }
 
 const chatKeyOf = (threadRef: ScopedThreadRef): string =>

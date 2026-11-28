@@ -1780,6 +1780,15 @@ export function createServerEnvironmentAtoms<R, E>(
       refreshTrigger: ({ environmentId }) =>
         privacyWorkingCopyChanges({ environmentId, input: {} }),
     }),
+    /**
+     * What one waiting change would do to its file, as text with the person's real values.
+     * Read when the person asks to see it, and kept briefly: the file may change meanwhile.
+     */
+    privacyWorkingCopyHeldPreview: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:privacy-working-copy-held-preview",
+      tag: WS_METHODS.privacyWorkingCopyHeldPreview,
+      staleTimeMs: 5_000,
+    }),
     resourceTelemetryHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:resource-telemetry-history",
       tag: WS_METHODS.serverGetResourceTelemetryHistory,

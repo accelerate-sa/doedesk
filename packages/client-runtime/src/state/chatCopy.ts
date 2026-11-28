@@ -4,6 +4,8 @@ import type {
   ServerProvider,
   ThreadId,
   WorkingCopyHeldChange,
+  WorkingCopyHeldPreview,
+  WorkingCopyHeldReason,
   WorkingCopyStatus,
   WorkingCopyUpdateRequest,
   WorkingCopyWithheldReason,
@@ -18,38 +20,15 @@ import type { MFunctionType } from "gt-i18n/types";
  * chat runs on. Web and phone read the server's answers through this file only.
  */
 
-// Fields other work is adding to the server's answers are read by the functions below and nowhere
-// else, so a renamed field is one line. Until the contract carries a field it is absent here (the
-// schema drops what it does not know) and the fallback beside it applies.
-
-/** `WorkingCopyHeldChange`: the reason as a sentence, a preview with real values, the actions. */
-const heldExtras = (change: WorkingCopyHeldChange) => {
-  const raw = change as WorkingCopyHeldChange & {
-    readonly message?: unknown;
-    readonly preview?: unknown;
-    readonly actions?: unknown;
-  };
-  return { message: raw.message, preview: raw.preview, actions: raw.actions };
-};
-
-/** `WorkingCopyStatus`: the changes the person settled, newest last. */
-const settledExtra = (status: WorkingCopyStatus): unknown =>
-  (status as WorkingCopyStatus & { readonly settled?: unknown }).settled;
-
-/** The resolution sent for "save the AI's version as a new file", beside `apply` and `discard`. */
-const SAVE_AS_NEW_RESOLUTION = "saveAsNew";
-
 /**
  * The `code` of a turn's failure when the server refused it because the chat's AI tool cannot
- * be de-identified on that computer (`PROVIDER_FAILURE_NOT_CONFINABLE_CODE` in the contracts).
+ * be de-identified on that computer. The engine's work adds it to the contracts as
+ * `PROVIDER_FAILURE_NOT_CONFINABLE_CODE`; until that is merged it is spelled here.
  */
 export const NOT_CONFINABLE_FAILURE_CODE = "doedesk_tool_not_confinable";
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null;
-
-const textOrNull = (value: unknown): string | null =>
-  typeof value === "string" && value !== "" ? value : null;
 
 /** Where a file the person gave the chat stands. */
 export type ChatFileState = "ready" | "preparing" | "leftOut" | "missing";
@@ -118,6 +97,7 @@ export const chatFilesOf = (status: WorkingCopyStatus): ChatFiles => {
 export const LEFT_OUT_REASONS: Readonly<Record<WorkingCopyWithheldReason, string>> = {
   unsupported: msg("this kind of file cannot be de-identified"),
   tooLarge: msg("too large to de-identify"),
+  encrypted: msg("it is protected with a password"),
   unchecked: msg("a part of it could not be checked"),
   unavailable: msg("the check for personal details was not available"),
   unreadable: msg("it could not be opened"),
@@ -177,6 +157,10 @@ const COPY_REFUSALS: Readonly<Record<string, string>> = {
     "The files could not be checked for personal details, so nothing was given to your AI. Try again in a moment.",
   ),
   busy: msg("Your AI is working in this chat right now. Try again when it has finished."),
+  heldChanges: msg(
+    "Changes your AI made in this chat are still waiting for you. Apply or discard them first, then change the privacy mode.",
+  ),
+  settled: msg("This change is not waiting any more."),
   failed: msg("The files could not be prepared for your AI."),
 };
 
@@ -195,32 +179,42 @@ export const copyRefusalSentence = (
 /** What the person may do with a change that waits for them. */
 export type HeldAction = "apply" | "discard" | "saveAsNew";
 
+export interface HeldChange {
+  readonly id: string;
+  /** The file in the person's folder, where the change has one. For a rename, its new path. */
+  readonly path: string | null;
+  /** For a rename, the path the file has in the person's folder now. */
+  readonly from: string | null;
+  readonly kind: WorkingCopyHeldChange["kind"];
+  readonly reason: WorkingCopyHeldReason;
+  readonly actions: ReadonlyArray<HeldAction>;
+}
+
+const heldChangeOf = (change: WorkingCopyHeldChange): HeldChange => ({
+  id: change.id,
+  path: change.path,
+  from: change.from,
+  kind: change.kind,
+  reason: change.reason,
+  actions: [
+    ...(change.appliable ? (["apply"] as const) : []),
+    "discard",
+    ...(change.savable ? (["saveAsNew"] as const) : []),
+  ],
+});
+
+export const heldChangesOf = (status: WorkingCopyStatus): ReadonlyArray<HeldChange> =>
+  status.held.map(heldChangeOf);
+
+/** The changes one "apply all" carries out: every one the server lets the person apply. */
+export const appliableChanges = (held: ReadonlyArray<HeldChange>): ReadonlyArray<HeldChange> =>
+  held.filter((change) => change.actions.includes("apply"));
+
 export interface HeldPreviewLine {
   readonly kind: "same" | "added" | "removed" | "gap";
   readonly text: string;
 }
 
-export interface HeldChange {
-  readonly id: string;
-  /** The file in the person's folder, where the change has one. */
-  readonly path: string | null;
-  readonly kind: "edited" | "created" | "deleted" | "renamed" | "link";
-  readonly reason: string;
-  /** The server's own sentence for the reason, when it sends one. */
-  readonly message: string | null;
-  /** For text: what changes, with real values. Null when there is nothing to show. */
-  readonly preview: ReadonlyArray<HeldPreviewLine> | null;
-  readonly actions: ReadonlyArray<HeldAction>;
-}
-
-const HELD_KINDS: ReadonlySet<string> = new Set([
-  "edited",
-  "created",
-  "deleted",
-  "renamed",
-  "link",
-]);
-const HELD_ACTIONS: ReadonlySet<string> = new Set(["apply", "discard", "saveAsNew"]);
 const MAX_PREVIEW_LINES = 400;
 const PREVIEW_CONTEXT = 2;
 /** Above this many line pairs the two texts are not compared: the new text is shown whole. */
@@ -266,16 +260,6 @@ const compareLines = (before: string, after: string): Array<HeldPreviewLine> => 
   return result;
 };
 
-/** A unified diff as the same lines. Its headers say nothing a person reads. */
-const unifiedDiffLines = (diff: string): Array<HeldPreviewLine> =>
-  lines(diff).flatMap((line): Array<HeldPreviewLine> => {
-    if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("\\")) return [];
-    if (line.startsWith("@@")) return [{ kind: "gap", text: "" }];
-    if (line.startsWith("+")) return [{ kind: "added", text: line.slice(1) }];
-    if (line.startsWith("-")) return [{ kind: "removed", text: line.slice(1) }];
-    return [{ kind: "same", text: line.startsWith(" ") ? line.slice(1) : line }];
-  });
-
 /** Unchanged stretches shrink to a few lines either side of a change, and the whole to a screen. */
 const trimPreview = (all: ReadonlyArray<HeldPreviewLine>): ReadonlyArray<HeldPreviewLine> => {
   const near = new Uint8Array(all.length);
@@ -287,8 +271,7 @@ const trimPreview = (all: ReadonlyArray<HeldPreviewLine>): ReadonlyArray<HeldPre
   });
   const kept: Array<HeldPreviewLine> = [];
   all.forEach((line, index) => {
-    const gap = near[index] !== 1 || line.kind === "gap";
-    if (!gap) kept.push(line);
+    if (near[index] === 1) kept.push(line);
     else if (kept.length > 0 && kept.at(-1)?.kind !== "gap") kept.push({ kind: "gap", text: "" });
   });
   while (kept.at(-1)?.kind === "gap") kept.pop();
@@ -297,90 +280,33 @@ const trimPreview = (all: ReadonlyArray<HeldPreviewLine>): ReadonlyArray<HeldPre
     : kept;
 };
 
-const previewOf = (raw: unknown): ReadonlyArray<HeldPreviewLine> | null => {
-  if (typeof raw === "string") {
-    return raw === "" ? null : trimPreview(lines(raw).map((text) => ({ kind: "added", text })));
-  }
-  if (!isRecord(raw)) return null;
-  const diff = textOrNull(raw.diff);
-  if (diff !== null) return trimPreview(unifiedDiffLines(diff));
-  const before = typeof raw.before === "string" ? raw.before : null;
-  const after = typeof raw.after === "string" ? raw.after : null;
+/**
+ * What a waiting change does to the file's text, line by line, with the person's real values.
+ * Null when there is nothing to show as text: the file is not text, or the two are the same.
+ */
+export const heldPreviewLines = (
+  preview: Pick<WorkingCopyHeldPreview, "before" | "after">,
+): ReadonlyArray<HeldPreviewLine> | null => {
+  const { before, after } = preview;
   if (before === null && after === null) return null;
-  if (before === null) {
-    return trimPreview(lines(after ?? "").map((text) => ({ kind: "added", text })));
-  }
-  if (after === null) return trimPreview(lines(before).map((text) => ({ kind: "removed", text })));
-  const compared = trimPreview(compareLines(before, after));
-  return compared.length === 0 ? null : compared;
+  const shown =
+    before === null
+      ? lines(after ?? "").map((text): HeldPreviewLine => ({ kind: "added", text }))
+      : after === null
+        ? lines(before).map((text): HeldPreviewLine => ({ kind: "removed", text }))
+        : compareLines(before, after);
+  const trimmed = trimPreview(shown);
+  return trimmed.length === 0 ? null : trimmed;
 };
-
-const heldChangeOf = (change: WorkingCopyHeldChange): HeldChange => {
-  const extras = heldExtras(change);
-  const listed = Array.isArray(extras.actions)
-    ? extras.actions.filter(
-        (action): action is HeldAction => typeof action === "string" && HELD_ACTIONS.has(action),
-      )
-    : null;
-  return {
-    id: change.id,
-    path: change.path,
-    kind: HELD_KINDS.has(change.kind) ? change.kind : "edited",
-    reason: change.reason,
-    message: textOrNull(extras.message),
-    preview: previewOf(extras.preview),
-    // A server that lists no actions offers what it always did: apply where it can, and discard.
-    actions: listed ?? (change.appliable ? ["apply", "discard"] : ["discard"]),
-  };
-};
-
-export const heldChangesOf = (status: WorkingCopyStatus): ReadonlyArray<HeldChange> =>
-  status.held.map(heldChangeOf);
-
-/** The changes one "apply all" carries out: every one the server lets the person apply. */
-export const appliableIds = (held: ReadonlyArray<HeldChange>): ReadonlyArray<string> =>
-  held.filter((change) => change.actions.includes("apply")).map((change) => change.id);
 
 /** What became of a change the person settled. */
 export interface SettledChange {
   readonly id: string;
   readonly path: string | null;
   readonly outcome: "applied" | "discarded" | "savedAsNew";
-  /** For `savedAsNew`: the new file, when the server names it. */
-  readonly savedAs: string | null;
 }
 
-const OUTCOMES: Readonly<Record<string, SettledChange["outcome"]>> = {
-  apply: "applied",
-  applied: "applied",
-  discard: "discarded",
-  discarded: "discarded",
-  saveAsNew: "savedAsNew",
-  savedAsNew: "savedAsNew",
-};
-
-/** The settled changes the server lists. Null when it keeps no such list. */
-export const settledChangesOf = (
-  status: WorkingCopyStatus,
-): ReadonlyArray<SettledChange> | null => {
-  const raw = settledExtra(status);
-  if (!Array.isArray(raw)) return null;
-  return raw.flatMap((entry): Array<SettledChange> => {
-    if (!isRecord(entry) || typeof entry.id !== "string") return [];
-    const outcome = OUTCOMES[String(entry.resolution ?? entry.outcome)];
-    if (outcome === undefined) return [];
-    return [
-      {
-        id: entry.id,
-        path: textOrNull(entry.path),
-        outcome,
-        savedAs: textOrNull(entry.savedAs),
-      },
-    ];
-  });
-};
-
-/** The outcome an action leads to, for a client that remembers what it did itself. */
+/** The outcome an action leads to: the server keeps no list, so the client says what it did. */
 export const outcomeOf = (action: HeldAction): SettledChange["outcome"] =>
   action === "apply" ? "applied" : action === "discard" ? "discarded" : "savedAsNew";
 
@@ -389,26 +315,45 @@ export const settleRequest = (
   threadId: ThreadId,
   ids: ReadonlyArray<string>,
   action: HeldAction,
-): WorkingCopyUpdateRequest => ({
-  threadId,
-  action: "resolve",
-  ids: [...ids],
-  resolution: (action === "saveAsNew" ? SAVE_AS_NEW_RESOLUTION : action) as Extract<
-    WorkingCopyUpdateRequest,
-    { action: "resolve" }
-  >["resolution"],
-});
+): WorkingCopyUpdateRequest => ({ threadId, action: "resolve", ids: [...ids], resolution: action });
 
-/** Why a change waits, as a sentence, for the reasons the app has its own words for. */
-const HELD_REASONS: Readonly<Record<string, string>> = {
+/** Why a change waits for the person, and what they can do about it. */
+const HELD_REASONS: Readonly<Record<WorkingCopyHeldReason, string>> = {
+  approval: msg(
+    "Your AI wants to make this change. Nothing in your folder changes until you approve it.",
+  ),
+  interrupted: msg(
+    "Your AI's turn stopped before this change reached your folder. Look at it, then apply or discard it.",
+  ),
   changedUnderneath: msg(
-    "You changed this file after your AI got its copy. Both versions are kept: yours is in your folder.",
+    "This file was changed in your folder after your AI got its copy. Your version is in your folder and the AI's is waiting: keep yours, use the AI's, or save the AI's as a new file beside yours.",
+  ),
+  removedUnderneath: msg(
+    "This file was deleted, moved or renamed in your folder after your AI got its copy. You can put the AI's version back in its old place, or discard it.",
+  ),
+  replacedUnderneath: msg(
+    "A folder or a link now stands where this file was in your folder. You can save the AI's version as a new file beside it, or discard it.",
+  ),
+  nameTaken: msg(
+    "Your folder already has a file with this name, which your AI was not given. You can save the AI's file under a new name beside it, replace your file with it, or discard it.",
+  ),
+  openElsewhere: msg(
+    "This file is open in Word, Excel or PowerPoint. Close it there, then apply the change.",
+  ),
+  unwritable: msg(
+    "The change could not be written to your folder: the file or folder is read-only, in use, or its drive cannot be reached. Nothing was changed. Try again, or save the AI's version as a new file.",
   ),
   document: msg(
-    "Your AI edited a Word, Excel, PowerPoint, PDF or picture file. An edit inside such a file cannot be carried to your folder yet, so your file is unchanged.",
+    "Your AI made or edited a PDF or a picture. DoeDesk cannot put the real values back into such a file: it shows stand-ins and covered areas where your AI could not see them. Nothing of yours was changed; you can keep the AI's file as a new file in your folder.",
   ),
-  newDocument: msg(
-    "Your AI made a file that is not text and holds stand-ins that could not be turned back, so it was not put in your folder.",
+  coveredPicture: msg(
+    "Your AI changed a picture in this file that DoeDesk had covered parts of before showing it. What was under the cover cannot be put back into the AI's picture, so your file is unchanged. You can save the AI's version as a new file beside it.",
+  ),
+  removedValues: msg(
+    "Your AI rewrote a part of this file from which DoeDesk had removed values, not replaced them with stand-ins. Removed values are kept nowhere, so they cannot be put back into the AI's version, and your file is unchanged. You can save the AI's version as a new file beside it; it shows [REDACTED] where the values were.",
+  ),
+  standInLeft: msg(
+    "The AI's file holds a stand-in that DoeDesk has no value for, so it was not put in your folder. You can put it there as it is and correct it yourself.",
   ),
   name: msg(
     "The file's name holds a stand-in or a removed value that cannot be turned back, so it was not put in your folder.",
@@ -422,26 +367,26 @@ const HELD_REASONS: Readonly<Record<string, string>> = {
   linkOut: msg(
     "Your AI made a link that leads outside its working folder. It was not carried over.",
   ),
+  outsideFolder: msg(
+    "This change would be written through a link that leads outside your folder, so it was not made.",
+  ),
   manyDeleted: msg(
     "Your AI removed most of the files it was given. They were not deleted from your folder.",
   ),
   attached: msg(
     "Your AI edited its copy of a file you attached. The attachment is not a file in your folder, so nothing was changed.",
   ),
-  approval: msg("This chat asks you before your AI's changes are made to your files."),
 };
 
-/** The sentence under a waiting change: the server's when it sends one, else the app's own. */
+/** The sentence under a waiting change. A reason from a newer server is said in general words. */
 export const heldReasonSentence = (
-  change: Pick<HeldChange, "reason" | "message">,
+  change: Pick<HeldChange, "reason">,
   resolve: MFunctionType = mFallback,
-): string => {
-  if (change.message !== null) return change.message;
-  const known = HELD_REASONS[change.reason];
-  return resolve(
-    known ?? msg("This change was not made to your files. You decide what happens to it."),
+): string =>
+  resolve(
+    HELD_REASONS[change.reason] ??
+      msg("This change was not made to your files. You decide what happens to it."),
   );
-};
 
 export const HELD_KIND_LABELS: Readonly<Record<HeldChange["kind"], string>> = {
   edited: msg("Edited", { $context: "label on a file: the AI changed it" }),
@@ -451,7 +396,10 @@ export const HELD_KIND_LABELS: Readonly<Record<HeldChange["kind"], string>> = {
   link: msg("Link", { $context: "label on a file: the AI made a link to another file" }),
 };
 
-/** The button for an action. Where the person's own file changed, discarding is keeping theirs. */
+/**
+ * The button for an action, worded for what it does to the person's own file: where theirs
+ * changed, discarding is keeping it; where the name is taken, applying replaces their file.
+ */
 export const heldActionLabel = (
   action: HeldAction,
   change: Pick<HeldChange, "reason">,
@@ -459,7 +407,9 @@ export const heldActionLabel = (
 ): string => {
   switch (action) {
     case "apply":
-      return resolve(msg("Use the AI's version"));
+      return change.reason === "nameTaken"
+        ? resolve(msg("Replace my file with the AI's"))
+        : resolve(msg("Use the AI's version"));
     case "saveAsNew":
       return resolve(msg("Save as a new file"));
     case "discard":
@@ -471,7 +421,7 @@ export const heldActionLabel = (
 
 /** What the chat says once a change is settled. */
 export const settledSentence = (
-  settled: Pick<SettledChange, "outcome" | "savedAs">,
+  settled: Pick<SettledChange, "outcome">,
   name: string | null,
   resolve: MFunctionType = mFallback,
 ): string => {
@@ -487,9 +437,9 @@ export const settledSentence = (
             msg("{name}: your AI's version was discarded. Your file is unchanged.", { name }),
           );
     case "savedAsNew":
-      return settled.savedAs === null
+      return name === null
         ? resolve(msg("Your AI's version was saved as a new file beside yours."))
-        : resolve(msg("Your AI's version was saved as {name}.", { name: settled.savedAs }));
+        : resolve(msg("{name}: your AI's version was saved as a new file beside yours.", { name }));
   }
 };
 

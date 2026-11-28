@@ -2,7 +2,7 @@ import type { ServerProvider, ThreadId, WorkingCopyStatus } from "@t3tools/contr
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  appliableIds,
+  appliableChanges,
   chatFileNote,
   chatFilesOf,
   confinableProviders,
@@ -11,11 +11,12 @@ import {
   firstMessageIsEmptyHanded,
   heldActionLabel,
   heldChangesOf,
+  heldPreviewLines,
   heldReasonSentence,
   messageGivesFiles,
   NOT_CONFINABLE_FAILURE_CODE,
   notConfinableSentence,
-  settledChangesOf,
+  settledSentence,
   settleRequest,
   toolConfinementOf,
 } from "./chatCopy.ts";
@@ -30,6 +31,7 @@ const status = (fields: Partial<WorkingCopyStatus> = {}): WorkingCopyStatus => (
   attached: 0,
   withheld: [],
   held: [],
+  approval: false,
   progress: null,
   ...fields,
 });
@@ -39,8 +41,10 @@ const held = (fields: Record<string, unknown> = {}) =>
     id: "h1",
     kind: "edited",
     path: "notes/claim.md",
+    from: null,
     reason: "changedUnderneath",
     appliable: true,
+    savable: false,
     ...fields,
   }) as WorkingCopyStatus["held"][number];
 
@@ -110,36 +114,57 @@ describe("chatFilesOf", () => {
 });
 
 describe("heldChangesOf", () => {
-  it("offers what the server always offered when it lists no actions", () => {
-    const [first, second] = heldChangesOf(
-      status({ held: [held(), held({ id: "h2", reason: "document", appliable: false })] }),
-    );
-    expect(first).toMatchObject({ actions: ["apply", "discard"], message: null, preview: null });
-    expect(second?.actions).toEqual(["discard"]);
-    expect(appliableIds([first!, second!])).toEqual(["h1"]);
-  });
-
-  it("reads the sentence, the actions and the preview the server sends", () => {
-    const [change] = heldChangesOf(
+  it("offers for each change what the server lets the person do", () => {
+    const [both, discardOnly, keepBoth] = heldChangesOf(
       status({
         held: [
-          held({
-            reason: "approval",
-            message: "This chat asks you before changes are made.",
-            actions: ["apply", "discard", "saveAsNew", "somethingNew"],
-            preview: {
-              before: "Dear Sara,\nclause 1\nclause 2\nclause 3\nclause 4\nclause 5\nRegards",
-              after:
-                "Dear Sara,\nclause 1\nclause 2\nclause 3 (amended)\nclause 4\nclause 5\nRegards",
-            },
-          }),
+          held(),
+          held({ id: "h2", reason: "document", appliable: false }),
+          held({ id: "h3", reason: "removedValues", appliable: false, savable: true }),
         ],
       }),
     );
-    expect(change?.actions).toEqual(["apply", "discard", "saveAsNew"]);
-    expect(heldReasonSentence(change!)).toBe("This chat asks you before changes are made.");
-    // Two lines either side of the change, with the rest left out.
-    expect(change?.preview).toEqual([
+    expect(both?.actions).toEqual(["apply", "discard"]);
+    expect(discardOnly?.actions).toEqual(["discard"]);
+    expect(keepBoth?.actions).toEqual(["discard", "saveAsNew"]);
+    expect(appliableChanges([both!, discardOnly!, keepBoth!]).map((change) => change.id)).toEqual([
+      "h1",
+    ]);
+  });
+
+  it("words each reason, and a reason it does not know in general words", () => {
+    const [changed, taken, unknown] = heldChangesOf(
+      status({
+        held: [
+          held(),
+          held({ id: "h2", reason: "nameTaken" }),
+          held({ id: "h3", reason: "somethingNew" }),
+        ],
+      }),
+    );
+    expect(heldReasonSentence(changed!)).toContain(
+      "This file was changed in your folder after your AI got its copy",
+    );
+    expect(heldReasonSentence(unknown!)).toBe(
+      "This change was not made to your files. You decide what happens to it.",
+    );
+    // Where the person's own file changed, throwing the AI's version away is keeping theirs.
+    expect(heldActionLabel("discard", changed!)).toBe("Keep my version");
+    expect(heldActionLabel("discard", taken!)).toBe("Discard the AI's version");
+    // Applying over a file the AI never saw replaces it: the button says so.
+    expect(heldActionLabel("apply", taken!)).toBe("Replace my file with the AI's");
+    expect(heldActionLabel("apply", changed!)).toBe("Use the AI's version");
+  });
+});
+
+describe("heldPreviewLines", () => {
+  it("shows what changes with two lines either side, and leaves the rest out", () => {
+    expect(
+      heldPreviewLines({
+        before: "Dear Sara,\nclause 1\nclause 2\nclause 3\nclause 4\nclause 5\nRegards",
+        after: "Dear Sara,\nclause 1\nclause 2\nclause 3 (amended)\nclause 4\nclause 5\nRegards",
+      }),
+    ).toEqual([
       { kind: "same", text: "clause 1" },
       { kind: "same", text: "clause 2" },
       { kind: "removed", text: "clause 3" },
@@ -149,40 +174,38 @@ describe("heldChangesOf", () => {
     ]);
   });
 
-  it("reads a preview sent as a diff or as the new text alone", () => {
-    const preview = (value: unknown) =>
-      heldChangesOf(status({ held: [held({ preview: value })] }))[0]?.preview;
+  it("marks two changes far apart with a gap between them", () => {
+    const body = Array.from({ length: 12 }, (_unused, index) => `line ${index}`);
+    const after = body.map((line, index) => (index === 1 || index === 10 ? `${line}!` : line));
     expect(
-      preview({ diff: "--- a\n+++ b\n@@ -1,2 +1,2 @@\n kept\n-old\n+new\n@@ -9 +9 @@\n-x\n+y" }),
+      heldPreviewLines({ before: body.join("\n"), after: after.join("\n") })?.map(
+        (line) => line.kind,
+      ),
     ).toEqual([
-      { kind: "same", text: "kept" },
-      { kind: "removed", text: "old" },
-      { kind: "added", text: "new" },
-      { kind: "gap", text: "" },
-      { kind: "removed", text: "x" },
-      { kind: "added", text: "y" },
+      "same",
+      "removed",
+      "added",
+      "same",
+      "same",
+      "gap",
+      "same",
+      "same",
+      "removed",
+      "added",
+      "same",
     ]);
-    expect(preview({ before: null, after: "a new file" })).toEqual([
-      { kind: "added", text: "a new file" },
-    ]);
-    expect(preview("only the new text")).toEqual([{ kind: "added", text: "only the new text" }]);
-    expect(preview({ before: "same", after: "same" })).toBeNull();
-    expect(preview(undefined)).toBeNull();
   });
 
-  it("words a reason itself when the server sends a code alone", () => {
-    const [known, unknown] = heldChangesOf(
-      status({ held: [held(), held({ id: "h2", reason: "somethingNew" })] }),
-    );
-    expect(heldReasonSentence(known!)).toContain(
-      "You changed this file after your AI got its copy",
-    );
-    expect(heldReasonSentence(unknown!)).toBe(
-      "This change was not made to your files. You decide what happens to it.",
-    );
-    // Where the person's own file changed, throwing the AI's version away is keeping theirs.
-    expect(heldActionLabel("discard", known!)).toBe("Keep my version");
-    expect(heldActionLabel("discard", unknown!)).toBe("Discard the AI's version");
+  it("shows a new file whole, a deleted one struck out, and nothing where there is no text", () => {
+    expect(heldPreviewLines({ before: null, after: "a new file" })).toEqual([
+      { kind: "added", text: "a new file" },
+    ]);
+    expect(heldPreviewLines({ before: "gone", after: null })).toEqual([
+      { kind: "removed", text: "gone" },
+    ]);
+    // A Word file, or a change that leaves the text as it was.
+    expect(heldPreviewLines({ before: null, after: null })).toBeNull();
+    expect(heldPreviewLines({ before: "same", after: "same" })).toBeNull();
   });
 });
 
@@ -197,22 +220,16 @@ describe("settling", () => {
     expect(settleRequest(THREAD, ["h1"], "saveAsNew")).toMatchObject({ resolution: "saveAsNew" });
   });
 
-  it("lists what was done when the server keeps it, and says so when it does not", () => {
-    expect(settledChangesOf(status())).toBeNull();
-    const withSettled = {
-      ...status(),
-      settled: [
-        { id: "h1", path: "a.md", resolution: "apply" },
-        { id: "h2", path: "b.md", resolution: "saveAsNew", savedAs: "b (AI).md" },
-        { id: "h3", path: null, outcome: "discarded" },
-        { id: "h4", resolution: "unheardOf" },
-      ],
-    } as WorkingCopyStatus;
-    expect(settledChangesOf(withSettled)).toEqual([
-      { id: "h1", path: "a.md", outcome: "applied", savedAs: null },
-      { id: "h2", path: "b.md", outcome: "savedAsNew", savedAs: "b (AI).md" },
-      { id: "h3", path: null, outcome: "discarded", savedAs: null },
-    ]);
+  it("says what was done, by name where the change has a file", () => {
+    expect(settledSentence({ outcome: "applied" }, "claim.md")).toBe(
+      "claim.md: your AI's version is now in your folder.",
+    );
+    expect(settledSentence({ outcome: "discarded" }, null)).toBe(
+      "Your AI's change was discarded. Your folder is unchanged.",
+    );
+    expect(settledSentence({ outcome: "savedAsNew" }, "claim.md")).toBe(
+      "claim.md: your AI's version was saved as a new file beside yours.",
+    );
   });
 });
 

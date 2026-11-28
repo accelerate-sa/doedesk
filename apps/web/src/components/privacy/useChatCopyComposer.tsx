@@ -1,5 +1,5 @@
 import {
-  appliableIds,
+  appliableChanges,
   chatFilesOf,
   copyRefusalSentence,
   firstMessageIsEmptyHanded,
@@ -8,7 +8,6 @@ import {
   type HeldChange,
   heldChangesOf,
   notConfinableSentence,
-  settledChangesOf,
   settledSentence,
   type ToolConfinement,
 } from "@t3tools/client-runtime/state/chat-copy";
@@ -113,7 +112,6 @@ export function useChatCopyComposer(input: {
   const [busy, setBusy] = useState(false);
   const [filesProblem, setFilesProblem] = useState<string | null>(null);
   const [heldProblem, setHeldProblem] = useState<string | null>(null);
-  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
 
   const deidentified = mode !== "unmasked" && input.status?.mode !== "off";
   const files = copyStatus === null ? null : chatFilesOf(copyStatus);
@@ -280,8 +278,8 @@ export function useChatCopyComposer(input: {
       ),
     });
   }
-  if (held.length > 0) {
-    const all = held.filter((change) => appliableIds(held).includes(change.id));
+  if (held.length > 0 && threadRef !== null) {
+    const all = appliableChanges(held);
     bannerItems.push({
       id: "privacy-held-changes",
       variant: "info",
@@ -304,7 +302,12 @@ export function useChatCopyComposer(input: {
         ) : undefined,
       children: (
         <div className="flex flex-col gap-1" data-held-changes>
-          <HeldChangesList held={held} canSettle={canChange} onSettle={settle} />
+          <HeldChangesList
+            held={held}
+            threadRef={threadRef}
+            canSettle={canChange}
+            onSettle={settle}
+          />
           {heldProblem === null ? null : (
             <p role="alert" className="text-destructive-foreground text-sm">
               {heldProblem}
@@ -314,10 +317,8 @@ export function useChatCopyComposer(input: {
       ),
     });
   }
-  // What the server keeps of settled changes, or without that what this window did itself.
-  const settled = (
-    (copyStatus === null ? null : settledChangesOf(copyStatus)) ?? settledHere
-  ).filter((entry) => !dismissed.has(entry.id));
+  // The server keeps no list of settled changes, so the chat says what this window did itself.
+  const settled = settledHere;
   if (settled.length > 0) {
     const sentences = settled.map((entry) => ({
       id: entry.id,
@@ -348,7 +349,6 @@ export function useChatCopyComposer(input: {
         ) : undefined,
       dismissLabel: gt("Dismiss"),
       onDismiss: () => {
-        setDismissed(new Set([...dismissed, ...settled.map((entry) => entry.id)]));
         if (threadRef !== null) clearSettledHere(threadRef);
       },
     });
