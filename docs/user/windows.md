@@ -1,0 +1,67 @@
+# DoeDesk on Windows
+
+What is different on Windows, in one place. Everything else in this guide applies as written.
+
+## Installing
+
+Run `DoeDesk-x64.exe` from [doedesk.com/download](https://doedesk.com/download). The installer
+is not code-signed yet, so Windows shows a SmartScreen warning: choose **More info**, then
+**Run anyway**. It installs for your account alone and does not ask for an administrator.
+
+## Which AI tools work on confidential files
+
+- **Claude** can be used in Masked and Redacted chats. This was tested on Windows 10.
+- **Codex (ChatGPT) and every other tool** can be used in an Unmasked chat only. When you send
+  a Masked or Redacted message with one of them, the message is not sent and the chat says so.
+  See [If the chat says a tool cannot be used](./ai-tools.md#if-the-chat-says-a-tool-cannot-be-used).
+
+## What your AI can reach in a Masked or Redacted chat
+
+Claude runs in a container that Windows itself enforces. It can open the chat's copy of your
+files and its own program files. It cannot open your folders, your drives, network shares, or
+programs on this computer or your office network.
+
+Three things are not closed on Windows. They are limits of Windows, and DoeDesk cannot close
+them without an administrator:
+
+- **Commands can reach the internet.** A command your AI runs can reach the public internet,
+  not only the AI company. It can send only what is in its copy, which is de-identified. On a
+  Mac and on Linux, commands have no internet at all.
+- **The names of recent files can be read.** The AI tool can read the names, never the
+  contents, of files and folders you opened recently or typed into Explorer. If a file's name
+  names a client, that name is not de-identified.
+- **Your account's environment variables can be read.** These are settings stored for your
+  Windows account. If a key or a password is stored there, the tool can read it.
+
+Also different:
+
+- Your AI runs commands in PowerShell. Bash is not available in a Masked or Redacted chat.
+
+## On an office computer
+
+These were not tested on a locked-down company laptop. If your IT department restricts your
+computer, a Masked chat may not start. It never falls back to sending your real files.
+
+- **A proxy server.** If your office reaches the internet only through a proxy server, a
+  Masked chat with Claude may not connect: a contained tool cannot reach a proxy on this
+  computer or on the office network.
+- **Folders at the top of `C:\`.** The copies are kept in a folder named `DoeDesk-…` at the top
+  of the system drive, which only your Windows account can open. If you are not allowed to
+  create a folder there, a Masked chat does not start.
+- **Rules about which programs may run.** DoeDesk copies Claude's program into that folder and
+  runs it from there. A rule that allows programs only from approved folders or publishers
+  blocks it.
+- **Windows 11 and Arm computers** have not been tried.
+
+## Where the copies are, and removing them
+
+Each chat's copy is in the `DoeDesk-…` folder at the top of the system drive. A chat's copy is
+removed when you delete the chat, and the whole folder when no chat uses it. Uninstalling
+DoeDesk removes the folder too. Your chats, settings and the vault stay in `.doedesk` in your
+user folder until you delete them yourself.
+
+## Windows Subsystem for Linux
+
+A chat that runs inside WSL has not been tested with Masked or Redacted chats.
+
+All limits, on every system, are in [What DoeDesk does not protect](./limits.md).

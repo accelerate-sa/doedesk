@@ -5,23 +5,33 @@ names, phone numbers, IDs, emails, IBANs, addresses and organization names in it
 with stand-ins such as `DOE_PERSON_FBJD2`. The model works with the stand-ins. What you read in
 the chat and what lands in your folder has the real values, put back on your computer.
 
+What you will do most:
+
+- [Choose how a chat is sent](#choosing-how-a-chat-is-sent): Masked, Redacted or Unmasked.
+- [Give your AI files or the whole folder](#give-your-ai-files-or-the-whole-folder).
+- [Review before sending](#review-before-sending).
+- [Decide on a change that is waiting for you](#when-a-change-is-waiting-for-you).
+- [Have a Word, Excel or PowerPoint file edited](#editing-word-excel-and-powerpoint-files).
+
+What to know before you rely on it:
+
+- [Which AI tools work on confidential files](./ai-tools.md), on which computer.
+- [DoeDesk on Windows](./windows.md).
+- [What DoeDesk does not protect](./limits.md).
+
 ## How it works
 
 - Your AI works in a de-identified copy of the files you give a chat, and the operating system
   keeps it there: it cannot open your real files. See
   [Working on a de-identified copy](#working-on-a-de-identified-copy).
-- DoeDesk changes nothing on the way to the AI company. There is no proxy between your AI tool
-  and its company and no certificate to trust: the tool sends its own requests, as it would
-  without DoeDesk, and what it has to send already holds stand-ins.
-- The table that maps real values to stand-ins is the vault. It is a file in the DoeDesk data
-  folder (`privacy/vault.json`) and never leaves the computer. Stand-ins are random; one cannot be
-  turned back into a value without the vault.
+- DoeDesk changes nothing on the way to the AI company. The AI tool sends its own requests, as
+  it would without DoeDesk, and what it has to send already holds stand-ins.
+- The table that maps real values to stand-ins is the vault. It is a file DoeDesk keeps on this
+  computer (`privacy/vault.json` in the DoeDesk data folder) and it never leaves the computer.
+  Stand-ins are random; one cannot be turned back into a value without the vault.
 - If a message or a file cannot be checked, for example because the detection service is
   unreachable, it is not given to your AI. The chat says what happened and what to do, and you
   send your message again. Nothing is ever sent unchecked instead.
-- If your computer is set to use a proxy (`HTTPS_PROXY`, `NO_PROXY`), DoeDesk's own calls to the
-  detection service, the reading service, the worker and DoeDesk Cloud go through it. A host
-  named in `NO_PROXY`, and an address on this computer, is reached directly.
 - The names of files and folders are checked too, wherever they are written: in your messages
   and in the copy. A person's name joined to other words by underscores, hyphens or capital
   letters, as in `Sara_AlDossari_bank_letter.txt`, is found and replaced, and the name is put
@@ -33,25 +43,25 @@ the chat and what lands in your folder has the real values, put back on your com
   off in **Settings → Privacy → Advanced**.
 
 **Settings → Privacy** shows whether masking is on and the folder's sealed files. What few
-people change is under **Advanced**: who reads sealed files, masking per AI company, and the
-vault.
+people change is under **Advanced**: who reads sealed files, Claude Code's usage reports, and
+the vault.
 
 ### When a word is masked that should not be
 
 A detector can take an ordinary word for a name. DoeDesk leaves the words of code and the names
 of files in your project alone, but other words can still end up in the vault. To stop that, open
 **Settings → Privacy → Stand-ins on this computer**, show the list, and choose **Stop masking**
-next to the word. From the next request the word is sent to the AI as written, in every
-conversation, including earlier messages of a conversation that is still open. Its old stand-in
-still turns back into the word if the AI writes it. What was already sent cannot be taken back,
-so do this only for words that are not personal. **Mask again**, under **No longer masked**,
-undoes it. Values of sealed files cannot be released.
+next to the word. From then on the word is given to the AI as written, in every chat: in new
+messages, and in a file the next time DoeDesk checks it. Its old stand-in still turns back into
+the word if the AI writes it. What was already sent cannot be taken back, so do this only for
+words that are not personal. **Mask again**, under **No longer masked**, undoes it. Values of
+sealed files cannot be released.
 
 ### Web search
 
 In a Masked or Redacted chat your AI can search the web through its AI company, which runs the
-search on what the model asks. It cannot fetch a page itself, and the commands it runs have no
-network. What it asks for was written from de-identified content, so it holds stand-ins.
+search on what the model asks. It cannot fetch a page itself. What it asks for was written from
+de-identified content, so it holds stand-ins.
 
 ### The built-in browser
 
@@ -77,17 +87,22 @@ Not all work is confidential. Beside the message box, each chat has three modes:
 - **Unmasked.** The chat is sent to the AI company as written, as it would be without DoeDesk.
   Nothing is replaced and nothing is put back.
 
+Use **Masked** for most confidential work, and always for a Word, Excel or PowerPoint file you
+want edited in place. Use **Redacted** when the AI must hold nothing that could be turned back.
+
 The mode belongs to the chat. It is kept with the chat on the computer the chat runs on, so it
 is the same after a restart and from every device, and other chats are not affected: a masked
-chat stays masked while an unmasked one runs beside it with the same AI tool. A change holds from
-the chat's next request. A new chat starts in the mode you used last. While a chat is unmasked
-the control is tinted, and so is the shield beside it.
+chat stays masked while an unmasked one runs beside it with the same AI tool. A new chat starts
+in the mode you used last. While a chat is unmasked the control is tinted, and so is the shield
+beside it.
 
 - The first time you choose **Unmasked**, DoeDesk asks once and says what it means. After that
   it switches without asking.
-- An unmasked message sends the chat's earlier messages again, as written: every request
-  carries the whole chat. Switching a chat that was masked to **Unmasked** sends its earlier
-  values to the AI company with the next message. Switching back does not take them back.
+- Changing the mode starts your AI again with a summary of the chat so far, and the chat shows
+  **Privacy mode changed: context carried over**. The files you added stay added. Switching a
+  masked chat to **Unmasked** sends that summary with your real values, and your AI then works
+  in your real folder. Switching back does not take them back.
+- The mode cannot be changed while changes are waiting for you. Settle them first.
 - Sealed files stay sealed in every mode. In an unmasked chat a passage copied from a sealed
   file is still taken out, and a sealed value still reaches the AI as its stand-in. That
   stand-in is not put back in an unmasked chat's reply: you read the stand-in.
@@ -96,11 +111,10 @@ the control is tinted, and so is the shield beside it.
   follows the chat. What you chose for single values stays.
 - Only you choose the mode. Agents have no tool for it. A chat an agent starts takes the mode of
   the chat that asked for it, never a less protected one, and a scheduled task's chat is masked.
-- The three modes are offered for Claude and Codex, whose requests say which chat they belong
-  to. Other AI tools send requests DoeDesk cannot tell apart by chat, so every chat of theirs
-  is masked; to use one of them as written, switch it off under **Settings → Privacy →
-  Advanced**, which the chat then shows as **Unmasked** and says where it is set. A request
-  DoeDesk cannot place in a chat is always masked.
+- Masked and Redacted are offered for every AI tool DoeDesk can keep to a chat's files on this
+  computer. With any other tool a Masked or Redacted message is not sent: the chat says so and
+  offers another tool or **Unmasked**. See
+  [Which AI tools work on confidential files](./ai-tools.md).
 - Where the composer is narrow the control is one chip; click it for the three modes. The
   command palette has them too. On a phone the mode is shown above the message box and changed
   on a computer; a chat started on a phone is masked. A chat that runs on another computer shows
@@ -108,35 +122,71 @@ the control is tinted, and so is the shield beside it.
 
 ## Working on a de-identified copy
 
-Every Masked and Redacted chat works this way: your AI works in a de-identified copy of your
-files, and the AI company's own program runs there untouched. A turn's **Privacy in this turn**
-says **Your AI worked on a de-identified copy**. An Unmasked chat has no copy: your AI works in
-your real folder, as it would without DoeDesk.
+Every Masked and Redacted chat works this way: your AI works in a de-identified copy of the
+files you gave the chat, and the AI company's own program runs there untouched. A turn's
+**Privacy in this turn** says **Your AI worked on a de-identified copy**. An Unmasked chat has
+no copy: your AI works in your real folder, as it would without DoeDesk.
 
-What your AI can read:
+### Give your AI files or the whole folder
 
-- Only what you add to the chat. A file you attach, a file or folder you name with `@` in a
-  message, and files your AI made in earlier turns. A folder comes with everything in it, and
-  each file is checked for personal details once before your AI sees it, so a large folder takes
-  a while the first time.
-- You can give a chat files, or the whole folder, before you send its first message. Nothing is
-  read or sent when you choose: each file is checked when the message is sent. The whole folder
-  stays one choice and is kept current, so a file you add to the folder later joins before the
-  next turn and one you remove leaves. A chat you never send keeps its choice for a week.
-- Adding a folder does not open its files for review one by one. A file you opened in the
-  De-identification Studio goes in as you decided there; every other file is checked for
-  personal details automatically. The chat's file list says how many of a folder's files came
-  from a review you confirmed, and lists any file that was held back with the reason.
-- Before a message gives your AI files it has not been given before, DoeDesk stops once and
-  shows you what will be given and how many personal details were found in each file. **Review**
-  takes you through the files in the De-identification Studio; **Send** sends with what was
-  found automatically. A whole folder is summed up in a line, with how many of its files you
-  have reviewed already. Files the chat already has do not bring the stop back, except a file
-  you reviewed that has changed since: it is shown once more.
-- You choose what happens for each folder, in **Review files**, under **Before a message gives
-  your AI new files**: **Ask me each time** is how every folder starts; **Always require my
-  review** leaves no sending without it, and a turn then does not start while a file in the
-  folder is unreviewed; **Do not ask** sends without stopping.
+Your AI sees only what you give the chat. It cannot look through the rest of your folder, and
+is not told what else is there. When it needs a file you did not add, it asks you for it.
+
+- **One file:** attach it to your message, or type `@` and its name.
+- **Several files or a folder:** open **Files your AI can see** beside the message box, find the
+  file or folder, and press **Add**.
+- **Everything in the folder:** press **Add the whole folder** there. The whole folder stays one
+  choice and is kept current: a file you add to the folder later joins before the next turn,
+  and one you remove leaves.
+- Files your AI made in earlier turns stay with the chat.
+
+You can choose files before you send the first message. Nothing is read or sent when you
+choose: each file is checked when the message is sent. A chat you never send keeps its choice
+for a week.
+
+Each file is checked for personal details once before your AI sees it, so a large folder takes
+a while the first time. **Files your AI can see** shows the progress, how many of a folder's
+files you have reviewed, and any file that was left out with the reason.
+
+The folder has to be under your home folder. For a folder anywhere else, such as an external
+drive or a network share, DoeDesk says "This folder is outside your home folder, where your AI
+cannot be kept to the files you give it." Move it under your home folder, or send the chat
+Unmasked.
+
+A fork of a chat gets a copy of its own, with the files the chat had been given. Two chats on
+the same folder each have their own copy, and neither sees what the other was given. Sealed
+files are never in a copy; your AI asks about them (see [Sealed files](#sealed-files)).
+
+### Review before sending
+
+Before a message gives your AI files it has not been given before, DoeDesk stops once and shows
+**Review before sending**: what will be given, and how many personal details were found in each
+file.
+
+- **Review** takes you through the files in the De-identification Studio, where you see every
+  value found and can mask, redact or keep each one, and mark words yourself.
+- **Send** sends with what was found automatically.
+- **Cancel** keeps your message as a draft.
+
+A whole folder is summed up in one line, with how many of its files you have reviewed already.
+Files the chat already has do not bring the stop back, except a file you reviewed that has
+changed since: it is shown once more.
+
+To count what is in a file, DoeDesk has by then sent its text to your detection service. The
+stop is before your AI, not before detection (see
+[What DoeDesk does not protect](./limits.md#who-sees-your-text-before-your-ai-does)).
+
+You choose what happens for each folder. Open **Review files** from the chat's header and pick
+one of three under **Before a message gives your AI new files**:
+
+| Choice                       | What happens                                                                                          |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------- |
+| **Ask me each time**         | The stop above. Every folder starts this way.                                                         |
+| **Always require my review** | There is no sending without a review: a turn does not start while a file in the folder is unreviewed. |
+| **Do not ask**               | Files are checked automatically and given without stopping.                                           |
+
+Where the stop is different:
+
 - For a chat that runs on another computer you are connected to, the stop names the files and
   folders that will be given and offers **Send** and **Cancel**. Their files cannot be opened
   for review from here: they are checked automatically on that computer, and you review them in
@@ -144,61 +194,107 @@ What your AI can read:
   **Always require my review** is still kept by that computer.
 - A message sent from the phone, and a chat that an agent or a schedule starts, is not stopped:
   its files are checked automatically, and only **Always require my review** holds it.
-- It cannot look through the rest of your folder, and is not told what else is there. When it
-  needs a file you did not add, it asks you for it.
-- A file you opened in the De-identification Studio goes in as you decided there: your choice
-  for each value, and every word you marked yourself, whether or not you confirmed the review.
-  In a redacted chat every value you chose to hide is removed instead of replaced.
-- A file that cannot be de-identified is not given to your AI: a kind of file DoeDesk does not
-  read, one that is too large or opens only with a password, one with a part that could not be
-  checked. A folder is copied up to 20,000 files and 2 GB; the rest is left out. **Privacy in
-  this turn** lists them under **Not given to your AI**, with the reason.
-- A file you change between turns is de-identified again before the next turn. What you chose
-  in the De-identification Studio is kept wherever the value still stands in the file,
-  including a word you hid by hand. A choice you make in the Studio after your AI was given a
-  file takes effect at the next turn. What your AI already read, it has read.
-- A fork of a chat gets a copy of its own, with the files the chat had been given. Two chats on
-  the same folder each have their own copy, and neither sees what the other was given.
-- Sealed files are never in the copy. Your AI asks about them as before.
 
-What is different while it works:
+A file you opened in the De-identification Studio goes in as you decided there: your choice for
+each value, and every word you marked yourself, whether or not you confirmed the review. In a
+redacted chat every value you chose to hide is removed instead of replaced. Every other file is
+checked for personal details automatically.
+
+A file you change between turns is de-identified again before the next turn. What you chose in
+the De-identification Studio is kept wherever the value still stands in the file, including a
+word you hid by hand. A choice you make in the Studio after your AI was given a file takes
+effect at the next turn. What your AI already read, it has read.
+
+### Files that are left out
+
+A file that cannot be de-identified is not given to your AI. **Privacy in this turn** lists
+these under **Not given to your AI**, with the reason:
+
+- a kind of file DoeDesk does not read;
+- a file that opens only with a password;
+- a file with a part that could not be checked;
+- a text file larger than 1 MB, or a Word, Excel, PowerPoint, PDF, CSV or picture file larger
+  than 50 MB;
+- in a folder, whatever is past 20,000 files, 12 folders deep, or 2 GB in all.
+
+### Scans, pictures and PDFs
+
+A picture is given to your AI as a picture, with a box over each value found. The box carries
+the value's stand-in, or `[REDACTED]` in a redacted chat. A PDF is given as its pages, each as
+a picture covered the same way. QR codes and barcodes are read on your computer and covered
+when they name someone or lead to a record.
+
+Reading the words in a picture needs your reading service (see
+[Finding the names](#finding-the-names)). A picture or a page that could not be read or checked
+is left out. Faces, signatures and logos are not covered.
+
+### What is different while your AI works
 
 - Stand-ins look the same as elsewhere, such as `DOE_PERSON_FBJD2`, and appear in file names
   too. You read your own names and values, and your own file names, in the chat.
-- Its commands have no internet access, and it cannot open web pages. Web search still works.
-- A program installed in your home folder, such as a language runtime from a version manager,
-  will not run for it: it can read system folders and its own working folder only.
-- Your own MCP servers are off in such a chat. DoeDesk's own tools stay.
+- On a Mac and on Linux its commands have no internet access, and it cannot open web pages. Web
+  search still works. [Windows differs](./windows.md#what-your-ai-can-reach-in-a-masked-or-redacted-chat).
+- A program installed only for your account, in your home folder, may not run for it: it can
+  read system folders and its own working folder only.
+- Extra tools you connected to your AI yourself (MCP servers) are off in such a chat. DoeDesk's
+  own tools stay.
 - Your folder does not change while a turn runs. When the turn ends, what your AI edited,
   created, renamed and deleted is carried to your folder, with your real values in it. The
-  turn's diff and undo work on your folder as they do in any chat.
+  turn's diff shows what changed.
 
-In the **Supervised** permission mode nothing reaches your folder until you approve it. When the
-turn ends, each change your AI made is listed under **Changes waiting for you**, with your file
-as it is and as it would be, in your own values. Approve them all or one by one, or discard the
-ones you do not want. That is the one time you are asked: what your AI does inside the copy,
-commands and edits alike, needs no approval in any mode, because it cannot reach your files. In the other modes the changes are carried over when the turn
-ends.
+### When a change is waiting for you
 
-Your file is never written over without a word. A change waits for you, and your file is left
-as it was, when:
+A notice above the message box says how many changes are waiting for you. Nothing in your
+folder changes until you decide. Each change shows your file as it is and as it would be, in
+your own values, and offers what fits:
+
+- **Use the AI's version** writes it to your folder. **Apply all** does so for every change
+  that can be applied.
+- **Discard the AI's version** leaves your file as it is, and puts your own file back in the
+  AI's copy.
+- **Save as a new file** keeps both: your file stays as it is and the AI's version is written
+  beside it as `name (AI version)`.
+
+A change waits in two cases.
+
+**You asked to approve changes.** With the permission mode **Ask first**, nothing reaches your
+folder until you approve it: when the turn ends, each change your AI made waits. That is the one
+time you are asked. What your AI does inside its copy, commands and edits alike, needs no
+approval in any mode, because it cannot reach your files. With **Don't ask**, which is how a new
+chat starts, the changes are carried over when the turn ends. See
+[Permission modes](./permission-modes.md).
+
+**Writing it would lose something of yours.** Your file is never written over without a word.
+In any permission mode a change waits, and your file is left as it was, when:
 
 - you changed, moved or deleted the file after your AI got its copy (saving it in Word while
   your AI worked counts, and so does another chat that changed it first);
 - your folder already has a file with the name your AI gave a new one;
 - the file is open in Word, Excel or PowerPoint, is read-only, or its drive cannot be reached;
-- your AI edited a PDF or a picture, where real values cannot be put back;
+- your AI made or edited a PDF or a picture, where real values cannot be put back;
 - your AI changed a paragraph or a cell of a Word, Excel or PowerPoint file from which a value
   had been removed and not replaced by a stand-in, or changed a picture that had been partly
   covered;
 - it removed most of the files it was given.
 
-Each waiting change says which of these it is and offers what fits: **Use the AI's version**,
-**Discard the AI's version**, which puts your own file back in its copy, or **Save as a new
-file**, which keeps both: your file stays as it is and the AI's version is written beside it as
-`name (AI version)`. A change you leave waiting keeps waiting through later turns, and your AI
-keeps working on its own version meanwhile. Deleting the chat discards what is still waiting.
-The privacy mode cannot be changed while changes wait: settle them first.
+Each waiting change says which of these it is.
+
+A change you leave waiting keeps waiting through later turns, and your AI keeps working on its
+own version meanwhile. Deleting the chat discards what is still waiting. The privacy mode
+cannot be changed, and the chat cannot be moved to another folder, while changes wait.
+
+What became of each change is kept with the chat: applied, discarded, or saved as a new file
+and under which name, and when. It is listed in **Files your AI can see** under **What was done
+with your AI's changes**, on every device that shows the chat. The list holds the last fifty
+and goes when you delete the chat.
+
+A change you apply after its turn has ended is added to that turn: the turn's diff shows it.
+
+Rewinding a chat (**Edit from here**) takes back the conversation. It does not put your files
+back as they were, except in a chat that works in a worktree of its own, a Developer mode
+feature. To keep an earlier version of a file, use **Save as a new file** or your own copy.
+
+### Editing Word, Excel and PowerPoint files
 
 An edit of a Word, Excel or PowerPoint file is carried into your own file paragraph by
 paragraph and cell by cell. What your AI did not touch is your file's, unchanged: every other
@@ -207,69 +303,67 @@ changes, charts and pictures. A paragraph or a cell your AI changed gets your re
 in place of its stand-ins. So you can redact an account number in a contract and ask for an edit
 to another clause: the clause is edited in your file, and the account number is where it was.
 
-What waits instead is a change to the very paragraph or cell that had a value removed: a
-removed value is kept nowhere, so it cannot be put into the AI's new wording. The waiting change
-shows which paragraph or cell that was. In a Redacted chat every personal value is removed, so
-this applies to each paragraph that held one: an edit to a paragraph with no personal value in
-it is carried over, and an edit to a paragraph that named someone waits, with **Save as a new
-file** as the way to keep it. Use a Masked chat for a file you want edited in place.
+**Use a Masked chat for a file you want edited in place.** A masked value has a stand-in, and
+the stand-in is turned back into your value wherever the AI writes it. A removed value is kept
+nowhere, so it cannot be put into the AI's new wording. That is why:
 
-What became of each change is kept with the chat: applied, discarded, or saved as a new file
-and under which name, and when. You see it on every device that shows the chat. The list holds
-the last fifty and goes when you delete the chat.
+- In a Masked chat, an edit waits only when it changes the very paragraph or cell from which
+  you chose to remove a value. The waiting change shows which paragraph or cell that was.
+- In a Redacted chat every personal value is removed, so this applies to each paragraph that
+  held one. An edit to a paragraph with no personal value in it is carried over. An edit to a
+  paragraph that named someone waits, with **Save as a new file** as the way to keep it.
 
-A change you apply after its turn has ended is added to that turn: the turn's diff shows it,
-and undoing the turn takes it back.
+Close the file in Word, Excel or PowerPoint before the turn ends: a change to a file that is
+open there waits until you close it.
 
-The copies are on this computer, in `/Users/Shared/DoeDesk` on a Mac, a folder named
-`DoeDesk-…` at the top of the system drive on Windows (`C:\DoeDesk-1a2b3c4d`, which only your
-Windows account can open) and `/var/tmp/doedesk-…` on Linux, one folder for each chat. A copy takes about as
-much disk as the files you added to its chat. It is removed when you delete the chat. On Windows the whole folder is removed once no chat
-uses it, and when you uninstall DoeDesk. If you
-delete the folder yourself, the copy is made again at the chat's next turn, and your own files
-are not touched.
+### Where the copies are kept
+
+The copies are on this computer, one folder for each chat, and only your account can open them:
+
+| System  | Place                                                                             |
+| ------- | --------------------------------------------------------------------------------- |
+| Mac     | `/Users/Shared/DoeDesk`                                                           |
+| Windows | a folder named `DoeDesk-…` at the top of the system drive (`C:\DoeDesk-1a2b3c4d`) |
+| Linux   | `/var/tmp/doedesk-…`                                                              |
+
+A copy takes about as much disk as the files you added to its chat. It is removed when you
+delete the chat. On Windows the whole folder is removed once no chat uses it, and when you
+uninstall DoeDesk. If you delete the folder yourself, the copy is made again at the chat's next
+turn, and your own files are not touched.
 
 The three modes are three folders. Masked is a copy with stand-ins that are put back, Redacted
-a copy with `[REDACTED]` and nothing to put back, Unmasked your real folder with no confinement,
-as without DoeDesk. When you change a chat's mode, your AI starts over in the other folder: it
-gets a summary of the chat so far, de-identified for the new mode, and the chat shows **Privacy
-mode changed: context carried over**. The files you added stay added. Switching to **Unmasked**
-sends that summary with your real values.
-
-What the AI company still learns about you, not about your clients: the account name of this
-computer, which is part of the path of your home folder, the email address you signed in to the
-AI tool with, and that the work happens in a folder called `/Users/Shared/DoeDesk/…`. DoeDesk
-does not hide these.
+a copy with `[REDACTED]` and nothing to put back, Unmasked your real folder, as without
+DoeDesk.
 
 A chat's title is written from your message as your AI was given it, with stand-ins, and shown
-to you with the real values. Commit messages, pull-request text, branch names and voice clean-up
-are sent as written: DoeDesk does not treat them as client data.
+to you with the real values. Some text is sent as written even from a masked chat, and the AI
+company still learns a few things about you: see
+[What is sent as written](./limits.md#what-is-sent-as-written).
 
 ## Seeing it in a chat
 
 - Beside the message box, a small shield says where this chat stands: its mode (**Masked**,
-  **Redacted** or **Unmasked**, which it also reads while de-identification is off, or off for
-  this AI tool), **Unconfirmed** (DoeDesk has not been tested with this AI tool, or could not
-  confirm the chat's last turn), or **Held** (requests are held back, for example until
-  de-identification is set up). Click it for the reason.
+  **Redacted** or **Unmasked**, which it also reads while de-identification is off), or
+  **Held** (your messages are held back, for example until de-identification is set up). Click
+  it for the reason.
 - Under each answer, a small badge says what DoeDesk did for that turn, such as **De-identified
   · 4** for four values replaced, **Redacted · 4** for four values removed, or **Unmasked** for
   a turn sent as written. It stays on the turn however the chat is sent later. Rest the pointer
-  on it for the sentence, and click it for the values by kind. **Show real values** puts each real value beside its stand-in. The real values
-  are read from the vault on the computer the chat runs on.
+  on it for the sentence, and click it for the values by kind. **Show real values** puts each
+  real value beside its stand-in. The real values are read from the vault on the computer the
+  chat runs on.
 - When the AI asked about sealed files in a turn, the badge adds a lock and their number. Click
   it for each of those files with its handle, and each answer that reached the AI as it is with
   the question that was asked. On another computer the files show by handle only: their names
   and the answers stay on the computer that holds them.
 - The counts are of what DoeDesk found and replaced. They say nothing about a detail it did not
-  recognize, which was sent as written. Each turn sends the whole chat again, so a value from an
-  earlier message is counted in later turns too.
+  recognize, which was given to your AI as written.
 - In your messages and in the replies, a value that a turn sent as a stand-in has a faint tint
-  once the turn has finished. A redacted turn sent no stand-in, and an unmasked turn sent the
-  earlier messages as written, so neither leaves a tint. Rest the pointer on it, or tap it, to see the stand-in the AI
-  company received and its kind. The tint changes nothing in the text: what you select and copy
-  is exactly what was written. A chat that runs on another computer, and a shared chat, show no
-  tint: the real values stay on the computer the chat runs on.
+  once the turn has finished. A redacted turn and an unmasked turn sent no stand-in, so neither
+  leaves a tint. Rest the pointer on it, or tap it, to see the stand-in the AI company received
+  and its kind. The tint changes nothing in the text: what you select and copy is exactly what
+  was written. A chat that runs on another computer, and a shared chat, show no tint: the real
+  values stay on the computer the chat runs on.
 
 ## Seeing it in a file
 
@@ -279,8 +373,8 @@ replaced before are tinted; the pointer shows the stand-in sent in each one's pl
 stays as you leave it.
 
 The highlight shows only values DoeDesk already knows. It does not check the file: that happens
-when an agent reads it, and anything DoeDesk does not recognize then is sent as written. A file
-with nothing highlighted is not a file with no personal details.
+when you give the file to a chat, and anything DoeDesk does not recognize then is given to your
+AI as written. A file with nothing highlighted is not a file with no personal details.
 
 Scanned pages and images have no text to highlight. Settings → Privacy → **What was sent in
 place of files** shows the copies that were sent in their place. In a web browser, PDFs open in
@@ -341,6 +435,22 @@ Names, organizations and addresses need a detection service. Choose one in the w
 - **Your own service.** Enter its address. Text is sent only to that address.
 - **Without masking.** Nothing is checked or replaced: messages and files reach the AI as
   written. You can turn masking on later in **Settings → Privacy**.
+
+With DoeDesk Cloud, the text of your messages and of each file you give a chat is sent to it
+when you send the message, before you review anything. It is checked in memory in Saudi Arabia
+and not stored.
+
+**The monthly allowance.** Each file you give a chat is checked once, and each scanned page is
+read once. During the beta a DoeDesk Cloud account can check 3,000,000 characters and read 200
+pages a month, and an organization's accounts share the allowance of its agreement. A large
+folder can use much of that in one go. When the allowance is used up, DoeDesk Cloud refuses
+further checks until the next month, and your AI is not started rather than given unchecked
+files. Your own detection service has no allowance.
+
+**Office networks.** If your organization's network needs a proxy server, DoeDesk's own calls
+to the detection service, the reading service, the worker and DoeDesk Cloud go through it
+(`HTTPS_PROXY`, `NO_PROXY`). A host named in `NO_PROXY`, and an address on this computer, is
+reached directly.
 
 ### Choosing each service
 
@@ -586,7 +696,7 @@ correct as unsealed work. Sealed work took about twice as long. Letters and memo
 sealed files stated the right values and read worse, and work whose logic the arithmetic of
 that version could not express lost accuracy; programs were added for that and are not in these
 measurements. The figures are in
-[the article](https://doedesk.com/blog/sealed-documents).
+[the article](https://doedesk.com/blog/first-principles).
 
 ### Who runs the worker
 
@@ -669,54 +779,18 @@ Region**, beside the worker, or in the question DoeDesk asks before sealing a fi
 
 ## Which AI tools are covered
 
-A chat can be Masked or Redacted with every AI tool DoeDesk can keep in a copy on your
-computer. Claude Code and Codex are, on macOS and Linux. On Windows, Claude Code is; Codex and
-the other tools are not yet. For other tools it depends on the tool and the operating system.
+A chat can be Masked or Redacted with every AI tool DoeDesk can keep to a chat's files on your
+computer: today Claude, Codex and OpenCode on a Mac and on Linux, Pi on a Mac, and Claude on
+Windows. A tool that cannot be kept to them is never used without telling you. Your message is
+not sent, the chat says so, and you choose another tool or send the chat Unmasked.
 
-On Windows nothing has to be installed or allowed by an administrator. Claude Code runs in a
-container Windows itself enforces: it can open the chat's copy and its own program files, and
-none of your folders, drives, network shares, or programs on this computer or your office
-network. Three things differ from a Mac:
-
-- Your AI runs commands in PowerShell. Bash is not available in a Masked or Redacted chat.
-- A command your AI runs can reach the public internet, as Claude Code itself must. It can send
-  only what is in the copy, which is de-identified.
-- Windows lets every contained program read some of your account's settings: the names of
-  recently opened files and folders among them, never their contents. See [Limits](#limits).
-
-A tool that cannot be kept in a copy here is never used without telling you. Your message is
-not sent, the chat says so, and you choose: use a tool that can be kept in a copy, or send this
-chat Unmasked.
+The table for every tool and system, and what to do when a chat says a tool cannot be used, is
+in [Which AI tools work on confidential files](./ai-tools.md). What is different on Windows is
+in [DoeDesk on Windows](./windows.md).
 
 ## Limits
 
-- On Windows, a contained AI tool can read the names, never the contents, of files and
-  folders you opened recently or typed into Explorer, and your account's environment variables:
-  Windows opens these to every contained program and DoeDesk cannot close them without an
-  administrator. If a file's name names a client, that name is not de-identified.
-- Detection is not perfect. A name the service misses is given to your AI as written, unless
-  the same name was caught earlier or you marked it in the De-identification Studio. Check **Settings → Privacy** when the material matters.
-- Details that are not identifiers on their own, such as a plot number, a district or a date, are
-  not masked, and together they can point to a person.
-- In a Word, PowerPoint or Excel file, a name that only a detector could recognize is hidden
-  where the detector finds it. The initials on a comment, and names that appear only in the
-  names of styles or in settings DoeDesk does not read as text, can stay in the copy. Look
-  through **Also in this file** when the material matters.
-- Sealing limits what a sealed file's answers reveal; it does not make them reveal nothing. An
-  agent that asks many yes-or-no questions about one file learns a little with each, up to the
-  file's limit. The agent is told to ask no more than the work needs.
-- A yes-or-no answer and a choice from a list reach the model as they are. What the agent asks
-  that way, such as whether a patient has a named allergy, is disclosed. Numbers, dates, names
-  and reference numbers are not.
-- A sealed file is only as private as the worker that reads it. With DoeDesk Cloud's worker,
-  the file's text goes through DoeDesk Cloud to the company that runs the model for your
-  region; what each of them keeps is in the Privacy Policy. With your own server, if it is not
-  a server you control, the file leaves your control when it is read.
-- Questions that need a reading of the whole file, such as "which of these proposals is the
-  strongest", are answered less well from typed answers than by a model that reads the file.
-- Turning masking off sends everything as written. DoeDesk says so in **Settings → Privacy**.
-- What still tells the AI company about you, not about your clients: your computer's account
-  name, the email you signed in to the AI tool with, and the path of the copy.
-- A picture one of DoeDesk's own tools would show your AI is held back from it in a Masked or
-  Redacted chat, and the built-in terminal is not part of any copy: a program you start there
-  yourself works in your real folder.
+De-identification is automatic and has limits: a detail it misses is given to your AI as
+written, what a document says is not hidden, the detection service sees your text before you
+review it, and some text is sent as written. All of them, with the limits of Windows and of
+sealed files, are in [What DoeDesk does not protect](./limits.md).

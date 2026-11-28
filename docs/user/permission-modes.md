@@ -1,21 +1,37 @@
 # Permission modes
 
-Permission modes control when an agent must ask for your approval before running commands or editing files. Set the mode per thread from the composer (`mod+shift+a` or the model picker's **Permissions** menu).
+Permission modes control when your AI must ask for your approval before it changes files or runs commands. Set the mode per chat from the composer (`mod+shift+a` or the model picker's **Permissions** menu).
 
-Configure the default for new threads in **Settings → Threads → New threads → Permissions** (default: **Full access**; projects can override). Administrators can cap available modes with a [managed policy](./managed-policy.md#permission-modes).
+DoeDesk offers two modes. A new chat starts in **Don't ask**; change the default under **Permissions** in **Settings → Chats** (folders can override). Administrators can cap available modes with a [managed policy](./managed-policy.md#permission-modes).
+
+| Mode          | Behavior                                        |
+| ------------- | ----------------------------------------------- |
+| **Ask first** | Asks before changing files or running commands. |
+| **Don't ask** | Changes files and runs commands without asking. |
+
+## In a Masked or Redacted chat
+
+Your AI works in a de-identified copy of the files you gave the chat, so its commands and edits there need no approval in either mode: they cannot reach your files. What the mode decides is when its work reaches your folder:
+
+- **Ask first**: its changes wait until you approve them. See [When a change is waiting for you](./privacy.md#when-a-change-is-waiting-for-you).
+- **Don't ask**: its changes are carried to your folder when the turn ends. A change that would write over something of yours still waits.
+
+If you want to look at every change before it touches your files, choose **Ask first**.
+
+## Developer mode
+
+With **Developer mode** on, two more modes are offered, and the rest of this page uses T3 Code's names for all four: **Supervised** is **Ask first**, and **Full access** is **Don't ask**.
 
 | Mode                  | Behavior                                                                                  |
 | --------------------- | ----------------------------------------------------------------------------------------- |
-| **Supervised**        | Requests approval for commands and file changes.                                          |
 | **Auto-accept edits** | Approves file edits automatically; commands and other actions may still ask.              |
 | **Auto**              | Uses the provider's automatic review to approve routine actions and ask about risky ones. |
-| **Full access**       | Runs commands and edits without approval prompts.                                         |
 
 Permission modes never stop an agent from asking clarifying questions. Subagent approval requests appear in the parent conversation with the subagent's name so you can approve without switching threads.
 
 ## Git push hooks below Full access
 
-When an agent below **Full access** opens a PR using T3 Code's built-in pull request tool and the push would execute local Git hooks (`pre-push`, `reference-transaction`, or `hook.<name>.command`), T3 Code prompts you every time—naming the branch and hook files/commands—before pushing.
+When an agent below **Full access** opens a PR using DoeDesk's built-in pull request tool and the push would execute local Git hooks (`pre-push`, `reference-transaction`, or `hook.<name>.command`), DoeDesk prompts you every time—naming the branch and hook files/commands—before pushing.
 
 - Declining cancels the push. There is no "always allow" option, and Plan mode prompts too.
 - Providers that can't show this prompt push without running hooks and inform the agent.
@@ -32,6 +48,6 @@ Providers enforce permissions differently, and some read-only actions proceed ev
 - **fx**: No **Auto-accept edits**; **Full access** requires fx 0.0.14+ (otherwise falls back to Supervised).
 - **Muse Code & Kiro**: Only **Supervised** and **Full access** (other modes fall back to Supervised). In Supervised, Kiro also asks you to review turn file changes; see [Kiro](./providers-kiro.md#permission-modes).
 - **Antigravity**: May still send native approval prompts in **Full access**.
-- **ACP Registry agents**: T3 Code answers their approval requests according to the selected mode; see [ACP Registry permissions](./providers-acp.md#permissions-and-terminals).
+- **ACP Registry agents**: DoeDesk answers their approval requests according to the selected mode; see [ACP Registry permissions](./providers-acp.md#permissions-and-terminals).
 
 See the [provider guides](./install.md#providers) for provider-specific setup and limits.
