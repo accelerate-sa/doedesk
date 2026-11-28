@@ -395,6 +395,7 @@ class Redaction {
     const marks = new Map<number, Mark>();
     const texts = detectionTexts(seen, textOf);
     const read = texts.map((mapped) => mapped.text);
+    const neverMask = [...this.#neverMask, ...(await this.#overruns(seen, texts, !asForm))];
     const located: ReadonlyArray<
       ReadonlyArray<{
         readonly start: number;
@@ -404,8 +405,8 @@ class Redaction {
       }>
     > =
       this.#mode === "redact"
-        ? await pseudonymizer.find(read, this.#neverMask)
-        : await pseudonymizer.locate(read, this.#neverMask);
+        ? await pseudonymizer.find(read, neverMask)
+        : await pseudonymizer.locate(read, neverMask);
     // The same words are often found more than once: whole in a rewritten line and in pieces in
     // the page as read, or the other way round. A word shows the stand-in of the value written
     // in a known format (a whole IBAN, a phone number in order), then of the longest, then of
@@ -505,6 +506,54 @@ class Redaction {
     return marks;
   }
 
+  /**
+   * Values of the page run together (`texts[1]`) that are a line's own value grown into the
+   * line under it: no values. A line that stops short was ended, and the local rules reading
+   * past its end found the words under it ("+966 55 010 0142" above "14 November"). A full line
+   * wraps, and its value stays whole. On a re-read the line's value is boxed; the rest is none.
+   */
+  async #overruns(
+    page: PageWords,
+    texts: ReadonlyArray<MappedText>,
+    reread: boolean,
+  ): Promise<ReadonlyArray<string>> {
+    const [byLine, flat] = texts;
+    if (byLine === undefined || flat === undefined) return [];
+    const [onLines = [], runTogether = []] = await patternDetector.detect([byLine.text, flat.text]);
+    const onALine = onLines.map((span) => ({
+      kind: span.kind,
+      words: wordsIn(byLine, span.start, span.end),
+    }));
+    return runTogether.flatMap((span) => {
+      const words = wordsIn(flat, span.start, span.end);
+      const ended = words.some((word, position) => {
+        const next = page.words[words[position + 1] ?? -1];
+        const here = page.words[word];
+        return (
+          here !== undefined &&
+          next !== undefined &&
+          next.line !== here.line &&
+          endedWithRoom(page, here.line, next)
+        );
+      });
+      const heldByALine = onALine.some(
+        (value) =>
+          value.kind === span.kind &&
+          value.words.length > 0 &&
+          value.words.length < words.length &&
+          value.words.every((word) => words.includes(word)),
+      );
+      const opens = page.lines.findIndex((line) => line[0] === words[0]);
+      const before = page.words[page.lines[opens - 1]?.at(-1) ?? -1];
+      const first = page.words[words[0] ?? -1];
+      const afterAnEndedLine =
+        before !== undefined && first !== undefined && endedWithRoom(page, before.line, first);
+      return (ended && (heldByALine || reread)) || (reread && afterAnEndedLine)
+        ? [flat.text.slice(span.start, span.end)]
+        : [];
+    });
+  }
+
   #knownCompact(texts: ReadonlyArray<MappedText>, marks: Map<number, Mark>): void {
     const entries = this.#options.pseudonymizer.vault
       .entries()
@@ -596,6 +645,41 @@ class Redaction {
     return boxes;
   }
 }
+
+/** Where a line of the page stands, by the words on it. */
+const lineExtent = (page: PageWords, line: number) => {
+  const members = page.words.filter((word) => word.line === line);
+  const xs = members.flatMap((word) => word.quad.map((point) => point.x));
+  const left = Math.min(...xs);
+  const right = Math.max(...xs);
+  return {
+    left,
+    right,
+    middle: (left + right) / 2,
+    height: Math.max(...members.map((word) => word.frame.height)),
+  };
+};
+
+/**
+ * True when a line stops short: `next`, the first word of the line after it, would have fitted
+ * on it. How wide a line may be is read off the lines set like it, those that share its left
+ * edge, its right edge or its middle; a line with none beside it is taken to be full.
+ */
+const endedWithRoom = (page: PageWords, line: number, next: Word): boolean => {
+  const own = lineExtent(page, line);
+  let widest = own.right - own.left;
+  for (const other of new Set(page.words.map((word) => word.line))) {
+    const extent = lineExtent(page, other);
+    const aligned =
+      Math.abs(extent.left - own.left) <= own.height ||
+      Math.abs(extent.right - own.right) <= own.height ||
+      Math.abs(extent.middle - own.middle) <= own.height;
+    if (aligned) widest = Math.max(widest, extent.right - extent.left);
+  }
+  const xs = next.quad.map((point) => point.x);
+  const needed = Math.max(...xs) - Math.min(...xs) + 0.25 * own.height;
+  return own.right - own.left + needed <= widest;
+};
 
 /** Numbers for the tokens that could not be written out in their box, in order of appearance. */
 class Legend {

@@ -694,6 +694,30 @@ describe("pictures", () => {
     ).toEqual([NAME, LINK].toSorted());
   });
 
+  it("ends a value at the end of its line when the line already holds it whole", async () => {
+    // Each first line is a value by the local rules; the line under it starts with words those
+    // rules would take as more of it: two digits after a phone number, a capital after a name.
+    const letter = [
+      ...line(80, ["Dr.", "Salma", "Yaqub"]),
+      ...line(120, ["Consultant,", "Orthopaedic", "Surgery"]),
+      ...line(200, ["+966", "55", "010", "0142"]),
+      ...line(240, ["14", "November", "2026"]),
+    ];
+    const bytes = await pngOf(paintPage(WIDTH, HEIGHT, letter));
+    const file = { path: "scans/letter.png", bytes };
+    const context = contextWith([], plantedReader(WIDTH, letter));
+    const layer = await deidentifyFile(file, context, { projectId: "p1" });
+    expect(layer.items.map((item) => [item.kind, item.preview])).toEqual([
+      ["PERSON", "Salma Yaqub"],
+      ["PHONE", "+966 55 010 0142"],
+    ]);
+    const applied = await applyLayer(file, layer, context);
+    for (const word of letter) {
+      const value = ["Salma", "Yaqub", "+966", "55", "010", "0142"].includes(word.text);
+      expect(await shows(applied.bytes, WIDTH, word), word.text).toBe(value ? "hidden" : "shown");
+    }
+  });
+
   it("redacts a JPEG to a JPEG, with solid boxes and an empty vault", async () => {
     const { bytes, symbol } = await picture("jpeg");
     const file = { path: "scans/contract.jpg", bytes };

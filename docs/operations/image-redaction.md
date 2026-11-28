@@ -48,7 +48,9 @@ Code: `packages/privacy-gateway/src/redaction/`. Each number is in `DEFAULT_REDA
    same value, and grown along the text to the nearest clear gap.
 4. **Detection runs on text, and is mapped back to words.** The page is given to the same
    detector and vault as any text, twice: line by line, as any document is, and as one line, so
-   that a value that wraps is one value. Lines the reader returns in an order or spacing that
+   that a value that wraps is one value. A line that stops short of the lines set like it was
+   ended on purpose: a value the local rules find on it does not run on into the line under it
+   (a phone number above a date, a name above a job title). Lines the reader returns in an order or spacing that
    hides a value are given once more, rewritten: left-to-right runs on an Arabic page put back
    in order (the reader returns a spaced IBAN last group first), letter-spaced writing joined
    up, letters written one under another joined up, a word hyphenated across a line joined up.

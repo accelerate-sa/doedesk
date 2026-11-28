@@ -104,6 +104,28 @@ describe("what is covered", () => {
     expect(result.stats.tokens).toBe(1);
   });
 
+  it("ends a value with its line where the line stops short, and gives the rest no stand-in", async () => {
+    const words = [
+      ...line(80, ["Dr.", "Salma", "Yaqub"]),
+      ...line(120, ["Consultant,", "Orthopaedic", "Surgery"]),
+      ...line(200, ["+966", "55", "010", "0142"]),
+      ...line(240, ["14", "November", "2026"]),
+    ];
+    const pseudonymizer = makePseudonymizer();
+    const result = redacted(
+      await makeImageRedactor({ reader: plantedReader(WIDTH, words), pseudonymizer }).redact(
+        await pngOf(paintPage(WIDTH, HEIGHT, words)),
+      ),
+    );
+    expect(result.maskedText).toMatch(
+      /^Dr\. \[PERSON_\w{5}\]\nConsultant, Orthopaedic Surgery\n\[PHONE_\w{5}\]\n14 November 2026$/,
+    );
+    expect(pseudonymizer.vault.entries().map((entry) => entry.value)).toEqual([
+      "Salma Yaqub",
+      "+966 55 010 0142",
+    ]);
+  });
+
   it("finds an account the reader returned last group first on an Arabic page", async () => {
     // As measured from the reader: numbers reversed, then the Latin words in their own order.
     const words = line(80, [
