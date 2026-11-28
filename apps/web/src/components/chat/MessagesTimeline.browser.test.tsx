@@ -395,16 +395,30 @@ describe("MessagesTimeline work rows", () => {
       viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
     await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
     await heading.click();
+    await expect.element(heading).toHaveAttribute("aria-expanded", "true");
     await screen.rerender(
       <MessagesTimeline
         {...props}
         timelineEntries={[
           ...entries,
-          message("Streamed reply\n\n".repeat(40), { role: "assistant", runId }, "streamed"),
+          message(
+            "Streamed reply\n\n".repeat(40) + "End of the streamed reply",
+            { role: "assistant", runId },
+            "streamed",
+          ),
         ]}
       />,
     );
-    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
+    // The smooth scroller may stop a few pixels into the footer. The full tail of the
+    // streamed message must be visible, and later chunks must still be followed.
+    const tail = screen.getByText("End of the streamed reply", { exact: true });
+    await vi.waitFor(() => {
+      const text = tail.element().getBoundingClientRect();
+      const bounds = viewport.getBoundingClientRect();
+      expect(text.top).toBeGreaterThanOrEqual(bounds.top);
+      expect(text.bottom).toBeLessThanOrEqual(bounds.bottom);
+      expect(props.listRef.current!.getState().isFollowingEnd).toBe(true);
+    });
   });
 
   it.each(["delegated", "legacy", "missing"] as const)(
