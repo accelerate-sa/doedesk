@@ -1,0 +1,474 @@
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import { describe, expect, it } from "vite-plus/test";
+
+import { contextWith, docxOf, paragraph } from "../deidentify/testkit.ts";
+import { type Detector, DetectorUnavailableError } from "../detect.ts";
+import { Pseudonymizer } from "../pseudonymizer.ts";
+import { Vault } from "../vault.ts";
+import { makeMaskingCore } from "../core.ts";
+import {
+  claudeCopySession,
+  codexCopyArguments,
+  CopyPlaceError,
+  isInsideCopy,
+} from "./confinement.ts";
+import { type CopyMode, NOTICE_FILE, readManifest, syncCopy } from "./copy.ts";
+import { applySegments, restoreEdit, segmentsBetween } from "./merge.ts";
+import { writeBack } from "./writeBack.ts";
+
+const NAME = "Marta Kowalczyk";
+const PHONE = "+48 601 234 567";
+const STAND_IN = /\[(?:PERSON|PHONE)_[A-HJ-NP-Z2-9]{5}\]/gu;
+
+/** A real folder, a place for its copy and one for the manifest, removed with the test. */
+const world = (mode: CopyMode = "masked", names: ReadonlyArray<string> = [NAME]) => {
+  const root = NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "copy-")));
+  const real = NodePath.join(root, "real");
+  const copy = NodePath.join(root, "copy");
+  const stateDir = NodePath.join(root, "state");
+  NodeFS.mkdirSync(real);
+  const context = contextWith(names);
+  const options = { realRoot: real, copyRoot: copy, stateDir, mode, context };
+  const put = (path: string, content: string | Buffer) => {
+    NodeFS.mkdirSync(NodePath.dirname(NodePath.join(real, path)), { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(real, path), content);
+  };
+  const tree = (folder = copy, prefix = ""): Array<string> =>
+    NodeFS.readdirSync(folder, { withFileTypes: true })
+      .flatMap((entry) =>
+        entry.isDirectory()
+          ? tree(NodePath.join(folder, entry.name), `${prefix}${entry.name}/`)
+          : [`${prefix}${entry.name}`],
+      )
+      .toSorted();
+  return {
+    root,
+    real,
+    copy,
+    options,
+    put,
+    tree,
+    vault: context.pseudonymizer.vault,
+    sync: () => syncCopy(options),
+    back: () =>
+      writeBack({ realRoot: real, copyRoot: copy, stateDir, vault: context.pseudonymizer.vault }),
+    inReal: (path: string) => NodeFS.readFileSync(NodePath.join(real, path), "utf8"),
+    inCopy: (path: string) => NodeFS.readFileSync(NodePath.join(copy, path), "utf8"),
+    /** The copy's path of a real path. */
+    copyOf: (path: string) =>
+      readManifest(stateDir)?.entries.find((entry) => entry.real === path)?.copy ?? "",
+    [Symbol.dispose]: () => NodeFS.rmSync(root, { recursive: true, force: true }),
+  };
+};
+
+describe("the de-identified copy", () => {
+  it("holds every file de-identified, under de-identified names, and never the history", async () => {
+    using w = world();
+    w.put("notes.txt", `Client: ${NAME}\nPhone: ${PHONE}\n`);
+    w.put(`${NAME}/${NAME} contract.txt`, `Signed by ${NAME}.\n`);
+    w.put("Marta_Kowalczyk_letter.md", "Dear client,\n");
+    w.put("src/index.ts", `export const owner = "${NAME}";\n`);
+    w.put(".git/config", `[user]\n\tname = ${NAME}\n`);
+    w.put("node_modules/pkg/index.js", "module.exports = 1;\n");
+
+    const report = await w.sync();
+
+    const everything = w
+      .tree()
+      .map((path) => `${path}\n${w.inCopy(path)}`)
+      .join("\n");
+    expect(everything).not.toContain("Marta");
+    expect(everything).not.toContain("Kowalczyk");
+    expect(everything).not.toContain(PHONE);
+    expect(report.mirrored).toBe(4);
+    expect(w.tree().some((path) => path.startsWith(".git") || path.includes("node_modules"))).toBe(
+      false,
+    );
+    const person = w.vault.entries().find((entry) => entry.kind === "PERSON")?.token ?? "";
+    expect(w.tree()).toContain(`${person}/${person} contract.txt`);
+    expect(w.inCopy("src/index.ts")).toBe(`export const owner = "${person}";\n`);
+    // The agent is told what exists and cannot be opened, by its de-identified name.
+    expect(w.inCopy(NOTICE_FILE)).toContain("`.git`: version-control data");
+    expect(report.withheld.map((entry) => entry.copy).toSorted()).toEqual([".git", "node_modules"]);
+  });
+
+  it("leaves out a file it cannot de-identify, and says it exists", async () => {
+    using w = world();
+    w.put("report.bin", Buffer.from([0, 1, 2, ...Buffer.from(NAME)]));
+    w.put(`${NAME}.doc`, Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0, 0]));
+    w.put("ok.txt", "nothing here\n");
+
+    const report = await w.sync();
+
+    const person = w.vault.entries().find((entry) => entry.kind === "PERSON")?.token ?? "";
+    expect(w.tree()).toEqual([NOTICE_FILE, "ok.txt"]);
+    expect(report.withheld).toEqual([
+      { copy: `${person}.doc`, reason: "unsupported" },
+      { copy: "report.bin", reason: "unsupported" },
+    ]);
+    expect(report.withheld.map((entry) => entry.copy).join()).not.toContain("Kowalczyk");
+    expect(w.inCopy(NOTICE_FILE)).toContain(`\`${person}.doc\`: this kind of file cannot`);
+  });
+
+  it("makes no copy when names cannot be checked, and withholds a file whose text cannot", async () => {
+    const vault = new Vault();
+    let fail: "names" | "files" | "nothing" = "names";
+    const detector: Detector = {
+      detect: (texts) =>
+        fail === "names" || (fail === "files" && texts.some((text) => text.includes("Client")))
+          ? Promise.reject(new DetectorUnavailableError("Detection is offline."))
+          : Promise.resolve(texts.map(() => [])),
+    };
+    using w = world();
+    const options = {
+      ...w.options,
+      context: { pseudonymizer: new Pseudonymizer(vault, detector) },
+    };
+    w.put("notes.txt", `Client: ${NAME}\n`);
+    w.put("plain.txt", "hello\n");
+
+    await expect(syncCopy(options)).rejects.toThrow(/no copy was made\. Detection is offline\./u);
+    expect(NodeFS.existsSync(NodePath.join(w.copy, "notes.txt"))).toBe(false);
+
+    fail = "files";
+    const report = await syncCopy(options);
+    expect(report.withheld).toEqual([{ copy: "notes.txt", reason: "unavailable" }]);
+    expect(w.tree()).toEqual([NOTICE_FILE, "plain.txt"]);
+
+    // Detection is back: the file is tried again without the real one having changed.
+    fail = "nothing";
+    expect((await syncCopy(options)).withheld).toEqual([]);
+    expect(w.tree()).toEqual(["notes.txt", "plain.txt"]);
+  });
+
+  it("mirrors a link that stays in the folder and leaves out one that leads away", async () => {
+    using w = world();
+    const outside = NodePath.join(w.root, "outside.txt");
+    NodeFS.writeFileSync(outside, `Secret of ${NAME}\n`);
+    w.put("notes.txt", `Client: ${NAME}\n`);
+    NodeFS.symlinkSync(outside, NodePath.join(w.real, "away.txt"));
+    NodeFS.symlinkSync("notes.txt", NodePath.join(w.real, "alias.txt"));
+
+    const report = await w.sync();
+
+    expect(report.withheld).toEqual([{ copy: "away.txt", reason: "linkOutside" }]);
+    expect(w.inCopy("alias.txt")).toBe(w.inCopy("notes.txt"));
+    expect(NodeFS.realpathSync(NodePath.join(w.copy, "alias.txt"))).toBe(
+      NodePath.join(w.copy, "notes.txt"),
+    );
+    expect(NodeFS.existsSync(NodePath.join(w.copy, "away.txt"))).toBe(false);
+  });
+
+  it("de-identifies an Office file with the Studio's own handler", async () => {
+    using w = world();
+    w.put("offer.docx", await docxOf(paragraph(`Offer for ${NAME}`)));
+
+    await w.sync();
+
+    const copied = NodeFS.readFileSync(NodePath.join(w.copy, "offer.docx"));
+    expect(copied.subarray(0, 2).toString()).toBe("PK");
+    expect(copied.includes(Buffer.from("Kowalczyk"))).toBe(false);
+  });
+
+  it("leaves sealed files out without naming them, and bounds what it looks at", async () => {
+    using w = world();
+    w.put("sealed.txt", `Client: ${NAME}\n`);
+    for (const name of ["a.txt", "b.txt", "c.txt", "d.txt"]) w.put(name, "x\n");
+
+    const report = await syncCopy({
+      ...w.options,
+      isSealed: (path) => path === "sealed.txt",
+      limits: { maxEntries: 2 },
+    });
+
+    expect(report.sealed).toBe(1);
+    expect(w.tree()).toEqual([NOTICE_FILE, "a.txt", "b.txt"]);
+    expect(w.inCopy(NOTICE_FILE)).not.toContain("sealed");
+    expect(report.withheld.map((entry) => entry.reason)).toEqual(["beyondLimits", "beyondLimits"]);
+  });
+
+  it("follows the real folder, de-identifying again only what changed", async () => {
+    using w = world();
+    w.put("keep.txt", `Client: ${NAME}\n`);
+    w.put("change.txt", "first\n");
+    w.put("leave.txt", "going\n");
+    expect((await w.sync()).deidentified).toBe(3);
+
+    w.put("change.txt", `second, for ${NAME}\n`);
+    w.put("new.txt", "arrived\n");
+    NodeFS.rmSync(NodePath.join(w.real, "leave.txt"));
+    const report = await w.sync();
+
+    expect(report.deidentified).toBe(2);
+    expect(w.tree()).toEqual(["change.txt", "keep.txt", "new.txt"]);
+    expect(w.inCopy("change.txt")).toMatch(/^second, for \[PERSON_[A-Z2-9]{5}\]\n$/u);
+  });
+
+  it("starts over when the chat's mode changes: a redacted copy holds no stand-in", async () => {
+    using w = world("masked");
+    w.put(`${NAME}.txt`, `Client: ${NAME}\n`);
+    await w.sync();
+    expect(w.tree().join()).toMatch(STAND_IN);
+
+    await syncCopy({ ...w.options, mode: "redacted" });
+
+    expect(w.tree()).toEqual(["[REDACTED].txt"]);
+    expect(w.inCopy("[REDACTED].txt")).toBe("Client: [REDACTED]\n");
+  });
+});
+
+describe("writing back", () => {
+  it("carries an edit to the real file and leaves every other value as it was written", async () => {
+    using w = world("masked", [NAME, "marta kowalczyk"]);
+    // The second spelling is the same person to the vault: an unmask alone would rewrite it.
+    w.put("notes.txt", `Client: ${NAME}\nAlso: marta kowalczyk\nPhone: ${PHONE}\n`);
+    await w.sync();
+    const phone = w.inCopy("notes.txt").match(/\[PHONE_[A-Z2-9]{5}\]/u)?.[0] ?? "";
+    expect(phone).not.toBe("");
+
+    NodeFS.writeFileSync(
+      NodePath.join(w.copy, "notes.txt"),
+      w.inCopy("notes.txt").replace(`Phone: ${phone}`, "Phone: +48 000 000 000"),
+    );
+    const report = w.back();
+
+    expect(report).toEqual({ applied: [{ kind: "edited", real: "notes.txt" }], held: [] });
+    expect(w.inReal("notes.txt")).toBe(
+      `Client: ${NAME}\nAlso: marta kowalczyk\nPhone: +48 000 000 000\n`,
+    );
+    // Handed back: the next sync has nothing to do and nothing to hold.
+    expect(await w.sync()).toMatchObject({ deidentified: 0, conflicts: [] });
+    expect(w.back()).toEqual({ applied: [], held: [] });
+  });
+
+  it("writes a new file with real values, under its real name, in a folder the agent made", async () => {
+    using w = world();
+    w.put(`${NAME}/notes.txt`, `Client: ${NAME}\nPhone: ${PHONE}\n`);
+    await w.sync();
+    const [person = ""] = w.copyOf(NAME).match(STAND_IN) ?? [];
+    const phone = w.inCopy(`${person}/notes.txt`).match(/\[PHONE_[A-Z2-9]{5}\]/u)?.[0] ?? "";
+
+    NodeFS.mkdirSync(NodePath.join(w.copy, person, "out"));
+    NodeFS.writeFileSync(
+      NodePath.join(w.copy, person, "out", `summary for ${person}.txt`),
+      `${person}\n${phone}\n`,
+    );
+    const report = w.back();
+
+    expect(report.held).toEqual([]);
+    expect(w.inReal(`${NAME}/out/summary for ${NAME}.txt`)).toBe(`${NAME}\n${PHONE}\n`);
+    // The new file is the copy's own now: a sync neither doubles nor removes it.
+    await w.sync();
+    expect(w.tree()).toEqual([`${person}/notes.txt`, `${person}/out/summary for ${person}.txt`]);
+  });
+
+  it("deletes and renames in the real folder what the agent deleted and renamed", async () => {
+    using w = world();
+    w.put("old.txt", `Client: ${NAME}\n`);
+    w.put("gone.txt", "bye\n");
+    await w.sync();
+
+    NodeFS.renameSync(NodePath.join(w.copy, "old.txt"), NodePath.join(w.copy, "new.txt"));
+    NodeFS.rmSync(NodePath.join(w.copy, "gone.txt"));
+    const report = w.back();
+
+    expect(report.held).toEqual([]);
+    expect(report.applied).toEqual([
+      { kind: "renamed", real: "new.txt", from: "old.txt" },
+      { kind: "deleted", real: "gone.txt" },
+    ]);
+    expect(NodeFS.readdirSync(w.real)).toEqual(["new.txt"]);
+    expect(w.inReal("new.txt")).toBe(`Client: ${NAME}\n`);
+  });
+
+  it("holds an edit when the real file changed underneath, and loses neither version", async () => {
+    using w = world();
+    w.put("notes.txt", "one\n");
+    w.put("removed.txt", "kept by the person\n");
+    await w.sync();
+
+    w.put("notes.txt", "the person's edit\n");
+    w.put("removed.txt", "the person's later edit\n");
+    NodeFS.writeFileSync(NodePath.join(w.copy, "notes.txt"), "the agent's edit\n");
+    NodeFS.rmSync(NodePath.join(w.copy, "removed.txt"));
+    expect((await w.sync()).conflicts.toSorted()).toEqual(["notes.txt", "removed.txt"]);
+    const report = w.back();
+
+    expect(report.applied).toEqual([]);
+    expect(report.held.map((held) => held.copy)).toEqual(["notes.txt", "removed.txt"]);
+    expect(w.inReal("notes.txt")).toBe("the person's edit\n");
+    expect(w.inReal("removed.txt")).toBe("the person's later edit\n");
+    expect(w.inCopy("notes.txt")).toBe("the agent's edit\n");
+  });
+
+  it("keeps redacted values through an edit beside them, and holds one that moves them", async () => {
+    using w = world("redacted");
+    w.put("notes.txt", `Client: ${NAME}\nPhone: ${PHONE}\nStatus: open\n`);
+    w.put("moved.txt", `Client: ${NAME}\n`);
+    await w.sync();
+    expect(w.inCopy("notes.txt")).toBe("Client: [REDACTED]\nPhone: [REDACTED]\nStatus: open\n");
+    expect(w.vault.size).toBe(0);
+
+    NodeFS.writeFileSync(
+      NodePath.join(w.copy, "notes.txt"),
+      "Client: [REDACTED] (priority)\nPhone: [REDACTED]\nStatus: closed\n",
+    );
+    NodeFS.writeFileSync(
+      NodePath.join(w.copy, "moved.txt"),
+      "Client: [REDACTED]\nAgain: [REDACTED]\n",
+    );
+    const report = w.back();
+
+    expect(w.inReal("notes.txt")).toBe(
+      `Client: ${NAME} (priority)\nPhone: ${PHONE}\nStatus: closed\n`,
+    );
+    expect(report.applied).toEqual([{ kind: "edited", real: "notes.txt" }]);
+    expect(report.held).toEqual([
+      { copy: "moved.txt", reason: expect.stringContaining("redacted value in a new place") },
+    ]);
+    expect(w.inReal("moved.txt")).toBe(`Client: ${NAME}\n`);
+  });
+
+  it("holds an edited Office file and a new file that is not text", async () => {
+    using w = world();
+    w.put("offer.docx", await docxOf(paragraph(`Offer for ${NAME}`)));
+    await w.sync();
+    const before = NodeFS.readFileSync(NodePath.join(w.real, "offer.docx"));
+
+    NodeFS.appendFileSync(NodePath.join(w.copy, "offer.docx"), "x");
+    NodeFS.writeFileSync(NodePath.join(w.copy, "chart.png"), Buffer.from([0x89, 0x50, 0, 1]));
+    const report = w.back();
+
+    expect(report.applied).toEqual([]);
+    expect(report.held.map((held) => held.copy)).toEqual(["chart.png", "offer.docx"]);
+    expect(NodeFS.readFileSync(NodePath.join(w.real, "offer.docx")).equals(before)).toBe(true);
+    expect(NodeFS.existsSync(NodePath.join(w.real, "chart.png"))).toBe(false);
+  });
+
+  it("does not delete the real folder's files when the copy has been emptied", async () => {
+    using w = world();
+    for (let index = 0; index < 30; index += 1) w.put(`file-${index}.txt`, "x\n");
+    await w.sync();
+
+    for (const name of NodeFS.readdirSync(w.copy)) NodeFS.rmSync(NodePath.join(w.copy, name));
+    const report = w.back();
+
+    expect(report.applied).toEqual([]);
+    expect(report.held).toHaveLength(30);
+    expect(NodeFS.readdirSync(w.real)).toHaveLength(30);
+    NodeFS.rmSync(w.copy, { recursive: true });
+    expect(() => w.back()).toThrow(/nothing was carried to the real folder/u);
+  });
+});
+
+describe("restoring an edit", () => {
+  it("finds what a copy replaced and puts back exactly the text it was made from", () => {
+    const real = "a  Marta\tKowalczyk\r\nb é 🙂 x\rlast";
+    const copy = "a  [PERSON_ABCDE]\r\nb é 🙂 x\rlast";
+    const segments = segmentsBetween(real, copy) ?? [];
+    expect(applySegments(real, segments)).toBe(copy);
+    expect(restoreEdit(real, segments, copy, String)).toEqual({ ok: true, text: real });
+    expect(restoreEdit(real, segments, `new\n${copy}!`, String)).toEqual({
+      ok: true,
+      text: `new\n${real}!`,
+    });
+  });
+
+  it("restores a stand-in the agent wrote in a new place from the vault", () => {
+    const real = "Client: Marta Kowalczyk\n";
+    const segments = segmentsBetween(real, "Client: [PERSON_ABCDE]\n") ?? [];
+    const unmask = (text: string) => text.replaceAll("[PERSON_ABCDE]", "Marta Kowalczyk");
+    expect(
+      restoreEdit(real, segments, "Client: [PERSON_ABCDE]\nCc: [PERSON_ABCDE]\n", unmask),
+    ).toEqual({ ok: true, text: "Client: Marta Kowalczyk\nCc: Marta Kowalczyk\n" });
+  });
+});
+
+describe("confinement", () => {
+  it("places a path where the file system resolves it", () => {
+    using w = world();
+    NodeFS.mkdirSync(w.copy);
+    NodeFS.writeFileSync(NodePath.join(w.real, "secret.txt"), "x");
+    NodeFS.symlinkSync(NodePath.join(w.real, "secret.txt"), NodePath.join(w.copy, "link.txt"));
+    NodeFS.symlinkSync(w.real, NodePath.join(w.copy, "folder-link"));
+
+    const inside = (path: string) => isInsideCopy(w.copy, path);
+    expect(
+      ["notes.txt", "./a/b.txt", NodePath.join(w.copy, "new", "file.txt")].map(inside),
+    ).toEqual([true, true, true]);
+    expect(
+      [
+        NodePath.join(w.real, "secret.txt"),
+        "../real/secret.txt",
+        "a/../../real/secret.txt",
+        "link.txt",
+        "folder-link/secret.txt",
+        "folder-link/not-yet.txt",
+        "~/.ssh/id_rsa",
+        "/",
+        `${w.copy}-sibling/x`,
+      ].map(inside),
+    ).toEqual([false, false, false, false, false, false, false, false, false]);
+  });
+
+  it("names the person's folder in no setting, and refuses one it could not close unnamed", () => {
+    const place = {
+      work: "/Users/Shared/DoeDesk/1a2b3c4d/work",
+      temp: "/Users/Shared/DoeDesk/1a2b3c4d/t",
+    };
+    const real = "/Users/someone/Clients/Marta Kowalczyk";
+    const core = makeMaskingCore({ pseudonymizer: contextWith().pseudonymizer });
+    const claude = claudeCopySession(core, { ...place, real }, { platform: "darwin" });
+    const codex = codexCopyArguments({ ...place, real }, ["/opt/homebrew"]);
+
+    expect(JSON.stringify([claude.settings, claude.environment, codex])).not.toContain("Marta");
+    expect(codex[1]).toBe(
+      'permissions.doedesk_copy={filesystem={":minimal"="read", ":slash_tmp"="deny", "/opt/homebrew"="read", "/Users/Shared/DoeDesk/1a2b3c4d/t"="write", ":workspace_roots"={"."="write"}}}',
+    );
+    for (const elsewhere of [
+      "/opt/clients/Marta Kowalczyk",
+      "/data/cases",
+      `${place.work}/inner`,
+    ]) {
+      expect(() => codexCopyArguments({ ...place, real: elsewhere }, [])).toThrow(CopyPlaceError);
+      expect(() =>
+        claudeCopySession(core, { ...place, real: elsewhere }, { platform: "darwin" }),
+      ).toThrow(CopyPlaceError);
+    }
+  });
+
+  it("refuses a tool that reaches outside, an unnamed MCP server, and a shell with no sandbox", async () => {
+    using w = world();
+    NodeFS.mkdirSync(w.copy);
+    const temp = NodePath.join(w.root, "t");
+    const core = makeMaskingCore({ pseudonymizer: w.options.context.pseudonymizer });
+    const place = { work: w.copy, temp, real: w.real };
+    const decide = async (platform: string, tool_name: string, tool_input: unknown) => {
+      const session = claudeCopySession(core, place, { platform, allowedMcpServers: ["office"] });
+      const answer = await session.hooks.PreToolUse[0]?.hooks[0]?.({
+        hook_event_name: "PreToolUse",
+        tool_name,
+        tool_input,
+      });
+      const decision = answer?.hookSpecificOutput as { permissionDecision?: string } | undefined;
+      return decision?.permissionDecision ?? "runs";
+    };
+
+    expect(await decide("darwin", "Read", { file_path: "notes.txt" })).toBe("runs");
+    expect(await decide("darwin", "Read", { file_path: NodePath.join(temp, "task.output") })).toBe(
+      "runs",
+    );
+    expect(await decide("darwin", "Read", { file_path: NodePath.join(w.real, "x") })).toBe("deny");
+    expect(await decide("darwin", "Write", { file_path: "../real/x", content: "" })).toBe("deny");
+    expect(await decide("darwin", "Bash", { command: "ls" })).toBe("runs");
+    expect(await decide("darwin", "Bash", { command: "ls", dangerouslyDisableSandbox: true })).toBe(
+      "deny",
+    );
+    expect(await decide("win32", "Bash", { command: "dir" })).toBe("deny");
+    expect(await decide("darwin", "mcp__other__read", {})).toBe("deny");
+    expect(await decide("darwin", "mcp__office__lookup", {})).toBe("runs");
+  });
+});
