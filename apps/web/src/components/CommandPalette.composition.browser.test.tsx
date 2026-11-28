@@ -44,6 +44,9 @@ vi.mock("@effect/atom-react", async (original) => ({
   useAtomValue: (atom: unknown) =>
     atom === primaryServerKeybindingsAtom ? DEFAULT_RESOLVED_KEYBINDINGS : [],
 }));
+// No chat is open in these tests: its privacy mode and its files have no palette actions.
+vi.mock("~/privacy/chatPrivacyMode", () => ({ useOpenChatMode: () => null }));
+vi.mock("~/privacy/chatCopy", () => ({ useOpenChatFiles: () => null }));
 vi.mock("../hooks/useTheme", () => ({
   useRenderedAppearance: () => "light",
   useTheme: () => ({ theme: "t3-chat", resolvedTheme: "light", appearanceMode: "light" }),

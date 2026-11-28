@@ -365,7 +365,7 @@ export function useChatCopyComposer(input: {
   const filesControl = deidentified ? (
     <ComposerControl
       aria-label={gt(
-        "{count, plural, =0 {Files your AI can see in this chat: none} one {Files your AI can see in this chat: {count}} other {Files your AI can see in this chat: {count}}}",
+        "{count, plural, =0 {What your AI can see in this chat: no files} one {What your AI can see in this chat: {count} file} other {What your AI can see in this chat: {count} files}}",
         { count: given },
       )}
       title={gt("Files your AI can see in this chat")}

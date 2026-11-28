@@ -7456,7 +7456,7 @@
   "2857d0964177f9dd": "Nothing in your folder changes until you decide.",
   "b696b16deb445049": "Apply all",
   "cedc76fffa54889b": "{count, plural, one {{count} change settled} other {{count} changes settled}}",
-  "aae450fa2b16e17f": "{count, plural, =0 {Files your AI can see in this chat: none} one {Files your AI can see in this chat: {count}} other {Files your AI can see in this chat: {count}}}",
+  "c0cb064e156bef81": "{count, plural, =0 {What your AI can see in this chat: no files} one {What your AI can see in this chat: {count} file} other {What your AI can see in this chat: {count} files}}",
   "9e641d0f4dbd3b6f": "Открыть этот промпт",
   "b9b8dae971d448f0": "Он откроется как черновик. Ничего не запустится, пока вы не нажмёте «Отправить».",
   "a6f70e4414f85602": "Open this chat",

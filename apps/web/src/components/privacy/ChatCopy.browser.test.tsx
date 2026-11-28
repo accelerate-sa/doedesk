@@ -273,7 +273,7 @@ describe("the files the AI can see in a chat", () => {
       await using _screen = await renderChat();
       // Four things given and two attachments: the control says how many.
       const control = page.getByRole("button", {
-        name: "Files your AI can see in this chat: 6",
+        name: "What your AI can see in this chat: 6 files",
       });
       await press(control);
       await expect
@@ -344,7 +344,7 @@ describe("the files the AI can see in a chat", () => {
       [{ path: "archive", kind: "directory" }],
     );
     await using _screen = await renderChat();
-    await press(page.getByRole("button", { name: /Files your AI can see/ }));
+    await press(page.getByRole("button", { name: /What your AI can see in this chat/ }));
     await expect.element(page.getByText("Preparing 40 of 900 files…")).toBeVisible();
     await expect.element(page.getByText("Being prepared")).toBeVisible();
 
@@ -384,7 +384,7 @@ describe("the files the AI can see in a chat", () => {
     using _direction = pageDirection("rtl");
     await using screen = await renderChat({}, { width: 220 });
     // The control is an icon and a number: it fits a message box no wider than a phone's.
-    const control = screen.getByRole("button", { name: /Files your AI can see in this chat/ });
+    const control = screen.getByRole("button", { name: /What your AI can see in this chat/ });
     const frame = box(screen.container.querySelector("[data-footer]"));
     expect(box(control.element()).left).toBeGreaterThanOrEqual(frame.left - 1);
     expect(box(control.element()).right).toBeLessThanOrEqual(frame.right + 1);
@@ -400,7 +400,9 @@ describe("the files the AI can see in a chat", () => {
     setServer(copyStatus({ active: false, mode: null }));
     await using screen = await renderChat({ mode: "unmasked" });
     // No list to open: the AI can read everything, and the mode's own control says so.
-    expect(screen.getByRole("button", { name: /Files your AI can see/ }).query()).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /What your AI can see in this chat/ }).query(),
+    ).toBeNull();
   });
 });
 
@@ -439,7 +441,7 @@ describe("a first message that gives the AI no file", () => {
         "summarise the settlement [Settlement.docx](Settlement.docx) [Correspondence](./Correspondence) ",
       );
     // Asked for again from the list, nothing the message already names is added twice.
-    await press(screen.getByRole("button", { name: /Files your AI can see in this chat/ }));
+    await press(screen.getByRole("button", { name: /What your AI can see in this chat/ }));
     await press(page.getByRole("button", { name: "Add the whole folder" }));
     expect(screen.container.querySelector("textarea")?.value).toBe(
       "summarise the settlement [Settlement.docx](Settlement.docx) [Correspondence](./Correspondence) ",
