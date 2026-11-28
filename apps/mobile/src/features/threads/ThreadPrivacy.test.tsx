@@ -175,13 +175,33 @@ it("shows the changes that wait with their previews, and applies them from the p
   // Apply all asks for the ones that can be applied; the computer says which it carried out.
   const leaseChange = expect.objectContaining({ id: "lease" });
   const claimChange = expect.objectContaining({ id: "claim" });
-  computer.settle.mockResolvedValue({
-    ok: true,
-    done: [{ id: "lease", path: "contracts/lease.txt" }],
-    stillWaiting: [{ id: "claim", path: "notes/claim.md" }],
+  computer.settle.mockImplementation(async () => {
+    // The computer keeps the record of what was done, for this phone and every other device.
+    computer.status = copyStatus({
+      held: [scan, claim],
+      approval: true,
+      settled: [
+        {
+          id: "lease",
+          kind: "edited",
+          path: "contracts/lease.txt",
+          from: null,
+          reason: "approval",
+          resolution: "apply",
+          savedAs: null,
+          at: "2026-11-28T20:00:00.000Z",
+        },
+      ],
+    });
+    return {
+      ok: true,
+      done: [{ id: "lease", path: "contracts/lease.txt" }],
+      stillWaiting: [{ id: "claim", path: "notes/claim.md" }],
+    };
   });
   await view.press("Apply all");
   expect(computer.settle).toHaveBeenCalledExactlyOnceWith([leaseChange, claimChange], "apply");
+  expect(view.container.textContent).toContain("What was done with your AI's changes");
   expect(view.container.textContent).toContain(
     "lease.txt: your AI's version is now in your folder.",
   );

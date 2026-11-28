@@ -1,16 +1,23 @@
+import {
+  type NewlyGiven,
+  REVIEW_STOP_MAX_ROWS,
+  reviewStopOf,
+} from "@t3tools/client-runtime/state/chat-copy";
 import type {
   ChatPrivacyMode,
   DeidentifyFileRef,
-  DeidentifyPolicy,
+  DeidentifyWorkspace,
   EnvironmentId,
 } from "@t3tools/contracts";
+import { fileBasename } from "@t3tools/shared/path";
 import { useEffect, useRef, useState } from "react";
 
 import { type DeidentifyClient, liveDeidentifyClient } from "~/privacy/deidentifyClient";
+import { rememberDeidentifyPolicy, useKnownDeidentifyPolicy } from "~/privacy/deidentifyPolicy";
 
 import type { StudioQueue } from "./DeidentifyStudioDialog";
 import { canDeidentify, hiddenCount } from "./deidentifyModel";
-import { useDeidentificationOffered } from "./useDeidentificationOffered";
+import { useDeidentificationHere } from "./useDeidentificationOffered";
 
 /** A file attached to a message that has not been sent: its bytes, or where they were uploaded. */
 export interface PreSendAttachment {
@@ -23,11 +30,14 @@ export interface PreSendAttachment {
 }
 
 /** `ready`: checked and waiting for a look. `stale`: changed since it was reviewed. */
-export type PreSendStatus = "scanning" | "ready" | "stale" | "reviewed" | "failed";
+type AttachmentStatus = "scanning" | "ready" | "stale" | "reviewed" | "failed";
+
+/** `plain`: named only: a file of the folder the Studio does not open, checked when sent. */
+export type PreSendStatus = AttachmentStatus | "plain";
 
 interface Checked {
   readonly ref: DeidentifyFileRef | null;
-  readonly status: PreSendStatus;
+  readonly status: AttachmentStatus;
   readonly itemCount: number;
 }
 
@@ -40,19 +50,59 @@ export interface PreSendEntry {
   readonly openStudio: () => void;
 }
 
+/** An attachment's entry: its file was read here, so its status is never `plain`. */
+type AttachmentEntry = PreSendEntry & { readonly status: AttachmentStatus };
+
+/** A folder, or more single files than are listed one by one, summed up in a line. */
+export interface PreSendFolderRow {
+  readonly id: string;
+  readonly kind: "wholeFolder" | "folder" | "files";
+  /** The folder's name. Null for the whole folder and for a sum of single files. */
+  readonly name: string | null;
+  /** Null until the folder's files have been counted. */
+  readonly files: number | null;
+  /** Of them, those the person has reviewed. */
+  readonly reviewed: number | null;
+}
+
+/** What the person is shown before a message gives the AI files it has not been given before. */
+export interface PreSendStop {
+  /** `strict`: the folder requires the person's review, so there is no sending without it. */
+  readonly kind: "ask" | "strict";
+  /** Attachments still waiting for a review, then the folder's files the message gives. */
+  readonly files: ReadonlyArray<PreSendEntry>;
+  readonly folders: ReadonlyArray<PreSendFolderRow>;
+  /** Everything listed has the person's review. */
+  readonly allReviewed: boolean;
+  /** A file is still being checked, so there is nothing to open yet. */
+  readonly checking: boolean;
+}
+
+/** What the composer knows of the message at the moment it is sent. */
+export interface PreSendGiven {
+  /** False where the chat is not de-identified at all: nothing in it stops. */
+  readonly deidentified: boolean;
+  /** What the message would newly give the AI from the person's folder. */
+  readonly items: ReadonlyArray<NewlyGiven>;
+}
+
 export interface PreSendController {
   readonly deidentify: DeidentifyClient;
   /** The attachments that can be de-identified, in the order they were attached. */
-  readonly entries: ReadonlyArray<PreSendEntry>;
+  readonly entries: ReadonlyArray<AttachmentEntry>;
   /** Lookup one attachment's live review entry by composer attachment id. */
-  readonly entryOf: (id: string) => PreSendEntry | undefined;
+  readonly entryOf: (id: string) => AttachmentEntry | undefined;
   /**
-   * Call before sending. True: send now. False: the message waits for a review, and `send` is
-   * called once the person has given it and asks to send.
+   * Call before sending. True: send now. False: the message waits for the person, and `send`
+   * is called once they choose to send.
    */
-  readonly guardSend: (send: () => void, chatMode?: ChatPrivacyMode) => boolean;
-  /** The attachments a held message is waiting on. Null when no message is held. */
-  readonly waitingOn: ReadonlyArray<PreSendEntry> | null;
+  readonly guardSend: (
+    send: () => void,
+    chatMode?: ChatPrivacyMode,
+    given?: PreSendGiven,
+  ) => boolean;
+  /** What a held message shows. Null when no message is held. */
+  readonly stop: PreSendStop | null;
   readonly sendHeld: () => void;
   readonly releaseHeld: () => void;
   readonly reviewWaiting: () => void;
@@ -62,13 +112,84 @@ export interface PreSendController {
     readonly onReviewed: () => void;
     readonly onClose: () => void;
   } | null;
+  /** The folder's own review list, opened for a folder that is given whole. */
+  readonly folderReview: {
+    readonly projectId: string;
+    readonly onClose: () => void;
+  } | null;
+}
+
+type Listing = Extract<DeidentifyWorkspace, { readonly ok: true }>;
+
+interface Held {
+  readonly send: () => void;
+  readonly kind: "ask" | "strict";
+  readonly items: ReadonlyArray<NewlyGiven>;
 }
 
 const SCANNING: Checked = { ref: null, status: "scanning", itemCount: 0 };
 
+const WORKSPACE_ID = "workspace:";
+
+const under = (folder: string, path: string): boolean =>
+  folder === "" || path.startsWith(`${folder}/`);
+
+/** The folder's files a held message gives, as single rows and as folders summed up. */
+const givenRows = (
+  items: ReadonlyArray<NewlyGiven>,
+  listing: Listing | null,
+): {
+  readonly single: ReadonlyArray<string>;
+  readonly folders: ReadonlyArray<PreSendFolderRow>;
+} => {
+  const single: Array<string> = [];
+  const folders: Array<PreSendFolderRow> = [];
+  const reviewedOf = (paths: ReadonlyArray<string>): number | null =>
+    listing === null
+      ? null
+      : listing.files.filter((file) => file.status === "reviewed" && paths.includes(file.path))
+          .length;
+  for (const item of items) {
+    const isFolder =
+      item.path === "" ||
+      item.kind === "folder" ||
+      (item.kind === "unknown" &&
+        listing !== null &&
+        !listing.files.some((file) => file.path === item.path) &&
+        listing.files.some((file) => under(item.path, file.path)));
+    if (!isFolder) {
+      single.push(item.path);
+      continue;
+    }
+    const inside = listing?.files.filter((file) => under(item.path, file.path)) ?? null;
+    folders.push({
+      id: `folder:${item.path}`,
+      kind: item.path === "" ? "wholeFolder" : "folder",
+      name: item.path === "" ? null : fileBasename(item.path),
+      files: inside?.length ?? null,
+      reviewed: inside?.filter((file) => file.status === "reviewed").length ?? null,
+    });
+  }
+  if (single.length <= REVIEW_STOP_MAX_ROWS) return { single, folders };
+  return {
+    single: [],
+    folders: [
+      ...folders,
+      {
+        id: "files",
+        kind: "files",
+        name: null,
+        files: single.length,
+        reviewed: reviewedOf(single),
+      },
+    ],
+  };
+};
+
 /**
- * Checks every file attached to a message as soon as it is attached, and says where each one
- * stands. Where the folder asks for a review before sending, Send waits until each has had one.
+ * Checks each attached file as it is attached, and stops a message that gives the AI files it
+ * has not been given before: the person reviews what will be given, or sends. A folder can
+ * require the review or ask for no stop. Only for a chat on this computer, where files open.
  */
 export function usePreSendDeidentification({
   client = liveDeidentifyClient,
@@ -82,20 +203,25 @@ export function usePreSendDeidentification({
   readonly projectId: string | null | undefined;
   readonly attachments: ReadonlyArray<PreSendAttachment>;
 }): PreSendController {
-  const enabled = useDeidentificationOffered(environmentId, projectId);
+  const here = useDeidentificationHere(environmentId);
+  // A chat with no folder has attachments to check, and no folder's files or policy to read.
+  const enabled = here && projectId !== null && projectId !== undefined;
   const [checked, setChecked] = useState<Readonly<Record<string, Checked>>>({});
-  const [policy, setPolicy] = useState<DeidentifyPolicy | null>(null);
-  const [held, setHeld] = useState<{ readonly send: () => void } | null>(null);
+  const policy = useKnownDeidentifyPolicy(enabled ? projectId : null);
+  const [held, setHeld] = useState<Held | null>(null);
+  // The folder's files as the server lists them, read while a message is held for them.
+  const [listing, setListing] = useState<Listing | null>(null);
+  const [listed, setListed] = useState(false);
+  const [folderOpen, setFolderOpen] = useState(false);
   const [reviewing, setReviewing] = useState<{
-    readonly ids: ReadonlyArray<string>;
+    readonly files: ReadonlyArray<{ readonly id: string; readonly ref: DeidentifyFileRef }>;
     readonly index: number;
   } | null>(null);
   const started = useRef(new Set<string>());
   const passing = useRef(false);
+  const listingRun = useRef(0);
 
-  const supported = enabled
-    ? attachments.filter((attachment) => canDeidentify(attachment.name))
-    : [];
+  const supported = here ? attachments.filter((attachment) => canDeidentify(attachment.name)) : [];
   const check = async (
     attachment: PreSendAttachment,
     known: DeidentifyFileRef | null,
@@ -132,7 +258,7 @@ export function usePreSendDeidentification({
     if (!enabled || projectId === null || projectId === undefined) return;
     let live = true;
     void client.policy({ projectId }).then((next) => {
-      if (live) setPolicy(next);
+      if (live && next !== null) rememberDeidentifyPolicy(projectId, next);
     });
     return () => {
       live = false;
@@ -153,92 +279,225 @@ export function usePreSendDeidentification({
     // Runs again whenever the attachments do: a file already started is passed over.
   }, [supported, check]);
 
-  const openStudio = (ids: ReadonlyArray<string>, id: string) => {
-    const withRef = ids.filter((candidate) => checked[candidate]?.ref != null);
-    const index = withRef.indexOf(id);
-    if (index !== -1) setReviewing({ ids: withRef, index });
+  /**
+   * Counts the folder's files for a held message. Single files that were never checked are
+   * checked now, so each says what was found in it; a folder is only counted, never waited for.
+   */
+  const loadListing = async (items: ReadonlyArray<NewlyGiven>, scan: boolean) => {
+    if (!enabled || projectId === null || projectId === undefined) return;
+    const run = ++listingRun.current;
+    const first = await client.workspace(projectId);
+    if (run !== listingRun.current) return;
+    if (!first.ok) {
+      setListed(true);
+      return;
+    }
+    setListing(first);
+    const unchecked = givenRows(items, first).single.filter((path) => {
+      const status = first.files.find((file) => file.path === path)?.status;
+      return status === "notScanned" || status === "stale";
+    });
+    if (scan && unchecked.length > 0) {
+      const next = await client.scan(projectId, unchecked);
+      if (run !== listingRun.current) return;
+      if (next.ok) setListing(next);
+    }
+    setListed(true);
   };
 
-  const entries = supported.map((attachment): PreSendEntry => {
+  const openStudio = (
+    files: ReadonlyArray<{ readonly id: string; readonly ref: DeidentifyFileRef }>,
+    id: string,
+  ) => {
+    const index = files.findIndex((file) => file.id === id);
+    if (index !== -1) setReviewing({ files, index });
+  };
+
+  const attachmentFiles = supported.flatMap((attachment) => {
+    const ref = checked[attachment.id]?.ref;
+    return ref == null ? [] : [{ id: attachment.id, ref }];
+  });
+  const entries = supported.map((attachment): AttachmentEntry => {
     const state = checked[attachment.id] ?? SCANNING;
     return {
       id: attachment.id,
       name: attachment.name,
       status: state.status,
       itemCount: state.itemCount,
-      openStudio: () =>
-        openStudio(
-          supported.map((entry) => entry.id),
-          attachment.id,
-        ),
+      openStudio: () => openStudio(attachmentFiles, attachment.id),
     };
   });
   const entryById = new Map(entries.map((entry) => [entry.id, entry]));
   const unreviewed = entries.filter((entry) => entry.status !== "reviewed");
+  const stopKind = reviewStopOf(policy);
 
-  const guardSend = (send: () => void, chatMode?: ChatPrivacyMode): boolean => {
+  const guardSend = (
+    send: () => void,
+    chatMode?: ChatPrivacyMode,
+    given?: PreSendGiven,
+  ): boolean => {
     if (passing.current) {
       passing.current = false;
       return true;
     }
     // An unmasked chat is sent as written: nothing in it waits for a review.
-    if (chatMode === "unmasked") return true;
-    if (policy?.alwaysReviewBeforeSend !== true || unreviewed.length === 0) return true;
-    setHeld({ send });
+    if (chatMode === "unmasked" || given?.deidentified === false) return true;
+    // A chat on another computer: nothing of its files can be shown or opened from here.
+    if (!here || stopKind === "off") return true;
+    const items = given?.items ?? [];
+    if (unreviewed.length === 0 && items.length === 0) return true;
+    setHeld({ send, kind: stopKind, items });
+    setListing(null);
+    setListed(false);
+    if (items.length > 0) void loadListing(items, true);
     return false;
   };
 
-  const reviewedId = reviewing?.ids[reviewing.index];
-  const reviewedRef = reviewedId === undefined ? null : (checked[reviewedId]?.ref ?? null);
+  const rows = held === null ? null : givenRows(held.items, listing);
+  const projectFiles =
+    rows === null || projectId === null || projectId === undefined
+      ? []
+      : rows.single.flatMap((path) =>
+          listing?.files.some((file) => file.path === path) === true
+            ? [
+                {
+                  id: `${WORKSPACE_ID}${path}`,
+                  ref: { kind: "workspace", projectId, path } satisfies DeidentifyFileRef,
+                },
+              ]
+            : [],
+        );
+  const reviewable = [
+    ...attachmentFiles.filter((file) => entryById.get(file.id)?.status !== "reviewed"),
+    ...projectFiles.filter(
+      (file) =>
+        listing?.files.find((entry) => `${WORKSPACE_ID}${entry.path}` === file.id)?.status !==
+        "reviewed",
+    ),
+  ];
+  const stopFiles: ReadonlyArray<PreSendEntry> =
+    rows === null
+      ? []
+      : [
+          ...unreviewed,
+          ...rows.single.map((path): PreSendEntry => {
+            const file = listing?.files.find((entry) => entry.path === path);
+            const id = `${WORKSPACE_ID}${path}`;
+            const status: PreSendStatus = !enabled
+              ? "plain"
+              : file === undefined || file.status === "skipped"
+                ? listed
+                  ? "plain"
+                  : "scanning"
+                : file.status === "reviewed"
+                  ? "reviewed"
+                  : file.status === "notScanned"
+                    ? listed
+                      ? "plain"
+                      : "scanning"
+                    : file.status === "stale"
+                      ? "stale"
+                      : "ready";
+            return {
+              id,
+              name: fileBasename(path),
+              status,
+              itemCount: file?.itemCount ?? 0,
+              openStudio: () => openStudio(reviewable, id),
+            };
+          }),
+        ];
+  const allReviewed =
+    stopFiles.every((entry) => entry.status === "reviewed") &&
+    (rows?.folders ?? []).every(
+      (folder) => folder.files !== null && folder.reviewed === folder.files,
+    );
+  const stop: PreSendStop | null =
+    held === null || rows === null
+      ? null
+      : {
+          kind: held.kind,
+          files: stopFiles,
+          folders: rows.folders,
+          allReviewed,
+          checking: stopFiles.some((entry) => entry.status === "scanning"),
+        };
+
+  const release = () => {
+    listingRun.current += 1;
+    setHeld(null);
+    setListing(null);
+    setListed(false);
+    setFolderOpen(false);
+  };
+
+  const reviewed = reviewing?.files[reviewing.index];
 
   return {
     deidentify: client,
     entries,
     entryOf: (id) => entryById.get(id),
     guardSend,
-    waitingOn: held === null ? null : unreviewed,
+    stop,
     sendHeld: () => {
-      if (held === null || unreviewed.length > 0) return;
-      setHeld(null);
+      if (held === null) return;
+      // A folder that requires the review is not sent from without it.
+      if (held.kind === "strict" && !allReviewed) return;
+      release();
       passing.current = true;
       held.send();
     },
-    releaseHeld: () => setHeld(null),
+    releaseHeld: release,
     reviewWaiting: () => {
-      const first = unreviewed.find((entry) => checked[entry.id]?.ref != null);
-      if (first === undefined) return;
-      openStudio(
-        unreviewed.map((entry) => entry.id),
-        first.id,
-      );
+      const [first] = reviewable;
+      if (first !== undefined) {
+        openStudio(reviewable, first.id);
+        return;
+      }
+      if ((rows?.folders.length ?? 0) > 0) setFolderOpen(true);
     },
     studio:
-      reviewing === null || reviewedId === undefined || reviewedRef === null
+      reviewing === null || reviewed === undefined
         ? null
         : {
-            file: reviewedRef,
+            file: reviewed.ref,
             queue:
-              reviewing.ids.length > 1
+              reviewing.files.length > 1
                 ? {
                     position: reviewing.index + 1,
-                    total: reviewing.ids.length,
+                    total: reviewing.files.length,
                     onPrevious:
                       reviewing.index > 0
                         ? () => setReviewing({ ...reviewing, index: reviewing.index - 1 })
                         : null,
                     onNext:
-                      reviewing.index < reviewing.ids.length - 1
+                      reviewing.index < reviewing.files.length - 1
                         ? () => setReviewing({ ...reviewing, index: reviewing.index + 1 })
                         : null,
                   }
                 : undefined,
-            onReviewed: () =>
-              setChecked((current) => {
-                const state = current[reviewedId];
-                return state === undefined
+            onReviewed: () => {
+              if (!reviewed.id.startsWith(WORKSPACE_ID)) {
+                setChecked((current) => {
+                  const state = current[reviewed.id];
+                  return state === undefined
+                    ? current
+                    : { ...current, [reviewed.id]: { ...state, status: "reviewed" } };
+                });
+                return;
+              }
+              const path = reviewed.id.slice(WORKSPACE_ID.length);
+              setListing((current) =>
+                current === null
                   ? current
-                  : { ...current, [reviewedId]: { ...state, status: "reviewed" } };
-              }),
+                  : {
+                      ...current,
+                      files: current.files.map((file) =>
+                        file.path === path ? { ...file, status: "reviewed" } : file,
+                      ),
+                    },
+              );
+            },
             onClose: () => {
               setReviewing(null);
               // What was decided in the studio may have changed the counts and the state.
@@ -250,7 +509,18 @@ export function usePreSendDeidentification({
                   );
                 }
               }
+              if (held !== null && held.items.length > 0) void loadListing(held.items, false);
             },
           },
+    folderReview:
+      folderOpen && held !== null && projectId !== null && projectId !== undefined
+        ? {
+            projectId,
+            onClose: () => {
+              setFolderOpen(false);
+              void loadListing(held.items, false);
+            },
+          }
+        : null,
   };
 }

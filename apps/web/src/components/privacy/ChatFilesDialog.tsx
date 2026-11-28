@@ -10,7 +10,9 @@ import { useGT, useMessages } from "gt-react";
 import { FileIcon, FolderIcon, FolderOpenIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
+import { useClientSettings } from "~/hooks/useSettings";
 import { useProjectPathSearch } from "~/state/queries";
+import { formatRecordTimestamp } from "~/timestampFormat";
 import { FileName } from "../FileName";
 import { Button } from "../ui/button";
 import {
@@ -31,6 +33,14 @@ export interface PendingChatFile {
   /** The path in the chat's folder, for a file or folder the message names. */
   readonly path: string | null;
   readonly folder: boolean;
+}
+
+/** One line of the chat's record of what was done with a change of the AI's. */
+export interface SettledRecordRow {
+  readonly id: string;
+  readonly text: string;
+  /** When it was done, as an ISO time. */
+  readonly at: string;
 }
 
 const SEARCH_LIMIT = 30;
@@ -55,7 +65,7 @@ function FileRow({
   const name = row.kind === "wholeFolder" ? folderName : fileBasename(row.path);
   const parent = row.kind === "wholeFolder" ? "" : row.path.slice(0, -name.length - 1);
   const note =
-    row.kind === "wholeFolder" && row.state === "ready"
+    row.kind === "wholeFolder" && (row.state === "ready" || row.state === "chosen")
       ? `${gt("The whole folder")} · ${chatFileNote(row, resolve) ?? ""}`
       : chatFileNote(row, resolve);
   const Icon = row.kind === "file" ? FileIcon : row.kind === "folder" ? FolderIcon : FolderOpenIcon;
@@ -92,8 +102,8 @@ function FileRow({
 }
 
 /**
- * The files the AI has in this chat, and the way to give it more or take one back. For a chat
- * that has been sent the list is the server's; before that it is what the unsent message names.
+ * The files the AI has in this chat, and the way to give it more or take one back. The list is
+ * the server's, before the first message too: what is chosen then is read when it is sent.
  */
 export function ChatFilesDialog({
   open,
@@ -104,8 +114,8 @@ export function ChatFilesDialog({
   mode,
   files,
   pending,
+  settled,
   canChange,
-  canRemove,
   busy,
   problem,
   onAdd,
@@ -119,24 +129,24 @@ export function ChatFilesDialog({
   readonly cwd: string | null;
   readonly folderName: string;
   readonly mode: ChatPrivacyMode;
-  /** What the server says the AI has. Null for a chat that has not been sent. */
+  /** What the server says the AI has, or will be given. Null until it answers. */
   readonly files: ChatFiles | null;
   readonly pending: ReadonlyArray<PendingChatFile>;
+  /** What was done with the AI's changes in this chat, newest first. */
+  readonly settled: ReadonlyArray<SettledRecordRow>;
   /** False where this connection may only read the chat. */
   readonly canChange: boolean;
-  /** True once the chat has a list on its server that a file can be taken from. */
-  readonly canRemove: boolean;
   readonly busy: boolean;
   /** Why the last change did not happen. */
   readonly problem: string | null;
   readonly onAdd: (paths: ReadonlyArray<string>) => void;
-  /** Null while the folder's contents are not known yet. */
-  readonly onAddWholeFolder: (() => void) | null;
+  readonly onAddWholeFolder: () => void;
   readonly onRemove: (path: string) => void;
 }) {
   const gt = useGT();
   const resolve = useMessages();
   const [query, setQuery] = useState("");
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const unmasked = mode === "unmasked";
   const search = useProjectPathSearch(
     { environmentId: open && !unmasked && canChange ? environmentId : null, cwd, query },
@@ -205,7 +215,7 @@ export function ChatFilesDialog({
                       row={row}
                       folderName={folderName}
                       busy={busy}
-                      onRemove={canChange && canRemove ? () => onRemove(row.path) : null}
+                      onRemove={canChange ? () => onRemove(row.path) : null}
                     />
                   ))}
                   {files.attached > 0 ? (
@@ -261,6 +271,21 @@ export function ChatFilesDialog({
                   </ul>
                 </div>
               ) : null}
+              {settled.length > 0 ? (
+                <div className="flex flex-col gap-1" data-chat-files-settled>
+                  <p className="text-sm">{gt("What was done with your AI's changes")}</p>
+                  <ul className="flex max-h-32 flex-col gap-0.5 overflow-y-auto text-muted-foreground text-sm">
+                    {settled.map((entry) => (
+                      <li key={entry.id} className="flex flex-wrap gap-x-2">
+                        <span>{entry.text}</span>
+                        <time dateTime={entry.at} className="text-xs tabular-nums">
+                          {formatRecordTimestamp(entry.at, timestampFormat, resolve)}
+                        </time>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
               {problem === null ? null : (
                 <p role="alert" className="text-destructive-foreground text-sm">
                   {problem}
@@ -282,8 +307,8 @@ export function ChatFilesDialog({
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={busy || wholeFolderGiven || onAddWholeFolder === null}
-                      onClick={() => onAddWholeFolder?.()}
+                      disabled={busy || wholeFolderGiven}
+                      onClick={onAddWholeFolder}
                       data-chat-files-add-folder
                     >
                       <FolderOpenIcon />

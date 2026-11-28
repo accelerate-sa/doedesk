@@ -1,6 +1,7 @@
+import { reviewedOfSentence } from "@t3tools/client-runtime/state/chat-copy";
 import type { DeidentifyMode } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
-import { CheckIcon, TriangleAlertIcon } from "lucide-react";
+import { T, useGT, useMessages } from "gt-react";
+import { CheckIcon, FolderIcon, TriangleAlertIcon } from "lucide-react";
 
 import { FileName } from "~/components/FileName";
 import {
@@ -16,7 +17,12 @@ import { Spinner } from "~/components/ui/spinner";
 
 import { FoundCount } from "./DeidentifyControls";
 import { DeidentifyStudioDialog } from "./DeidentifyStudioDialog";
-import type { PreSendController, PreSendEntry } from "./usePreSendDeidentification";
+import type {
+  PreSendController,
+  PreSendEntry,
+  PreSendFolderRow,
+} from "./usePreSendDeidentification";
+import { WorkspaceDeidentifyDrawer } from "./WorkspaceDeidentifyDrawer";
 
 function WaitingRow({ entry }: { entry: PreSendEntry }) {
   return (
@@ -36,9 +42,39 @@ function WaitingRow({ entry }: { entry: PreSendEntry }) {
   );
 }
 
+/** A folder given whole, or many files, in one line: how many, and how many already reviewed. */
+function FolderRow({ folder }: { folder: PreSendFolderRow }) {
+  const gt = useGT();
+  const resolve = useMessages();
+  return (
+    <li className="flex items-center gap-2 py-1.5" data-folder={folder.kind}>
+      <FolderIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="file-name truncate text-sm">
+          {folder.kind === "wholeFolder" ? (
+            gt("The whole folder")
+          ) : folder.kind === "files" ? (
+            gt("{count, plural, one {{count} file} other {{count} files}}", {
+              count: folder.files ?? 0,
+            })
+          ) : (
+            <FileName name={folder.name ?? ""} />
+          )}
+        </span>
+        {folder.files === null || folder.reviewed === null ? null : (
+          <span className="text-muted-foreground text-xs" data-folder-reviewed={folder.reviewed}>
+            {reviewedOfSentence(folder.reviewed, folder.files, resolve)}
+          </span>
+        )}
+      </span>
+      {folder.files === null ? <Spinner /> : null}
+    </li>
+  );
+}
+
 /**
- * What a message's attachments need before it is sent: the short list of files still waiting
- * for a review, one button to go through them, and the studio they are reviewed in.
+ * The stop before a message gives the AI files it has not been given before: what will be
+ * given, one button to go through it, one to send, and the studio the files are reviewed in.
  */
 export function PreSendDeidentificationHost({
   controller,
@@ -49,16 +85,16 @@ export function PreSendDeidentificationHost({
   chatMode: DeidentifyMode;
 }) {
   const gt = useGT();
-  const waiting = controller.waitingOn;
-  const allReviewed = waiting !== null && waiting.length === 0;
-  const checking = waiting?.some((entry) => entry.status === "scanning") === true;
+  const stop = controller.stop;
+  const allReviewed = stop !== null && stop.allReviewed;
+  const listed = stop !== null && stop.files.length + stop.folders.length > 0;
   return (
     <>
       <Dialog
         onOpenChange={(open) => {
           if (!open) controller.releaseHeld();
         }}
-        open={waiting !== null && controller.studio === null}
+        open={stop !== null && controller.studio === null && controller.folderReview === null}
       >
         <DialogPopup className="sm:max-w-sm">
           <DialogHeader>
@@ -66,27 +102,54 @@ export function PreSendDeidentificationHost({
               {allReviewed ? <T>Ready to send</T> : <T>Review before sending</T>}
             </DialogTitle>
           </DialogHeader>
-          {waiting === null || waiting.length === 0 ? null : (
+          {stop === null || !listed ? null : (
             <DialogPanel>
-              <ul aria-label={gt("Files to review")} className="divide-y">
-                {waiting.map((entry) => (
-                  <WaitingRow entry={entry} key={entry.id} />
-                ))}
-              </ul>
+              <div className="flex flex-col gap-2 text-start" data-review-stop={stop.kind}>
+                <ul aria-label={gt("Files to review")} className="divide-y">
+                  {stop.files.map((entry) => (
+                    <WaitingRow entry={entry} key={entry.id} />
+                  ))}
+                  {stop.folders.map((folder) => (
+                    <FolderRow folder={folder} key={folder.id} />
+                  ))}
+                </ul>
+                {allReviewed ? null : (
+                  <p className="text-muted-foreground text-xs" data-review-stop-note>
+                    {stop.kind === "strict"
+                      ? gt("This folder requires your review before anything in it is sent.")
+                      : gt("Files you have not opened are checked automatically.")}
+                  </p>
+                )}
+              </div>
             </DialogPanel>
           )}
           <DialogFooter>
             <DialogAction onClick={controller.releaseHeld} variant="ghost">
               <T>Cancel</T>
             </DialogAction>
-            {allReviewed ? (
+            {stop === null || allReviewed ? (
               <DialogAction onClick={controller.sendHeld}>
                 <T>Send</T>
               </DialogAction>
             ) : (
-              <DialogAction disabled={checking} onClick={controller.reviewWaiting}>
-                <T>Review</T>
-              </DialogAction>
+              <>
+                {stop.kind === "ask" ? (
+                  <DialogAction
+                    onClick={controller.sendHeld}
+                    variant="outline"
+                    data-review-stop-send
+                  >
+                    <T>Send</T>
+                  </DialogAction>
+                ) : null}
+                <DialogAction
+                  disabled={stop.checking}
+                  onClick={controller.reviewWaiting}
+                  data-review-stop-review
+                >
+                  <T>Review</T>
+                </DialogAction>
+              </>
             )}
           </DialogFooter>
         </DialogPopup>
@@ -105,6 +168,14 @@ export function PreSendDeidentificationHost({
               onReviewed: controller.studio.onReviewed,
               ...(controller.studio.queue === undefined ? {} : { queue: controller.studio.queue }),
             })}
+      />
+      <WorkspaceDeidentifyDrawer
+        client={controller.deidentify}
+        onOpenChange={(open) => {
+          if (!open) controller.folderReview?.onClose();
+        }}
+        open={controller.folderReview !== null}
+        projectId={controller.folderReview?.projectId ?? null}
       />
     </>
   );

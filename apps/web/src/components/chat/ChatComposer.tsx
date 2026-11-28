@@ -235,7 +235,10 @@ import {
 } from "./ComposerAttachmentStrip";
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { PreSendDeidentificationHost } from "../deidentify/PreSendDeidentificationHost";
-import { usePreSendDeidentification } from "../deidentify/usePreSendDeidentification";
+import {
+  type PreSendGiven,
+  usePreSendDeidentification,
+} from "../deidentify/usePreSendDeidentification";
 import { useFolderSealing } from "../privacy/useFolderSealing";
 import { fileNameOf } from "../privacy/sealedFiles.logic";
 import { useSealedFileNames } from "../privacy/sealedFileNames";
@@ -2419,6 +2422,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   >(() => {});
   // Set once the chat's files are known below: whether the message may go, or a notice says why not.
   const chatCopyGuardRef = useRef<() => boolean>(() => true);
+  // What the message would newly give the AI, and what to forget once it has gone.
+  const chatCopyGivenRef = useRef<{ readonly given: PreSendGiven; readonly noteSent: () => void }>({
+    given: { deidentified: true, items: [] },
+    noteSent: () => {},
+  });
   const submitComposer = (
     event?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
@@ -2529,16 +2537,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       event?.preventDefault();
       return false;
     }
-    // Attachments wait for their review where the folder asks for one; Send comes back here.
+    // New files stop once for the person to review or send; Send comes back here.
     if (
       !preSendDeidentification.guardSend(
         () => submitComposerRef.current(dispatchMode, submissionIntent),
         chatMode,
+        chatCopyGivenRef.current.given,
       )
     ) {
       event?.preventDefault();
       return false;
     }
+    chatCopyGivenRef.current.noteSent();
     const submission = submitComposerDraft({
       prompt: promptRef.current,
       submissionTarget,
@@ -3506,7 +3516,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const chosenToolName = selectedProviderEntry?.displayName ?? selectedProvider;
   const chatCopy = useChatCopyComposer({
     environmentId,
-    threadRef: routeKind === "server" ? routeThreadRef : null,
+    threadRef: routeThreadRef,
+    sent: routeKind === "server",
+    projectId: activeProjectId,
     chatKey: composerDraftTargetKey,
     cwd: gitCwd,
     mode: chatMode,
@@ -3518,10 +3530,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     prompt,
     attachments: [...composerImages, ...composerFiles],
     canOperate: canOperateThread,
-    onAddToMessage: (paths) =>
-      insertComposerTextAtEndStable(`${paths.map(serializeComposerFileLink).join(" ")} `, {
-        ensureLeadingBoundary: true,
-      }),
     onSendAnyway: () => submitComposerRef.current(),
     onSendUnmasked: chatPrivacy.sendUnmasked,
     onChooseTool: lockedProvider === null ? openModelPickerStable : null,
@@ -3531,6 +3539,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   useLayoutEffect(() => {
     chatCopyGuardRef.current = chatCopyGuard;
   }, [chatCopyGuard]);
+  const chatCopyNoteSent = useStableCallback(chatCopy.noteSent);
+  const chatCopyGiven = { deidentified: chatCopy.deidentified, items: chatCopy.newlyGiven };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes what the committed message gives the AI to the submit handler declared above it
+  useLayoutEffect(() => {
+    chatCopyGivenRef.current = { given: chatCopyGiven, noteSent: chatCopyNoteSent };
+  }, [chatCopyGiven, chatCopyNoteSent]);
 
   useImperativeHandle(
     composerRef,

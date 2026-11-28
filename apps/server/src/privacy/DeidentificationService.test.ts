@@ -599,10 +599,11 @@ describe("DeidentificationService", () => {
             ["letter.txt", "text", "notScanned", 0],
           ],
         );
+        // A person is stopped once before new files are given, unless they say not to ask.
         assert.deepStrictEqual(before.policy, {
           defaultMode: "mask",
           requireReviewBeforeAi: false,
-          alwaysReviewBeforeSend: false,
+          alwaysReviewBeforeSend: true,
         });
 
         const policy = yield* service.policy({
@@ -612,8 +613,20 @@ describe("DeidentificationService", () => {
         assert.deepStrictEqual(policy, {
           defaultMode: "redact",
           requireReviewBeforeAi: true,
-          alwaysReviewBeforeSend: false,
+          alwaysReviewBeforeSend: true,
         });
+        // "Do not ask" is kept as the person's own choice, not read as the default.
+        const quiet = yield* service.policy({
+          projectId: PROJECT,
+          policy: { alwaysReviewBeforeSend: false },
+        });
+        assert.strictEqual(quiet.alwaysReviewBeforeSend, false);
+        assert.strictEqual(
+          (yield* service.policy({ projectId: PROJECT })).alwaysReviewBeforeSend,
+          false,
+        );
+        // And the way back is the same setting.
+        yield* service.policy({ projectId: PROJECT, policy: { alwaysReviewBeforeSend: true } });
 
         const one = yield* service.scanWorkspace({ projectId: PROJECT, paths: ["letter.txt"] });
         assert.deepStrictEqual(

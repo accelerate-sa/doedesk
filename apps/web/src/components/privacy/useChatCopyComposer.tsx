@@ -3,13 +3,16 @@ import {
   chatFilesOf,
   copyRefusalSentence,
   firstMessageIsEmptyHanded,
-  folderEntriesForMessage,
   type HeldAction,
   type HeldChange,
   heldChangesOf,
+  type NewlyGiven,
+  newlyGivenOf,
   notConfinableSentence,
   notMadeSentence,
+  settledChangesOf,
   settledSentence,
+  settledSince,
   type ToolConfinement,
 } from "@t3tools/client-runtime/state/chat-copy";
 import {
@@ -20,6 +23,7 @@ import type {
   ChatPrivacyMode,
   EnvironmentId,
   PrivacyStatus,
+  ProjectId,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { collectComposerInlineTokens } from "@t3tools/shared/composerInlineTokens";
@@ -37,21 +41,23 @@ import { type ReactNode, useEffect, useState } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { fileNameInText } from "~/lib/fileNameText";
 import {
+  clearAddedSinceSend,
   clearOpenChatFiles,
-  clearSettledHere,
+  markSettledSeen,
   setEmptyHandedAsked,
   setOpenChatFiles,
+  useAddedSinceSendFor,
   useChatCopyActions,
   useChatCopyStatus,
   useEmptyHandedAskedFor,
-  useSettledHereFor,
+  useSettledSeenFor,
 } from "~/privacy/chatCopy";
 import { projectEnvironment } from "~/state/projects";
 import { useEnvironmentQuery } from "~/state/query";
 import type { ComposerBannerStackItem } from "../chat/ComposerBannerStack";
 import { ComposerControl, ComposerControlIcon } from "../chat/ComposerControl";
 import { Button } from "../ui/button";
-import { ChatFilesDialog, type PendingChatFile } from "./ChatFilesDialog";
+import { ChatFilesDialog, type PendingChatFile, type SettledRecordRow } from "./ChatFilesDialog";
 import { HeldChangesList } from "./HeldChanges";
 
 /**
@@ -61,8 +67,12 @@ import { HeldChangesList } from "./HeldChanges";
  */
 export function useChatCopyComposer(input: {
   readonly environmentId: EnvironmentId;
-  /** Null for a chat that has not been sent yet. */
-  readonly threadRef: ScopedThreadRef | null;
+  /** The chat, by the id it has or will be sent with. */
+  readonly threadRef: ScopedThreadRef;
+  /** False for a chat that has not been sent yet. */
+  readonly sent: boolean;
+  /** The chat's folder as a project: what files are chosen from before the first message. */
+  readonly projectId: ProjectId | null;
   /** Names the chat before and after it is sent, for what is remembered about it here. */
   readonly chatKey: string;
   /** The chat's folder on the computer it runs on. */
@@ -81,8 +91,6 @@ export function useChatCopyComposer(input: {
   readonly attachments: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   /** False where this connection may only read the chat. */
   readonly canOperate: boolean;
-  /** Names files in the message being written. False when it could not. */
-  readonly onAddToMessage: (paths: ReadonlyArray<string>) => boolean;
   /** Sends the message as it stands, past the check. */
   readonly onSendAnyway: () => void;
   readonly onSendUnmasked: () => void;
@@ -94,6 +102,10 @@ export function useChatCopyComposer(input: {
   readonly bannerItems: ReadonlyArray<ComposerBannerStackItem>;
   /** Call before sending. False: the message is not sent, and a notice says why. */
   readonly guardSend: () => boolean;
+  /** What sending the message now would give the AI from the folder for the first time. */
+  readonly newlyGiven: ReadonlyArray<NewlyGiven>;
+  /** Call once a message has gone: what it gave is not new to the chat any more. */
+  readonly noteSent: () => void;
   readonly openFiles: () => void;
   /** The control beside the privacy control. Null where the chat has no list of files. */
   readonly filesControl: ReactNode;
@@ -103,8 +115,9 @@ export function useChatCopyComposer(input: {
   const resolve = useMessages();
   const { environmentId, threadRef, chatKey, cwd, mode, confinement } = input;
   const copyStatus = useChatCopyStatus(threadRef);
-  const actions = useChatCopyActions(threadRef);
-  const settledHere = useSettledHereFor(threadRef);
+  const actions = useChatCopyActions(threadRef, input.projectId);
+  const settledSeen = useSettledSeenFor(threadRef);
+  const addedSinceSend = useAddedSinceSendFor(threadRef);
   const asked = useEmptyHandedAskedFor(chatKey);
   const [filesOpen, setFilesOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -113,20 +126,21 @@ export function useChatCopyComposer(input: {
 
   const deidentified = mode !== "unmasked" && input.status?.mode !== "off";
   const files = copyStatus === null ? null : chatFilesOf(copyStatus);
-  // The copy exists once a message has gone: until then files go with the message itself.
-  const live = files !== null && files.active;
   const held = copyStatus === null ? [] : heldChangesOf(copyStatus);
-  const canChange = input.canOperate && (threadRef === null || actions.allowed);
+  // The server keeps the list, before the first message too: a chat with no folder has none.
+  const canChange = input.canOperate && actions.allowed && (input.sent || input.projectId !== null);
 
-  // The folder's own entries: whether it has files at all, and what "the whole folder" names.
+  // The folder's own entries, before the first message: whether it has files to give at all.
   const top = useEnvironmentQuery(
-    deidentified && !live && cwd !== null
+    deidentified && input.firstMessage && cwd !== null
       ? projectEnvironment.listEntries({ environmentId, input: { cwd, directoryPath: "" } })
       : null,
     resolve,
   );
-  const topEntries =
-    top.data === null ? null : folderEntriesForMessage(top.data.entries, top.data.truncated);
+  // Hidden entries, such as version history, are never given to the AI.
+  const folderHasFiles = (top.data?.entries ?? []).some(
+    (entry) => !entry.path.split("/").some((part) => part.startsWith(".")),
+  );
 
   const mentions = collectComposerInlineTokens(`${input.prompt} `).flatMap((token) =>
     token.type === "mention" ? [token.value] : [],
@@ -152,7 +166,7 @@ export function useChatCopyComposer(input: {
     firstMessageIsEmptyHanded({
       mode: deidentified ? mode : "unmasked",
       firstMessage: input.firstMessage,
-      folderHasFiles: topEntries !== null && topEntries.paths.length > 0,
+      folderHasFiles,
       prompt: input.prompt,
       attachments: input.attachments.length,
       chatHasFiles: files !== null && !files.empty,
@@ -180,35 +194,12 @@ export function useChatCopyComposer(input: {
     if (!outcome.ok) setFilesProblem(copyRefusalSentence(outcome.failure, resolve));
   };
   const add = (paths: ReadonlyArray<string>) => {
-    if (live) {
-      void change(() => actions.add(paths));
-      return;
-    }
-    // What the message already names is not named a second time.
-    const fresh = paths.filter((path) => !mentions.includes(path));
-    if (fresh.length === 0) return;
-    const added = input.onAddToMessage(fresh);
-    setFilesProblem(added ? null : gt("The file could not be added to your message."));
     // The person acted on the notice: should the files go again, it is said again.
-    if (added) setEmptyHandedAsked(chatKey, false);
+    setEmptyHandedAsked(chatKey, false);
+    void change(() => actions.add(paths));
   };
-  const addWholeFolder = () => {
-    if (live) {
-      void change(() => actions.add(["."]));
-      return;
-    }
-    if (topEntries === null) return;
-    if (topEntries.tooMany) {
-      setFilesProblem(
-        gt(
-          "This folder holds too much to name in one message. Add the files you need now, or send your message and then add the whole folder here.",
-        ),
-      );
-      setFilesOpen(true);
-      return;
-    }
-    add(topEntries.paths);
-  };
+  // The whole folder is one item the server keeps current, however many files it holds.
+  const addWholeFolder = () => add(["."]);
   const settle = async (changes: ReadonlyArray<HeldChange>, action: HeldAction) => {
     setHeldProblem(null);
     const outcome = await actions.settle(changes, action);
@@ -235,8 +226,7 @@ export function useChatCopyComposer(input: {
   if (heldByConfinement && confinement.kind === "notConfinable") {
     const canUnmask =
       input.canOperate &&
-      (input.control.kind === "choose" ||
-        (input.control.kind === "readOnly" && threadRef !== null));
+      (input.control.kind === "choose" || (input.control.kind === "readOnly" && input.sent));
     bannerItems.push({
       id: "privacy-cannot-confine",
       variant: "warning",
@@ -285,7 +275,7 @@ export function useChatCopyComposer(input: {
       ),
     });
   }
-  if (held.length > 0 && threadRef !== null) {
+  if (held.length > 0) {
     const all = appliableChanges(held);
     bannerItems.push({
       id: "privacy-held-changes",
@@ -324,17 +314,21 @@ export function useChatCopyComposer(input: {
       ),
     });
   }
-  // The server keeps no list of settled changes, so the chat says what this window did itself.
-  const settled = settledHere;
-  if (settled.length > 0) {
-    const sentences = settled.map((entry) => ({
-      id: entry.id,
-      text: settledSentence(
-        entry,
-        entry.path === null ? null : fileNameInText(fileBasename(entry.path)),
-        resolve,
-      ),
-    }));
+  // The server's record, so a change settled on another device is said here too.
+  const record = copyStatus === null ? [] : settledChangesOf(copyStatus);
+  const sentenceOf = (entry: (typeof record)[number]) =>
+    settledSentence(
+      {
+        outcome: entry.outcome,
+        savedName: entry.savedAs === null ? null : fileNameInText(fileBasename(entry.savedAs)),
+      },
+      entry.path === null ? null : fileNameInText(fileBasename(entry.path)),
+      resolve,
+    );
+  const settled = settledSince(record, settledSeen);
+  const [newest] = settled;
+  if (newest !== undefined) {
+    const sentences = settled.map((entry) => ({ id: entry.id, text: sentenceOf(entry) }));
     const [only] = sentences;
     bannerItems.push({
       id: "privacy-held-settled",
@@ -355,11 +349,14 @@ export function useChatCopyComposer(input: {
           </ul>
         ) : undefined,
       dismissLabel: gt("Dismiss"),
-      onDismiss: () => {
-        if (threadRef !== null) clearSettledHere(threadRef);
-      },
+      onDismiss: () => markSettledSeen(threadRef, newest.at),
     });
   }
+  const settledRecord: ReadonlyArray<SettledRecordRow> = record.map((entry) => ({
+    id: entry.id,
+    text: sentenceOf(entry),
+    at: entry.at,
+  }));
 
   const given = (files?.rows.length ?? 0) + (files?.attached ?? 0) + pending.length;
   const filesControl = deidentified ? (
@@ -391,15 +388,29 @@ export function useChatCopyComposer(input: {
       mode={deidentified ? mode : "unmasked"}
       files={files}
       pending={pending}
+      settled={settledRecord}
       canChange={canChange}
-      canRemove={live}
       busy={busy}
       problem={filesProblem}
       onAdd={add}
-      onAddWholeFolder={live || topEntries !== null ? addWholeFolder : null}
-      onRemove={(path) => void change(() => actions.remove([path]))}
+      onAddWholeFolder={addWholeFolder}
+      onRemove={(path) => void change(() => actions.remove([path === "" ? "." : path]))}
     />
   );
 
-  return { deidentified, bannerItems, guardSend, openFiles, filesControl, dialog };
+  const newlyGiven = deidentified
+    ? newlyGivenOf({ status: copyStatus, prompt: input.prompt, addedSinceSend })
+    : [];
+  const noteSent = () => clearAddedSinceSend(threadRef);
+
+  return {
+    deidentified,
+    bannerItems,
+    guardSend,
+    newlyGiven,
+    noteSent,
+    openFiles,
+    filesControl,
+    dialog,
+  };
 }

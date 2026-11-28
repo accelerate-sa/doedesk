@@ -1906,11 +1906,18 @@ describe.each(INTERFACES)("right-to-left content in the $language interface", (s
       entries: [],
       entryOf: () => undefined,
       guardSend: () => true,
-      waitingOn: [entry(ARABIC_NAMED, 6), entry("statement.pdf", 1)],
+      stop: {
+        kind: "ask",
+        files: [entry(ARABIC_NAMED, 6), entry("statement.pdf", 1)],
+        folders: [],
+        allReviewed: false,
+        checking: false,
+      },
       sendHeld: () => undefined,
       releaseHeld: () => undefined,
       reviewWaiting: () => undefined,
       studio: null,
+      folderReview: null,
     };
     await using _list = await render(
       app.wrap(<PreSendDeidentificationHost chatMode="mask" controller={controller} />),

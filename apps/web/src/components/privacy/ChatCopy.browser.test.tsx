@@ -1,8 +1,7 @@
 import type { ToolConfinement } from "@t3tools/client-runtime/state/chat-copy";
 import type { ChatModeControl } from "@t3tools/client-runtime/state/thread-privacy";
 import type { ChatPrivacyMode, PrivacyStatus, WorkingCopyStatus } from "@t3tools/contracts";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { useState } from "react";
@@ -11,7 +10,7 @@ import { type Locator, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
-import { clearSettledHere } from "~/privacy/chatCopy";
+import { clearAddedSinceSend, markSettledSeen } from "~/privacy/chatCopy";
 import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
 
 import { render } from "../../../test/render";
@@ -63,6 +62,10 @@ vi.mock("~/state/server", async () => {
     },
   };
 });
+vi.mock("~/hooks/useSettings", () => ({
+  useClientSettings: (select: (settings: { timestampFormat: string }) => unknown) =>
+    select({ timestampFormat: "locale" }),
+}));
 vi.mock("~/state/use-atom-command", () => ({ useAtomCommand: () => server.update }));
 vi.mock("~/state/use-atom-query-runner", () => ({ useAtomQueryRunner: () => vi.fn() }));
 vi.mock("~/state/projects", () => ({
@@ -85,6 +88,7 @@ vi.mock("~/state/queries", () => ({
 
 const environmentId = EnvironmentId.make("environment-here");
 const threadRef = { environmentId, threadId: ThreadId.make("thread-1") };
+const projectId = ProjectId.make("project-al-harbi");
 const statusAtom = () =>
   server.atoms.status as Atom.Writable<AsyncResult.AsyncResult<WorkingCopyStatus, never>>;
 
@@ -132,8 +136,9 @@ const setServer = (status: WorkingCopyStatus | null, folder: ReadonlyArray<Entry
   server.update.mockReset();
   server.update.mockResolvedValue(AsyncResult.success(copyStatus()));
   server.previewsAsked.length = 0;
-  // What an earlier test settled in this window is not this test's.
-  clearSettledHere(threadRef);
+  // Every change in the server's record is news to this window, and nothing was added before.
+  markSettledSeen(threadRef, new Date(0).toISOString());
+  clearAddedSinceSend(threadRef);
   server.folder = [...folder];
   appAtomRegistry.set(
     statusAtom(),
@@ -143,6 +148,25 @@ const setServer = (status: WorkingCopyStatus | null, folder: ReadonlyArray<Entry
 
 const serverSays = (status: WorkingCopyStatus) =>
   appAtomRegistry.set(statusAtom(), AsyncResult.success(status));
+
+/** The server takes the change and tells every view of the chat what its files are now. */
+const serverAnswers = (status: WorkingCopyStatus) =>
+  server.update.mockImplementation(async () => {
+    serverSays(status);
+    return AsyncResult.success(status);
+  });
+
+type Settled = NonNullable<WorkingCopyStatus["settled"]>[number];
+
+const settled = (fields: Partial<Settled> & Pick<Settled, "id" | "resolution">): Settled => ({
+  kind: "edited",
+  path: null,
+  from: null,
+  reason: "approval",
+  savedAs: null,
+  at: "2026-11-28T20:00:00.000Z",
+  ...fields,
+});
 
 interface ChatProps {
   readonly sent?: boolean;
@@ -163,7 +187,9 @@ function Chat(props: ChatProps) {
   const sent = props.sent ?? true;
   const chat = useChatCopyComposer({
     environmentId,
-    threadRef: sent ? threadRef : null,
+    threadRef,
+    sent,
+    projectId,
     chatKey: props.chatKey ?? (sent ? "thread-1" : "draft-1"),
     cwd: "/Users/sara/Matters/Al-Harbi",
     mode: props.mode ?? "masked",
@@ -175,10 +201,6 @@ function Chat(props: ChatProps) {
     prompt,
     attachments: [],
     canOperate: true,
-    onAddToMessage: (paths) => {
-      setPrompt(`${prompt} ${paths.map(serializeComposerFileLink).join(" ")} `);
-      return true;
-    },
     onSendAnyway: () => send(),
     onSendUnmasked: props.onSendUnmasked ?? (() => {}),
     onChooseTool: props.onChooseTool ?? null,
@@ -187,7 +209,7 @@ function Chat(props: ChatProps) {
     if (chat.guardSend()) props.onSent?.(prompt);
   };
   return (
-    <div data-chat>
+    <div data-chat data-newly-given={chat.newlyGiven.map((item) => item.path || ".").join(",")}>
       <ComposerBanner.Column>
         <ComposerBannerStack items={chat.bannerItems} />
       </ComposerBanner.Column>
@@ -312,7 +334,12 @@ describe("the files the AI can see in a chat", () => {
       await press(page.getByRole("button", { name: "Remove claim.md from this chat" }));
       expect(server.update).toHaveBeenLastCalledWith({
         environmentId,
-        input: { threadId: threadRef.threadId, action: "remove", paths: ["notes/claim.md"] },
+        input: {
+          threadId: threadRef.threadId,
+          action: "remove",
+          paths: ["notes/claim.md"],
+          projectId,
+        },
       });
 
       // A file from the chat's folder, found by name; one already given says so.
@@ -320,7 +347,7 @@ describe("the files the AI can see in a chat", () => {
       await press(page.getByRole("button", { name: "Add تسوية.docx to this chat" }));
       expect(server.update).toHaveBeenLastCalledWith({
         environmentId,
-        input: { threadId: threadRef.threadId, action: "add", paths: ["تسوية.docx"] },
+        input: { threadId: threadRef.threadId, action: "add", paths: ["تسوية.docx"], projectId },
       });
       await userEvent.fill(page.getByRole("searchbox"), "contracts");
       await expect
@@ -330,10 +357,33 @@ describe("the files the AI can see in a chat", () => {
       await press(page.getByRole("button", { name: "Add the whole folder" }));
       expect(server.update).toHaveBeenLastCalledWith({
         environmentId,
-        input: { threadId: threadRef.threadId, action: "add", paths: ["."] },
+        input: { threadId: threadRef.threadId, action: "add", paths: ["."], projectId },
       });
     },
   );
+
+  it("says how many files of a folder the person reviewed, and gives the whole folder as one item", async () => {
+    setServer(
+      copyStatus({
+        items: [
+          { path: "", kind: "folder", files: 200, withheld: 0, reviewed: 12 },
+          { path: "notes/claim.md", kind: "file", files: 1, withheld: 0, reviewed: 1 },
+        ],
+      }),
+    );
+    await using _screen = await renderChat();
+    await press(page.getByRole("button", { name: /What your AI can see in this chat/ }));
+    await expect
+      .element(page.getByText("The whole folder · 200 files · 12 of 200 reviewed by you"))
+      .toBeVisible();
+    await expect.element(page.getByText("Reviewed by you", { exact: true })).toBeVisible();
+    // The whole folder is taken back as it was given: one item, not its files one by one.
+    await press(page.getByRole("button", { name: "Remove Al-Harbi from this chat" }));
+    expect(server.update).toHaveBeenLastCalledWith({
+      environmentId,
+      input: { threadId: threadRef.threadId, action: "remove", paths: ["."], projectId },
+    });
+  });
 
   it("shows a large folder being prepared, and why a change was refused", async () => {
     setServer(
@@ -413,8 +463,11 @@ describe("a first message that gives the AI no file", () => {
     { path: ".DS_Store", kind: "file" },
   ];
 
-  it("says so once before sending, and adds the whole folder to the message", async () => {
-    setServer(null, folder);
+  const draft = (items: WorkingCopyStatus["items"]) =>
+    copyStatus({ active: false, mode: null, draft: items.length > 0, items });
+
+  it("says so once before sending, and gives the whole folder before the first message", async () => {
+    setServer(draft([]), folder);
     const onSent = vi.fn();
     await using screen = await renderChat({
       sent: false,
@@ -432,38 +485,55 @@ describe("a first message that gives the AI no file", () => {
       )
       .toBeVisible();
 
+    // The server writes the choice down for the chat that is not sent yet: one item, the folder.
+    serverAnswers(draft([{ path: "", kind: "folder", files: 0, withheld: 0 }]));
     await press(screen.getByRole("button", { name: "Add the whole folder" }));
-    // The folder's own entries are named in the message; hidden ones are not.
-    const message = screen.getByRole("textbox", { name: "Message" });
-    await expect
-      .element(message)
-      .toHaveValue(
-        "summarise the settlement [Settlement.docx](Settlement.docx) [Correspondence](./Correspondence) ",
-      );
-    // Asked for again from the list, nothing the message already names is added twice.
+    expect(server.update).toHaveBeenLastCalledWith({
+      environmentId,
+      input: { threadId: threadRef.threadId, action: "add", paths: ["."], projectId },
+    });
+    // The message is not rewritten: the folder is the chat's, not named file by file.
+    expect(screen.container.querySelector("textarea")?.value).toBe("summarise the settlement");
+    await vi.waitFor(() =>
+      expect(screen.container.textContent).not.toContain("Your AI has no files in this chat"),
+    );
+    // Sending now would give the AI the whole folder for the first time.
+    expect(screen.container.querySelector("[data-chat]")?.getAttribute("data-newly-given")).toBe(
+      ".",
+    );
     await press(screen.getByRole("button", { name: /What your AI can see in this chat/ }));
-    await press(page.getByRole("button", { name: "Add the whole folder" }));
-    expect(screen.container.querySelector("textarea")?.value).toBe(
-      "summarise the settlement [Settlement.docx](Settlement.docx) [Correspondence](./Correspondence) ",
-    );
-    // The message now gives files: the notice is gone and Send goes through.
-    expect(screen.container.textContent).not.toContain("Your AI has no files in this chat");
-    // The message is rewritten without them: having added files once is not having been told.
-    await userEvent.fill(
-      page.getByRole("textbox", { name: "Message", includeHidden: true }),
-      "summarise it",
-    );
+    await expect
+      .element(
+        page.getByText(
+          "The whole folder · Checked for personal details when you send your message",
+        ),
+      )
+      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Add the whole folder" })).toBeDisabled();
+
+    // Taken back before the first message, the chat is empty-handed again and says so again.
+    serverAnswers(draft([]));
+    await press(page.getByRole("button", { name: "Remove Al-Harbi from this chat" }));
+    expect(server.update).toHaveBeenLastCalledWith({
+      environmentId,
+      input: { threadId: threadRef.threadId, action: "remove", paths: ["."], projectId },
+    });
     const send = () =>
       screen.container.querySelectorAll("button").forEach((button) => {
         if (button.textContent === "Send") button.click();
       });
+    await vi.waitFor(() =>
+      expect(screen.container.querySelector("[data-chat]")?.getAttribute("data-newly-given")).toBe(
+        "",
+      ),
+    );
     send();
     expect(onSent).not.toHaveBeenCalled();
     await vi.waitFor(() =>
       expect(screen.container.textContent).toContain("Your AI has no files in this chat"),
     );
     send();
-    expect(onSent).toHaveBeenCalledExactlyOnceWith("summarise it");
+    expect(onSent).toHaveBeenCalledExactlyOnceWith("summarise the settlement");
   });
 
   it("never stops a general question: Send anyway goes, and it does not ask again", async () => {
@@ -485,7 +555,7 @@ describe("a first message that gives the AI no file", () => {
   });
 
   it("opens the list from the notice, and stays quiet where the AI is not empty-handed", async () => {
-    setServer(null, folder);
+    setServer(draft([]), folder);
     const onSent = vi.fn();
     await using screen = await renderChat({
       sent: false,
@@ -495,15 +565,22 @@ describe("a first message that gives the AI no file", () => {
     });
     await press(screen.getByRole("button", { name: "Send" }));
     await press(screen.getByRole("button", { name: "Add files" }));
+    serverAnswers(draft([{ path: "Settlement.docx", kind: "file", files: 0, withheld: 0 }]));
     await press(page.getByRole("button", { name: "Add Settlement.docx to this chat" }));
-    // The message box lies behind the open dialog, so it is read by its element.
-    await vi.waitFor(() =>
-      expect(screen.container.querySelector("textarea")?.value).toBe(
-        "summarise the settlement [Settlement.docx](Settlement.docx) ",
-      ),
+    expect(server.update).toHaveBeenLastCalledWith({
+      environmentId,
+      input: { threadId: threadRef.threadId, action: "add", paths: ["Settlement.docx"], projectId },
+    });
+    // Chosen before the first message: listed, and read only when the message is sent.
+    await expect
+      .element(page.getByText("Checked for personal details when you send your message"))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Add Settlement.docx to this chat" }))
+      .toBeDisabled();
+    expect(screen.container.querySelector("[data-chat]")?.getAttribute("data-newly-given")).toBe(
+      "Settlement.docx",
     );
-    // What the unsent message names is listed as going with it.
-    await expect.element(page.getByText("Goes with your next message")).toBeVisible();
 
     // An unmasked chat works in the real folder, and an empty folder has nothing to give.
     for (const [props, files] of [
@@ -630,8 +707,17 @@ describe("changes that wait for the person", () => {
           resolution: "apply",
         },
       });
-      // The server's list comes back shorter, and the chat says what was done.
-      serverSays(copyStatus({ held: [waiting.held[2]!] }));
+      // The server's list comes back shorter, with its record of what was done.
+      serverSays(
+        copyStatus({
+          held: [waiting.held[2]!],
+          settled: [
+            settled({ id: "wait-rename", resolution: "apply", path: "letters/final.txt" }),
+            settled({ id: "wait-claim", resolution: "apply", path: "notes/claim.md" }),
+            settled({ id: "wait-lease", resolution: "apply", path: "contracts/عقد الإيجار.txt" }),
+          ],
+        }),
+      );
       await expect.element(screen.getByText("1 change is waiting for you")).toBeVisible();
       await expect.element(screen.getByText("3 changes settled")).toBeVisible();
       await expect
@@ -649,6 +735,19 @@ describe("changes that wait for the person", () => {
     await expect
       .element(screen.getByText("This change cannot be shown as text. Open the file to see it."))
       .toBeVisible();
+    serverAnswers(
+      copyStatus({
+        settled: [
+          settled({
+            id: "wait-scan",
+            kind: "created",
+            resolution: "saveAsNew",
+            path: "scan.pdf",
+            savedAs: "scan (from your AI).pdf",
+          }),
+        ],
+      }),
+    );
     scan?.querySelector<HTMLElement>("[data-held-action=saveAsNew]")?.click();
     await vi.waitFor(() =>
       expect(server.update).toHaveBeenCalledExactlyOnceWith({
@@ -661,11 +760,38 @@ describe("changes that wait for the person", () => {
         },
       }),
     );
+    // The record names the new file, so the person knows what to look for in their folder.
     await expect
       .element(
-        screen.getByText(/scan\.pdf.*: your AI's version was saved as a new file beside yours\./),
+        screen.getByText(
+          /scan\.pdf.*: your AI's version was saved beside yours as .*scan \(from your AI\)\.pdf/,
+        ),
       )
       .toBeVisible();
+  });
+
+  it("says what was done on another device, and keeps the record in the list of files", async () => {
+    setServer(copyStatus());
+    await using screen = await renderChat();
+    // Nothing was done in this window: the server's record alone brings the news.
+    serverSays(
+      copyStatus({
+        settled: [settled({ id: "wait-claim", resolution: "discard", path: "notes/claim.md" })],
+      }),
+    );
+    await expect
+      .element(
+        screen.getByText(/claim\.md.*: your AI's version was discarded\. Your file is unchanged\./),
+      )
+      .toBeVisible();
+    await press(screen.getByRole("button", { name: "Dismiss" }));
+    await expect.element(screen.getByText(/was discarded/)).not.toBeInTheDocument();
+    // Waved away from the chat, it stays in the chat's record.
+    await press(screen.getByRole("button", { name: /What your AI can see in this chat/ }));
+    await expect.element(page.getByText("What was done with your AI's changes")).toBeVisible();
+    expect(document.querySelector("[data-chat-files-settled]")?.textContent).toContain(
+      "your AI's version was discarded",
+    );
   });
 
   it("says plainly when an approved change was not made because the file changed since", async () => {
@@ -722,7 +848,11 @@ describe("changes that wait for the person", () => {
         resolution: "discard",
       },
     });
-    serverSays(copyStatus());
+    serverSays(
+      copyStatus({
+        settled: [settled({ id: "wait-claim", resolution: "discard", path: "notes/claim.md" })],
+      }),
+    );
     await expect
       .element(
         screen.getByText(/claim\.md.*: your AI's version was discarded\. Your file is unchanged\./),

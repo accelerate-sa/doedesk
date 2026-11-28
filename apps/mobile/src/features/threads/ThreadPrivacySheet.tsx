@@ -16,8 +16,7 @@ import {
   heldReasonSentence,
   LEFT_OUT_REASONS,
   notMadeSentence,
-  outcomeOf,
-  type SettledChange,
+  settledChangesOf,
   settledSentence,
 } from "@t3tools/client-runtime/state/chat-copy";
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
@@ -194,8 +193,8 @@ export function ThreadPrivacySheet({ route }: StaticScreenProps<PrivacyTarget>) 
   const { allowed, settle } = useSettleHeldChanges(threadRef);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  // The computer keeps no list of settled changes, so the sheet says what was done from here.
-  const [done, setDone] = useState<ReadonlyArray<SettledChange>>([]);
+  // The computer's record of what was done with the AI's changes, on whichever device.
+  const record = status === null ? [] : settledChangesOf(status);
   const held = status === null ? [] : heldChangesOf(status);
   const files = status === null ? null : chatFilesOf(status);
   const all = appliableChanges(held);
@@ -209,14 +208,6 @@ export function ThreadPrivacySheet({ route }: StaticScreenProps<PrivacyTarget>) 
       setProblem(copyRefusalSentence(outcome.failure, m));
       return;
     }
-    setDone([
-      ...done,
-      ...outcome.done.map((change) => ({
-        id: change.id,
-        path: change.path,
-        outcome: outcomeOf(action),
-      })),
-    ]);
     if (outcome.stillWaiting.length > 0) {
       setProblem(notMadeSentence(outcome.stillWaiting.length, m));
     }
@@ -291,11 +282,25 @@ export function ThreadPrivacySheet({ route }: StaticScreenProps<PrivacyTarget>) 
               {problem}
             </Text>
           )}
-          {done.map((entry) => (
-            <Text key={entry.id} className="text-sm text-foreground-muted">
-              {settledSentence(entry, entry.path === null ? null : fileBasename(entry.path), m)}
-            </Text>
-          ))}
+          {record.length > 0 ? (
+            <View className="gap-1">
+              <Text className="font-t3-bold text-sm text-foreground">
+                {gt("What was done with your AI's changes")}
+              </Text>
+              {record.map((entry) => (
+                <Text key={entry.id} className="text-sm text-foreground-muted">
+                  {settledSentence(
+                    {
+                      outcome: entry.outcome,
+                      savedName: entry.savedAs === null ? null : fileBasename(entry.savedAs),
+                    },
+                    entry.path === null ? null : fileBasename(entry.path),
+                    m,
+                  )}
+                </Text>
+              ))}
+            </View>
+          ) : null}
           {files === null ? null : !files.active ? (
             <Text className="text-sm leading-normal text-foreground-muted">
               {gt(

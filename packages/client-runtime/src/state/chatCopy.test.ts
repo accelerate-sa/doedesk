@@ -14,8 +14,13 @@ import {
   heldPreviewLines,
   heldReasonSentence,
   messageGivesFiles,
+  newlyGivenOf,
   notConfinableSentence,
+  reviewStopOf,
+  reviewStopPolicy,
+  settledChangesOf,
   settledSentence,
+  settledSince,
   settleRequest,
   toolConfinementOf,
 } from "./chatCopy.ts";
@@ -349,5 +354,172 @@ describe("firstMessageIsEmptyHanded", () => {
 
   it("counts a mention at the very end of the message", () => {
     expect(messageGivesFiles({ prompt: "see @notes.md", attachments: 0 })).toBe(true);
+  });
+});
+
+describe("a chat that has not been sent", () => {
+  it("lists what was chosen for it, the whole folder as one item, and says when it is checked", () => {
+    const files = chatFilesOf(
+      status({
+        active: false,
+        mode: null,
+        draft: true,
+        items: [
+          { path: "", kind: "folder", files: 0, withheld: 0 },
+          { path: "notes/claim.md", kind: "file", files: 0, withheld: 0 },
+        ],
+      }),
+    );
+    expect(files.draft).toBe(true);
+    expect(files.empty).toBe(false);
+    expect(files.rows.map((row) => [row.path, row.kind, row.state])).toEqual([
+      ["", "wholeFolder", "chosen"],
+      ["notes/claim.md", "file", "chosen"],
+    ]);
+    expect(chatFileNote(files.rows[1]!)).toBe(
+      "Checked for personal details when you send your message",
+    );
+  });
+
+  it("says how many files of what was given the person reviewed themselves", () => {
+    const files = chatFilesOf(
+      status({
+        items: [
+          { path: "contracts", kind: "folder", files: 200, withheld: 0, reviewed: 12 },
+          { path: "notes/claim.md", kind: "file", files: 1, withheld: 0, reviewed: 1 },
+          { path: "letters", kind: "folder", files: 3, withheld: 1 },
+        ],
+      }),
+    );
+    expect(files.rows.map((row) => chatFileNote(row))).toEqual([
+      "200 files · 12 of 200 reviewed by you",
+      "Reviewed by you",
+      "3 files, 1 left out",
+    ]);
+  });
+});
+
+describe("the server's record of settled changes", () => {
+  const record = status({
+    settled: [
+      {
+        id: "s2",
+        kind: "created",
+        path: "scan.pdf",
+        from: null,
+        reason: "document",
+        resolution: "saveAsNew",
+        savedAs: "scan (from your AI).pdf",
+        at: "2026-11-28T20:05:00.000Z",
+      },
+      {
+        id: "s1",
+        kind: "edited",
+        path: "notes/claim.md",
+        from: null,
+        reason: "approval",
+        resolution: "discard",
+        savedAs: null,
+        at: "2026-11-28T20:00:00.000Z",
+      },
+    ],
+  });
+
+  it("reads what was done with each change, and where a saved version went", () => {
+    expect(settledChangesOf(record).map((change) => [change.id, change.outcome])).toEqual([
+      ["s2", "savedAsNew"],
+      ["s1", "discarded"],
+    ]);
+    expect(settledChangesOf(status())).toEqual([]);
+    expect(
+      settledSentence({ outcome: "savedAsNew", savedName: "scan (from your AI).pdf" }, "scan.pdf"),
+    ).toBe("scan.pdf: your AI's version was saved beside yours as scan (from your AI).pdf.");
+  });
+
+  it("announces only what was settled after the person was last told", () => {
+    const all = settledChangesOf(record);
+    expect(settledSince(all, "2026-11-28T20:00:00.000Z").map((change) => change.id)).toEqual([
+      "s2",
+    ]);
+    expect(settledSince(all, "2026-11-28T20:05:00.000Z")).toEqual([]);
+  });
+});
+
+describe("the stop before new files are given", () => {
+  it("reads the folder's two settings as one choice, and writes it back", () => {
+    expect(reviewStopOf(null)).toBe("ask");
+    for (const stop of ["ask", "strict", "off"] as const) {
+      expect(reviewStopOf(reviewStopPolicy(stop))).toBe(stop);
+    }
+    // A folder that requires the review is strict whatever its other setting says.
+    expect(reviewStopOf({ requireReviewBeforeAi: true, alwaysReviewBeforeSend: false })).toBe(
+      "strict",
+    );
+  });
+
+  const given = status({
+    items: [
+      { path: "contracts", kind: "folder", files: 12, withheld: 0 },
+      { path: "notes/claim.md", kind: "file", files: 1, withheld: 0 },
+    ],
+  });
+
+  it("counts as new only what the chat has not been given before", () => {
+    // Files the chat holds, and files inside a folder it holds, do not come back.
+    expect(
+      newlyGivenOf({
+        status: given,
+        prompt: "compare [claim.md](notes/claim.md) with [lease.docx](contracts/lease.docx)",
+        addedSinceSend: [],
+      }),
+    ).toEqual([]);
+    expect(
+      newlyGivenOf({
+        status: given,
+        prompt: "now read [final.txt](letters/final.txt) and [annex.docx](contracts/annex.docx)",
+        addedSinceSend: [],
+      }),
+    ).toEqual([{ path: "letters/final.txt", kind: "unknown" }]);
+    // What was added from the list since the last message is given by the next one.
+    expect(newlyGivenOf({ status: given, prompt: "go on", addedSinceSend: ["contracts"] })).toEqual(
+      [{ path: "contracts", kind: "folder" }],
+    );
+  });
+
+  it("gives everything chosen for a chat that has not been sent, and the whole folder as one", () => {
+    const draft = status({
+      active: false,
+      mode: null,
+      draft: true,
+      items: [
+        { path: "notes/claim.md", kind: "file", files: 0, withheld: 0 },
+        { path: "gone.docx", kind: "missing", files: 0, withheld: 0 },
+      ],
+    });
+    expect(
+      newlyGivenOf({
+        status: draft,
+        prompt: "read [claim.md](notes/claim.md)",
+        addedSinceSend: [],
+      }),
+    ).toEqual([{ path: "notes/claim.md", kind: "file" }]);
+    // The whole folder, chosen or named in the message, stands for everything inside it.
+    expect(
+      newlyGivenOf({
+        status: {
+          ...draft,
+          items: [...draft.items, { path: "", kind: "folder", files: 0, withheld: 0 }],
+        },
+        prompt: "read it all",
+        addedSinceSend: [],
+      }),
+    ).toEqual([{ path: "", kind: "folder" }]);
+    expect(
+      newlyGivenOf({
+        status: null,
+        prompt: "read @./ and [claim.md](notes/claim.md)",
+        addedSinceSend: [],
+      }),
+    ).toEqual([{ path: "", kind: "folder" }]);
   });
 });

@@ -2,13 +2,12 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   type HeldAction,
   type HeldChange,
-  outcomeOf,
   settledAndStillWaiting,
-  type SettledChange,
   settleRequest,
 } from "@t3tools/client-runtime/state/chat-copy";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type {
+  ProjectId,
   ScopedThreadRef,
   WorkingCopyHeldPreview,
   WorkingCopyStatus,
@@ -26,7 +25,8 @@ const NO_STATUS = Atom.make(AsyncResult.initial<WorkingCopyStatus, never>()).pip
 
 /**
  * What the computer a chat runs on says about the files its AI has, kept current by the
- * server's change stream. Null until it answers, and for a chat that has not been sent.
+ * server's change stream. Null until it answers. A chat that has not been sent is asked about
+ * too: the server keeps what was chosen for it under the id it will be sent with.
  */
 export function useChatCopyStatus(threadRef: ScopedThreadRef | null): WorkingCopyStatus | null {
   const result = useAtomValue(
@@ -70,27 +70,51 @@ export function useHeldPreview(
 const chatKeyOf = (threadRef: ScopedThreadRef): string =>
   `${threadRef.environmentId}:${threadRef.threadId}`;
 
+/** When this window opened: what was settled before is in the chat's record, not announced. */
+const WINDOW_OPENED_AT = new Date().toISOString();
+
 /**
- * What this window did with waiting changes, for a server that keeps no such list. Kept for the
- * session: the chat says what was done until the person waves it away.
+ * Up to when each chat's settled changes were announced in this window. The server keeps the
+ * record for every device; this only stops a change being announced again once waved away.
  */
-const useSettledHere = create<{
-  readonly byChat: Readonly<Record<string, ReadonlyArray<SettledChange>>>;
-}>(() => ({ byChat: {} }));
+const useSettledSeen = create<{ readonly byChat: Readonly<Record<string, string>> }>(() => ({
+  byChat: {},
+}));
 
-const NONE_SETTLED: ReadonlyArray<SettledChange> = [];
-
-export const useSettledHereFor = (
-  threadRef: ScopedThreadRef | null,
-): ReadonlyArray<SettledChange> =>
-  useSettledHere((state) =>
-    threadRef === null ? NONE_SETTLED : (state.byChat[chatKeyOf(threadRef)] ?? NONE_SETTLED),
+export const useSettledSeenFor = (threadRef: ScopedThreadRef | null): string =>
+  useSettledSeen((state) =>
+    threadRef === null
+      ? WINDOW_OPENED_AT
+      : (state.byChat[chatKeyOf(threadRef)] ?? WINDOW_OPENED_AT),
   );
 
-export const clearSettledHere = (threadRef: ScopedThreadRef): void =>
-  useSettledHere.setState((state) => ({
-    byChat: { ...state.byChat, [chatKeyOf(threadRef)]: NONE_SETTLED },
+/** `at`: the time of the newest settled change the person has now been told of. */
+export const markSettledSeen = (threadRef: ScopedThreadRef, at: string): void =>
+  useSettledSeen.setState((state) => ({
+    byChat: { ...state.byChat, [chatKeyOf(threadRef)]: at },
   }));
+
+/**
+ * What the person added to a sent chat from its list of files since its last message: the next
+ * message gives these to the AI for the first time, so it stops for them once.
+ */
+const useAddedSinceSend = create<{
+  readonly byChat: Readonly<Record<string, ReadonlyArray<string>>>;
+}>(() => ({ byChat: {} }));
+
+const NONE_ADDED: ReadonlyArray<string> = [];
+
+export const useAddedSinceSendFor = (threadRef: ScopedThreadRef | null): ReadonlyArray<string> =>
+  useAddedSinceSend((state) =>
+    threadRef === null ? NONE_ADDED : (state.byChat[chatKeyOf(threadRef)] ?? NONE_ADDED),
+  );
+
+export const clearAddedSinceSend = (threadRef: ScopedThreadRef): void =>
+  useAddedSinceSend.setState((state) =>
+    state.byChat[chatKeyOf(threadRef)] === undefined
+      ? state
+      : { byChat: { ...state.byChat, [chatKeyOf(threadRef)]: NONE_ADDED } },
+  );
 
 export type CopyUpdateOutcome =
   /** `status`: the chat's files and waiting changes as the server left them. */
@@ -108,8 +132,15 @@ export type SettleOutcome =
 
 const NOT_SENT = { ok: false, failure: null } as const;
 
-/** Adds to and takes from a chat's files, and settles its waiting changes. */
-export function useChatCopyActions(threadRef: ScopedThreadRef | null): {
+/**
+ * Adds to and takes from a chat's files, and settles its waiting changes. `projectId` names the
+ * folder of a chat that has not been sent, so files can be chosen for it before its first
+ * message; the server ignores it for a chat that exists.
+ */
+export function useChatCopyActions(
+  threadRef: ScopedThreadRef | null,
+  projectId: ProjectId | null = null,
+): {
   /** False where this connection may only read the chat. */
   readonly allowed: boolean;
   readonly add: (paths: ReadonlyArray<string>) => Promise<CopyUpdateOutcome>;
@@ -135,14 +166,34 @@ export function useChatCopyActions(threadRef: ScopedThreadRef | null): {
   };
   return {
     allowed: threadRef !== null && allowed,
-    add: (paths) =>
-      threadRef === null
-        ? Promise.resolve(NOT_SENT)
-        : run({ threadId: threadRef.threadId, action: "add", paths: [...paths] }),
+    add: async (paths) => {
+      if (threadRef === null) return NOT_SENT;
+      const outcome = await run({
+        threadId: threadRef.threadId,
+        action: "add",
+        paths: [...paths],
+        ...(projectId === null ? {} : { projectId }),
+      });
+      if (outcome.ok) {
+        const key = chatKeyOf(threadRef);
+        useAddedSinceSend.setState((state) => ({
+          byChat: {
+            ...state.byChat,
+            [key]: [...new Set([...(state.byChat[key] ?? []), ...paths])],
+          },
+        }));
+      }
+      return outcome;
+    },
     remove: (paths) =>
       threadRef === null
         ? Promise.resolve(NOT_SENT)
-        : run({ threadId: threadRef.threadId, action: "remove", paths: [...paths] }),
+        : run({
+            threadId: threadRef.threadId,
+            action: "remove",
+            paths: [...paths],
+            ...(projectId === null ? {} : { projectId }),
+          }),
     settle: async (changes, action) => {
       if (threadRef === null || changes.length === 0) return NOT_SENT;
       const outcome = await run(
@@ -153,26 +204,11 @@ export function useChatCopyActions(threadRef: ScopedThreadRef | null): {
         ),
       );
       if (!outcome.ok) return outcome;
-      const { done, stillWaiting } = settledAndStillWaiting(changes, outcome.status);
-      if (done.length > 0) {
-        const key = chatKeyOf(threadRef);
-        useSettledHere.setState((state) => ({
-          byChat: {
-            ...state.byChat,
-            [key]: [
-              ...(state.byChat[key] ?? []).filter(
-                (entry) => !done.some((change) => change.id === entry.id),
-              ),
-              ...done.map((change): SettledChange => ({
-                id: change.id,
-                path: change.path,
-                outcome: outcomeOf(action),
-              })),
-            ],
-          },
-        }));
-      }
-      return { ok: true, stillWaiting };
+      // What was done is in the server's record, which every device of the person reads.
+      return {
+        ok: true,
+        stillWaiting: settledAndStillWaiting(changes, outcome.status).stillWaiting,
+      };
     },
   };
 }

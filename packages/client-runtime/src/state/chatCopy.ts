@@ -6,6 +6,7 @@ import type {
   WorkingCopyHeldChange,
   WorkingCopyHeldPreview,
   WorkingCopyHeldReason,
+  WorkingCopySettledChange,
   WorkingCopyStatus,
   WorkingCopyUpdateRequest,
   WorkingCopyWithheldReason,
@@ -25,7 +26,13 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null;
 
 /** Where a file the person gave the chat stands. */
-export type ChatFileState = "ready" | "preparing" | "leftOut" | "missing";
+export type ChatFileState =
+  | "ready"
+  | "preparing"
+  | "leftOut"
+  | "missing"
+  /** Chosen for a chat that has not been sent: nothing of it is read until the first message. */
+  | "chosen";
 
 /** One thing the person gave the chat: a file, a folder with all it holds, or the whole folder. */
 export interface ChatFileRow {
@@ -36,6 +43,8 @@ export interface ChatFileRow {
   /** For a folder: the files of it the AI has, and those it was not given. */
   readonly files: number;
   readonly leftOut: number;
+  /** Of `files`, those the person reviewed themselves in the Studio. */
+  readonly reviewed: number;
   /** For a file that was left out: why. */
   readonly reason: WorkingCopyWithheldReason | null;
 }
@@ -43,6 +52,8 @@ export interface ChatFileRow {
 export interface ChatFiles {
   /** False while the chat works in the person's own folder: it is unmasked. */
   readonly active: boolean;
+  /** The chat has not been sent: the rows are what the person chose for its first message. */
+  readonly draft: boolean;
   readonly rows: ReadonlyArray<ChatFileRow>;
   /** Files attached to messages of this chat that the AI has. */
   readonly attached: number;
@@ -69,16 +80,27 @@ export const chatFilesOf = (status: WorkingCopyStatus): ChatFiles => {
     const state: ChatFileState =
       item.kind === "missing"
         ? "missing"
-        : item.files === 0 && item.withheld === 0 && preparing
-          ? "preparing"
-          : kind === "file" && item.files === 0 && item.withheld > 0
-            ? "leftOut"
-            : "ready";
-    return { path: item.path, kind, state, files: item.files, leftOut: item.withheld, reason };
+        : status.draft === true
+          ? "chosen"
+          : item.files === 0 && item.withheld === 0 && preparing
+            ? "preparing"
+            : kind === "file" && item.files === 0 && item.withheld > 0
+              ? "leftOut"
+              : "ready";
+    return {
+      path: whole ? "" : item.path,
+      kind,
+      state,
+      files: item.files,
+      leftOut: item.withheld,
+      reviewed: item.reviewed ?? 0,
+      reason,
+    };
   });
   const shownAsRow = new Set(rows.filter((row) => row.state === "leftOut").map((row) => row.path));
   return {
     active: status.active,
+    draft: status.draft === true,
     rows,
     attached: status.attached,
     leftOut: status.withheld.filter((file) => !shownAsRow.has(file.path)),
@@ -100,6 +122,13 @@ export const LEFT_OUT_REASONS: Readonly<Record<WorkingCopyWithheldReason, string
   beyondLimits: msg("the folder is larger than what is copied"),
 };
 
+/** How many of the files given were reviewed by the person, as "12 of 200 reviewed by you". */
+export const reviewedOfSentence = (
+  reviewed: number,
+  files: number,
+  resolve: MFunctionType = mFallback,
+): string => resolve(msg("{reviewed} of {files} reviewed by you", { reviewed, files }));
+
 /** What a row of the list says under the file's name. Null when the name alone says it. */
 export const chatFileNote = (
   row: ChatFileRow,
@@ -110,22 +139,33 @@ export const chatFileNote = (
       return resolve(msg("No longer in the folder"));
     case "preparing":
       return resolve(msg("Being prepared"));
+    case "chosen":
+      return resolve(msg("Checked for personal details when you send your message"));
     case "leftOut":
       return row.reason === null
         ? resolve(msg("Left out"))
         : resolve(msg("Left out: {reason}", { reason: resolve(LEFT_OUT_REASONS[row.reason]) }));
-    case "ready":
-      if (row.kind === "file") return null;
-      return row.leftOut > 0
-        ? resolve(
-            msg("{files, plural, one {{files} file} other {{files} files}}, {leftOut} left out", {
-              files: row.files,
-              leftOut: row.leftOut,
-            }),
-          )
-        : resolve(
-            msg("{files, plural, one {{files} file} other {{files} files}}", { files: row.files }),
-          );
+    case "ready": {
+      if (row.kind === "file") {
+        return row.reviewed > 0 ? resolve(msg("Reviewed by you")) : null;
+      }
+      const count =
+        row.leftOut > 0
+          ? resolve(
+              msg("{files, plural, one {{files} file} other {{files} files}}, {leftOut} left out", {
+                files: row.files,
+                leftOut: row.leftOut,
+              }),
+            )
+          : resolve(
+              msg("{files, plural, one {{files} file} other {{files} files}}", {
+                files: row.files,
+              }),
+            );
+      return row.reviewed > 0
+        ? `${count} · ${reviewedOfSentence(row.reviewed, row.files, resolve)}`
+        : count;
+    }
   }
 };
 
@@ -152,6 +192,9 @@ const COPY_REFUSALS: Readonly<Record<string, string>> = {
   busy: msg("Your AI is working in this chat right now. Try again when it has finished."),
   heldChanges: msg(
     "Changes your AI made in this chat are still waiting for you. Apply or discard them first, then change the privacy mode.",
+  ),
+  heldChangesFolder: msg(
+    "Changes your AI made in this chat are still waiting for you. Apply or discard them first, then move this chat to another folder.",
   ),
   settled: msg("This change is not waiting any more."),
   failed: msg("The files could not be prepared for your AI."),
@@ -296,16 +339,43 @@ export const heldPreviewLines = (
   return trimmed.length === 0 ? null : trimmed;
 };
 
-/** What became of a change the person settled. */
+/** What became of a change the person settled, on whichever device they settled it. */
 export interface SettledChange {
   readonly id: string;
   readonly path: string | null;
   readonly outcome: "applied" | "discarded" | "savedAsNew";
+  /** For a version saved as a new file: where it is in the person's folder. */
+  readonly savedAs: string | null;
+  /** When it was settled, as an ISO time. */
+  readonly at: string;
 }
 
-/** The outcome an action leads to: the server keeps no list, so the client says what it did. */
-export const outcomeOf = (action: HeldAction): SettledChange["outcome"] =>
-  action === "apply" ? "applied" : action === "discard" ? "discarded" : "savedAsNew";
+const settledChangeOf = (change: WorkingCopySettledChange): SettledChange => ({
+  id: change.id,
+  path: change.path,
+  outcome:
+    change.resolution === "apply"
+      ? "applied"
+      : change.resolution === "discard"
+        ? "discarded"
+        : "savedAsNew",
+  savedAs: change.savedAs,
+  at: change.at,
+});
+
+/** The server's record of the changes the person settled in this chat, newest first. */
+export const settledChangesOf = (
+  status: Pick<WorkingCopyStatus, "settled">,
+): ReadonlyArray<SettledChange> => (status.settled ?? []).map(settledChangeOf);
+
+/** The settled changes the person has not been told of here: those after `since`, an ISO time. */
+export const settledSince = (
+  settled: ReadonlyArray<SettledChange>,
+  since: string,
+): ReadonlyArray<SettledChange> => {
+  const from = Date.parse(since);
+  return settled.filter((change) => Date.parse(change.at) > from);
+};
 
 /** The request that settles these changes one way. */
 export const settleRequest = (
@@ -445,7 +515,7 @@ export const heldActionLabel = (
 
 /** What the chat says once a change is settled. */
 export const settledSentence = (
-  settled: Pick<SettledChange, "outcome">,
+  settled: Pick<SettledChange, "outcome"> & { readonly savedName?: string | null },
   name: string | null,
   resolve: MFunctionType = mFallback,
 ): string => {
@@ -461,6 +531,14 @@ export const settledSentence = (
             msg("{name}: your AI's version was discarded. Your file is unchanged.", { name }),
           );
     case "savedAsNew":
+      if (name !== null && settled.savedName != null) {
+        return resolve(
+          msg("{name}: your AI's version was saved beside yours as {savedName}.", {
+            name,
+            savedName: settled.savedName,
+          }),
+        );
+      }
       return name === null
         ? resolve(msg("Your AI's version was saved as a new file beside yours."))
         : resolve(msg("{name}: your AI's version was saved as a new file beside yours.", { name }));
@@ -636,23 +714,97 @@ export const firstMessageIsEmptyHanded = (input: {
   input.prompt.trim() !== "" &&
   !messageGivesFiles(input);
 
-/** As many names as are put into one message when the whole folder is given before it is sent. */
-const MAX_FOLDER_ENTRIES_IN_MESSAGE = 60;
+/** Whether a message that gives the AI new files stops for the person before it is sent. */
+export type ReviewStop =
+  /** Stops once and shows what will be given: the person reviews it or sends. The default. */
+  | "ask"
+  /** Nothing of the folder reaches the AI until the person has reviewed it. */
+  | "strict"
+  | "off";
+
+/** The folder's two settings read as the one choice the person makes. Unknown is the default. */
+export const reviewStopOf = (
+  policy: {
+    readonly requireReviewBeforeAi: boolean;
+    readonly alwaysReviewBeforeSend: boolean;
+  } | null,
+): ReviewStop =>
+  policy === null
+    ? "ask"
+    : policy.requireReviewBeforeAi
+      ? "strict"
+      : policy.alwaysReviewBeforeSend
+        ? "ask"
+        : "off";
+
+export const reviewStopPolicy = (
+  stop: ReviewStop,
+): { readonly requireReviewBeforeAi: boolean; readonly alwaysReviewBeforeSend: boolean } => ({
+  requireReviewBeforeAi: stop === "strict",
+  alwaysReviewBeforeSend: stop !== "off",
+});
+
+/** Something a message would give the AI that this chat has not given it before. */
+export interface NewlyGiven {
+  /** The path in the person's folder. Empty for the whole folder. */
+  readonly path: string;
+  /** `unknown`: named in the message, where only the server knows a file from a folder. */
+  readonly kind: "file" | "folder" | "unknown";
+}
+
+/** As many files as the stop lists one by one. More, or a folder, is summed up in a line. */
+export const REVIEW_STOP_MAX_ROWS = 8;
+
+const folderPath = (path: string): string => {
+  const trimmed = path.replace(/^(?:\.\/)+/u, "").replace(/\/+$/u, "");
+  return trimmed === "." ? "" : trimmed;
+};
+
+const covers = (folder: string, path: string): boolean =>
+  folder === "" || folder === path || path.startsWith(`${folder}/`);
 
 /**
- * Giving the whole folder to a chat that has not been sent: until a message goes there is no
- * copy to add to, so the folder's own entries are named in the message. Hidden entries are left
- * out, as the copy leaves them out. `tooMany`: the folder has more than a message should name.
+ * What sending this message would newly give the AI from the person's folder: what was chosen
+ * for a chat not yet sent, what was added to the chat since its last message, and what the
+ * message names that the chat does not hold already. Files given before do not come back.
  */
-export const folderEntriesForMessage = (
-  entries: ReadonlyArray<{ readonly path: string; readonly ignored?: boolean | undefined }>,
-  truncated: boolean,
-): { readonly paths: ReadonlyArray<string>; readonly tooMany: boolean } => {
-  const paths = entries
-    .filter((entry) => entry.ignored !== true && !entry.path.includes("/"))
-    .map((entry) => entry.path)
-    .filter((path) => !path.startsWith("."));
-  return { paths, tooMany: truncated || paths.length > MAX_FOLDER_ENTRIES_IN_MESSAGE };
+export const newlyGivenOf = (input: {
+  readonly status: Pick<WorkingCopyStatus, "items" | "draft"> | null;
+  readonly prompt: string;
+  /** Paths added to a sent chat from the list of files, since its last message. */
+  readonly addedSinceSend: ReadonlyArray<string>;
+}): ReadonlyArray<NewlyGiven> => {
+  const items = (input.status?.items ?? []).map((item) => ({
+    path: folderPath(item.path),
+    kind: item.kind,
+  }));
+  const added = new Set(input.addedSinceSend.map(folderPath));
+  const chosen = items.flatMap((item): ReadonlyArray<NewlyGiven> =>
+    item.kind !== "missing" && (input.status?.draft === true || added.has(item.path))
+      ? [{ path: item.path, kind: item.path === "" ? "folder" : item.kind }]
+      : [],
+  );
+  const named = collectComposerInlineTokens(`${input.prompt} `).flatMap(
+    (token): ReadonlyArray<NewlyGiven> => {
+      if (token.type !== "mention") return [];
+      const path = folderPath(token.value);
+      return items.some((item) => covers(item.path, path))
+        ? []
+        : [{ path, kind: path === "" ? "folder" : "unknown" }];
+    },
+  );
+  const all = [...chosen, ...named];
+  return all.filter(
+    (entry, index) =>
+      all.findIndex((other) => other.path === entry.path) === index &&
+      !all.some(
+        (other) =>
+          other.path !== entry.path &&
+          other.kind !== "file" &&
+          covers(other.path, entry.path) &&
+          (other.kind === "folder" || other.path === ""),
+      ),
+  );
 };
 
 /** What sending a chat unmasked means, asked where the app cannot know it was read before. */
