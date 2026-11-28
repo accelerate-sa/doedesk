@@ -2133,6 +2133,7 @@ export const layer: Layer.Layer<
           toProviderInstanceId: run.providerInstanceId,
           fromModelSelections: previousRun === undefined ? [] : [previousRun.modelSelection],
           toModel: run.modelSelection.model,
+          ...(conversationMoved ? { reason: "privacy_mode" as const } : {}),
           strategy: handoff.strategy,
           summary: handoff.summaryText,
         };

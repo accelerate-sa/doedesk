@@ -96,6 +96,16 @@ export function V2LifecycleRow(props: {
       />
     );
   }
+  if (item.type === "handoff" && item.reason === "privacy_mode") {
+    // The same model goes on in another folder: naming it twice would say nothing.
+    return (
+      <TimelineSystemDivider
+        label={gt("Privacy mode changed: context carried over")}
+        icon={ArrowRightLeftIcon}
+        tone={item.status === "failed" ? "danger" : "neutral"}
+      />
+    );
+  }
   if (item.type === "handoff") {
     return (
       <EnvironmentHandoffRow
