@@ -1031,6 +1031,10 @@ export const layer: Layer.Layer<
               mode: projection.thread.privacyMode ?? "masked",
               driver: providerThread.driver,
               runtimeMode: resolvedPolicy.success.runtimeMode,
+              ...(projection.thread.lineage.relationshipToParent === "fork" &&
+              projection.thread.lineage.parentThreadId !== null
+                ? { forkedFrom: projection.thread.lineage.parentThreadId }
+                : {}),
             })
             .pipe(Effect.result);
       if (workingCopy?._tag === "Failure") {
@@ -1700,7 +1704,20 @@ export const layer: Layer.Layer<
             (candidate) => candidate.ordinal > sourceRun.ordinal && isActiveRun(candidate),
           );
           let nativeForkFailure: string | undefined;
+          // A conversation is not taken up in another folder than the one it was held in: a
+          // fork in a copy has a copy of its own, and what its source said names the source's.
+          // It starts a conversation of its own there, with the chat so far handed over.
+          const forkCrossesCopy =
+            workingCopy?.success !== undefined ||
+            (Option.isSome(workingCopies) &&
+              sourceProviderThread.nativeThreadRef?.nativeId != null &&
+              workingCopies.value.conversationMoved(
+                nativeForkTransfer.sourceThreadId,
+                sourceProviderThread.nativeThreadRef.nativeId,
+                resolvedRuntimePolicy.cwd,
+              ));
           if (
+            !forkCrossesCopy &&
             (sourceRun.status === "completed" || sourceRun.status === "waiting") &&
             (!sourceBusy ||
               canForkBusySourceNatively(

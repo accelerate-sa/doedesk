@@ -877,3 +877,24 @@ describe("the copy between turns", () => {
     expect(w.tree()).toEqual(["a.txt"]);
   });
 });
+
+describe("the folders an AI tool keeps for itself in the copy", () => {
+  it("are never carried to the person's folder, nor shown as a change waiting", async () => {
+    using w = world();
+    w.put("letter.txt", "Status: open\n");
+    await w.sync();
+    w.edit("letter.txt", "Status: closed\n");
+    w.edit(".claude/settings.local.json", "{}\n");
+    w.edit(".codex/history.jsonl", "{}\n");
+
+    const held = await w.back("approval");
+    expect(held.held.map((change) => change.real)).toEqual(["letter.txt"]);
+
+    const applied = await w.back("direct");
+    expect(NodeFS.existsSync(NodePath.join(w.real, ".claude"))).toBe(false);
+    expect(NodeFS.existsSync(NodePath.join(w.real, ".codex"))).toBe(false);
+    expect([...applied.applied, ...applied.held].map((change) => change.real)).not.toContain(
+      ".claude/settings.local.json",
+    );
+  });
+});

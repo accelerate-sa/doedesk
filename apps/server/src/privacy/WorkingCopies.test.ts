@@ -671,6 +671,206 @@ describe("WorkingCopies", () => {
   );
 });
 
+describe("the paths around a chat", () => {
+  const second = ThreadId.make("thread-2");
+
+  it.effect("a fork works in a copy of its own, with what its source was given and no more", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real, vault }) {
+        put("notes.txt", `Client: ${NAME}\n`);
+        put("later.txt", "added to the fork only\n");
+        const source = yield* place("masked");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Read @notes.txt", attachments: [] });
+
+        const forkPlace = () =>
+          copies.placeFor({
+            threadId: second,
+            projectId: PROJECT,
+            real,
+            mode: "masked",
+            driver: "claudeAgent",
+            forkedFrom: THREAD,
+          });
+        const fork = yield* forkPlace();
+        assert.notStrictEqual(fork?.work, source?.work);
+        // The fork's first message names no file: what its source had is there all the same,
+        // with the same stand-in, so the conversation handed over still reads true.
+        yield* copies.prepareTurn({ threadId: second, text: "Go on.", attachments: [] });
+        const person = vault.entries().find((entry) => entry.kind === "PERSON")?.token ?? "";
+        assert.strictEqual(
+          NodeFS.readFileSync(NodePath.join(fork?.work ?? "", "notes.txt"), "utf8"),
+          `Client: ${person}\n`,
+        );
+        // A conversation its source held is not taken up in the fork's folder.
+        copies.noteConversation(THREAD, "native-source", source?.work ?? "");
+        assert.isTrue(copies.conversationMoved(THREAD, "native-source", fork?.work ?? ""));
+
+        // What either is given afterwards is its own.
+        yield* copies.prepareTurn({ threadId: second, text: "Read @later.txt", attachments: [] });
+        assert.isTrue(NodeFS.existsSync(NodePath.join(fork?.work ?? "", "later.txt")));
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Go on.", attachments: [] });
+        assert.isFalse(NodeFS.existsSync(NodePath.join(source?.work ?? "", "later.txt")));
+        // Naming a source again later adds nothing: only a chat's first copy starts from one.
+        put("third.txt", "x\n");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Read @third.txt", attachments: [] });
+        assert.strictEqual((yield* forkPlace())?.work, fork?.work);
+        yield* copies.prepareTurn({ threadId: second, text: "Go on.", attachments: [] });
+        assert.isFalse(NodeFS.existsSync(NodePath.join(fork?.work ?? "", "third.txt")));
+      }),
+    ),
+  );
+
+  it.effect("two chats on one folder each have a copy, and neither sees the other's files", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real, read }) {
+        put("one.txt", "one\n");
+        put("two.txt", "two\n");
+        const first = yield* place("masked");
+        const other = yield* copies.placeFor({
+          threadId: second,
+          projectId: PROJECT,
+          real,
+          mode: "redacted",
+          driver: "codex",
+        });
+        assert.notStrictEqual(first?.work, other?.work);
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Edit @one.txt", attachments: [] });
+        yield* copies.prepareTurn({ threadId: second, text: "Edit @two.txt", attachments: [] });
+        assert.deepStrictEqual(NodeFS.readdirSync(first?.work ?? "").toSorted(), [
+          NOTICE_FILE,
+          "one.txt",
+        ]);
+        assert.deepStrictEqual(NodeFS.readdirSync(other?.work ?? "").toSorted(), [
+          NOTICE_FILE,
+          "two.txt",
+        ]);
+        assert.strictEqual(workingCopyAt(first?.work)?.threadId, THREAD);
+        assert.strictEqual(workingCopyAt(other?.work)?.threadId, second);
+
+        // Each chat's work reaches the one folder they share.
+        NodeFS.writeFileSync(NodePath.join(first?.work ?? "", "one.txt"), "one, edited\n");
+        NodeFS.writeFileSync(NodePath.join(other?.work ?? "", "two.txt"), "two, edited\n");
+        yield* copies.finishTurn(THREAD, "run-1");
+        yield* copies.finishTurn(second, "run-1");
+        assert.strictEqual(read("one.txt"), "one, edited\n");
+        assert.strictEqual(read("two.txt"), "two, edited\n");
+      }),
+    ),
+  );
+
+  it.effect("a chat in a git worktree copies from the worktree and writes back to it", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real, read }) {
+        put("notes.txt", "main\n");
+        const worktree = NodePath.join(NodePath.dirname(real), "worktree");
+        NodeFS.mkdirSync(worktree);
+        NodeFS.writeFileSync(NodePath.join(worktree, "notes.txt"), "branch\n");
+        const inWorktree = () =>
+          copies.placeFor({
+            threadId: THREAD,
+            projectId: PROJECT,
+            real: worktree,
+            mode: "masked",
+            driver: "claudeAgent",
+            runtimeMode: "approval-required",
+          });
+        const copy = yield* inWorktree();
+        assert.strictEqual(copy?.real, worktree);
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Edit @notes.txt", attachments: [] });
+        const file = NodePath.join(copy?.work ?? "", "notes.txt");
+        assert.strictEqual(NodeFS.readFileSync(file, "utf8"), "branch\n");
+        NodeFS.writeFileSync(file, "branch, edited\n");
+        yield* copies.finishTurn(THREAD, "run-1");
+
+        // The chat is moved to the main folder while a change still waits: it does not start
+        // there, since the copy that holds the change would go.
+        const refused = yield* Effect.flip(place("masked", "claudeAgent", "approval-required"));
+        assert.strictEqual(refused.reason, "heldChanges");
+        const status = yield* copies.status(THREAD);
+        yield* copies.update({
+          threadId: THREAD,
+          action: "resolve",
+          ids: status.held.map((change) => change.id),
+          resolution: "apply",
+        });
+        assert.strictEqual(
+          NodeFS.readFileSync(NodePath.join(worktree, "notes.txt"), "utf8"),
+          "branch, edited\n",
+        );
+        assert.strictEqual(read("notes.txt"), "main\n");
+
+        // Settled, the chat moves: another folder of the person's is another copy, and the
+        // conversation held in the old one is not taken up in it.
+        copies.noteConversation(THREAD, "native-1", copy?.work ?? "");
+        const moved = yield* place("masked");
+        assert.notStrictEqual(moved?.work, copy?.work);
+        assert.strictEqual(moved?.real, real);
+        assert.isFalse(NodeFS.existsSync(copy?.work ?? ""));
+        assert.isTrue(copies.conversationMoved(THREAD, "native-1", moved?.work ?? ""));
+      }),
+    ),
+  );
+
+  it.effect("a chat with no folder is masked and confined, and keeps what the agent makes", () =>
+    withService(
+      Effect.fn(function* ({ copies, vault }) {
+        const copy = yield* copies.placeFor({
+          threadId: THREAD,
+          projectId: PROJECT,
+          real: null,
+          mode: "masked",
+          driver: "codex",
+        });
+        assert.isDefined(copy);
+        assert.strictEqual(workingCopyAt(copy?.work)?.threadId, THREAD);
+        const prepared = yield* copies.prepareTurn({
+          threadId: THREAD,
+          text: `Draft a letter to ${NAME}.`,
+          attachments: [],
+        });
+        const person = vault.entries().find((entry) => entry.kind === "PERSON")?.token ?? "";
+        assert.strictEqual(prepared.text, `Draft a letter to ${person}.`);
+        NodeFS.writeFileSync(NodePath.join(copy?.work ?? "", "letter.txt"), `Dear ${person},\n`);
+        yield* copies.finishTurn(THREAD, "run-1");
+        // The letter is kept, with the name in it, in a folder of the chat's own.
+        assert.strictEqual(
+          NodeFS.readFileSync(NodePath.join(copy?.real ?? "", "letter.txt"), "utf8"),
+          `Dear ${NAME},\n`,
+        );
+      }),
+    ),
+  );
+
+  it.effect("a chat goes on in the same copy and conversation after the server starts again", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real, restarted }) {
+        put("notes.txt", `Client: ${NAME}\n`);
+        const copy = yield* place("masked");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Read @notes.txt", attachments: [] });
+        copies.noteConversation(THREAD, "native-1", copy?.work ?? "");
+        yield* copies.finishTurn(THREAD, "run-1");
+
+        const again = yield* restarted;
+        yield* again.settleStopped;
+        // Before any turn: the adapters still find the copy, by its folder and by the chat.
+        assert.strictEqual(workingCopyAt(copy?.work)?.threadId, THREAD);
+        assert.strictEqual(again.ofThread(THREAD)?.work, copy?.work);
+        const resumed = yield* again.placeFor({
+          threadId: THREAD,
+          projectId: PROJECT,
+          real,
+          mode: "masked",
+          driver: "claudeAgent",
+        });
+        assert.strictEqual(resumed?.work, copy?.work);
+        assert.isFalse(again.conversationMoved(THREAD, "native-1", resumed?.work ?? ""));
+        assert.isTrue(NodeFS.existsSync(NodePath.join(resumed?.work ?? "", "notes.txt")));
+        assert.deepStrictEqual((yield* again.status(THREAD)).held, []);
+      }),
+    ),
+  );
+});
+
 describe("a provider session that carries chats in copies", () => {
   type Runtime = ProviderAdapter.ProviderAdapterV2SessionRuntime;
   type TurnInput = ProviderAdapter.ProviderAdapterV2TurnInput;

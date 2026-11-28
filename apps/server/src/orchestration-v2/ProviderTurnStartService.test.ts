@@ -3813,3 +3813,47 @@ effectIt.effect("rejects citation expansion before opening a provider session", 
     expect(harness.projection().messages[0]?.text).toBe(text);
   }),
 );
+
+effectIt.effect.each([
+  { where: "the fork works in a copy", inCopy: true, sourceWasInCopy: false },
+  { where: "its source's conversation was held in a copy", inCopy: false, sourceWasInCopy: true },
+] as const)(
+  "a fork never takes up its source's conversation in another folder when $where",
+  ({ inCopy, sourceWasInCopy }) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "What is the main thread doing?",
+        sideChat: { contextRun: "current", nativeForkFrom: "idle", sourceBoundary: "native" },
+      });
+      const copy = {
+        work: "/Users/Shared/DoeDesk/fork/work",
+        temp: "/Users/Shared/DoeDesk/fork/t",
+        real: "/Users/someone/Clients",
+        mode: "masked" as const,
+        threadId: harness.projection().thread.id,
+      };
+      const placeFor = vi.fn(() => Effect.succeed(inCopy ? copy : undefined));
+      yield* harness.start.pipe(
+        Effect.provideService(
+          WorkingCopies.WorkingCopies,
+          WorkingCopies.WorkingCopies.of({
+            placeFor,
+            ofThread: () => (inCopy ? copy : undefined),
+            // Asked of the fork's own conversation (none yet) and of its source's.
+            conversationMoved: (threadId: string) =>
+              sourceWasInCopy && threadId !== harness.projection().thread.id,
+            noteConversation: () => undefined,
+          } as unknown as WorkingCopies.WorkingCopies["Service"]),
+        ),
+      );
+      // A conversation of the fork's own, in its own folder, with the chat so far handed over.
+      expect(harness.forkThread).not.toHaveBeenCalled();
+      expect(harness.startTurn).toHaveBeenCalledTimes(1);
+      if (inCopy) {
+        expect(harness.startTurn.mock.calls[0]?.[0].runtimePolicy.cwd).toBe(copy.work);
+      }
+      expect(harness.projection().contextTransfers).toMatchObject([
+        { id: "side-chat-fork", status: "resolved_portable" },
+      ]);
+    }),
+);

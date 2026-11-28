@@ -130,6 +130,11 @@ export class WorkingCopies extends Context.Service<
        * waits for the person; in any other it is carried to their folder when the turn ends.
        */
       readonly runtimeMode?: RuntimeMode | undefined;
+      /**
+       * The chat this one was forked from. A fork goes on with its source's conversation, so its
+       * first copy holds what the person had given the source. Never more than that.
+       */
+      readonly forkedFrom?: string | undefined;
     }) => Effect.Effect<WorkingCopy | undefined, WorkingCopyError>;
     /** The copy a chat works in now, without making one. */
     readonly ofThread: (threadId: string) => WorkingCopy | undefined;
@@ -552,12 +557,13 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const before = states.get(input.threadId);
           const approval = input.runtimeMode === "approval-required";
-          // Another mode is another copy. What the agent did in this one and the person has not
-          // settled would go with it: the turn does not start until they have.
+          // Another mode, or another folder of the person's, is another copy. What the agent did
+          // in this one and the person has not settled would go with it: the turn does not start
+          // until they have.
           if (
             before !== undefined &&
             before.mode !== null &&
-            before.mode !== wanted &&
+            (before.mode !== wanted || before.real !== real) &&
             before.work !== null &&
             NodeFS.existsSync(before.work) &&
             heldChanges(folderOf(input.threadId)).length > 0
@@ -585,6 +591,10 @@ const make = Effect.gen(function* () {
           // Another mode is another copy in another folder: nothing of a masked copy may stand in
           // a redacted one, and the agent's conversation in the old folder is not resumed here.
           if (before !== undefined) removePlace(before);
+          const source =
+            before === undefined && input.forkedFrom !== undefined
+              ? states.get(input.forkedFrom)
+              : undefined;
           const place = yield* Effect.try({
             try: () => {
               // Only the chat's own folder is made here: a person's folder is theirs to make.
@@ -616,8 +626,13 @@ const make = Effect.gen(function* () {
             mode: wanted,
             work: place.work,
             temp: place.temp,
-            selection: before?.real === real ? before.selection : [],
-            attached: before?.attached ?? [],
+            selection:
+              before?.real === real
+                ? before.selection
+                : source?.real === real
+                  ? source.selection
+                  : [],
+            attached: before?.attached ?? source?.attached ?? [],
             conversations: before?.conversations ?? {},
             approval,
           });
