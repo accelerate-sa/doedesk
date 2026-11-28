@@ -36,9 +36,12 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     readonly appDataDirectory: string;
     readonly isDevelopment: boolean;
     readonly platform: NodeJS.Platform;
+    /** Set when the person named the app's home: the profile then lies in it, with the rest. */
+    readonly profileInHome?: string | undefined;
   }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    if (input.profileInHome !== undefined) return input.profileInHome;
     const names = input.isDevelopment
       ? { current: "doedesk-dev", legacy: "DoeDesk (Dev)" }
       : { current: "doedesk", legacy: "DoeDesk (Alpha)" };

@@ -41,6 +41,39 @@ async function checkPayload(
     problems.push(`app-update.yml does not name repo ${repo}:\n${updateConfig}`);
   }
 
+  // The names the app installs and stores under are DoeDesk's own, never the upstream app's:
+  // Windows installs into `Programs\<package name>` and the updater caches in `<name>-updater`,
+  // so with T3 Code's name the two apps overwrite each other on a person's computer.
+  const upstream = /t3[ -]?code|t3tools/iu;
+  const appPackage = JSON.parse(
+    extractFile(NodePath.join(resources, "app.asar"), "package.json").toString("utf8"),
+  ) as { readonly name?: unknown };
+  if (appPackage.name !== "doedesk") {
+    problems.push(
+      `The packaged app's package name is ${JSON.stringify(appPackage.name)}, not "doedesk": it sets the Windows install folder.`,
+    );
+  }
+  const cache = /^updaterCacheDirName: (.+)$/mu.exec(updateConfig)?.[1]?.trim();
+  if (cache !== "doedesk-updater") {
+    problems.push(
+      `app-update.yml's updater cache is ${cache ?? "not named"}, not doedesk-updater.`,
+    );
+  }
+  // macOS: Contents/Info.plist beside Contents/Resources.
+  const infoPlist = NodePath.join(resources, "..", "Info.plist");
+  if (NodeFS.existsSync(infoPlist)) {
+    const bundleId = /<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/u.exec(
+      NodeFS.readFileSync(infoPlist, "utf8"),
+    )?.[1];
+    if (bundleId === undefined || upstream.test(bundleId) || !bundleId.startsWith("com.doedesk.")) {
+      problems.push(`The app's bundle identifier is ${bundleId ?? "missing"}, not DoeDesk's.`);
+    }
+  }
+  for (const name of NodeFS.readdirSync(resources)) {
+    if (upstream.test(name))
+      problems.push(`A packaged resource carries the upstream name: ${name}.`);
+  }
+
   // The web client is in app.asar on Linux and macOS, and in server.asar on Windows.
   const fontEntries = NodeFS.readdirSync(resources)
     .filter((name) => name.endsWith(".asar"))

@@ -804,7 +804,9 @@ async function terminateChild(
 }
 
 /** Task Scheduler names are machine-wide, so each Windows account runs its own task. */
-export const serviceTaskName = (domain: string, userName: string) => `t3code-${domain}-${userName}`;
+// DoeDesk's own name: T3 Code registers `t3code-<computer>-<user>` for its service.
+export const serviceTaskName = (domain: string, userName: string) =>
+  `doedesk-${domain}-${userName}`;
 
 export const serviceLauncherLockPath = (baseDir: string) =>
   NodePath.join(baseDir, "runtime", SERVICE_LAUNCHER_LOCK_FILE);
