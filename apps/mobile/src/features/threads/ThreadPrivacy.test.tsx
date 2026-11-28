@@ -250,7 +250,12 @@ it("says a waiting change's reason from its code, in the language of the app", a
   language.arabic = true;
   computer.status = copyStatus({
     held: [
-      held({ id: "name", reason: "name", appliable: false }),
+      held({
+        id: "name",
+        reason: "name",
+        appliable: false,
+        where: "B4: Marta Kowalczyk, 4,000",
+      }),
       // A reason a later computer may send, which this version has no sentence for.
       held({ id: "new", reason: "notYetKnown" as never }),
     ],
@@ -261,6 +266,8 @@ it("says a waiting change's reason from its code, in the language of the app", a
     "في اسم الملف رمز بديل أو قيمة مطموسة لا يمكن إعادتها، فلم يوضع في مجلدك.",
   );
   expect(view.container.textContent).not.toContain("The file's name holds a stand-in");
+  // The place the reason is about, in the person's own words, under the sentence.
+  expect(view.container.textContent).toContain("B4: Marta Kowalczyk, 4,000");
   // The unknown code is still said in a sentence, the general one.
   expect(view.container.textContent).toMatch(
     /This change was not made to your files\. You decide what happens to it\.|[\u0600-\u06FF]{3,}[^.]*\.[\s\S]*$/u,

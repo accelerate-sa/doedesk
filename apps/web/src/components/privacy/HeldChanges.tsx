@@ -178,6 +178,16 @@ function HeldRow({
       <p className="text-muted-foreground text-xs leading-relaxed" data-held-reason>
         {heldReasonSentence(change, resolve)}
       </p>
+      {change.where === null ? null : (
+        // The person's own words at the place the reason is about, in their own direction.
+        <p
+          className="border-border border-s-2 ps-2 text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere"
+          data-held-where
+          dir="auto"
+        >
+          {change.where}
+        </p>
+      )}
       {shown && change.kind !== "link" ? (
         <ChangePreview threadRef={threadRef} id={change.id} />
       ) : null}

@@ -231,6 +231,11 @@ export interface HeldChange {
   readonly from: string | null;
   readonly kind: WorkingCopyHeldChange["kind"];
   readonly reason: WorkingCopyHeldReason;
+  /**
+   * The person's own text at the one place that could not be carried, where one place is the
+   * reason. It holds real values, as the preview does.
+   */
+  readonly where: string | null;
   readonly actions: ReadonlyArray<HeldAction>;
 }
 
@@ -240,6 +245,7 @@ const heldChangeOf = (change: WorkingCopyHeldChange): HeldChange => ({
   from: change.from,
   kind: change.kind,
   reason: change.reason,
+  where: change.where ?? null,
   actions: [
     ...(change.appliable ? (["apply"] as const) : []),
     "discard",

@@ -924,7 +924,13 @@ describe("changes that wait for the person", () => {
     setServer(
       copyStatus({
         held: [
-          held({ id: "wait-name", path: "notes/claim.md", reason: "name", appliable: false }),
+          held({
+            id: "wait-name",
+            path: "notes/claim.md",
+            reason: "name",
+            appliable: false,
+            where: "B4: Marta Kowalczyk, 4,000",
+          }),
           // A reason a later server may send, which this version has no sentence for.
           held({ id: "wait-new", path: "notes/other.md", reason: "notYetKnown" as never }),
         ],
@@ -940,6 +946,10 @@ describe("changes that wait for the person", () => {
     expect(arabic).not.toBe(english);
     await expect.element(screen.getByText(arabic)).toBeVisible();
     expect(screen.container.textContent).not.toContain(english);
+    // The place the reason is about, in the person's own words, right under the sentence.
+    const where = screen.container.querySelector("[data-held-where]");
+    expect(where?.textContent).toBe("B4: Marta Kowalczyk, 4,000");
+    expect(where?.previousElementSibling?.hasAttribute("data-held-reason")).toBe(true);
     // The unknown code is still said in a sentence: the general one, as the catalog has it.
     await expect
       .element(
