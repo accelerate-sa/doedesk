@@ -11,6 +11,11 @@ import { hashOfFile, type LayerItem } from "../deidentify/layer.ts";
 import { DetectorUnavailableError } from "../detect.ts";
 import { placeholderPattern } from "../placeholders.ts";
 import { type Segment, segmentsBetween } from "./merge.ts";
+import {
+  ensurePrivateWindowsCopyRoot,
+  windowsCopyName,
+  windowsFileSystem,
+} from "./windowsFiles.ts";
 
 /**
  * The de-identified copy an agent works in, at a path that names nobody. It holds what the person
@@ -260,7 +265,12 @@ export const neutralCopyRoot = (
 ): string => {
   if (platform === "darwin") return "/Users/Shared/DoeDesk";
   if (platform === "win32") {
-    return NodePath.win32.join(environment.ProgramData ?? "C:\\ProgramData", "DoeDesk");
+    // At the top of the drive, where every folder above a copy is the app's own to open to a
+    // container: PowerShell looks at each on its way in, and one under ProgramData or the home
+    // folder cannot be shown to it. One folder for each account, named by nothing of theirs.
+    const account = `${environment.USERDOMAIN ?? ""}\\${environment.USERNAME ?? ""}`.toLowerCase();
+    const mark = NodeCrypto.createHash("sha256").update(account).digest("hex").slice(0, 8);
+    return NodePath.win32.join(`${environment.SystemDrive ?? "C:"}\\`, `DoeDesk-${mark}`);
   }
   return `/var/tmp/doedesk-${NodeOS.userInfo().uid}`;
 };
@@ -275,7 +285,8 @@ export const newCopyPlace = (
   /** Whose copies these are: a server sweeps only the places that carry its own mark. */
   owner?: string,
 ): { readonly work: string; readonly temp: string } => {
-  NodeFS.mkdirSync(root, { recursive: true, mode: 0o700 });
+  if (windowsFileSystem) ensurePrivateWindowsCopyRoot(root);
+  else NodeFS.mkdirSync(root, { recursive: true, mode: 0o700 });
   for (;;) {
     const place = NodePath.join(root, NodeCrypto.randomBytes(4).toString("hex"));
     try {
@@ -502,8 +513,38 @@ interface Found {
 /** A path of the selection as the manifest writes paths, or undefined when it leaves the folder. */
 const selected = (path: string): string | undefined => {
   const parts = path.split(/[\\/]/u).filter((part) => part !== "" && part !== ".");
-  return parts.includes("..") ? undefined : parts.join("/");
+  return parts.includes("..") ||
+    (windowsFileSystem && parts.some((part) => windowsCopyName(part) !== part))
+    ? undefined
+    : parts.join("/");
 };
+
+const selectedOnWindows = async (root: string, path: string): Promise<string | undefined> => {
+  const parts = path === "" ? [] : path.split("/");
+  const actual: Array<string> = [];
+  for (const [index, part] of parts.entries()) {
+    const entries = await NodeFSP.readdir(onDisk(root, actual.join("/")), {
+      withFileTypes: true,
+    }).catch(() => []);
+    const matches = entries.filter(({ name }) => name.toUpperCase() === part.toUpperCase());
+    const entry =
+      matches.find(({ name }) => name === part) ??
+      (matches.length === 1 &&
+      (await NodeFSP.lstat(onDisk(root, [...actual, part].join("/"))).then(
+        () => true,
+        () => false,
+      ))
+        ? matches[0]
+        : undefined);
+    if (entry === undefined || (index < parts.length - 1 && !entry.isDirectory())) return undefined;
+    actual.push(entry.name);
+  }
+  return actual.join("/");
+};
+
+const WINDOWS_NEVER_MIRRORED = new Set([...NEVER_MIRRORED].map((name) => name.toUpperCase()));
+const neverMirroredOnDisk = (name: string): boolean =>
+  windowsFileSystem ? WINDOWS_NEVER_MIRRORED.has(name.toUpperCase()) : NEVER_MIRRORED.has(name);
 
 /**
  * What the person added, and nothing beside it: each chosen file with the folders that lead to
@@ -518,11 +559,15 @@ const walk = async (
   const statOf = (real: string) => NodeFSP.lstat(onDisk(root, real)).catch(() => undefined);
   const full = (): boolean => found.size >= limits.maxEntries;
   let level: Array<{ readonly folder: string; readonly depth: number }> = [];
-  for (const path of [...new Set(selection.map(selected))].toSorted()) {
-    if (path === undefined) continue;
+  const selectedPaths = new Set<string>();
+  for (const chosen of [...new Set(selection.map(selected))].toSorted()) {
+    if (chosen === undefined) continue;
+    const path = windowsFileSystem ? await selectedOnWindows(root, chosen) : chosen;
+    if (path === undefined || selectedPaths.has(path)) continue;
+    selectedPaths.add(path);
     const parts = path === "" ? [] : path.split("/");
     // A file inside `.git` is not had by naming it either.
-    if (parts.some((part) => NEVER_MIRRORED.has(part))) continue;
+    if (parts.some(neverMirroredOnDisk)) continue;
     const stats =
       path === "" ? await NodeFSP.stat(root).catch(() => undefined) : await statOf(path);
     if (stats === undefined) continue;
@@ -572,8 +617,12 @@ const walk = async (
               : undefined;
         if (kind === undefined) continue;
         const base = { real, name: entry.name, folder, kind, size: 0, mtimeMs: 0, mode: 0 };
-        if (NEVER_MIRRORED.has(entry.name)) {
+        if (neverMirroredOnDisk(entry.name)) {
           found.set(real, { ...base, skipped: "neverMirrored" });
+          continue;
+        }
+        if (windowsFileSystem && windowsCopyName(entry.name) !== entry.name) {
+          found.set(real, { ...base, skipped: "unreadable" });
           continue;
         }
         if (full() || (kind === "folder" && depth >= limits.maxDepth)) {
@@ -625,8 +674,15 @@ const freeName = (wanted: string, taken: Set<string>): string => {
   const extension = extensionOf(wanted);
   const stem = extension === "" ? wanted : wanted.slice(0, wanted.length - extension.length);
   let name = wanted;
-  for (let count = 2; taken.has(name.toLowerCase()) || name === NOTICE_FILE; count += 1) {
-    name = `${stem} (${count})${extension}`;
+  for (
+    let count = 2;
+    taken.has(name.toLowerCase()) || name.toLowerCase() === NOTICE_FILE.toLowerCase();
+    count += 1
+  ) {
+    const suffix = ` (${count})`;
+    name = windowsFileSystem
+      ? `${stem.slice(0, 255 - suffix.length - extension.length)}${suffix}${extension}`
+      : `${stem}${suffix}${extension}`;
   }
   taken.add(name.toLowerCase());
   return name;
@@ -873,7 +929,11 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
   for (const entry of found) {
     if (copyPaths.has(entry.real)) continue;
     const folder = copyPaths.get(folderOf(entry)) ?? "";
-    const name = freeName(names[entry.name] ?? REDACTED_IN_NAME, takenIn(folderOf(entry)));
+    const wanted = names[entry.name] ?? REDACTED_IN_NAME;
+    const name = freeName(
+      windowsFileSystem ? windowsCopyName(wanted) : wanted,
+      takenIn(folderOf(entry)),
+    );
     copyPaths.set(entry.real, joined(folder, name));
   }
   const copyPathOf = (real: string): string => copyPaths.get(real) ?? real;

@@ -79,7 +79,8 @@ gh run watch -R accelerate-sa/doedesk      # add -f upload=false above to build 
 ```
 
 It builds the JS bundle once, packages Linux x64 and arm64 (AppImage and deb) and Windows x64
-(NSIS, built on Linux and checked on a Windows runner), checks that each app carries the original
+(NSIS, built on Linux and checked on a Windows runner; its two native programs, the resource
+monitor and `doedesk-confine.exe` from `native/confine`, are linked there with `cargo xwin`), checks that each app carries the original
 brand fonts and reads updates from `accelerate-sa/doedesk`, checks every update manifest's sha512
 and size, and attaches to the tag's release:
 

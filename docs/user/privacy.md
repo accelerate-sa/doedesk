@@ -197,8 +197,9 @@ the last fifty and goes when you delete the chat.
 A change you apply after its turn has ended is added to that turn: the turn's diff shows it,
 and undoing the turn takes it back.
 
-The copies are on this computer, in `/Users/Shared/DoeDesk` on a Mac, `C:\ProgramData\DoeDesk`
-on Windows and `/var/tmp/doedesk-…` on Linux, one folder for each chat. A copy takes about as
+The copies are on this computer, in `/Users/Shared/DoeDesk` on a Mac, a folder named
+`DoeDesk-…` at the top of the system drive on Windows (`C:\DoeDesk-1a2b3c4d`, which only your
+Windows account can open) and `/var/tmp/doedesk-…` on Linux, one folder for each chat. A copy takes about as
 much disk as the files you added to its chat. It is removed when you delete the chat. If you
 delete the folder yourself, the copy is made again at the chat's next turn, and your own files
 are not touched.
@@ -644,8 +645,19 @@ Region**, beside the worker, or in the question DoeDesk asks before sealing a fi
 ## Which AI tools are covered
 
 A chat can be Masked or Redacted with every AI tool DoeDesk can keep in a copy on your
-computer. Claude Code and Codex are, on macOS and Linux. For other tools it depends on the tool
-and the operating system.
+computer. Claude Code and Codex are, on macOS and Linux. On Windows, Claude Code is; Codex and
+the other tools are not yet. For other tools it depends on the tool and the operating system.
+
+On Windows nothing has to be installed or allowed by an administrator. Claude Code runs in a
+container Windows itself enforces: it can open the chat's copy and its own program files, and
+none of your folders, drives, network shares, or programs on this computer or your office
+network. Three things differ from a Mac:
+
+- Your AI runs commands in PowerShell. Bash is not available in a Masked or Redacted chat.
+- A command your AI runs can reach the public internet, as Claude Code itself must. It can send
+  only what is in the copy, which is de-identified.
+- Windows lets every contained program read some of your account's settings: the names of
+  recently opened files and folders among them, never their contents. See [Limits](#limits).
 
 A tool that cannot be kept in a copy here is never used without telling you. Your message is
 not sent, the chat says so, and you choose: use a tool that can be kept in a copy, or send this
@@ -653,6 +665,10 @@ chat Unmasked.
 
 ## Limits
 
+- On Windows, a contained AI tool can read parts of your account's settings that Windows opens
+  to all such programs: your environment variables, and the names of files and folders you
+  opened recently or typed into Explorer. A file's name can name a client. Your files
+  themselves stay closed.
 - Detection is not perfect. A name the service misses is given to your AI as written, unless
   the same name was caught earlier or you marked it in the De-identification Studio. Check **Settings → Privacy** when the material matters.
 - Details that are not identifiers on their own, such as a plot number, a district or a date, are

@@ -36,6 +36,13 @@ export interface SpawnToConfine {
   readonly model?: string | undefined;
   /** Ports the program opens that the app calls. */
   readonly listenPorts?: ReadonlyArray<number>;
+  /**
+   * The app's own MCP server on this computer, for a sandbox that leaves the program no way to
+   * call this computer: the answer then names a relay to give the program in its place.
+   */
+  readonly mcp?:
+    | { readonly endpoint: string; readonly headers: Readonly<Record<string, string>> }
+    | undefined;
 }
 
 export interface ConfinedSpawn {
@@ -44,6 +51,15 @@ export interface ConfinedSpawn {
   /** The whole environment of the program. */
   readonly env: Readonly<Record<string, string>>;
   readonly cwd: string;
+  /** The app's MCP server as the program reaches it from inside: a command that relays to it. */
+  readonly mcpServer?: { readonly command: string; readonly args: ReadonlyArray<string> };
+  /**
+   * Of variables the program's start adds after this answer, those the program is to be given.
+   * Set where the sandbox starts the program with an environment of its own making.
+   */
+  readonly inherited?: (
+    environment: Readonly<Record<string, string | undefined>>,
+  ) => Readonly<Record<string, string>>;
   readonly close: () => Promise<void>;
 }
 
