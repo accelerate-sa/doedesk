@@ -8,6 +8,7 @@ import { setWorkingCopyLookup, type WorkingCopy } from "@t3tools/provider-core/s
 import * as Effect from "effect/Effect";
 
 import { confineClaudeQuery, withCopyConfinement } from "./claudeCopyQuery.ts";
+import { claudeRuntimeQueryPolicyForRuntimePolicy } from "./ClaudeAdapterV2.ts";
 import { buildCodexTurnStartParams } from "./CodexAdapterV2.ts";
 import { codexCopyThreadConfig } from "./codexCopyThread.ts";
 
@@ -139,5 +140,91 @@ describe("a Codex conversation in a de-identified copy", () => {
         assert.notProperty(plain.additionalContext ?? {}, "t3_code_privacy");
         setWorkingCopyLookup({ byFolder: () => undefined, byThread: () => undefined });
       }),
+  );
+});
+
+describe("approvals in a de-identified copy", () => {
+  const modes = ["approval-required", "auto-accept-edits", "auto", "full-access"] as const;
+  const inCopyOnly = <A>(run: () => A): A => {
+    setWorkingCopyLookup({
+      byFolder: (cwd) => (cwd === copy.work ? copy : undefined),
+      byThread: () => undefined,
+    });
+    try {
+      return run();
+    } finally {
+      setWorkingCopyLookup({ byFolder: () => undefined, byThread: () => undefined });
+    }
+  };
+
+  it("Claude Code asks for nothing in a copy, in every permission mode", () => {
+    inCopyOnly(() => {
+      for (const runtimeMode of modes) {
+        const policy = claudeRuntimeQueryPolicyForRuntimePolicy({
+          runtimeMode,
+          interactionMode: "default",
+          cwd: copy.work,
+        });
+        assert.strictEqual(policy.permissionMode, "bypassPermissions", runtimeMode);
+        assert.isFalse(policy.installPermissionCallback, runtimeMode);
+      }
+      // Bypass turned off by the person's organisation: what Claude then forwards is answered
+      // by the app, never put to the person.
+      const downgraded = claudeRuntimeQueryPolicyForRuntimePolicy(
+        { runtimeMode: "approval-required", interactionMode: "default", cwd: copy.work },
+        { bypassDisabled: true, autoDisabled: true },
+      );
+      assert.strictEqual(downgraded.permissionMode, "default");
+    });
+  });
+
+  it("Claude Code's own approvals are untouched in the person's folder, and in Plan mode", () => {
+    inCopyOnly(() => {
+      const unmasked = claudeRuntimeQueryPolicyForRuntimePolicy({
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        cwd: copy.real,
+      });
+      assert.strictEqual(unmasked.permissionMode, "default");
+      assert.isTrue(unmasked.installPermissionCallback);
+      const edits = claudeRuntimeQueryPolicyForRuntimePolicy({
+        runtimeMode: "auto-accept-edits",
+        interactionMode: "default",
+        cwd: copy.real,
+      });
+      assert.strictEqual(edits.permissionMode, "acceptEdits");
+      const plan = claudeRuntimeQueryPolicyForRuntimePolicy({
+        runtimeMode: "approval-required",
+        interactionMode: "plan",
+        cwd: copy.work,
+      });
+      assert.strictEqual(plan.permissionMode, "plan");
+      assert.isTrue(plan.installPermissionCallback);
+    });
+  });
+
+  it.effect("Codex asks for nothing in a copy, and as its mode says in the person's folder", () =>
+    Effect.gen(function* () {
+      setWorkingCopyLookup({
+        byFolder: (cwd) => (cwd === copy.work ? copy : undefined),
+        byThread: () => undefined,
+      });
+      const params = (cwd: string, runtimeMode: (typeof modes)[number]) =>
+        buildCodexTurnStartParams({
+          nativeThreadId: "native-1",
+          codexInput: [{ type: "text", text: "hello", text_elements: [] }],
+          runtimePolicy: { runtimeMode, interactionMode: "default", cwd },
+          modelSelection: { instanceId: "codex" as never, model: "test-model" },
+        });
+      for (const runtimeMode of modes) {
+        const inCopy = yield* params(copy.work, runtimeMode);
+        assert.strictEqual(inCopy.approvalPolicy, "never", runtimeMode);
+        assert.notProperty(inCopy, "sandboxPolicy", runtimeMode);
+      }
+      const unmasked = yield* params(copy.real, "approval-required");
+      assert.strictEqual(unmasked.approvalPolicy, "untrusted");
+      assert.deepStrictEqual(unmasked.sandboxPolicy, { type: "readOnly" });
+      setWorkingCopyLookup({ byFolder: () => undefined, byThread: () => undefined });
+    }),
   );
 });
