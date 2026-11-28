@@ -532,7 +532,7 @@ export const PrivacyActivity = Schema.Struct({
 export type PrivacyActivity = typeof PrivacyActivity.Type;
 
 export const PrivacyVaultEntry = Schema.Struct({
-  /** What the model sees, such as `[PERSON_FBJD2]`. */
+  /** What the model sees, such as `DOE_PERSON_FBJD2`. */
   token: Schema.String,
   kind: Schema.String,
   /** The real value. Shown only on this device. */
@@ -558,7 +558,7 @@ export type PrivacyVault = typeof PrivacyVault.Type;
  */
 export const PrivacyVaultRequest = Schema.Struct({
   action: Schema.Literals(["stopMasking", "maskAgain"]),
-  /** The stand-in of the entry, such as `[ORG_PGCQH]`. */
+  /** The stand-in of the entry, such as `DOE_ORG_PGCQH`. */
   token: Schema.String.check(Schema.isMaxLength(32)),
 });
 export type PrivacyVaultRequest = typeof PrivacyVaultRequest.Type;

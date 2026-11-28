@@ -358,9 +358,9 @@ it("highlights known values over the text layer, across split runs and line ends
     ]),
   );
   const matcher = makeKnownValueMatcher([
-    { token: "[PERSON_FBJD2]", surfaces: ["Khalid Al-Otaibi"] },
-    { token: "[PERSON_M3RT8]", surfaces: ["Sara Al-Harbi"] },
-    { token: "[PHONE_K7QW3]", surfaces: ["0551234567"] },
+    { token: "DOE_PERSON_FBJD2", surfaces: ["Khalid Al-Otaibi"] },
+    { token: "DOE_PERSON_M3RT8", surfaces: ["Sara Al-Harbi"] },
+    { token: "DOE_PHONE_K7QW3", surfaces: ["0551234567"] },
   ]);
   const stats = vi.fn();
   try {

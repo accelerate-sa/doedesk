@@ -2,7 +2,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import type { GatewayRecord } from "./gateway.ts";
-import { type EntityKind, isEntityKind } from "./placeholders.ts";
+import { type EntityKind, kindOfPlaceholder } from "./placeholders.ts";
 
 /**
  * What the gateway did to the requests of one turn. Every number counts something the gateway
@@ -82,10 +82,7 @@ export const sessionsNamedIn = (
   return [...new Set(names.filter((name) => name !== undefined))];
 };
 
-export const kindOfStandIn = (token: string): EntityKind => {
-  const kind = token.slice(1, token.lastIndexOf("_"));
-  return isEntityKind(kind) ? kind : "OTHER";
-};
+export const kindOfStandIn = kindOfPlaceholder;
 
 /** How many of the stand-ins are of each kind, most first. */
 export const standInsByKind = (

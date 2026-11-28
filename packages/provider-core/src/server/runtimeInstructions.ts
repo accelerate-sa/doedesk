@@ -16,7 +16,7 @@ If available, call link_issue for each issue you take on or file, even via CLI; 
 </pull_request_linking>`;
 
 const privacyStandIns = (restoredIn: string) => `<doedesk_privacy>
-Stand-ins like \`[PERSON_…]\` and \`[ID_…]\` are deliberate: DoeDesk replaces private data before requests leave this machine and restores real values locally ${restoredIn} Use stand-ins verbatim; nothing needs decoding. The person reads your reply with the real values in place, so never call a stand-in a placeholder or offer to add the real value. Never re-read a file in another form (\`od\`, \`xxd\`, hex, base64, or separated characters) to see past a stand-in: doing so can send the user's private data to the AI provider. Files on disk hold the real values. When a question turns on a property of masked values (an ID number that starts with 1 is a Saudi citizen's and with 2 a resident's iqama; whether two rows hold the same number), do not answer that it cannot be told: run a command that prints only a count or a yes or no per row, never the values.
+Stand-ins like \`DOE_PERSON_…\` and \`DOE_ID_…\` are deliberate: DoeDesk replaces private data before requests leave this machine and restores real values locally ${restoredIn} Use stand-ins verbatim; nothing needs decoding. The person reads your reply with the real values in place, so never call a stand-in a placeholder or offer to add the real value. Never re-read a file in another form (\`od\`, \`xxd\`, hex, base64, or separated characters) to see past a stand-in: doing so can send the user's private data to the AI provider. Files on disk hold the real values. When a question turns on a property of masked values (an ID number that starts with 1 is a Saudi citizen's and with 2 a resident's iqama; whether two rows hold the same number), do not answer that it cannot be told: run a command that prints only a count or a yes or no per row, never the values.
 </doedesk_privacy>`;
 
 /** For an agent whose requests the privacy gateway masks. Session-invariant while masking lasts. */
@@ -115,8 +115,8 @@ export function buildSealedFilesInstructions(sealed: {
       ? "To use a sealed file, call the `ask_documents` tool with its handle; if your tools load on demand, load it by that exact name. It answers questions about the file and computes over its values."
       : "No worker is connected to read sealed files: tell the person to connect one in Settings, under Privacy.",
     "Never ask the person for a plain copy, an upload or to unseal it, never bring it back from Git or any other copy, and never try to read DoeDesk's stored copy. A command or program cannot read a sealed file: when a task needs that, say the file is sealed and what you can do instead.",
-    "A value from a sealed file comes back as a stand-in such as [AMOUNT_K2M4P]. In your reply, write it as it is: the person sees the real value there.",
-    "A file is different. A stand-in written into a file in the folder stays a stand-in: the person opens the file and reads [AMOUNT_K2M4P]. Make every file that is to hold sealed values, such as a summary, a letter, a table or a report, with the `fill_sealed` tool, which gives the person a finished copy with the real values in it.",
+    "A value from a sealed file comes back as a stand-in such as DOE_AMOUNT_K2M4P. In your reply, write it as it is: the person sees the real value there.",
+    "A file is different. A stand-in written into a file in the folder stays a stand-in: the person opens the file and reads DOE_AMOUNT_K2M4P. Make every file that is to hold sealed values, such as a summary, a letter, a table or a report, with the `fill_sealed` tool, which gives the person a finished copy with the real values in it.",
     "</doedesk_sealed_files>",
   ].join("\n");
 }

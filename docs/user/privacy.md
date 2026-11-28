@@ -2,7 +2,7 @@
 
 DoeDesk keeps personal data away from the AI model. Before a request leaves your computer, names,
 phone numbers, IDs, emails, IBANs, addresses and organization names are replaced with stand-ins
-such as `[PERSON_FBJD2]`. The model works with the stand-ins. When it answers, writes a file or
+such as `DOE_PERSON_FBJD2`. The model works with the stand-ins. When it answers, writes a file or
 runs a tool, the real values are put back on your computer, so what you see and what lands on disk
 is real.
 
@@ -334,10 +334,10 @@ asked about yet. All of that reaches your AI company. The file's own name does n
 - **The label is the file's name with what the detection service finds in it replaced by
   stand-ins**: a person's name, an ID number, a phone number and the like.
   `Adel_AlAmri_1293040015_PulmonaryEmbolism.txt` is sent as
-  `[PERSON_K2M4P]_[ID_8AXB8]_PulmonaryEmbolism.txt`. A number that is none of these is sent as
+  `DOE_PERSON_K2M4P_DOE_ID_8AXB8_PulmonaryEmbolism.txt`. A number that is none of these is sent as
   it is: `leave-request-0412.txt` and `salary-review-2026.txt` keep their names. The exception
   is the last number of a record number written in the file itself: `amendment_mnt_8042.txt`,
-  whose text names agreement MNT-2025-8042, is sent as `amendment_[ID_7QK2M].txt`. That is
+  whose text names agreement MNT-2025-8042, is sent as `amendment_DOE_ID_7QK2M.txt`. That is
   found when the file is read, so the confirmation before sealing may still show the number;
   the label under the file in **Settings → Privacy** is the one sent. DoeDesk looks
   for these values in the name

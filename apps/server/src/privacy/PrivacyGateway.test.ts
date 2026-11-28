@@ -171,7 +171,7 @@ it.layer(NodeServices.layer)("what is kept on a turn", (it) => {
       const tally = {
         rewritten: 2,
         refused: 0,
-        replaced: ["[PERSON_AAAAA]"],
+        replaced: ["DOE_PERSON_AAAAA"],
         redacted: 0,
         read: 0,
         withheld: 0,
@@ -242,7 +242,7 @@ it.layer(NodeServices.layer)("what is kept on a turn", (it) => {
     const record = turnRecordOf({
       rewritten: 3,
       refused: 0,
-      replaced: ["[PERSON_AAAAA]", "[PERSON_BBBBB]", "[IBAN_CCCCC]"],
+      replaced: ["DOE_PERSON_AAAAA", "DOE_PERSON_BBBBB", "DOE_IBAN_CCCCC"],
       redacted: 1,
       read: 0,
       withheld: 0,

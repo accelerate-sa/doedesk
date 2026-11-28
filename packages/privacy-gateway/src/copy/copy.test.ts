@@ -21,7 +21,7 @@ import { writeBack } from "./writeBack.ts";
 
 const NAME = "Marta Kowalczyk";
 const PHONE = "+48 601 234 567";
-const STAND_IN = /\[(?:PERSON|PHONE)_[A-HJ-NP-Z2-9]{5}\]/gu;
+const STAND_IN = /DOE_(?:PERSON|PHONE)_[A-HJ-NP-Z2-9]{5}/gu;
 
 /** A real folder, a place for its copy and one for the manifest, removed with the test. */
 const world = (mode: CopyMode = "masked", names: ReadonlyArray<string> = [NAME]) => {
@@ -204,7 +204,7 @@ describe("the de-identified copy", () => {
 
     expect(report.deidentified).toBe(2);
     expect(w.tree()).toEqual(["change.txt", "keep.txt", "new.txt"]);
-    expect(w.inCopy("change.txt")).toMatch(/^second, for \[PERSON_[A-Z2-9]{5}\]\n$/u);
+    expect(w.inCopy("change.txt")).toMatch(/^second, for DOE_PERSON_[A-Z2-9]{5}\n$/u);
   });
 
   it("starts over when the chat's mode changes: a redacted copy holds no stand-in", async () => {
@@ -226,7 +226,7 @@ describe("writing back", () => {
     // The second spelling is the same person to the vault: an unmask alone would rewrite it.
     w.put("notes.txt", `Client: ${NAME}\nAlso: marta kowalczyk\nPhone: ${PHONE}\n`);
     await w.sync();
-    const phone = w.inCopy("notes.txt").match(/\[PHONE_[A-Z2-9]{5}\]/u)?.[0] ?? "";
+    const phone = w.inCopy("notes.txt").match(/DOE_PHONE_[A-Z2-9]{5}/u)?.[0] ?? "";
     expect(phone).not.toBe("");
 
     NodeFS.writeFileSync(
@@ -249,7 +249,7 @@ describe("writing back", () => {
     w.put(`${NAME}/notes.txt`, `Client: ${NAME}\nPhone: ${PHONE}\n`);
     await w.sync();
     const [person = ""] = w.copyOf(NAME).match(STAND_IN) ?? [];
-    const phone = w.inCopy(`${person}/notes.txt`).match(/\[PHONE_[A-Z2-9]{5}\]/u)?.[0] ?? "";
+    const phone = w.inCopy(`${person}/notes.txt`).match(/DOE_PHONE_[A-Z2-9]{5}/u)?.[0] ?? "";
 
     NodeFS.mkdirSync(NodePath.join(w.copy, person, "out"));
     NodeFS.writeFileSync(
@@ -367,7 +367,7 @@ describe("writing back", () => {
 describe("restoring an edit", () => {
   it("finds what a copy replaced and puts back exactly the text it was made from", () => {
     const real = "a  Marta\tKowalczyk\r\nb é 🙂 x\rlast";
-    const copy = "a  [PERSON_ABCDE]\r\nb é 🙂 x\rlast";
+    const copy = "a  DOE_PERSON_ABCDE\r\nb é 🙂 x\rlast";
     const segments = segmentsBetween(real, copy) ?? [];
     expect(applySegments(real, segments)).toBe(copy);
     expect(restoreEdit(real, segments, copy, String)).toEqual({ ok: true, text: real });
@@ -379,10 +379,10 @@ describe("restoring an edit", () => {
 
   it("restores a stand-in the agent wrote in a new place from the vault", () => {
     const real = "Client: Marta Kowalczyk\n";
-    const segments = segmentsBetween(real, "Client: [PERSON_ABCDE]\n") ?? [];
-    const unmask = (text: string) => text.replaceAll("[PERSON_ABCDE]", "Marta Kowalczyk");
+    const segments = segmentsBetween(real, "Client: DOE_PERSON_ABCDE\n") ?? [];
+    const unmask = (text: string) => text.replaceAll("DOE_PERSON_ABCDE", "Marta Kowalczyk");
     expect(
-      restoreEdit(real, segments, "Client: [PERSON_ABCDE]\nCc: [PERSON_ABCDE]\n", unmask),
+      restoreEdit(real, segments, "Client: DOE_PERSON_ABCDE\nCc: DOE_PERSON_ABCDE\n", unmask),
     ).toEqual({ ok: true, text: "Client: Marta Kowalczyk\nCc: Marta Kowalczyk\n" });
   });
 });

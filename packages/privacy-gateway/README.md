@@ -68,7 +68,7 @@ certificate, no switch (`controller.ts`, `environmentFor`).
 | Sign-in, feature flags, quota and settings (the short list in `src/routes.ts`), and any request with no body                                                                         | Forwards it as written. The gateway never answers in the AI company's place                                                                    |
 | JSON-RPC to apps the AI company hosts (Codex `/backend-api/ps/mcp`)                                                                                                                  | Lets the program list them; refuses a call, which would carry restored values                                                                  |
 | Any other request with a body (file and batch uploads, feedback, transcripts, session sync, anything new)                                                                            | Refuses it with `400` and records it: nothing is forwarded unread                                                                              |
-| Text of user messages and tool results                                                                                                                                               | Checked by the detector; each value found becomes a stand-in such as `[PERSON_FBJD2]`                                                          |
+| Text of user messages and tool results                                                                                                                                               | Checked by the detector; each value found becomes a stand-in such as `DOE_PERSON_FBJD2`                                                        |
 | Assistant text, tool call input, system prompt                                                                                                                                       | Only values already in the vault become stand-ins. The vault starts with this computer's account name and host name                            |
 | Images                                                                                                                                                                               | Sent redacted: a black box over each value with its stand-in on it, then a text legend. See below                                              |
 | PDFs, and images when the user chose masked text or the image cannot be redacted                                                                                                     | Replaced by one text block: the text read from them, then masked, or a note that the file was withheld                                         |
@@ -114,7 +114,7 @@ A detector reads words, and a file's name joins them: `Sara_AlDossari_bank_lette
 `KhalidAlOtaibi-diabetes.pdf`. Read as prose, such a name goes out with part of a person's name
 in it. So a name is read a second time with its joins opened (a separator, a capital after a
 small letter, a letter beside a digit, a change of script), and what is found is replaced where
-it stands in the name, which keeps its shape: `[PERSON_X]_Al[PERSON_Y]_bank_letter.txt`
+it stands in the name, which keeps its shape: `DOE_PERSON_X_AlDOE_PERSON_Y_bank_letter.txt`
 (`fileNameTokens.ts`, `Pseudonymizer`). A sealed file's name is not read again at all: its kept
 label is written (`fileLabels.ts`).
 

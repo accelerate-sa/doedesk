@@ -327,7 +327,7 @@ describe("what the remote model is shown", () => {
     ].join("\n");
     const { payload, values } = seal(source, ledger);
     const result = payload.program?.result as Record<string, string>;
-    expect(result.big).toMatch(/^\[OTHER_[A-Z2-9]{5}\]$/);
+    expect(result.big).toMatch(/^DOE_OTHER_[A-Z2-9]{5}$/);
     const text = JSON.stringify(payload);
     for (const secret of ["1284500", "١٬٢٨٤", "DOC_1 |"]) expect(text).not.toContain(secret);
     // Its kind, and the run: nothing for the rows, however many there were.
@@ -405,7 +405,7 @@ describe("what the remote model is shown", () => {
     const { payload, values, clear, ledger } = seal(source);
     const result = payload.program?.result as Record<string, string>;
     for (const name of ["total", "days", "due", "late", "missing", "largest"]) {
-      expect(result[name]).toMatch(/^\[OTHER_[A-Z2-9]{5}\]$/);
+      expect(result[name]).toMatch(/^DOE_OTHER_[A-Z2-9]{5}$/);
     }
     expect(result.tier).toBe("high");
     expect(values["calc.days"]).toMatchObject({ written: "42", number: "42" });
@@ -674,14 +674,14 @@ describe("filling a file with sealed values", () => {
 
   it("writes each stand-in and marker of a JSON file as the JSON its value needs", () => {
     const known: Record<string, SealedValue> = {
-      "[OTHER_AAAAA]": { written: "114,500", number: "114500" },
-      "[OTHER_BBBBB]": { written: "true", literal: "true" },
-      "[OTHER_CCCCC]": { written: "null", literal: "null" },
-      "[ID_DDDDD]": { written: 'GRT-2026-401 "A"' },
+      DOE_OTHER_AAAAA: { written: "114,500", number: "114500" },
+      DOE_OTHER_BBBBB: { written: "true", literal: "true" },
+      DOE_OTHER_CCCCC: { written: "null", literal: "null" },
+      DOE_ID_DDDDD: { written: 'GRT-2026-401 "A"' },
     };
     const lookup = (token: string) => known[token];
     const filled = fillJson(
-      '{"net": "[OTHER_AAAAA]", "gross": [OTHER_AAAAA], "claw": "[OTHER_BBBBB]", "none": [OTHER_CCCCC], "id": [ID_DDDDD], "note": "Ref [ID_DDDDD], net [OTHER_AAAAA]", "x": "[ID_ZZZZZ]"}',
+      '{"net": "DOE_OTHER_AAAAA", "gross": DOE_OTHER_AAAAA, "claw": "DOE_OTHER_BBBBB", "none": DOE_OTHER_CCCCC, "id": DOE_ID_DDDDD, "note": "Ref DOE_ID_DDDDD, net DOE_OTHER_AAAAA", "x": "DOE_ID_ZZZZZ"}',
       {},
       lookup,
     );
@@ -693,13 +693,15 @@ describe("filling a file with sealed values", () => {
       none: null,
       id: 'GRT-2026-401 "A"',
       note: 'Ref GRT-2026-401 "A", net 114500',
-      x: "[ID_ZZZZZ]",
+      x: "DOE_ID_ZZZZZ",
     });
     expect(filled.filled).toBe(7);
-    expect(filled.unknown).toEqual(["[ID_ZZZZZ]"]);
+    expect(filled.unknown).toEqual(["DOE_ID_ZZZZZ"]);
     // The name of a member stays a string, whatever the stand-in holds and quoted or not.
     expect(
-      JSON.parse(fillJson('{"[OTHER_AAAAA]": "[OTHER_BBBBB]", [OTHER_BBBBB]: 1}', {}, lookup).text),
+      JSON.parse(
+        fillJson('{"DOE_OTHER_AAAAA": "DOE_OTHER_BBBBB", DOE_OTHER_BBBBB: 1}', {}, lookup).text,
+      ),
     ).toEqual({ "114500": true, true: 1 });
 
     // A marker is typed the same way, with a form or without one, bare or between quotes.
@@ -753,19 +755,19 @@ describe("filling a file with sealed values", () => {
     // Whether a file is JSON is judged from its text, so it says nothing of the values: a text
     // that is JSON only for some values is refused for all of them.
     for (const template of [
-      '{"a": -[OTHER_AAAAA]}',
+      '{"a": -DOE_OTHER_AAAAA}',
       '{"a": 1{{calc.days}}}',
       '{"a": {{calc.days|number}}.5}',
-      '{"a": [OTHER_AAAAA] [OTHER_AAAAA]}',
+      '{"a": DOE_OTHER_AAAAA DOE_OTHER_AAAAA}',
       '{"a": "{{calc.days}}"x}',
     ]) {
       expect(isJsonTemplate(template), template).toBe(false);
     }
-    expect(isJsonTemplate('{"a": [[OTHER_AAAAA], "{{calc.days|number}}"], [ID_DDDDD]: null}')).toBe(
-      true,
-    );
-    expect(isJsonTemplate('{"a": [OTHER_AAAAA]}\n\n{"a": {{calc.x|iso}}}\n', true)).toBe(true);
-    expect(isJsonTemplate('{"a": [OTHER_AAAAA]}\n{"a": \n', true)).toBe(false);
+    expect(
+      isJsonTemplate('{"a": [DOE_OTHER_AAAAA, "{{calc.days|number}}"], DOE_ID_DDDDD: null}'),
+    ).toBe(true);
+    expect(isJsonTemplate('{"a": DOE_OTHER_AAAAA}\n\n{"a": {{calc.x|iso}}}\n', true)).toBe(true);
+    expect(isJsonTemplate('{"a": DOE_OTHER_AAAAA}\n{"a": \n', true)).toBe(false);
   });
 
   it("writes a sealed list as a table, or in the form the file or the marker asks for", () => {
@@ -926,11 +928,11 @@ describe("filling a file with sealed values", () => {
     expect(withoutRepeatedUnit("25,000 SAR", "a minimum of SAR ", ", whichever")).toBe("25,000");
     expect(withoutRepeatedUnit("٢٬٥٠٠ ر.س", "الملحق: ", " ريال سعودي.")).toBe("٢٬٥٠٠");
     // Told what the stand-in beside it is written as, it reads that as the text.
-    const beside = (item: string) => (item === "[OTHER_FRD4F]" ? "SAR" : undefined);
-    expect(withoutRepeatedUnit("SAR 2,064,941.79", "of **[OTHER_FRD4F] ", "** (the", beside)).toBe(
-      "2,064,941.79",
-    );
-    expect(withoutRepeatedUnit("SAR 2,064,941.79", "of **[OTHER_FRD4F] ", "** (the")).toBe(
+    const beside = (item: string) => (item === "DOE_OTHER_FRD4F" ? "SAR" : undefined);
+    expect(
+      withoutRepeatedUnit("SAR 2,064,941.79", "of **DOE_OTHER_FRD4F ", "** (the", beside),
+    ).toBe("2,064,941.79");
+    expect(withoutRepeatedUnit("SAR 2,064,941.79", "of **DOE_OTHER_FRD4F ", "** (the")).toBe(
       "SAR 2,064,941.79",
     );
   });
@@ -992,7 +994,7 @@ describe("where each filled value stands and came from", () => {
     "DOC_1.cap": {
       written: "SAR 125,000.00",
       number: "125000",
-      token: "[AMOUNT_CAPAA]",
+      token: "DOE_AMOUNT_CAPAA",
       source: from("cap"),
     },
     "DOC_1.rate": { written: "8.40%", number: "8.4", source: from("rate") },
@@ -1025,7 +1027,7 @@ describe("where each filled value stands and came from", () => {
       ["125000", "DOC_1.cap"],
       [tableText(table, "lines"), "calc.t"],
     ]);
-    expect(done.spans[0]?.token).toBe("[AMOUNT_CAPAA]");
+    expect(done.spans[0]?.token).toBe("DOE_AMOUNT_CAPAA");
     expect(placed(fillMarkers("{{calc.t}}\n{{DOC_1.cap}},{{DOC_1.rate}}", known, "csv"))).toEqual([
       [tableText(table, "csv"), "calc.t"],
       ["125000", "DOC_1.cap"],
@@ -1034,9 +1036,10 @@ describe("where each filled value stands and came from", () => {
   });
 
   it("spans each value of a JSON file inside its quotes, escaped as the file writes it", () => {
-    const lookup = (token: string) => (token === "[AMOUNT_CAPAA]" ? known["DOC_1.cap"] : undefined);
+    const lookup = (token: string) =>
+      token === "DOE_AMOUNT_CAPAA" ? known["DOC_1.cap"] : undefined;
     const done = fillJson(
-      '{"cap": {{DOC_1.cap}}, "who": "{{DOC_1.party}}", "note": "for {{DOC_1.party}} at {{DOC_1.rate}} [ID_ZZZZZ]", "{{DOC_1.party}}": [AMOUNT_CAPAA], "rows": "{{calc.t}}"}',
+      '{"cap": {{DOC_1.cap}}, "who": "{{DOC_1.party}}", "note": "for {{DOC_1.party}} at {{DOC_1.rate}} DOE_ID_ZZZZZ", "{{DOC_1.party}}": DOE_AMOUNT_CAPAA, "rows": "{{calc.t}}"}',
       known,
       lookup,
     );
@@ -1047,11 +1050,11 @@ describe("where each filled value stands and came from", () => {
       [party, "DOC_1.party"],
       ["8.4", "DOC_1.rate"],
       [party, "DOC_1.party"],
-      ["125000", "[AMOUNT_CAPAA]"],
+      ["125000", "DOE_AMOUNT_CAPAA"],
       [tableText(table, "json"), "calc.t"],
     ]);
     expect(JSON.parse(done.text)).toMatchObject({ 'Al "Noor"\nCo': 125000, cap: 125000 });
-    expect(done.unknown).toEqual(["[ID_ZZZZZ]"]);
+    expect(done.unknown).toEqual(["DOE_ID_ZZZZZ"]);
   });
 });
 

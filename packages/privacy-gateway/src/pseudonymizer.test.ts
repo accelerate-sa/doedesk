@@ -25,7 +25,7 @@ const finds = (values: ReadonlyArray<readonly [string, EntityKind]>): Detector =
     ),
 });
 
-const STAND_IN = /\[[A-Z]+_[A-HJ-NP-Z2-9]{5}\]/g;
+const STAND_IN = /DOE_[A-Z]+_[A-HJ-NP-Z2-9]{5}/g;
 
 describe("Arabic prefix letters", () => {
   it("leaves the letter outside the stand-in, and restores the text exactly", async () => {
@@ -65,7 +65,7 @@ describe("Arabic prefix letters", () => {
       ]),
     );
     const first = await pseudonymizer.mask([{ text: "حضر محمد العتيبي مع علي.", mode: "detect" }]);
-    const token = /\[PERSON_[A-HJ-NP-Z2-9]{5}\]/.exec(first.texts[0] ?? "")?.[0] ?? "";
+    const token = /DOE_PERSON_[A-HJ-NP-Z2-9]{5}/.exec(first.texts[0] ?? "")?.[0] ?? "";
     // The detector misses the prefixed form; the vault does not.
     const { texts } = await new Pseudonymizer(pseudonymizer.vault, finds([])).mask([
       { text: "اتصلت الإدارة بمحمد العتيبي وكمحمد العتيبي، وهذا فعلي.", mode: "detect" },
@@ -84,7 +84,7 @@ describe("what a batch reports", () => {
     const first = await pseudonymizer.mask([
       { text: "Khalid Al-Otaibi wrote. Khalid Al-Otaibi called.", mode: "detect" },
     ]);
-    const token = /\[PERSON_[A-HJ-NP-Z2-9]{5}\]/.exec(first.texts[0] ?? "")?.[0] ?? "";
+    const token = /DOE_PERSON_[A-HJ-NP-Z2-9]{5}/.exec(first.texts[0] ?? "")?.[0] ?? "";
     expect(first.stats).toEqual({ checked: 1, masked: 2, replaced: [token] });
     // The model's own stand-in, sent back as it wrote it, was not replaced by this batch.
     const again = await pseudonymizer.mask([{ text: `Write to ${token}.`, mode: "known" }]);
@@ -403,7 +403,7 @@ describe("names of files and paths, wherever they are written", () => {
       CASES.forEach(([what, written, sent], index) => {
         const masked = texts[index] ?? "";
         expect(
-          masked.replace(STAND_IN, (token) => `[${token.slice(1, token.indexOf("_"))}]`),
+          masked.replace(STAND_IN, (token) => `[${token.split("_")[1]}]`),
           what,
         ).toBe(sent);
         expect(pseudonymizer.unmask(masked), what).toBe(written);
@@ -517,7 +517,7 @@ describe("the part of a known value that a file's name writes", () => {
     ],
   ];
   const kinds = (text: string): string =>
-    text.replace(STAND_IN, (token) => `[${token.slice(1, token.indexOf("_"))}]`);
+    text.replace(STAND_IN, (token) => `[${token.split("_")[1]}]`);
 
   it("is replaced by the value's own stand-in, and the name comes back as it was written", async () => {
     for (const [known, written, sent] of CASES) {
@@ -710,7 +710,7 @@ describe("characters a tool printed apart", () => {
     for (const value of ["1293965659", "2726581192", "KhalidIbrahimAl-Otaibi", "MRN-0360118"]) {
       expect(sent).not.toContain(value);
     }
-    expect(sent).toContain("documents/doc_02.txt:5:NationalID:[ID_");
+    expect(sent).toContain("documents/doc_02.txt:5:NationalID:DOE_ID_");
   });
 
   it("finds new values in digits a command spaced out, and replaces them as written plainly", async () => {
@@ -736,7 +736,7 @@ describe("characters a tool printed apart", () => {
     const written = await pseudonymizer.mask([
       { text: '{"mrn": "MRN-1158454", "length_of_stay_days": 5}', mode: "known" },
     ]);
-    const token = sent.match(/MRN-(\[ID_[A-Z0-9]{5}\])/u)?.[1] ?? "none";
+    const token = sent.match(/MRN-(DOE_ID_[A-Z0-9]{5})/u)?.[1] ?? "none";
     expect(written.texts[0]).toBe(`{"mrn": "MRN-${token}", "length_of_stay_days": 5}`);
   });
 
@@ -764,7 +764,7 @@ describe("characters a tool printed apart", () => {
     const sent = squeezed(texts[0] ?? "");
     expect(sent).not.toContain("1128516880");
     expect(sent).not.toContain("ماجدبنأنسالغامدي");
-    expect(sent).toContain('{"applicant_name":"[PERSON_');
+    expect(sent).toContain('{"applicant_name":"DOE_PERSON_');
   });
 
   it("replaces known values in text a command spaced out letter by letter (ho-f2a-01)", async () => {
@@ -860,7 +860,7 @@ describe("mask, redact and keep", () => {
       actionFor: (span) => (span.kind === "IBAN" ? "redact" : undefined),
     });
     expect(mixed.text).toMatch(
-      /^\[PERSON_\w{5}\] pays from \[REDACTED\]\. Call \[PERSON_\w{5}\] on \[PHONE_\w{5}\]\.$/,
+      /^DOE_PERSON_\w{5} pays from \[REDACTED\]\. Call DOE_PERSON_\w{5} on DOE_PHONE_\w{5}\.$/,
     );
     // The redacted account is nowhere in the vault; the rest is.
     expect(

@@ -36,8 +36,8 @@ describe("ReadOnlySourcePreview", () => {
     await getSyntaxHighlighterPromise("text");
     const contents = "Khalid Al-Otaibi signed.\nPhone: 0551234567\nجوال خالد العتيبي ٠٥٥١٢٣٤٥٦٧\n";
     const matcher = makeKnownValueMatcher([
-      { token: "[PERSON_FBJD2]", surfaces: ["Khalid Al-Otaibi", "خالد العتيبي"] },
-      { token: "[PHONE_K7QW3]", surfaces: ["0551234567", "٠٥٥١٢٣٤٥٦٧"] },
+      { token: "DOE_PERSON_FBJD2", surfaces: ["Khalid Al-Otaibi", "خالد العتيبي"] },
+      { token: "DOE_PHONE_K7QW3", surfaces: ["0551234567", "٠٥٥١٢٣٤٥٦٧"] },
     ]);
     await using screen = await render(
       <FileValueMarksContext
@@ -86,7 +86,7 @@ describe("ReadOnlySourcePreview", () => {
         clientY: rect.top + rect.height / 2,
       }),
     );
-    await expect.element(page.getByText("[PERSON_FBJD2]")).toBeVisible();
+    await expect.element(page.getByText("DOE_PERSON_FBJD2")).toBeVisible();
   });
 
   it("opens a find field on mod+f after a click in the file, as the editable view does", async () => {

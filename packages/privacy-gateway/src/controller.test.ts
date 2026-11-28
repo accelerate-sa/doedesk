@@ -191,7 +191,7 @@ describe("how images are sent, and the reading tool", () => {
       const file = Buffer.from("a scanned page");
       const read = await controller.readMasked(file, "image/png");
       expect(read).toMatchObject({ ok: true });
-      expect(read.ok && read.text).toMatch(/^Owner \[PERSON_\w{5}\], \[PHONE_\w{5}\]$/);
+      expect(read.ok && read.text).toMatch(/^Owner DOE_PERSON_\w{5}, DOE_PHONE_\w{5}$/);
       const [record] = controller.redactions();
       expect(record).toMatchObject({
         kind: "image",
@@ -1333,22 +1333,22 @@ describe("the values a client marks", () => {
     const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "doedesk-controller-"));
     const entry = (token: string, surfaces: ReadonlyArray<string>, sealed = false) => ({
       token,
-      kind: token.slice(1, token.lastIndexOf("_")),
+      kind: token.split("_")[1],
       value: surfaces[0] ?? "60",
       surfaces,
       createdAt: "2026-01-01T00:00:00.000Z",
       ...(sealed ? { sealed: true } : {}),
     });
-    const person = entry("[PERSON_AAAAA]", ["Khalid Al-Otaibi", "خالد العتيبي"]);
-    const phone = entry("[PHONE_BBBBB]", ["0551234567", "٠٥٥١٢٣٤٥٦٧"]);
-    const sealedAmount = entry("[AMOUNT_CCCCC]", ["4,200 SAR"], true);
+    const person = entry("DOE_PERSON_AAAAA", ["Khalid Al-Otaibi", "خالد العتيبي"]);
+    const phone = entry("DOE_PHONE_BBBBB", ["0551234567", "٠٥٥١٢٣٤٥٦٧"]);
+    const sealedAmount = entry("DOE_AMOUNT_CCCCC", ["4,200 SAR"], true);
     // Too common to search for: restored, never looked for, so there is nothing to mark.
-    const unsearched = { ...entry("[AMOUNT_DDDDD]", [], true), sealedKey: "lease:rent" };
+    const unsearched = { ...entry("DOE_AMOUNT_DDDDD", [], true), sealedKey: "lease:rent" };
     const write = (name: string, content: unknown) =>
       NodeFS.writeFileSync(NodePath.join(directory, name), JSON.stringify(content));
     write("config.json", { mode: "selfHosted", endpoint: "http://detector.test" });
     write("vault.json", { version: 1, entries: [person, phone, sealedAmount, unsearched] });
-    const firstTurn = [person.token, sealedAmount.token, unsearched.token, "[ORG_GHJKL]"];
+    const firstTurn = [person.token, sealedAmount.token, unsearched.token, "DOE_ORG_GHJKL"];
     write("turns.json", { "run-1": firstTurn, "run-2": [phone.token] });
     const controller = await startPrivacyController({
       dataDirectory: directory,
@@ -1531,22 +1531,22 @@ describe("what a provider is told about a sealed file", () => {
     expect(told().files).toEqual([
       {
         handle: "DOC_1",
-        name: expect.stringMatching(/^\[PERSON_\w{5}\]_\[ID_\w{5}\]_PulmonaryEmbolism\.txt$/),
+        name: expect.stringMatching(/^DOE_PERSON_\w{5}_DOE_ID_\w{5}_PulmonaryEmbolism\.txt$/),
         path: expect.stringMatching(
-          /^patients\/\[PERSON_\w{5}\]\/\[PERSON_\w{5}\]_\[ID_\w{5}\]_PulmonaryEmbolism\.txt$/,
+          /^patients\/DOE_PERSON_\w{5}\/DOE_PERSON_\w{5}_DOE_ID_\w{5}_PulmonaryEmbolism\.txt$/,
         ),
         unread: false,
       },
       {
         handle: "DOC_2",
-        name: expect.stringMatching(/^\[PERSON_\w{5}\]-diabetes\.txt$/),
-        path: expect.stringMatching(/^\[PERSON_\w{5}\]-diabetes\.txt$/),
+        name: expect.stringMatching(/^DOE_PERSON_\w{5}-diabetes\.txt$/),
+        path: expect.stringMatching(/^DOE_PERSON_\w{5}-diabetes\.txt$/),
         unread: false,
       },
       {
         handle: "DOC_3",
-        name: expect.stringMatching(/^\[PERSON_\w{5}\]_تقرير\.txt$/),
-        path: expect.stringMatching(/^\[PERSON_\w{5}\]_تقرير\.txt$/),
+        name: expect.stringMatching(/^DOE_PERSON_\w{5}_تقرير\.txt$/),
+        path: expect.stringMatching(/^DOE_PERSON_\w{5}_تقرير\.txt$/),
         unread: false,
       },
     ]);
@@ -1554,11 +1554,11 @@ describe("what a provider is told about a sealed file", () => {
     // The person still reads the file's own name, beside what is sent for it.
     expect(controller.sealedListing("p").documents[1]).toMatchObject({
       name: "KhalidAlOtaibi-diabetes.txt",
-      label: expect.stringMatching(/^\[PERSON_\w{5}\]-diabetes\.txt$/),
+      label: expect.stringMatching(/^DOE_PERSON_\w{5}-diabetes\.txt$/),
     });
     // Before the person confirms, the same label is shown for a name.
     expect(await controller.sealLabels(["KhalidAlOtaibi-notes.txt"])).toEqual([
-      expect.stringMatching(/^\[PERSON_\w{5}\]-notes\.txt$/),
+      expect.stringMatching(/^DOE_PERSON_\w{5}-notes\.txt$/),
     ]);
 
     // With the detection service down a name cannot be checked: the handle and the type go.
@@ -1570,7 +1570,7 @@ describe("what a provider is told about a sealed file", () => {
     // Checked before the next turn once the service answers again.
     harness.service.up = true;
     await controller.sealedFoldersBeforeTurn("p");
-    expect(told().files[3]?.name).toMatch(/^\[PERSON_\w{5}\]_discharge\.txt$/);
+    expect(told().files[3]?.name).toMatch(/^DOE_PERSON_\w{5}_discharge\.txt$/);
   });
 
   it("writes a sealed file's stored label wherever its name stands in what is sent", async () => {
@@ -1585,8 +1585,8 @@ describe("what a provider is told about a sealed file", () => {
     const [label = "", amendment = ""] = controller
       .sealedListing("p")
       .documents.map((document) => document.label ?? "");
-    expect(label).toMatch(/^\[PERSON_\w{5}\]_Al\[PERSON_\w{5}\]_bank_letter\.txt$/);
-    expect(amendment).toMatch(/^amendment_\[ID_\w{5}\]\.txt$/);
+    expect(label).toMatch(/^DOE_PERSON_\w{5}_AlDOE_PERSON_\w{5}_bank_letter\.txt$/);
+    expect(amendment).toMatch(/^amendment_DOE_ID_\w{5}\.txt$/);
 
     // The reference the composer leaves in the message names the file as the person attached it.
     await send({
@@ -1795,7 +1795,7 @@ describe("what a provider is told about a sealed file", () => {
     });
     // The choice can be changed afterwards, either way.
     expect(await controller.setSealedLabel("p", "DOC_1", false)).toBe(true);
-    expect(told().files[0]?.name).toMatch(/^\[PERSON_\w{5}\]_PulmonaryEmbolism\.txt$/);
+    expect(told().files[0]?.name).toMatch(/^DOE_PERSON_\w{5}_PulmonaryEmbolism\.txt$/);
     expect(await controller.setSealedLabel("p", "DOC_1", true)).toBe(true);
     expect(told().files[0]).toEqual({ handle: "DOC_1", name: "DOC_1.txt", unread: false });
   });

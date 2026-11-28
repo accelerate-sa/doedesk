@@ -77,8 +77,8 @@ export const assertConfinable = (place: CopyPlace, home: string = NodeOS.homedir
  * note about sealed files. It keeps the agent's work right; it is no part of the confinement.
  */
 export const COPY_NOTE =
-  "You are working in a de-identified copy of the person's folder. Stand-ins like `[PERSON_…]` " +
-  "and `[ID_…]` are written in the files and in file names here, and are deliberate: use them " +
+  "You are working in a de-identified copy of the person's folder. Stand-ins like `DOE_PERSON_…` " +
+  "and `DOE_ID_…` are written in the files and in file names here, and are deliberate: use them " +
   "verbatim in your reply and in files you write, and the person gets the real values in both. " +
   "Never call a stand-in a placeholder or offer to add the real value. A stand-in is plain text " +
   "in this folder: search for one as a fixed string (`grep -F`), since its brackets are a " +

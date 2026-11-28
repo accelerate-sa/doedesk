@@ -14,7 +14,7 @@ sealed files, which is kept outside this repository.
 **Sealed stand-ins are for display only, and there is no tool that runs a command with sealed
 values.** A stand-in for a sealed value is restored in the assistant's own text and in files
 finished by `fill_sealed`, never in a tool call. Restoring it in a command let a model print a
-value back in another form (`echo [ID_X] | rev`) and read the result. The cost is real and
+value back in another form (`echo DOE_ID_X | rev`) and read the result. The cost is real and
 measured: every task that had to enter real values into a local program failed sealed (0 of 8,
 against 8 of 8 unsealed).
 
@@ -130,7 +130,7 @@ could not be checked. The reasons, which the code cannot show:
   made by detecting over the name as written and over a form with those joins opened, then
   writing the stand-ins back where the values stood, so the label keeps the name's shape.
 - A stand-in in a label is the one the same name gets in a message, so an agent can match
-  "the chart of [PERSON_X]" to `[PERSON_X]_chart.txt`. The joined spelling becomes a known value
+  "the chart of DOE_PERSON_X" to `DOE_PERSON_X_chart.txt`. The joined spelling becomes a known value
   too, so a listing or a message that writes the name the same way is masked from then on.
 - It fails closed. A name is checked when its file is sealed and, failing that, before the next
   turn (`sealedFoldersBeforeTurn`); until then the handle and the type are sent. A sealed
@@ -145,7 +145,7 @@ could not be checked. The reasons, which the code cannot show:
 The label is kept, and nothing bound for the AI company masks the name a second time
 (`fileLabels.ts`). A second masking is not the first: read as prose, with a detector that
 returns "Sara" and "Dossari" apart, `Sara_AlDossari_bank_letter.txt` becomes
-`[PERSON_X]_AlDossari_bank_letter.txt` beside a label that hid both. The name can be written
+`DOE_PERSON_X_AlDossari_bank_letter.txt` beside a label that hid both. The name can be written
 by many hands: a chip the composer leaves in a message, the person's own typing, an agent's
 tool (`git status` names a sealed file as deleted), a tool result that repeats a name the agent
 built on the label. So the rule is enforced where all of it passes: before anything is
@@ -200,7 +200,7 @@ would let a model add its own constants to a sealed value until the result match
 stand-in. A stand-in that showed its kind (`AMOUNT`, `DATE`) would let a program return a
 number for yes and a date for no. And a stated value passed through unchanged must not come
 back as the stand-in the agent already holds, or `a if secret else b` would say which. So every
-leaf of a result, a yes or no and "nothing" included, is `[OTHER_…]` and new each call. The
+leaf of a result, a yes or no and "nothing" included, is `DOE_OTHER_…` and new each call. The
 document's own spelling of an untouched value is still kept for what the person reads. A sealed
 yes-or-no or choice field gets a new stand-in for each document for the same reason: two
 documents with the same answer must not be matchable.

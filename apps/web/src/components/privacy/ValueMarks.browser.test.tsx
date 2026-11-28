@@ -66,8 +66,8 @@ import { CHAT_VALUE_MARK, FILE_VALUE_MARK } from "./valueMarkRanges";
 const environmentId = EnvironmentId.make("environment-here");
 const threadRef = { environmentId, threadId: ThreadId.make("thread-1") };
 
-const PERSON = "[PERSON_FBJD2]";
-const PHONE = "[PHONE_K7QW3]";
+const PERSON = "DOE_PERSON_FBJD2";
+const PHONE = "DOE_PHONE_K7QW3";
 const KNOWN: PrivacyKnownValues["values"] = [
   { token: PERSON, surfaces: ["Khalid Al-Otaibi", "خالد العتيبي", "Khalid"], sealed: false },
   { token: PHONE, surfaces: ["0551234567", "٠٥٥١٢٣٤٥٦٧"], sealed: false },

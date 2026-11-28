@@ -11,7 +11,12 @@ import {
 import { openName, partsBeside, type Replacement, replacementsInName } from "./sealedLabels.ts";
 import type { DetectedEntity, Detector } from "./detect.ts";
 import { findInitials, holdsInitials, type KnownValues, splitAttachedPrefix } from "./names.ts";
-import { type EntityKind, isEntityKind, placeholderPattern } from "./placeholders.ts";
+import {
+  type EntityKind,
+  kindOfPlaceholder,
+  mayHoldPlaceholder,
+  placeholderPattern,
+} from "./placeholders.ts";
 import { type JoinedText, joinSeparated, originalSpan, Printed } from "./separated.ts";
 import { normalizeForVault, type Vault } from "./vault.ts";
 import type { WorkspaceFiles } from "./workspaceFiles.ts";
@@ -156,17 +161,12 @@ type Detected = ReadonlyArray<{
   readonly detected: ReadonlyArray<DetectedEntity>;
 }>;
 
-const kindOfPlaceholder = (token: string): EntityKind => {
-  const kind = token.slice(1, token.lastIndexOf("_"));
-  return isEntityKind(kind) ? kind : "OTHER";
-};
-
 const firstWordOf = (value: string): string => value.split(" ")[0] ?? "";
 
 const NO_TOKENS: ReadonlyArray<string> = [];
 
 const placeholdersIn = (text: string): ReadonlyArray<string> =>
-  text.includes("[") ? (text.match(placeholderPattern()) ?? NO_TOKENS) : NO_TOKENS;
+  mayHoldPlaceholder(text) ? (text.match(placeholderPattern()) ?? NO_TOKENS) : NO_TOKENS;
 
 /**
  * The stand-ins `after` holds that `before` did not, each as often as it was added: what was
@@ -937,7 +937,7 @@ export class Pseudonymizer {
     const checked = batch.map(({ index, text, detected }) => {
       // Found once for the text, not once for each span in it.
       const standIns =
-        detected.length > 0 && text.includes("[")
+        detected.length > 0 && mayHoldPlaceholder(text)
           ? [...text.matchAll(placeholderPattern())].map((match) => ({
               start: match.index,
               end: match.index + match[0].length,

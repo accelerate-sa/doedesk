@@ -56,7 +56,7 @@ const PLANTED = {
 } as const;
 const ALL_PLANTED = `${PLANTED.name}, ${PLANTED.id}, ${PLANTED.phone}, ${PLANTED.iban}`;
 const PLANTED_VALUES = Object.values(PLANTED);
-const STAND_IN = /\[(?:PERSON|ID|PHONE|IBAN)_[A-HJ-NP-Z2-9]{5}\]/g;
+const STAND_IN = /DOE_(?:PERSON|ID|PHONE|IBAN)_[A-HJ-NP-Z2-9]{5}/g;
 
 const plantedDetector: Detector = {
   detect: (texts) =>
@@ -742,9 +742,9 @@ const KNOWN_FAILURES: Readonly<Record<FrontEndName, ReadonlyArray<string>>> = {
     "the agent edits text that holds a value",
   ],
   "codex-native": ["a path the client adds by itself", "bytes of a file encoded (base64)"],
-  // Not a leak. A command runs in the copy as the model wrote it, and a stand-in's brackets are a
-  // character class to grep: measured, Claude Code counted 4 lines for 1. See COPY_NOTE.
-  copy: ["the agent runs a command that needs real values"],
+  // A stand-in is letters, digits and `_`, so a command the model wrote with one means in the copy
+  // what it meant with the value: the miscount the bracket shape caused is gone.
+  copy: [],
 };
 
 describe.each(Object.keys(FRONT_ENDS) as Array<FrontEndName>)("conformance: %s", (name) => {
