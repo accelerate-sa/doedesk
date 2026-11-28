@@ -119,6 +119,16 @@ What your AI can read:
   message, and files your AI made in earlier turns. A folder comes with everything in it, and
   each file is checked for personal details once before your AI sees it, so a large folder takes
   a while the first time.
+- You can give a chat files, or the whole folder, before you send its first message. Nothing is
+  read or sent when you choose: each file is checked when the message is sent. The whole folder
+  stays one choice and is kept current, so a file you add to the folder later joins before the
+  next turn and one you remove leaves. A chat you never send keeps its choice for a week.
+- Adding a folder does not open its files for review one by one. A file you opened in the
+  De-identification Studio goes in as you decided there; every other file is checked for
+  personal details automatically. The chat's file list says how many of a folder's files came
+  from a review you confirmed, and lists any file that was held back with the reason. To have
+  nothing reach your AI before you reviewed it, turn on **Require review before AI**: a turn
+  then does not start while a file in the folder is unreviewed.
 - It cannot look through the rest of your folder, and is not told what else is there. When it
   needs a file you did not add, it asks you for it.
 - A file you opened in the De-identification Studio goes in as you decided there: your choice
@@ -130,7 +140,8 @@ What your AI can read:
   this turn** lists them under **Not given to your AI**, with the reason.
 - A file you change between turns is de-identified again before the next turn. What you chose
   in the De-identification Studio is kept wherever the value still stands in the file,
-  including a word you hid by hand.
+  including a word you hid by hand. A choice you make in the Studio after your AI was given a
+  file takes effect at the next turn. What your AI already read, it has read.
 - A fork of a chat gets a copy of its own, with the files the chat had been given. Two chats on
   the same folder each have their own copy, and neither sees what the other was given.
 - Sealed files are never in the copy. Your AI asks about them as before.
@@ -178,6 +189,10 @@ An edit of a Word, Excel or PowerPoint file is carried over whenever its copy di
 your file by stand-ins alone, which is the usual case in a Masked chat. Everything your AI did
 not touch, such as styles, comments, tracked changes, charts and pictures, is your own file's,
 unchanged.
+
+What became of each change is kept with the chat: applied, discarded, or saved as a new file
+and under which name, and when. You see it on every device that shows the chat. The list holds
+the last fifty and goes when you delete the chat.
 
 A change you apply after its turn has ended is added to that turn: the turn's diff shows it,
 and undoing the turn takes it back.

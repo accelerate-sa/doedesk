@@ -856,6 +856,8 @@ describe("files chosen before the first message", () => {
       Effect.fn(function* ({ copies, put, real, vault }) {
         put("notes.txt", `Client: ${NAME}\n`);
         put("terms/contract.txt", "Term: one year\n");
+        // Version control is never copied, and is not counted as a file that was held back.
+        put(".git/HEAD", "ref: refs/heads/main\n");
         // No project is named: the server does not know which folder is meant.
         const unknown = yield* Effect.flip(
           copies.update({ threadId: draft, action: "add", paths: ["."] }),
@@ -907,8 +909,8 @@ describe("files chosen before the first message", () => {
         const sent = yield* copies.status(draft);
         assert.isFalse(sent.draft);
         assert.deepStrictEqual(
-          sent.items.map((item) => [item.path, item.kind, item.files]),
-          [["", "folder", 2]],
+          sent.items.map((item) => [item.path, item.kind, item.files, item.withheld]),
+          [["", "folder", 2, 0]],
         );
 
         // The folder is kept current: a new file joins before the next turn, a removed one leaves.

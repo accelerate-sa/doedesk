@@ -1051,7 +1051,10 @@ const make = Effect.gen(function* () {
       active: copy !== undefined,
       mode: copy?.mode ?? null,
       items: (state?.selection ?? []).map((path) => {
-        const own = files.filter((entry) => under(path, entry.real));
+        // What is never copied (version control, dependencies) is no file the person is owed.
+        const own = files.filter(
+          (entry) => under(path, entry.real) && entry.withheld !== "neverMirrored",
+        );
         const stats =
           state === undefined
             ? undefined
