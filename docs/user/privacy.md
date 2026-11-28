@@ -137,10 +137,13 @@ What your AI can read:
   your AI new files**: **Ask me each time** is how every folder starts; **Always require my
   review** leaves no sending without it, and a turn then does not start while a file in the
   folder is unreviewed; **Do not ask** sends without stopping.
-- The stop is shown on the computer the chat runs on, where its files can be opened. A message
-  sent from the phone or to a chat on another computer, and a chat that an agent or a schedule
-  starts, is not stopped: its files are checked automatically, and only **Always require my
-  review** holds it.
+- For a chat that runs on another computer you are connected to, the stop names the files and
+  folders that will be given and offers **Send** and **Cancel**. Their files cannot be opened
+  for review from here: they are checked automatically on that computer, and you review them in
+  DoeDesk there. From here that folder's choice cannot be read, so the stop is shown each time;
+  **Always require my review** is still kept by that computer.
+- A message sent from the phone, and a chat that an agent or a schedule starts, is not stopped:
+  its files are checked automatically, and only **Always require my review** holds it.
 - It cannot look through the rest of your folder, and is not told what else is there. When it
   needs a file you did not add, it asks you for it.
 - A file you opened in the De-identification Studio goes in as you decided there: your choice

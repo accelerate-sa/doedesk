@@ -4,18 +4,24 @@ import { usePrivacyStatus } from "~/privacy/privacyClient";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 
 /**
- * Whether files of a chat on this environment can be opened and checked from here: its files
- * are on this computer, and detection is set up. A chat with no folder has attachments too.
+ * Where a chat's files are, seen from this window. `here`: on the computer this window is served
+ * by, with detection set up, so they can be opened and checked from here. `elsewhere`: on
+ * another connected computer, whose review routes this window does not reach. `none`: on this
+ * computer, where detection is not set up.
  */
-export function useDeidentificationHere(environmentId: EnvironmentId | null): boolean {
+export type DeidentificationPlace = "here" | "elsewhere" | "none";
+
+export function useDeidentificationPlace(
+  environmentId: EnvironmentId | null,
+): DeidentificationPlace {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const privacy = usePrivacyStatus();
-  return (
-    environmentId !== null &&
-    environmentId === primaryEnvironmentId &&
-    privacy.kind === "ready" &&
+  if (environmentId === null) return "none";
+  if (environmentId !== primaryEnvironmentId) return "elsewhere";
+  return privacy.kind === "ready" &&
     (privacy.status.mode === "cloud" || privacy.status.mode === "selfHosted")
-  );
+    ? "here"
+    : "none";
 }
 
 /**

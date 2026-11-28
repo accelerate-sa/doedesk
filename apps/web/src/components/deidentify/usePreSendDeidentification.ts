@@ -18,7 +18,7 @@ import { rememberDeidentifyPolicy, useKnownDeidentifyPolicy } from "~/privacy/de
 
 import type { StudioQueue } from "./DeidentifyStudioDialog";
 import { canDeidentify, hiddenCount } from "./deidentifyModel";
-import { useDeidentificationHere } from "./useDeidentificationOffered";
+import { useDeidentificationPlace } from "./useDeidentificationOffered";
 
 /** A file attached to a message that has not been sent: its bytes, or where they were uploaded. */
 export interface PreSendAttachment {
@@ -75,6 +75,11 @@ export interface PreSendStop {
   readonly folders: ReadonlyArray<PreSendFolderRow>;
   /** Everything listed has the person's review. */
   readonly allReviewed: boolean;
+  /**
+   * The chat runs on another computer: its files are named, not counted, and cannot be opened
+   * for review from here. That computer checks them and keeps its folder's own rule.
+   */
+  readonly elsewhere: boolean;
   /** A file is still being checked, so there is nothing to open yet. */
   readonly checking: boolean;
 }
@@ -126,6 +131,7 @@ interface Held {
   readonly send: () => void;
   readonly kind: "ask" | "strict";
   readonly items: ReadonlyArray<NewlyGiven>;
+  readonly elsewhere: boolean;
 }
 
 const SCANNING: Checked = { ref: null, status: "scanning", itemCount: 0 };
@@ -209,7 +215,8 @@ export function usePreSendDeidentification({
   /** What the chat already holds: a file of it that changed since its review stops once more. */
   readonly givenBefore?: ReadonlyArray<string>;
 }): PreSendController {
-  const here = useDeidentificationHere(environmentId);
+  const place = useDeidentificationPlace(environmentId);
+  const here = place === "here";
   // A chat with no folder has attachments to check, and no folder's files or policy to read.
   const enabled = here && projectId !== null && projectId !== undefined;
   const [checked, setChecked] = useState<Readonly<Record<string, Checked>>>({});
@@ -377,9 +384,16 @@ export function usePreSendDeidentification({
     }
     // An unmasked chat is sent as written: nothing in it waits for a review.
     if (chatMode === "unmasked" || given?.deidentified === false) return true;
-    // A chat on another computer: nothing of its files can be shown or opened from here.
-    if (!here || stopKind === "off") return true;
     const fresh = given?.items ?? [];
+    if (place === "elsewhere") {
+      // Another computer's folder: its choice about the stop cannot be read from here, so the
+      // person is shown what goes, by name, and sends or cancels.
+      if (attachments.length === 0 && fresh.length === 0) return true;
+      setHeld({ send, kind: "ask", items: fresh, elsewhere: true });
+      setListing(null);
+      return false;
+    }
+    if (!here || stopKind === "off") return true;
     // A file the chat holds that changed since its review is given anew, once.
     const changed = watchesGiven
       ? changedGiven.filter(
@@ -389,7 +403,7 @@ export function usePreSendDeidentification({
     const items = [...fresh, ...changed.map((path): NewlyGiven => ({ path, kind: "file" }))];
     if (unreviewed.length === 0 && items.length === 0) return true;
     if (changed.length > 0) setShownChanged([...shownChanged, ...changed]);
-    setHeld({ send, kind: stopKind, items });
+    setHeld({ send, kind: stopKind, items, elsewhere: false });
     setListing(null);
     setListed(false);
     if (items.length > 0) void loadListing(items, true);
@@ -422,7 +436,15 @@ export function usePreSendDeidentification({
     rows === null
       ? []
       : [
-          ...unreviewed,
+          ...(held?.elsewhere === true
+            ? attachments.map((attachment): PreSendEntry => ({
+                id: attachment.id,
+                name: attachment.name,
+                status: "plain",
+                itemCount: 0,
+                openStudio: () => {},
+              }))
+            : unreviewed),
           ...rows.single.map((path): PreSendEntry => {
             const file = listing?.files.find((entry) => entry.path === path);
             const id = `${WORKSPACE_ID}${path}`;
@@ -451,6 +473,7 @@ export function usePreSendDeidentification({
           }),
         ];
   const allReviewed =
+    held?.elsewhere !== true &&
     stopFiles.every((entry) => entry.status === "reviewed") &&
     (rows?.folders ?? []).every(
       (folder) => folder.files !== null && folder.reviewed === folder.files,
@@ -463,6 +486,7 @@ export function usePreSendDeidentification({
           files: stopFiles,
           folders: rows.folders,
           allReviewed,
+          elsewhere: held.elsewhere,
           checking: stopFiles.some((entry) => entry.status === "scanning"),
         };
 

@@ -43,7 +43,7 @@ function WaitingRow({ entry }: { entry: PreSendEntry }) {
 }
 
 /** A folder given whole, or many files, in one line: how many, and how many already reviewed. */
-function FolderRow({ folder }: { folder: PreSendFolderRow }) {
+function FolderRow({ folder, counted }: { folder: PreSendFolderRow; counted: boolean }) {
   const gt = useGT();
   const resolve = useMessages();
   return (
@@ -67,7 +67,7 @@ function FolderRow({ folder }: { folder: PreSendFolderRow }) {
           </span>
         )}
       </span>
-      {folder.files === null ? <Spinner /> : null}
+      {counted && folder.files === null ? <Spinner /> : null}
     </li>
   );
 }
@@ -110,14 +110,18 @@ export function PreSendDeidentificationHost({
                     <WaitingRow entry={entry} key={entry.id} />
                   ))}
                   {stop.folders.map((folder) => (
-                    <FolderRow folder={folder} key={folder.id} />
+                    <FolderRow counted={!stop.elsewhere} folder={folder} key={folder.id} />
                   ))}
                 </ul>
                 {allReviewed ? null : (
                   <p className="text-muted-foreground text-xs" data-review-stop-note>
-                    {stop.kind === "strict"
-                      ? gt("This folder requires your review before anything in it is sent.")
-                      : gt("Files you have not opened are checked automatically.")}
+                    {stop.elsewhere
+                      ? gt(
+                          "This chat runs on another computer, so its files cannot be opened for review from here. They are checked automatically on that computer. To review them first, open DoeDesk there.",
+                        )
+                      : stop.kind === "strict"
+                        ? gt("This folder requires your review before anything in it is sent.")
+                        : gt("Files you have not opened are checked automatically.")}
                   </p>
                 )}
               </div>
@@ -136,19 +140,22 @@ export function PreSendDeidentificationHost({
                 {stop.kind === "ask" ? (
                   <DialogAction
                     onClick={controller.sendHeld}
-                    variant="outline"
+                    variant={stop.elsewhere ? "default" : "outline"}
                     data-review-stop-send
                   >
                     <T>Send</T>
                   </DialogAction>
                 ) : null}
-                <DialogAction
-                  disabled={stop.checking}
-                  onClick={controller.reviewWaiting}
-                  data-review-stop-review
-                >
-                  <T>Review</T>
-                </DialogAction>
+                {/* Review is offered only where the files can be opened. */}
+                {stop.elsewhere ? null : (
+                  <DialogAction
+                    disabled={stop.checking}
+                    onClick={controller.reviewWaiting}
+                    data-review-stop-review
+                  >
+                    <T>Review</T>
+                  </DialogAction>
+                )}
               </>
             )}
           </DialogFooter>

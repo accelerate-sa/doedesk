@@ -276,10 +276,12 @@ function StudioBody({
             </IconAction>
           </div>
         )}
-        <div className="flex min-w-0 flex-1 items-center gap-2 ps-1">
+        {/* Room for a few letters of the name: on a narrow screen the switches wrap below
+            instead of squeezing the name away and its status dot into them. */}
+        <div className="flex min-w-28 flex-1 items-center gap-2 ps-1" data-studio-file>
           <FamilyIcon className="size-4 shrink-0 text-muted-foreground" />
           <DialogTitle className="sr-only">{name}</DialogTitle>
-          <span aria-hidden="true" className="file-name truncate font-medium text-sm">
+          <span aria-hidden="true" className="file-name min-w-0 truncate font-medium text-sm">
             <FileName name={name} />
           </span>
           {layer === null ? null : stale ? (
