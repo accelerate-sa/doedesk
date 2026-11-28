@@ -7,7 +7,7 @@ import type {
   DeidentifySheetCellStyle,
   DeidentifySheetPreview,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 import {
   type CSSProperties,
@@ -25,7 +25,7 @@ import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cutAtLtrRuns, groupByLtrRun, ltrRunsIn } from "~/lib/ltrRuns";
 import { cn } from "~/lib/utils";
 
-import { ActionControl, markTone, StandIn } from "./DeidentifyControls";
+import { ActionControl, markName, markTone, StandIn } from "./DeidentifyControls";
 import {
   ACTIONS,
   type CellRange,
@@ -64,7 +64,7 @@ const cellTone = (action: DeidentifyAction): string =>
   action === "mask"
     ? "bg-warning/20"
     : action === "redact"
-      ? "bg-foreground/85 text-background"
+      ? "bg-foreground text-transparent hover:text-background focus-visible:text-background"
       : "";
 
 const headTone = (action: DeidentifyAction | undefined): string =>
@@ -129,9 +129,16 @@ function CellText({
   readonly stretches: ReadonlyArray<DeidentifyItem>;
   readonly view: "original" | "deidentified";
 }): ReactNode {
+  const m = useMessages();
   if (whole !== undefined) {
-    return view === "deidentified" && whole.action !== "keep" && text !== "" ? (
-      <StandIn item={whole} />
+    if (view === "deidentified" && whole.action !== "keep" && text !== "") {
+      return <StandIn item={whole} />;
+    }
+    // A covered cell is named by its kind: a screen reader does not read out what the bar hides.
+    return whole.action === "redact" && text !== "" ? (
+      <span aria-label={markName(whole, m)} role="img">
+        <PlainCellText text={text} />
+      </span>
     ) : (
       <PlainCellText text={text} />
     );
@@ -161,6 +168,8 @@ function CellText({
         <mark
           className={cn("rounded-xs bg-transparent text-inherit", markTone(item.action))}
           data-action={item.action}
+          data-covered={item.action === "redact" ? "" : undefined}
+          {...(item.action === "redact" ? { "aria-label": markName(item, m), role: "img" } : {})}
           data-item-id={item.id}
           key={segment.start}
         >
@@ -389,6 +398,7 @@ export function SpreadsheetDeidentifyView({
                           )}
                           colSpan={span?.columns}
                           data-action={whole?.action}
+                          data-covered={tinted && whole.action === "redact" ? "" : undefined}
                           data-cell={`${row.index}:${column}`}
                           data-item-ids={[whole, ...inside].map((item) => item?.id ?? "").join(" ")}
                           dir="auto"
@@ -433,6 +443,7 @@ export function SpreadsheetDeidentifyView({
               style={{ left: picked.left, top: picked.top }}
             >
               <ActionControl
+                worded
                 action={deciding?.action ?? null}
                 actions={deciding?.source === "auto" ? ACTIONS : WIDE_ACTIONS}
                 onAction={(action) => act(pick, action)}

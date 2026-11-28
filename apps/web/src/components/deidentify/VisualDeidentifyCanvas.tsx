@@ -24,8 +24,13 @@ import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 
-import { ActionControl, useDeidentifyPicture, useStandInText } from "./DeidentifyControls";
-import { itemLabel, REDACTED_SHOWN } from "./deidentifyLabels";
+import {
+  ActionControl,
+  markName,
+  useDeidentifyPicture,
+  useStandInText,
+} from "./DeidentifyControls";
+import { REDACTED_SHOWN } from "./deidentifyLabels";
 import {
   type Box,
   type BoxCorner,
@@ -115,7 +120,7 @@ const boxTone = (action: DeidentifyAction): string =>
   action === "mask"
     ? "border-2 border-warning bg-warning/20"
     : action === "redact"
-      ? "border border-black bg-black/90 hover:bg-black/35 data-[selected=true]:bg-black/35"
+      ? "border border-black bg-black hover:bg-black/35"
       : "border border-dashed border-muted-foreground/70";
 
 function ItemBox({
@@ -143,14 +148,15 @@ function ItemBox({
   const movable = editable && item.source === "manual";
   return (
     <div
-      aria-label={itemLabel(item, m)}
+      aria-label={markName(item, m)}
       aria-pressed={selected}
       className={cn(
-        "absolute rounded-xs transition-colors data-[selected=true]:ring-2 data-[selected=true]:ring-ring data-[selected=true]:ring-inset",
+        "absolute rounded-xs data-[selected=true]:ring-2 data-[selected=true]:ring-ring data-[selected=true]:ring-inset",
         boxTone(item.action),
         movable ? "cursor-move" : "cursor-pointer",
       )}
       data-action={item.action}
+      data-covered={item.action === "redact" ? "" : undefined}
       data-item-id={item.id}
       data-selected={selected}
       data-source={item.source}
@@ -491,13 +497,17 @@ export function VisualDeidentifyCanvas({
                 data-testid="deidentify-box-actions"
                 onPointerDown={(event) => event.stopPropagation()}
                 style={{
-                  left: percent(Math.min(selectedBox.x, 0.7)),
+                  // From whichever side the box is nearer, so the bar's words stay on the page.
+                  ...(selectedBox.x + selectedBox.width / 2 > 0.5
+                    ? { right: percent(Math.max(0, 1 - selectedBox.x - selectedBox.width)) }
+                    : { left: percent(selectedBox.x) }),
                   ...(selectedBox.y + selectedBox.height > 0.85
                     ? { bottom: `calc(${percent(1 - selectedBox.y)} + 6px)` }
                     : { top: `calc(${percent(selectedBox.y + selectedBox.height)} + 6px)` }),
                 }}
               >
                 <ActionControl
+                  worded
                   action={selected.item.action}
                   onAction={(action) =>
                     onChanges([{ type: "setItemAction", id: selected.item.id, action }])
