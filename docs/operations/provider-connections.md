@@ -597,7 +597,7 @@ real folder with its own environment, no sandbox and no tunnel.
 6. **Ports of this computer.** One is open to the program: the app's own, for its MCP server,
    whose every call needs the chat's token and whose answers the app masks. A program the app
    calls (OpenCode's server) has its port named. On macOS these are rules of the profile. On
-   Linux the sandbox has a network of its own, so `sandboxForwarder.mjs` inside and
+   Linux the sandbox has a network of its own, so a forwarder inside (`SANDBOX_FORWARDER`, text the app passes to Node.js) and
    `carryPorts` outside pass each named port, and the tunnel, over sockets in one folder of
    the chat's.
 7. **The environment** is written from scratch: the app's own variables, which hold keys, are

@@ -4,7 +4,8 @@
 //
 //   payload --resources <dir> --update-repository <owner/repo> [--fonts <dir>]
 //     The packaged app's resources folder: app-update.yml points the updater at
-//     the repository, and the app's .asar archives carry every brand font byte for byte.
+//     the repository, the app's .asar archives carry every brand font byte for byte, and
+//     the server in them holds every file it names beside itself.
 //   manifests --dir <dir>
 //     Each latest*.yml in the folder names files that are in it, with their
 //     sha512 and size.
@@ -12,6 +13,8 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
+
+import { missingSiblingFiles } from "./lib/packaged-sibling-files.ts";
 
 const { positionals, values } = NodeUtil.parseArgs({
   allowPositionals: true,
@@ -72,6 +75,13 @@ async function checkPayload(
   for (const name of NodeFS.readdirSync(resources)) {
     if (upstream.test(name))
       problems.push(`A packaged resource carries the upstream name: ${name}.`);
+  }
+
+  // The server is in app.asar on Linux and macOS, and in server.asar on Windows.
+  for (const name of NodeFS.readdirSync(resources).filter((name) => name.endsWith(".asar"))) {
+    for (const missing of missingSiblingFiles(NodePath.join(resources, name))) {
+      problems.push(`${name}: ${missing}, which is not in the archive.`);
+    }
   }
 
   // The web client is in app.asar on Linux and macOS, and in server.asar on Windows.

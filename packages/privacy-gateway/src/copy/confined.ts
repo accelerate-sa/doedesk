@@ -32,6 +32,8 @@ export interface ConfinedHost {
   /** Linux: the bubblewrap program and a Node.js for the forwarder. */
   readonly bubblewrap?: string;
   readonly node?: string;
+  /** True when that Node.js is the app's own Electron program, as in an installed app. */
+  readonly nodeIsElectron?: boolean;
 }
 
 type Environment = Readonly<Record<string, string | undefined>>;
