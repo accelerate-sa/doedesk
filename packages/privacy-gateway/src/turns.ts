@@ -157,6 +157,28 @@ export class TurnLedger {
     tally.sealed = Math.max(tally.sealed, record.sealed ?? 0);
   }
 
+  /**
+   * Counts what was done for a chat that runs in a de-identified copy. No request of such a chat
+   * is rewritten, so nothing is added to `rewritten`: the app masked what it handed over.
+   */
+  addCopy(
+    session: string,
+    part: {
+      readonly replaced?: ReadonlyArray<string> | undefined;
+      /** Messages not handed over because they could not be checked. */
+      readonly refused?: number | undefined;
+      /** Files the person added that could not be put in the copy. */
+      readonly withheld?: number | undefined;
+      readonly removed?: boolean | undefined;
+    },
+  ): void {
+    const tally = this.#tallyOf([session]);
+    for (const token of part.replaced ?? []) tally.replaced.add(token);
+    tally.refused += part.refused ?? 0;
+    tally.withheld = Math.max(tally.withheld, part.withheld ?? 0);
+    if (part.removed === true) tally.removed = true;
+  }
+
   /** Counts the stand-ins restored in a reply to the chat its request named. */
   restored(sessions: ReadonlyArray<string> | undefined, tokens: ReadonlyArray<string>): void {
     const tally = this.#tallyOf(sessions);

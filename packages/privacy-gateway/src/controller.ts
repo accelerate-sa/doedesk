@@ -617,6 +617,8 @@ export interface PrivacyController {
    * undefined when it did nothing. The stand-ins are kept under `id` for `turnValues`.
    */
   readonly takeTurn: (id: string, sessions: ReadonlyArray<string>) => TurnTally | undefined;
+  /** Counts what the app did for a chat that runs in a de-identified copy. See `TurnLedger`. */
+  readonly noteCopyTurn: (session: string, part: Parameters<TurnLedger["addCopy"]>[1]) => void;
   /**
    * Why no request is getting out right now: what the computer's proxy last refused, when
    * nothing has been sent since. For a failure whose own words do not say it.
@@ -890,6 +892,11 @@ export interface PrivacyControllerOptions {
   /** Where an AI company's host is reached. Tests point this at a local server. */
   readonly upstream?: GatewayOptions["upstream"];
   readonly evaluation?: PrivacyEvaluationOptions | undefined;
+  /**
+   * True for a provider whose chats run in a de-identified copy. Such a provider is given no
+   * proxy, no certificate and no switch: nothing of its requests is changed on the network.
+   */
+  readonly copyEngine?: ((provider: string) => boolean) | undefined;
   /**
    * Told, once for each action, which files left a folder by being sealed or came back by being
    * unsealed, however that happened: one file, several, a folder, or a sweep of a sealed folder.
@@ -1393,6 +1400,7 @@ export const startPrivacyController = async (
     if (provider !== undefined && current.directProviders?.includes(provider) === true) {
       return undefined;
     }
+    if (provider !== undefined && options.copyEngine?.(provider) === true) return undefined;
     return { ...gatewayEnvironment, ...sessionSwitches(current) };
   };
   const environmentFor = (provider: string | undefined) => environmentOf(config, provider);
@@ -2818,6 +2826,7 @@ export const startPrivacyController = async (
     },
     activity: () => activity.toReversed(),
     refusingNow: () => proxyRefusal.reason(Date.now()),
+    noteCopyTurn: (session, part) => turns.addCopy(session, part),
     takeTurn: (id, sessions) => {
       const tally = turns.take(sessions);
       if (tally !== undefined) turns.keep(id, tally.replaced);

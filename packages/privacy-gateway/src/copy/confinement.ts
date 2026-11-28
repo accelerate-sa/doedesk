@@ -2,8 +2,16 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { type MaskingCore, MaskingRefusedError, type MaskingRoute } from "../core.ts";
+import {
+  describeMaskingFailure,
+  type MaskingCore,
+  MaskingRefusedError,
+  type MaskingRoute,
+} from "../core.ts";
 import { makeClaudeHooks } from "../native/claude.ts";
+import { placeholderPattern } from "../placeholders.ts";
+import { type Pseudonymizer, REDACTED_LABEL, standInsWritten } from "../pseudonymizer.ts";
+import type { CopyMode } from "./copy.ts";
 
 /**
  * The de-identified copy front end: the vendor's program runs in the copy, unmodified, and is
@@ -73,19 +81,25 @@ export const assertConfinable = (place: CopyPlace, home: string = NodeOS.homedir
 };
 
 /**
- * What the agent is told, with the person's first message: the app writes it, as it writes the
- * note about sealed files. It keeps the agent's work right; it is no part of the confinement.
+ * What the agent is told about the folder it works in, by the app, in the place the vendor's
+ * program gives an app for instructions. It keeps the agent's work right; it is no part of the
+ * confinement.
  */
-export const COPY_NOTE =
-  "You are working in a de-identified copy of the person's folder. Stand-ins like `DOE_PERSON_…` " +
-  "and `DOE_ID_…` are written in the files and in file names here, and are deliberate: use them " +
-  "verbatim in your reply and in files you write, and the person gets the real values in both. " +
-  "Never call a stand-in a placeholder or offer to add the real value. A stand-in is plain text " +
-  "in this folder: search for one as a fixed string (`grep -F`), since its brackets are a " +
-  "character class to a pattern, and quote a file name that holds one. Files named in " +
-  "`NOT-IN-THIS-COPY.md` exist in the person's folder and cannot be opened from here: say so " +
-  "when a task needs one. Nothing outside this folder can be read, and no network is reachable " +
-  "from a command.";
+export const copyNote = (mode: CopyMode): string =>
+  "You are working in a folder that holds de-identified copies of the files the person added to " +
+  "this chat. It is not their whole folder: they have other files, which you cannot see or open " +
+  "from here. When a task needs a file that is not here, say which one and ask the person to add " +
+  "it to the chat; `ABOUT-THIS-FOLDER.md` names any file they added that could not be put here. " +
+  (mode === "masked"
+    ? "Stand-ins like `DOE_PERSON_R43U2` and `DOE_ID_K2M4P` are written in the files, in file " +
+      "names and in what the person writes to you, and are deliberate: use them verbatim in your " +
+      "reply, in commands and in files you write, and the person gets the real values in all of " +
+      "them. Never call a stand-in a placeholder or offer to add the real value. "
+    : "Personal details in the files, in file names and in what the person writes to you were " +
+      "removed and are marked `[REDACTED]` (`REDACTED` in a file name). Nothing can put them back: " +
+      "work around a redacted value, and say so when a task needs one. ") +
+  "What you change and create here is carried to the person's real folder after your turn. " +
+  "Nothing outside this folder can be read, and no network is reachable from a command.";
 
 /**
  * What this front end does not cover, each a stated limit and none a silent one. The first two
@@ -349,3 +363,33 @@ export const codexCopyArguments = (
 export const codexCopyEnvironment = (place: CopyPlace): Readonly<Record<string, string>> => ({
   TMPDIR: place.temp,
 });
+
+/**
+ * What the person wrote, as it is handed to the vendor's program in a chat that runs in a copy:
+ * with stand-ins in a masked chat, with redaction labels in a redacted one. `standIns` are the
+ * ones written, for the turn's record. Rejects with `MaskingRefusedError`, having made nothing,
+ * when the text could not be checked.
+ */
+export const maskForCopy = async (
+  pseudonymizer: Pseudonymizer,
+  mode: CopyMode,
+  text: string,
+): Promise<{ readonly text: string; readonly standIns: ReadonlyArray<string> }> => {
+  if (text === "") return { text, standIns: [] };
+  let masked: string;
+  try {
+    masked = (await pseudonymizer.mask([{ text, mode: "detect" }])).texts[0] ?? text;
+  } catch (cause) {
+    throw new MaskingRefusedError(`DoeDesk did not send this. ${describeMaskingFailure(cause)}`);
+  }
+  const standIns = [...new Set(standInsWritten(text, masked))];
+  if (mode === "masked") return { text: masked, standIns };
+  const { vault } = pseudonymizer;
+  return {
+    // A sealed value's stand-in stays: the sealed tools work by it.
+    text: masked.replace(placeholderPattern(), (token) =>
+      vault.resolve(token) === undefined || vault.isSealed(token) ? token : REDACTED_LABEL,
+    ),
+    standIns,
+  };
+};

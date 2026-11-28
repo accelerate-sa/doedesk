@@ -517,6 +517,7 @@ const makeCopyFrontEnd = (detector: Detector, project: string): FrontEnd => {
       stateDir,
       mode: "masked",
       context: { pseudonymizer },
+      selection: [""],
     });
   const back = () => writeBack({ realRoot: project, copyRoot: place.work, stateDir, vault });
   /** The person's file that a path of the copy stands for, as the model would name it. */
@@ -554,7 +555,7 @@ const makeCopyFrontEnd = (detector: Detector, project: string): FrontEnd => {
     write: async (path, content) => {
       await sync();
       NodeFS.writeFileSync(NodePath.join(place.work, path), content);
-      back();
+      await back();
       return NodeFS.readFileSync(realOf(path), "utf8");
     },
     edit: async (path, before, after) => {
@@ -562,7 +563,7 @@ const makeCopyFrontEnd = (detector: Detector, project: string): FrontEnd => {
       const file = NodePath.join(place.work, path);
       const text = NodeFS.readFileSync(file, "utf8");
       if (text.includes(before)) NodeFS.writeFileSync(file, text.replace(before, after));
-      back();
+      await back();
       return NodeFS.readFileSync(realOf(path), "utf8");
     },
     modelText: (text) => Promise.resolve(core.restore(text)),
