@@ -433,11 +433,11 @@ describe("ServerBrowserContexts", () => {
             ),
           ).toEqual([{ name: "large.bin", size: 51 * 1024 * 1024 }]);
         } finally {
-          await browser.close();
+          if (browser.isConnected()) await browser.close();
         }
       } finally {
         await pool.close();
-        await desktop.close();
+        if (!desktop.isClosed()) await desktop.close();
       }
     } finally {
       watch.abort();
