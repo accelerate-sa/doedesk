@@ -3,6 +3,7 @@ import type {
   DeidentifyInspection,
   DeidentifyItem,
   DeidentifyLayerChange,
+  DeidentifyMode,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import {
@@ -107,6 +108,7 @@ function IconAction({
 function StudioBody({
   client,
   file,
+  chatMode,
   queue,
   selectedId,
   onSelectedId,
@@ -114,6 +116,7 @@ function StudioBody({
 }: {
   readonly client: DeidentifyClient;
   readonly file: DeidentifyFileRef;
+  readonly chatMode: DeidentifyMode | undefined;
   readonly queue: StudioQueue | undefined;
   readonly selectedId: string | null;
   readonly onSelectedId: (id: string | null) => void;
@@ -121,7 +124,7 @@ function StudioBody({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { state, scanning, change, rescan } = useDeidentifyStudio(client, file);
+  const { state, scanning, change, rescan } = useDeidentifyStudio(client, file, chatMode);
   const [view, setView] = useState<View>("original");
   // Beside the file where there is room for both; a narrow window opens on the file alone.
   const [railOpen, setRailOpen] = useState(
@@ -315,6 +318,9 @@ function StudioBody({
             </ToggleGroup>
             <ToggleGroup
               aria-label={gt("Mode", { $context: "what is done with values by default" })}
+              // A file reviewed for a chat follows the chat: its default is the chat's mode.
+              disabled={chatMode !== undefined}
+              title={chatMode === undefined ? undefined : gt("Set by this chat's mode")}
               onValueChange={(next) => {
                 if (next[0] === "mask" || next[0] === "redact") {
                   apply([{ type: "setDefaultMode", mode: next[0] }]);
@@ -459,10 +465,16 @@ export function DeidentifyStudioDialog({
   onOpenChange,
   queue,
   onReviewed,
+  chatMode,
 }: {
   readonly client?: DeidentifyClient;
   /** The file to review. Null while nothing is open. */
   readonly file: DeidentifyFileRef | null;
+  /**
+   * The mode of the chat the file is attached to. The file's default then follows it and cannot
+   * be changed here; what is chosen for single values stays. Unset where no chat is involved.
+   */
+  readonly chatMode?: DeidentifyMode | undefined;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly queue?: StudioQueue;
@@ -494,6 +506,7 @@ export function DeidentifyStudioDialog({
       >
         {file === null ? null : (
           <StudioBody
+            chatMode={chatMode}
             client={client}
             file={file}
             key={fileKey}

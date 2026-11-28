@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   chatMaskingState,
+  chatModeControl,
   markedRunIds,
   threadRunPrivacy,
   turnPrivacyHeadline,
@@ -48,7 +49,7 @@ describe("chatMaskingState", () => {
       status(),
       "claudeAgent",
       turns(),
-      { kind: "masked", sealed: 2 },
+      { kind: "masked", sealed: 2, redacted: false },
     ],
     [
       "masking turned off",
@@ -69,14 +70,14 @@ describe("chatMaskingState", () => {
       status({ directProviders: ["codex"] }),
       "claudeAgent",
       turns(),
-      { kind: "masked", sealed: 2 },
+      { kind: "masked", sealed: 2, redacted: false },
     ],
     [
       "masking turned back on after an unmasked turn",
       status(),
       "claudeAgent",
       turns({ state: "unmasked", reason: "off" }),
-      { kind: "masked", sealed: 2 },
+      { kind: "masked", sealed: 2, redacted: false },
     ],
     [
       "not set up yet: requests are refused",
@@ -126,7 +127,7 @@ describe("chatMaskingState", () => {
       status(),
       "kiro",
       turns(masked()),
-      { kind: "masked", sealed: 2 },
+      { kind: "masked", sealed: 2, redacted: false },
     ],
     [
       "a measured tool whose last turn the gateway did not see",
@@ -148,11 +149,35 @@ describe("chatMaskingState", () => {
     );
   });
 
+  it("follows the chat's own mode where the gateway can tell the chat apart", () => {
+    const of = (driver: string, mode: "redacted" | "unmasked", privacyStatus = status()) =>
+      chatMaskingState({ status: privacyStatus, driver, turns: turns(masked()), sealed: 0, mode });
+    expect(of("claudeAgent", "unmasked")).toEqual({ kind: "notMasked", reason: "chat" });
+    expect(of("codex", "redacted")).toEqual({ kind: "masked", sealed: 0, redacted: true });
+    // A tool whose requests name no chat is masked whatever the chat's mode says.
+    expect(of("opencode", "unmasked")).toEqual({ kind: "masked", sealed: 0, redacted: false });
+    // A setting outside the chat is said first: it is why the chat is sent as written.
+    expect(of("claudeAgent", "redacted", status({ directProviders: ["claudeAgent"] }))).toEqual({
+      kind: "notMasked",
+      reason: "direct",
+    });
+    // On another computer the chat's mode is still known, and outranks an older masked turn.
+    expect(
+      chatMaskingState({
+        status: null,
+        driver: "claudeAgent",
+        turns: turns(masked()),
+        sealed: 0,
+        mode: "unmasked",
+      }),
+    ).toEqual({ kind: "notMasked", reason: "chat" });
+  });
+
   it("says only what the chat's own last turn shows when it runs on another computer", () => {
     const remote = (records: ReadonlyArray<ThreadRunPrivacy>) =>
       chatMaskingState({ status: null, driver: "claudeAgent", turns: records, sealed: 2 });
     expect(remote(turns())).toBeNull();
-    expect(remote(turns(masked()))).toEqual({ kind: "masked", sealed: 0 });
+    expect(remote(turns(masked()))).toEqual({ kind: "masked", sealed: 0, redacted: false });
     expect(remote(turns(masked(), { state: "unmasked", reason: "direct" }))).toEqual({
       kind: "notMasked",
       reason: "direct",
@@ -161,12 +186,92 @@ describe("chatMaskingState", () => {
   });
 });
 
+describe("chatModeControl", () => {
+  const blockedTerms = {
+    outstanding: true,
+    blocked: true,
+    termsVersion: null,
+    privacyVersion: null,
+    acceptedAt: null,
+  };
+  it.each([
+    [
+      "offers the three modes",
+      status(),
+      "claudeAgent",
+      "redacted",
+      { kind: "choose", mode: "redacted" },
+    ],
+    ["starts masked", status(), "codex", undefined, { kind: "choose", mode: "masked" }],
+    [
+      "shows Unmasked while de-identification is off, and offers nothing else",
+      status({ mode: "off", active: false }),
+      "claudeAgent",
+      "masked",
+      { kind: "fixed", mode: "unmasked", reason: "off" },
+    ],
+    [
+      "shows Unmasked for a tool set to direct in Settings",
+      status({ directProviders: ["codex"] }),
+      "codex",
+      "redacted",
+      { kind: "fixed", mode: "unmasked", reason: "direct" },
+    ],
+    [
+      "offers nothing before set-up",
+      status({ mode: "unconfigured" }),
+      "claudeAgent",
+      "unmasked",
+      { kind: "unavailable" },
+    ],
+    [
+      "offers nothing while the gateway is stopped",
+      status({ active: false }),
+      "claudeAgent",
+      "unmasked",
+      { kind: "unavailable" },
+    ],
+    [
+      "offers nothing while the Terms are outstanding",
+      status({ acceptance: blockedTerms }),
+      "claudeAgent",
+      "unmasked",
+      { kind: "unavailable" },
+    ],
+    [
+      "offers nothing for a tool it blocks",
+      status(),
+      "cursor",
+      "unmasked",
+      { kind: "unavailable" },
+    ],
+    [
+      "offers nothing for a tool whose requests name no chat",
+      status(),
+      "opencode",
+      "unmasked",
+      { kind: "unavailable" },
+    ],
+  ] as const)("%s", (_name, privacyStatus, driver, mode, expected) => {
+    expect(chatModeControl({ status: privacyStatus, driver, mode })).toEqual(expected);
+  });
+
+  it("only shows the mode of a chat on another computer", () => {
+    expect(chatModeControl({ status: null, driver: "claudeAgent", mode: "unmasked" })).toEqual({
+      kind: "readOnly",
+      mode: "unmasked",
+    });
+  });
+});
+
 describe("turnPrivacyHeadline", () => {
   it.each([
     [masked(), { kind: "replaced", count: 3 }],
     [masked({ replaced: [] }), { kind: "nothingFound" }],
     [masked({ replaced: [], rewritten: 0, refused: 2 }), { kind: "notSent", count: 2 }],
+    [masked({ removed: true }), { kind: "redacted", count: 3 }],
     [{ state: "unmasked", reason: "off" }, { kind: "unmasked" }],
+    [{ state: "unmasked", reason: "chat" }, { kind: "unmasked" }],
     [{ state: "unseen" }, { kind: "unseen" }],
   ] as const)("%j", (record, expected) => {
     expect(turnPrivacyHeadline(record)).toEqual(expected);
@@ -184,6 +289,12 @@ describe("markedRunIds", () => {
     // The unmasked turn resent the first two as written.
     expect(markedRunIds(turns(masked(), masked(), unmasked, masked()))).toEqual(["run-3"]);
     expect(markedRunIds(turns(masked(), unmasked))).toEqual([]);
+    // A chat switched to unmasked resent everything too; a redacted turn sent no stand-in.
+    expect(
+      markedRunIds(
+        turns(masked(), { state: "unmasked", reason: "chat" }, masked({ removed: true }), masked()),
+      ),
+    ).toEqual(["run-3"]);
   });
 });
 

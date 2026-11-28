@@ -1,3 +1,4 @@
+import type { DeidentifyMode } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { CheckIcon, TriangleAlertIcon } from "lucide-react";
 
@@ -39,7 +40,14 @@ function WaitingRow({ entry }: { entry: PreSendEntry }) {
  * What a message's attachments need before it is sent: the short list of files still waiting
  * for a review, one button to go through them, and the studio they are reviewed in.
  */
-export function PreSendDeidentificationHost({ controller }: { controller: PreSendController }) {
+export function PreSendDeidentificationHost({
+  controller,
+  chatMode,
+}: {
+  controller: PreSendController;
+  /** The chat's mode: its files open in the studio set to it. */
+  chatMode: DeidentifyMode;
+}) {
   const gt = useGT();
   const waiting = controller.waitingOn;
   const allReviewed = waiting !== null && waiting.length === 0;
@@ -93,6 +101,7 @@ export function PreSendDeidentificationHost({ controller }: { controller: PreSen
         {...(controller.studio === null
           ? {}
           : {
+              chatMode,
               onReviewed: controller.studio.onReviewed,
               ...(controller.studio.queue === undefined ? {} : { queue: controller.studio.queue }),
             })}

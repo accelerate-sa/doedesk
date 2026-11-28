@@ -121,6 +121,14 @@ export const setPrivacyStatus = (status: PrivacyStatus): void => {
   appAtomRegistry.set(changedStatusAtom, status);
 };
 
+/** The status as last read, outside a component. Null until it has been read once. */
+export const readPrivacyStatus = (): PrivacyStatus | null => {
+  const changed = appAtomRegistry.get(changedStatusAtom);
+  if (changed !== null) return changed;
+  const fetched = appAtomRegistry.get(fetchedStatusAtom);
+  return AsyncResult.isSuccess(fetched) ? fetched.value : null;
+};
+
 /** Reads the status again without the loading state in between, for a check in the background. */
 export const reloadPrivacyStatus = async (): Promise<void> => {
   setPrivacyStatus(

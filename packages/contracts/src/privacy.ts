@@ -8,6 +8,14 @@ import * as Schema from "effect/Schema";
 export const PrivacyMode = Schema.Literals(["unconfigured", "cloud", "selfHosted", "off"]);
 export type PrivacyMode = typeof PrivacyMode.Type;
 
+/**
+ * How one chat's requests are sent to the AI company. `masked`: each value found is replaced by
+ * a stand-in and put back in the reply. `redacted`: each is replaced by a redaction label and
+ * nothing is put back. `unmasked`: the chat is sent as written. A chat with no mode is masked.
+ */
+export const ChatPrivacyMode = Schema.Literals(["masked", "redacted", "unmasked"]);
+export type ChatPrivacyMode = typeof ChatPrivacyMode.Type;
+
 export const PrivacyLocale = Schema.Literals(["en", "ar"]);
 export type PrivacyLocale = typeof PrivacyLocale.Type;
 
@@ -171,6 +179,10 @@ export const PrivacyStatus = Schema.Struct({
   directProviders: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Provider driver kinds whose notice about masking the user has read. */
   noticesRead: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The mode the person last chose for a chat: a new chat of theirs starts in it. */
+  lastChatMode: Schema.optionalKey(ChatPrivacyMode),
+  /** The person has read what sending a chat as written means. Asked once, not per chat. */
+  unmaskedWarningRead: Schema.optionalKey(Schema.Boolean),
   /** Whether Claude Code's usage reports are left on for masked sessions. */
   usageReports: Schema.optionalKey(Schema.Boolean),
   /** How images are sent. Optional so that a client can still read an older server's answer. */
@@ -255,6 +267,9 @@ export const PrivacyPreferenceRequest = Schema.Union([
     kind: Schema.Literal("noticeRead"),
     provider: Schema.String.check(Schema.isMaxLength(64)),
   }),
+  /** The mode the person just chose for a chat, kept as the one their next new chat starts in. */
+  Schema.Struct({ kind: Schema.Literal("chatMode"), mode: ChatPrivacyMode }),
+  Schema.Struct({ kind: Schema.Literal("unmaskedWarningRead") }),
   Schema.Struct({ kind: Schema.Literal("usageReports"), send: Schema.Boolean }),
   Schema.Struct({ kind: Schema.Literal("imageHandling"), handling: PrivacyImageHandling }),
   Schema.Struct({ kind: Schema.Literal("readingTool"), offered: Schema.Boolean }),
@@ -1112,11 +1127,19 @@ export const PrivacyTurnRecord = Schema.Union([
      * every such request since the last turn counted this way, whichever chat sent it.
      */
     attribution: Schema.Literals(["session", "time"]),
+    /**
+     * The chat was in redacted mode: each value counted in `replaced` was sent as a redaction
+     * label, not as a stand-in, and nothing was put back in the reply.
+     */
+    removed: Schema.optionalKey(Schema.Boolean),
   }),
-  /** The turn's provider was not routed through the gateway: masking off, or off for it. */
+  /**
+   * The turn was sent as written: masking off (`off`), off for its provider (`direct`), or the
+   * chat was in unmasked mode (`chat`).
+   */
   Schema.Struct({
     state: Schema.Literal("unmasked"),
-    reason: Schema.Literals(["off", "direct"]),
+    reason: Schema.Literals(["off", "direct", "chat"]),
     ...TurnSealedFiles,
   }),
   /**

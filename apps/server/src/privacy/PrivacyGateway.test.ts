@@ -166,6 +166,29 @@ it.layer(NodeServices.layer)("what is kept on a turn", (it) => {
       // the gateway did not mask; one that stopped early may have sent nothing.
       expect(recordTurnWith(controller, turn("claudeAgent"))).toEqual({ state: "unseen" });
       expect(recordTurnWith(controller, turn("claudeAgent", false))).toBeUndefined();
+      // The chat's own mode: one request sent as written makes the turn an unmasked one, and a
+      // redacted chat's turn says its values were removed.
+      const tally = {
+        rewritten: 2,
+        refused: 0,
+        replaced: ["[PERSON_AAAAA]"],
+        redacted: 0,
+        read: 0,
+        withheld: 0,
+        sealed: 0,
+        attribution: "session" as const,
+        asWritten: 1,
+        removed: false,
+      };
+      expect(recordTurnWith({ ...controller, takeTurn: () => tally }, turn("claudeAgent"))).toEqual(
+        { state: "unmasked", reason: "chat" },
+      );
+      expect(
+        recordTurnWith(
+          { ...controller, takeTurn: () => ({ ...tally, asWritten: 0, removed: true }) },
+          turn("claudeAgent"),
+        ),
+      ).toMatchObject({ state: "masked", removed: true, replaced: [{ kind: "PERSON", count: 1 }] });
       yield* Effect.promise(() => controller.configure({ mode: "off" }));
       expect(recordTurnWith(controller, turn("claudeAgent"))).toEqual({
         state: "unmasked",
@@ -225,6 +248,8 @@ it.layer(NodeServices.layer)("what is kept on a turn", (it) => {
       withheld: 0,
       sealed: 2,
       attribution: "session",
+      asWritten: 0,
+      removed: false,
     });
     expect(record).toMatchObject({
       state: "masked",

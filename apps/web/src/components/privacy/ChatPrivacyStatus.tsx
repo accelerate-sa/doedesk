@@ -1,8 +1,10 @@
 import {
+  type ChatModeControl,
   chatMaskingState,
   type ChatMaskingState,
 } from "@t3tools/client-runtime/state/thread-privacy";
 import type {
+  ChatPrivacyMode,
   EnvironmentId,
   ProjectId,
   ProviderDriverKind,
@@ -10,15 +12,26 @@ import type {
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { ShieldAlertIcon, ShieldCheckIcon, ShieldOffIcon, ShieldQuestionIcon } from "lucide-react";
+import {
+  CheckIcon,
+  EraserIcon,
+  ShieldAlertIcon,
+  ShieldCheckIcon,
+  ShieldOffIcon,
+  ShieldQuestionIcon,
+} from "lucide-react";
+import { useEffect } from "react";
 
 import { providerWords, resolveProviderWords } from "~/doedesk/providerConnections";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
+import { clearOpenChatMode, setOpenChatMode, useChatPrivacyMode } from "~/privacy/chatPrivacyMode";
 import { usePrivacyStatus, useSealedDocuments } from "~/privacy/privacyClient";
 import { useThreadRunPrivacy } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { ComposerControl, ComposerControlIcon } from "../chat/ComposerControl";
 import { providerClients } from "../settings/providerDriverMeta";
+import { CHAT_MODE_DESCRIPTIONS, CHAT_MODE_LABELS, CHAT_MODES } from "./chatModeLabels";
 import { sealedReaderSentences } from "./sealReader";
 import { Button } from "../ui/button";
 import { Popover, PopoverClose, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
@@ -30,20 +43,27 @@ const ICONS = {
   notSending: ShieldAlertIcon,
 } as const;
 
+const MODE_ICONS = {
+  masked: ShieldCheckIcon,
+  redacted: EraserIcon,
+  unmasked: ShieldOffIcon,
+} as const;
+
+/** The tint of whatever says a chat is sent as written, so it is seen before Send. */
+const EXPOSED_CLASS =
+  "border-warning/25 bg-warning/10 text-warning-foreground hover:bg-warning/16 hover:text-warning-foreground dark:text-warning-foreground";
+
 type Translate = ReturnType<typeof useGT>;
+type Resolve = ReturnType<typeof useMessages>;
 type Words = ReturnType<typeof resolveProviderWords>;
 
-/** The pill's one word. What it means is in the popover. */
-const labelOf = (state: ChatMaskingState, gt: Translate): string => {
+/** The pill's one word: the chat's mode, or why it has none. What it means is in the popover. */
+const labelOf = (state: ChatMaskingState, gt: Translate, resolve: Resolve): string => {
   switch (state.kind) {
     case "masked":
-      return gt("De-identified", {
-        $context: "status of a chat: personal details in it are replaced before sending",
-      });
+      return resolve(CHAT_MODE_LABELS[state.redacted ? "redacted" : "masked"]);
     case "notMasked":
-      return gt("Unprotected", {
-        $context: "status of a chat: it is sent as written, without de-identification",
-      });
+      return resolve(CHAT_MODE_LABELS.unmasked);
     case "unconfirmed":
       return gt("Unconfirmed", {
         $context: "status of a chat: its de-identification could not be confirmed",
@@ -54,12 +74,22 @@ const labelOf = (state: ChatMaskingState, gt: Translate): string => {
 };
 
 /** What is known about this chat's protection, one sentence each. */
-const sentencesOf = (state: ChatMaskingState, words: Words, gt: Translate): Array<string> => {
+const sentencesOf = (
+  state: ChatMaskingState,
+  words: Words,
+  gt: Translate,
+  sent: boolean,
+): Array<string> => {
   const { name, tool, company } = words;
   switch (state.kind) {
     case "masked":
       return [
-        gt("Personal details are replaced before this chat reaches {company}.", { company }),
+        state.redacted
+          ? gt(
+              "Personal details are removed before this chat reaches {company}. Nothing is put back in the reply.",
+              { company },
+            )
+          : gt("Personal details are replaced before this chat reaches {company}.", { company }),
         ...(state.sealed > 0
           ? [
               gt(
@@ -75,6 +105,15 @@ const sentencesOf = (state: ChatMaskingState, words: Words, gt: Translate): Arra
             ]),
       ];
     case "notMasked":
+      if (state.reason === "chat") {
+        return [
+          gt("You chose to send this chat to {company} as written.", { company }),
+          ...(sent
+            ? [gt("Each message sends this chat's earlier messages again, as written.")]
+            : []),
+          gt("Sealed files stay sealed."),
+        ];
+      }
       return [
         state.reason === "off"
           ? gt("De-identification is off. This chat reaches {company} as written.", { company })
@@ -82,6 +121,7 @@ const sentencesOf = (state: ChatMaskingState, words: Words, gt: Translate): Arra
               name,
               company,
             }),
+        gt("That is set in Privacy settings, not in this chat."),
       ];
     case "unconfirmed":
       return [
@@ -116,6 +156,89 @@ const sentencesOf = (state: ChatMaskingState, words: Words, gt: Translate): Arra
   }
 };
 
+/** The three modes side by side, where the composer has room for them. */
+function ChatModeSegments({
+  control,
+  onChoose,
+}: {
+  readonly control: Extract<ChatModeControl, { kind: "choose" | "fixed" }>;
+  readonly onChoose: (mode: ChatPrivacyMode) => void;
+}) {
+  const gt = useGT();
+  const resolve = useMessages();
+  return (
+    <div
+      role="group"
+      aria-label={gt("How this chat is sent")}
+      data-chat-privacy-modes={control.mode}
+      className="ms-1 flex shrink-0 items-center gap-0.5 rounded-(--control-radius) bg-input/40 p-0.5"
+    >
+      {CHAT_MODES.map((mode) => {
+        const pressed = control.mode === mode;
+        return (
+          <ComposerControl
+            key={mode}
+            size="xs"
+            aria-pressed={pressed}
+            disabled={control.kind === "fixed" && !pressed}
+            title={resolve(CHAT_MODE_DESCRIPTIONS[mode])}
+            onClick={() => onChoose(mode)}
+            className={cn(pressed && mode === "unmasked" && EXPOSED_CLASS)}
+          >
+            <span data-composer-control-label>{resolve(CHAT_MODE_LABELS[mode])}</span>
+          </ComposerControl>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The three modes as a list, each with what it does: the menu of the chip. */
+function ChatModeOptions({
+  control,
+  onChoose,
+}: {
+  readonly control: Extract<ChatModeControl, { kind: "choose" | "fixed" }>;
+  readonly onChoose: (mode: ChatPrivacyMode) => void;
+}) {
+  const gt = useGT();
+  const resolve = useMessages();
+  return (
+    <div role="radiogroup" aria-label={gt("How this chat is sent")} className="-mx-1 flex flex-col">
+      {CHAT_MODES.map((mode) => {
+        const checked = control.mode === mode;
+        const Icon = MODE_ICONS[mode];
+        return (
+          <button
+            key={mode}
+            type="button"
+            role="radio"
+            aria-checked={checked}
+            disabled={control.kind === "fixed" && !checked}
+            onClick={() => onChoose(mode)}
+            className="flex cursor-pointer items-start gap-2 rounded-md px-1 py-1.5 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64"
+          >
+            <Icon
+              aria-hidden="true"
+              className={cn(
+                "mt-0.5 size-4 shrink-0",
+                checked && mode === "unmasked" ? "text-warning" : "text-muted-foreground",
+              )}
+            />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="font-medium text-sm">{resolve(CHAT_MODE_LABELS[mode])}</span>
+              <span className="text-muted-foreground text-xs">
+                {resolve(CHAT_MODE_DESCRIPTIONS[mode])}
+              </span>
+            </span>
+            {checked ? <CheckIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /> : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * The state of this chat's protection, beside the composer: de-identified, unprotected,
  * unconfirmed, or held. One word on the pill, the reasons in its popover. It reads what the app
@@ -148,77 +271,100 @@ export function ChatPrivacyStatus({
   const sealed = useSealedDocuments(
     status !== null && (status.sealedDocuments ?? 0) > 0 ? projectId : null,
   );
+  const { mode, control, choose } = useChatPrivacyMode({ environmentId, threadRef, driver });
+  const chooseMode = useStableCallback(choose);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the command palette, outside this tree, which chat's mode its actions change
+  useEffect(() => {
+    setOpenChatMode({ control, choose: chooseMode });
+    return () => clearOpenChatMode(chooseMode);
+  }, [control, chooseMode]);
   if (local && status === null) return null;
   const state = chatMaskingState({
     status,
     driver,
     turns,
     sealed: sealed?.documents.length ?? 0,
+    mode,
   });
   if (state === null) return null;
+  const offered = control.kind === "choose" || control.kind === "fixed" ? control : null;
 
   const words = resolveProviderWords(
     providerWords(driver, providerClients.get(driver)?.label ?? driver),
     resolve,
   );
-  const label = labelOf(state, gt);
+  const label = labelOf(state, gt, resolve);
   // Sent as written: tinted, so it is seen before Send. Held back: nothing leaves, so only the icon.
   const exposed = state.kind === "notMasked" || state.kind === "unconfirmed";
+  // The segments already name the mode: beside them the chip keeps its words only for a warning.
+  const segments = offered !== null && !compact;
   return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <ComposerControl
-            aria-label={gt("Privacy of this chat: {label}", { label })}
-            data-chat-privacy-status={state.kind}
-            className={cn(
-              exposed &&
-                "border-warning/25 bg-warning/10 text-warning-foreground hover:bg-warning/16 hover:text-warning-foreground dark:text-warning-foreground",
-            )}
-          />
-        }
-      >
-        <ComposerControlIcon
-          icon={ICONS[state.kind]}
-          className={
-            exposed ? "text-current" : state.kind === "notSending" ? "text-warning" : undefined
+    <>
+      <Popover>
+        <PopoverTrigger
+          render={
+            <ComposerControl
+              aria-label={gt("Privacy of this chat: {label}", { label })}
+              data-chat-privacy-status={state.kind}
+              className={cn(exposed && EXPOSED_CLASS)}
+            />
           }
-        />
-        {/* Only the calm state gives up its words where the composer is narrow. */}
-        {compact && state.kind === "masked" ? null : (
-          <span data-composer-control-label>{label}</span>
-        )}
-      </PopoverTrigger>
-      <PopoverPopup side="top" align="start" width="md">
-        <div className="flex flex-col gap-2 text-start">
-          <PopoverTitle>{label}</PopoverTitle>
-          {[
-            ...sentencesOf(state, words, gt),
-            // Who reads this folder's sealed files, said only where there are some.
-            ...(status !== null && state.kind === "masked" && state.sealed > 0
-              ? sealedReaderSentences(status, resolve)
-              : []),
-          ].map((sentence) => (
-            <p key={sentence} className="text-muted-foreground text-sm">
-              {sentence}
-            </p>
-          ))}
-          {local ? (
-            <div className="-ms-2.5">
-              <PopoverClose
-                render={<Button variant="link" size="sm" />}
-                onClick={() => void navigate({ to: "/settings/privacy" })}
-              >
-                {gt("Privacy settings")}
-              </PopoverClose>
-            </div>
-          ) : (
-            <p className="text-muted-foreground text-xs">
-              {gt("Runs on another computer. Change its privacy settings there.")}
-            </p>
+        >
+          <ComposerControlIcon
+            icon={ICONS[state.kind]}
+            className={
+              exposed ? "text-current" : state.kind === "notSending" ? "text-warning" : undefined
+            }
+          />
+          {/* Narrow, the chip is the whole control: it says the mode unless that is plain Masked. */}
+          {(segments && state.kind !== "unconfirmed") ||
+          (compact && state.kind === "masked" && !state.redacted) ? null : (
+            <span data-composer-control-label>{label}</span>
           )}
-        </div>
-      </PopoverPopup>
-    </Popover>
+        </PopoverTrigger>
+        <PopoverPopup side="top" align="start" width="md">
+          <div className="flex flex-col gap-2 text-start">
+            <PopoverTitle>{label}</PopoverTitle>
+            {offered === null ? null : <ChatModeOptions control={offered} onChoose={choose} />}
+            {[
+              ...sentencesOf(state, words, gt, threadRef !== null),
+              // A tool whose requests name no chat is masked whole: one chat cannot be told apart.
+              ...(control.kind === "unavailable" &&
+              (state.kind === "masked" || state.kind === "unconfirmed")
+                ? [
+                    gt(
+                      "DoeDesk cannot tell one {tool} chat from another, so it cannot redact or unmask a single chat.",
+                      { tool: words.tool },
+                    ),
+                  ]
+                : []),
+              // Who reads this folder's sealed files, said only where there are some.
+              ...(status !== null && state.kind === "masked" && state.sealed > 0
+                ? sealedReaderSentences(status, resolve)
+                : []),
+            ].map((sentence) => (
+              <p key={sentence} className="text-muted-foreground text-sm">
+                {sentence}
+              </p>
+            ))}
+            {local ? (
+              <div className="-ms-2.5">
+                <PopoverClose
+                  render={<Button variant="link" size="sm" />}
+                  onClick={() => void navigate({ to: "/settings/privacy" })}
+                >
+                  {gt("Privacy settings")}
+                </PopoverClose>
+              </div>
+            ) : (
+              <p className="text-muted-foreground text-xs">
+                {gt("Runs on another computer. Change its privacy settings there.")}
+              </p>
+            )}
+          </div>
+        </PopoverPopup>
+      </Popover>
+      {segments ? <ChatModeSegments control={offered} onChoose={choose} /> : null}
+    </>
   );
 }

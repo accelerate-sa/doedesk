@@ -661,6 +661,82 @@ describe("privacy gateway", () => {
     expect(text).toBe('Dear Khalid Al-Otaibi, approved.{"path":"/cases/Khalid Al-Otaibi.pdf"}');
   });
 
+  it("sends each chat in its own mode, and masks a request it cannot place", async () => {
+    const unmasked = "11111111-2856-4b36-950d-7168209aca03";
+    const redacted = "22222222-2856-4b36-950d-7168209aca03";
+    const records: Array<GatewayRecord> = [];
+    const sealed =
+      "The Supplier's total liability in any contract year shall not exceed SAR 4,812,650.40";
+    const tripwire = new Tripwire();
+    tripwire.add("DOC_1", `Clause 11. ${sealed}, save for fraud.`);
+    await using harness = await makeHarness(
+      nameDetector(["Khalid Al-Otaibi"]),
+      (_request, body, response) => {
+        // The model answers with whatever stands where the name was.
+        const name = /Applicant (.+?), phone/.exec(body)?.[1] ?? "";
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ content: [{ type: "text", text: `Dear ${name}.` }] }));
+      },
+      undefined,
+      {
+        onRecord: (record) => records.push(record),
+        chatRouting: (sessions) =>
+          sessions.includes(unmasked)
+            ? "asWritten"
+            : sessions.includes(redacted)
+              ? "redact"
+              : "mask",
+        withholdSealedText: (text, typed) => (typed ? tripwire.withoutPassages(text) : undefined),
+      },
+    );
+    const request = (session: string | undefined, text: string) => ({
+      model: "claude",
+      ...(session === undefined ? {} : { metadata: { user_id: `user_1_session_${session}` } }),
+      messages: [{ role: "user", content: text }],
+    });
+    const typed = "Applicant Khalid Al-Otaibi, phone 0551234567.";
+
+    // Unmasked: the bytes the program wrote, and a reply nobody rewrote.
+    const asWritten = request(unmasked, typed);
+    const first = await harness.post("/v1/messages", asWritten);
+    expect(harness.received[0]).toBe(JSON.stringify(asWritten));
+    expect(first.text).toContain("Dear Khalid Al-Otaibi.");
+    expect(records.at(-1)).toMatchObject({ outcome: "passed", asWritten: true });
+
+    // The same provider, another chat, the same moment: still rewritten, and still restored.
+    const second = await harness.post("/v1/messages", request(SESSION, typed));
+    expect(harness.received[1]).not.toContain("Khalid");
+    expect(harness.received[1]).toMatch(/Applicant \[PERSON_[A-Z2-9]{5}\], phone \[PHONE_/);
+    expect(second.text).toContain("Dear Khalid Al-Otaibi.");
+    expect(records.at(-1)).toMatchObject({ outcome: "masked" });
+
+    // A request that names no chat, or one the server never heard of, is masked.
+    await harness.post("/v1/messages", request(undefined, typed));
+    expect(harness.received[2]).not.toContain("Khalid");
+    expect(records.at(-1)).toMatchObject({ outcome: "masked" });
+
+    // Redacted: the values are gone, and nothing sent can be turned back into one.
+    const third = await harness.post("/v1/messages", request(redacted, typed));
+    const sent = harness.received[3] ?? "";
+    expect(sent).toContain("Applicant [REDACTED], phone [REDACTED].");
+    expect(
+      [...sent.matchAll(/\[[A-Z]+_[A-Z2-9]{5}\]/g)].filter(
+        (match) => harness.vault.resolve(match[0]) !== undefined,
+      ),
+    ).toEqual([]);
+    expect(third.text).toContain("Dear [REDACTED].");
+    expect(records.at(-1)).toMatchObject({ outcome: "masked", removed: true });
+
+    // Sealed files stay sealed in an unmasked chat: the copied passage goes, the rest stays.
+    await harness.post(
+      "/v1/messages",
+      request(unmasked, `Khalid Al-Otaibi asks: "${sealed}". Is that cap usual?`),
+    );
+    expect(harness.received[4]).not.toContain("4,812,650.40");
+    expect(harness.received[4]).toContain("Khalid Al-Otaibi asks:");
+    expect(records.at(-1)).toMatchObject({ outcome: "passed", asWritten: true, sealed: 1 });
+  });
+
   it("sends the same placeholder for the same person on later turns", async () => {
     const records: Array<GatewayRecord> = [];
     const restored: Array<unknown> = [];

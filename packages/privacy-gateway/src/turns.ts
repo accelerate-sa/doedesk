@@ -32,6 +32,10 @@ export interface TurnTally {
    * requests since the last turn that was counted this way, whichever chat sent them.
    */
   readonly attribution: "session" | "time";
+  /** Requests sent as written because the chat was in unmasked mode. */
+  readonly asWritten: number;
+  /** A rewritten request carried redaction labels in place of stand-ins: the chat was redacted. */
+  readonly removed: boolean;
 }
 
 interface OpenTally {
@@ -44,6 +48,8 @@ interface OpenTally {
   read: number;
   withheld: number;
   sealed: number;
+  asWritten: number;
+  removed: boolean;
 }
 
 /** A request that names no chat is counted here. */
@@ -129,9 +135,16 @@ export class TurnLedger {
     }
   }
 
-  /** Counts one request. Only requests the gateway rewrote or refused say anything about a turn. */
+  /**
+   * Counts one request. Only requests the gateway rewrote or refused, or sent as written because
+   * their chat is unmasked, say anything about a turn.
+   */
   add(record: GatewayRecord): void {
     if (record.format === undefined) return;
+    if (record.outcome === "passed" && record.asWritten === true) {
+      this.#tallyOf(record.sessions).asWritten += 1;
+      return;
+    }
     if (record.outcome !== "masked" && record.outcome !== "refused") return;
     const tally = this.#tallyOf(record.sessions);
     if (record.outcome === "refused") {
@@ -139,6 +152,7 @@ export class TurnLedger {
       return;
     }
     tally.rewritten += 1;
+    if (record.removed === true) tally.removed = true;
     for (const token of record.replaced ?? []) tally.replaced.add(token);
     tally.redacted = Math.max(tally.redacted, record.redacted ?? 0);
     tally.read = Math.max(tally.read, record.read ?? 0);
@@ -166,6 +180,8 @@ export class TurnLedger {
         read: 0,
         withheld: 0,
         sealed: 0,
+        asWritten: 0,
+        removed: false,
       };
       this.#open.push(tally);
       // A chat nobody asks about, such as a title being written, is dropped, oldest first.
@@ -196,6 +212,8 @@ export class TurnLedger {
       withheld: most((tally) => tally.withheld),
       sealed: most((tally) => tally.sealed),
       attribution: named.length > 0 ? "session" : "time",
+      asWritten: tallies.reduce((total, tally) => total + tally.asWritten, 0),
+      removed: tallies.some((tally) => tally.removed),
     };
   }
 

@@ -5,6 +5,7 @@ import type {
   DeidentifyInspectResult,
   DeidentifyLayer,
   DeidentifyLayerChange,
+  DeidentifyMode,
 } from "@t3tools/contracts";
 import { useEffect, useRef, useState } from "react";
 
@@ -36,8 +37,14 @@ const namesLocalItem = (change: DeidentifyLayerChange): boolean =>
  * answer for the changes whose outcome is known. Mount it once for each file (give the
  * component the file as its `key`).
  */
-export function useDeidentifyStudio(client: DeidentifyClient, file: DeidentifyFileRef) {
+export function useDeidentifyStudio(
+  client: DeidentifyClient,
+  file: DeidentifyFileRef,
+  /** The mode of the chat the file is sent in: the file's default is brought to it on opening. */
+  chatMode?: DeidentifyMode,
+) {
   const [opened] = useState(file);
+  const [openedIn] = useState(chatMode);
   const [state, setState] = useState<StudioState>({ phase: "loading" });
   const [scanning, setScanning] = useState(false);
   const unanswered = useRef(0);
@@ -46,13 +53,20 @@ export function useDeidentifyStudio(client: DeidentifyClient, file: DeidentifyFi
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the file's layer from the server when the studio opens it
   useEffect(() => {
     let live = true;
-    void client.inspect(opened).then((result) => {
-      if (live) setState(stateOf(result));
+    void client.inspect(opened).then(async (result) => {
+      // A chat sends everything one way, so a file reviewed for it starts that way too. What
+      // the person chose for single values stays.
+      const agrees =
+        openedIn === undefined || !result.ok || result.layer.defaultMode === openedIn
+          ? null
+          : await client.update(opened, [{ type: "setDefaultMode", mode: openedIn }]);
+      const shown = agrees?.ok === true && result.ok ? { ...result, layer: agrees.layer } : result;
+      if (live) setState(stateOf(shown));
     });
     return () => {
       live = false;
     };
-  }, [client, opened]);
+  }, [client, opened, openedIn]);
 
   /** Makes changes. Answers with the layer once the server has made them, or null if it refused. */
   const change = (

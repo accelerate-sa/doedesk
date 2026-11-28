@@ -3,7 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { type Detector, type DetectorProblem, DetectorUnavailableError } from "./detect.ts";
-import type { EgressPolicy, GatewayOptions, GatewayRecord } from "./gateway.ts";
+import type { ChatRouting, EgressPolicy, GatewayOptions, GatewayRecord } from "./gateway.ts";
 import { fetchThrough, readHostNetwork } from "./upstream.ts";
 import {
   MASKED_SESSION_SWITCHES,
@@ -99,6 +99,18 @@ export type PrivacyMode = "unconfigured" | "cloud" | "selfHosted" | "off";
 /** What is kept. Which services are used is kept apart from it, in `providers`. */
 type StoredMode = "unconfigured" | "cloud" | "off";
 
+/**
+ * How one chat is sent to the AI company: values replaced by stand-ins, values replaced by
+ * redaction labels, or the chat as written. A chat nobody chose a mode for is masked.
+ */
+export type ChatPrivacyMode = "masked" | "redacted" | "unmasked";
+
+const CHAT_ROUTING: Readonly<Record<ChatPrivacyMode, ChatRouting>> = {
+  masked: "mask",
+  redacted: "redact",
+  unmasked: "asWritten",
+};
+
 export type SignInMethod = "phone" | "email";
 
 export const PROFILE_FIELDS = [
@@ -192,6 +204,10 @@ interface StoredConfig {
   readonly directProviders?: ReadonlyArray<string>;
   /** Providers whose notice the user has read, with the notice version they read. */
   readonly noticesRead?: Readonly<Record<string, number>>;
+  /** The mode the person last chose for a chat. Unset: masked. */
+  readonly lastChatMode?: ChatPrivacyMode;
+  /** The version of the unmasked-chat warning the person has read. */
+  readonly unmaskedWarningRead?: number;
   /** False when the user turned Claude Code's usage reports off. Sent by default. */
   readonly usageReports?: boolean;
   /** How images are sent. Unset: redacted. */
@@ -250,6 +266,9 @@ export interface PrivacyAccountDeleted {
 
 /** Raised when the notice's meaning changes, so that it is shown again. */
 export const PROVIDER_NOTICE_VERSION = 1;
+
+/** Raised when what the unmasked-chat warning says changes, so that it is shown again. */
+const UNMASKED_WARNING_VERSION = 1;
 
 /** The worker as the settings screen shows it. The key is never part of it. */
 export interface PrivacyWorkerStatus {
@@ -383,6 +402,10 @@ export interface PrivacyControllerStatus {
   readonly directProviders: ReadonlyArray<string>;
   /** Providers whose current notice the user has read. */
   readonly noticesRead: ReadonlyArray<string>;
+  /** The mode the person last chose for a chat: a new chat of theirs starts in it. */
+  readonly lastChatMode: ChatPrivacyMode;
+  /** The person has read the current warning about sending a chat as written. */
+  readonly unmaskedWarningRead: boolean;
   /** Whether Claude Code's usage reports are left on. */
   readonly usageReports: boolean;
   /** How images are sent: redacted, as masked text, or not at all. */
@@ -431,6 +454,8 @@ export interface PrivacyKnownValues {
 export type PrivacyPreferenceInput =
   | { readonly kind: "providerRoute"; readonly provider: string; readonly direct: boolean }
   | { readonly kind: "noticeRead"; readonly provider: string }
+  | { readonly kind: "chatMode"; readonly mode: ChatPrivacyMode }
+  | { readonly kind: "unmaskedWarningRead" }
   | { readonly kind: "usageReports"; readonly send: boolean }
   | { readonly kind: "imageHandling"; readonly handling: ImageHandling }
   | { readonly kind: "readingTool"; readonly offered: boolean }
@@ -830,6 +855,14 @@ export interface PrivacyControllerOptions {
    */
   readonly onRoutingChange?:
     | ((changed: (provider: string | undefined) => boolean) => void)
+    | undefined;
+  /**
+   * The mode of the chat that goes by one of these names, which are the ones its provider's
+   * program gives it, or undefined when no such chat is known. Asked for every model request, so
+   * a change holds from the chat's next request. Unknown, and without this option, means masked.
+   */
+  readonly chatModeOf?:
+    | ((sessions: ReadonlyArray<string>) => ChatPrivacyMode | undefined)
     | undefined;
   readonly fetch?: typeof fetch;
   /** Waits between tries of the detection service. Tests pass one that does not wait. */
@@ -1263,6 +1296,7 @@ export const startPrivacyController = async (
         },
       },
       masking: () => config.mode !== "off",
+      chatRouting: (sessions) => CHAT_ROUTING[options.chatModeOf?.(sessions) ?? "masked"] ?? "mask",
       reader: () => reader,
       // Without a reader nothing is connected, and the ordinary path refuses the request.
       attachmentsOnly: () => evaluation.attachmentsOnly === true && reader !== undefined,
@@ -1368,6 +1402,10 @@ export const startPrivacyController = async (
     ...(config.legal === undefined ? {} : { legal: config.legal }),
     ...(config.directProviders === undefined ? {} : { directProviders: config.directProviders }),
     ...(config.noticesRead === undefined ? {} : { noticesRead: config.noticesRead }),
+    ...(config.lastChatMode === undefined ? {} : { lastChatMode: config.lastChatMode }),
+    ...(config.unmaskedWarningRead === undefined
+      ? {}
+      : { unmaskedWarningRead: config.unmaskedWarningRead }),
     ...(config.usageReports === undefined ? {} : { usageReports: config.usageReports }),
     ...(config.imageHandling === undefined ? {} : { imageHandling: config.imageHandling }),
     ...(config.readingTool === undefined ? {} : { readingTool: config.readingTool }),
@@ -2613,6 +2651,11 @@ export const startPrivacyController = async (
       noticesRead: Object.entries(config.noticesRead ?? {}).flatMap(([provider, version]) =>
         version >= PROVIDER_NOTICE_VERSION ? [provider] : [],
       ),
+      lastChatMode:
+        config.lastChatMode !== undefined && config.lastChatMode in CHAT_ROUTING
+          ? config.lastChatMode
+          : "masked",
+      unmaskedWarningRead: (config.unmaskedWarningRead ?? 0) >= UNMASKED_WARNING_VERSION,
       usageReports: config.usageReports !== false,
       imageHandling: config.imageHandling ?? DEFAULT_IMAGE_HANDLING,
       readingTool: config.readingTool !== false,
@@ -2647,6 +2690,14 @@ export const startPrivacyController = async (
             ...config,
             noticesRead: { ...config.noticesRead, [input.provider]: PROVIDER_NOTICE_VERSION },
           });
+          return;
+        case "chatMode":
+          if (input.mode in CHAT_ROUTING && input.mode !== (config.lastChatMode ?? "masked")) {
+            apply({ ...config, lastChatMode: input.mode });
+          }
+          return;
+        case "unmaskedWarningRead":
+          apply({ ...config, unmaskedWarningRead: UNMASKED_WARNING_VERSION });
           return;
         case "imageHandling":
           apply({ ...config, imageHandling: input.handling });

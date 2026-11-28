@@ -65,16 +65,60 @@ in them. This applies to `https` pages on public host names only. A page on your
 page fetched with a sign-in, and the results of every other tool are checked in full. To have web
 results checked in full as well, switch on **Settings → Privacy → Web pages and searches**.
 
+## Choosing how a chat is sent
+
+Not all work is confidential. Beside the message box, each chat has three modes:
+
+- **Masked.** What this page describes: each value found is replaced with a stand-in, and put
+  back in the reply on your computer. A chat is masked until you choose otherwise.
+- **Redacted.** Each value found is sent as `[REDACTED]` instead of a stand-in, in what you
+  type, in files and tool results, and as the label on a covered part of an image. The AI holds
+  nothing that could be turned back into the value, so nothing is put back: where it refers to
+  a redacted value, the reply says `[REDACTED]`. DoeDesk still remembers the value on your
+  computer, so that it is found again.
+- **Unmasked.** The chat is sent to the AI company as written, as it would be without DoeDesk.
+  Nothing is replaced and nothing is put back.
+
+The mode belongs to the chat. It is kept with the chat on the computer the chat runs on, so it
+is the same after a restart and from every device, and other chats are not affected: a masked
+chat stays masked while an unmasked one runs beside it with the same AI tool. A change holds from
+the chat's next request. A new chat starts in the mode you used last. While a chat is unmasked
+the control is tinted, and so is the shield beside it.
+
+- The first time you choose **Unmasked**, DoeDesk asks once and says what it means. After that
+  it switches without asking.
+- An unmasked message sends the chat's earlier messages again, as written: every request
+  carries the whole chat. Switching a chat that was masked to **Unmasked** sends its earlier
+  values to the AI company with the next message. Switching back does not take them back.
+- Sealed files stay sealed in every mode. In an unmasked chat a passage copied from a sealed
+  file is still taken out, and a sealed value still reaches the AI as its stand-in. That
+  stand-in is not put back in an unmasked chat's reply: you read the stand-in.
+- **Review before sending** does not hold up an unmasked chat. In a redacted chat a file opens
+  in the De-identification Studio set to redact, and the Studio's own Mask or Redact choice
+  follows the chat. What you chose for single values stays.
+- Only you choose the mode. Agents have no tool for it. A chat an agent starts takes the mode of
+  the chat that asked for it, never a less protected one, and a scheduled task's chat is masked.
+- The three modes are offered for Claude and Codex, whose requests say which chat they belong
+  to. Other AI tools send requests DoeDesk cannot tell apart by chat, so every chat of theirs
+  is masked; to use one of them as written, switch it off under **Settings → Privacy →
+  Advanced**, which the chat then shows as **Unmasked** and says where it is set. A request
+  DoeDesk cannot place in a chat is always masked.
+- Where the composer is narrow the control is one chip; click it for the three modes. The
+  command palette has them too. On a phone the mode is shown above the message box and changed
+  on a computer; a chat started on a phone is masked. A chat that runs on another computer shows
+  its mode here and is changed there.
+
 ## Seeing it in a chat
 
-- Beside the message box, a small shield says where this chat stands: **De-identified**,
-  **Unprotected** (de-identification is off, or off for this AI tool), **Unconfirmed** (DoeDesk
-  has not been tested with this AI tool, or could not confirm the chat's last turn), or **Held**
-  (requests are held back, for example until de-identification is set up). Click it for the
-  reason.
+- Beside the message box, a small shield says where this chat stands: its mode (**Masked**,
+  **Redacted** or **Unmasked**, which it also reads while de-identification is off, or off for
+  this AI tool), **Unconfirmed** (DoeDesk has not been tested with this AI tool, or could not
+  confirm the chat's last turn), or **Held** (requests are held back, for example until
+  de-identification is set up). Click it for the reason.
 - Under each answer, a small badge says what DoeDesk did for that turn, such as **De-identified
-  · 4** for four values replaced. Rest the pointer on it for the sentence, and click it for the
-  values by kind. **Show real values** puts each real value beside its stand-in. The real values
+  · 4** for four values replaced, **Redacted · 4** for four values removed, or **Unmasked** for
+  a turn sent as written. It stays on the turn however the chat is sent later. Rest the pointer
+  on it for the sentence, and click it for the values by kind. **Show real values** puts each real value beside its stand-in. The real values
   are read from the vault on the computer the chat runs on.
 - When the AI asked about sealed files in a turn, the badge adds a lock and their number. Click
   it for each of those files with its handle, and each answer that reached the AI as it is with
@@ -84,7 +128,8 @@ results checked in full as well, switch on **Settings → Privacy → Web pages 
   recognize, which was sent as written. Each turn sends the whole chat again, so a value from an
   earlier message is counted in later turns too.
 - In your messages and in the replies, a value that a turn sent as a stand-in has a faint tint
-  once the turn has finished. Rest the pointer on it, or tap it, to see the stand-in the AI
+  once the turn has finished. A redacted turn sent no stand-in, and an unmasked turn sent the
+  earlier messages as written, so neither leaves a tint. Rest the pointer on it, or tap it, to see the stand-in the AI
   company received and its kind. The tint changes nothing in the text: what you select and copy
   is exactly what was written. A chat that runs on another computer, and a shared chat, show no
   tint: the real values stay on the computer the chat runs on.
@@ -468,3 +513,6 @@ an agent that sends to a host or in a format the gateway does not know is sent a
 - Questions that need a reading of the whole file, such as "which of these proposals is the
   strongest", are answered less well from typed answers than by a model that reads the file.
 - Turning masking off sends everything as written. DoeDesk says so in **Settings → Privacy**.
+- A chat's mode decides what DoeDesk does to its requests. It does not change what the AI tool
+  itself is told: a tool run through DoeDesk is still started with the switches of a masked
+  session and still told what stand-ins are.

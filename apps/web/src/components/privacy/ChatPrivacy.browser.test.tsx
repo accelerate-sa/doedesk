@@ -5,17 +5,27 @@ import type { Locator } from "vite-plus/test/browser";
 
 import { fileNameInText } from "~/lib/fileNameText";
 
+import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
+
 import { render } from "../../../test/render";
 import { ChatPrivacyStatus } from "./ChatPrivacyStatus";
 import { TurnPrivacyLine } from "./TurnPrivacy";
+import { UnmaskedWarningHost } from "./UnmaskedWarningHost";
 
 const client = vi.hoisted(() => ({
   fetchSealedTurn: vi.fn(),
   fetchTurnValues: vi.fn(),
+  readPrivacyStatus: vi.fn(),
+  setPrivacyPreference: vi.fn(),
   usePrivacyStatus: vi.fn(),
   useSealedDocuments: vi.fn(),
 }));
 vi.mock("~/privacy/privacyClient", () => client);
+const commands = vi.hoisted(() => ({ setThreadMode: vi.fn() }));
+vi.mock("~/state/threads", () => ({ threadEnvironment: { setPrivacyMode: {} } }));
+vi.mock("~/state/use-orchestration-command", () => ({
+  useOrchestrationCommand: () => commands.setThreadMode,
+}));
 const entities = vi.hoisted(() => ({
   useQuietThreadShell: vi.fn(),
   useThreadRunPrivacy: vi.fn(),
@@ -62,7 +72,14 @@ const press = async (locator: Locator) => {
 };
 
 const setup = (privacy: PrivacyStatus, record?: PrivacyTurnRecord) => {
-  for (const mock of [...Object.values(client), ...Object.values(entities)]) mock.mockReset();
+  for (const mock of [
+    ...Object.values(client),
+    ...Object.values(entities),
+    ...Object.values(commands),
+  ]) {
+    mock.mockReset();
+  }
+  client.setPrivacyPreference.mockResolvedValue(undefined);
   environments.usePrimaryEnvironmentId.mockReturnValue(environmentId);
   client.usePrivacyStatus.mockReturnValue({ kind: "ready", status: privacy });
   client.useSealedDocuments.mockReturnValue(null);
@@ -201,20 +218,27 @@ describe("the status beside the message box", () => {
   it("follows the setting both ways, and keeps its words when it is a warning", async () => {
     setup(status({ mode: "off", active: false }));
     await using screen = await render(chip("claudeAgent", true));
-    const trigger = screen.getByRole("button", { name: "Privacy of this chat: Unprotected" });
+    const trigger = screen.getByRole("button", { name: "Privacy of this chat: Unmasked" });
     // Narrow, and still labelled: an unlabelled warning is too easy to miss before Send.
-    await expect.element(trigger).toHaveTextContent("Unprotected");
+    await expect.element(trigger).toHaveTextContent("Unmasked");
     await press(trigger);
     await expect
       .element(
         screen.getByText("De-identification is off. This chat reaches Anthropic as written."),
       )
       .toBeInTheDocument();
+    // The chat shows the truth and says where it is decided; it offers no mode it cannot deliver.
+    await expect
+      .element(screen.getByText("That is set in Privacy settings, not in this chat."))
+      .toBeInTheDocument();
+    await expect.element(screen.getByRole("radio", { name: /^Unmasked/ })).toBeChecked();
+    await expect.element(screen.getByRole("radio", { name: /^Masked/ })).toBeDisabled();
+    await expect.element(screen.getByRole("radio", { name: /^Redacted/ })).toBeDisabled();
 
     // Turned back on in Settings: the same chat reads De-identified again.
     client.usePrivacyStatus.mockReturnValue({ kind: "ready", status: status() });
     await screen.rerender(chip("claudeAgent", true));
-    const masked = screen.getByRole("button", { name: "Privacy of this chat: De-identified" });
+    const masked = screen.getByRole("button", { name: "Privacy of this chat: Masked" });
     await expect.element(masked).toBeInTheDocument();
     await expect.element(masked).toHaveTextContent("");
     // Without sealed files, the open popover says what still reaches the AI company.
@@ -231,6 +255,103 @@ describe("the status beside the message box", () => {
     await expect
       .element(screen.getByRole("button", { name: "Privacy of this chat: Unconfirmed" }))
       .toBeInTheDocument();
+    // Its requests name no chat, so there is no single chat to redact or unmask: no modes.
+    expect(screen.container.querySelector("[data-chat-privacy-modes]")).toBeNull();
+  });
+
+  it("offers the three modes beside the message box, and in the chip's menu where it is narrow", async () => {
+    setup(status({ unmaskedWarningRead: true }));
+    await using screen = await render(chip("claudeAgent"));
+    const modes = screen.getByRole("group", { name: "How this chat is sent" });
+    await expect
+      .element(modes.getByRole("button", { name: "Masked" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await press(modes.getByRole("button", { name: "Redacted" }));
+    // The thread's server holds the mode, and the choice is kept for the next new chat.
+    expect(commands.setThreadMode).toHaveBeenCalledWith({
+      environmentId,
+      input: { threadId: threadRef.threadId, privacyMode: "redacted" },
+    });
+    expect(client.setPrivacyPreference).toHaveBeenCalledWith({
+      kind: "chatMode",
+      mode: "redacted",
+    });
+
+    // The server's answer arrives: Unmasked is tinted, so it is seen before Send.
+    entities.useQuietThreadShell.mockReturnValue({ projectId, privacyMode: "unmasked" });
+    await screen.rerender(chip("claudeAgent"));
+    await expect
+      .element(screen.getByRole("button", { name: "Privacy of this chat: Unmasked" }))
+      .toHaveAttribute("data-chat-privacy-status", "notMasked");
+    await expect
+      .element(modes.getByRole("button", { name: "Unmasked" }))
+      .toHaveAttribute("aria-pressed", "true");
+
+    // Narrow: one chip that says the mode, with the three in its menu.
+    await screen.rerender(chip("claudeAgent", true));
+    expect(screen.container.querySelector("[data-chat-privacy-modes]")).toBeNull();
+    const narrow = screen.getByRole("button", { name: "Privacy of this chat: Unmasked" });
+    await expect.element(narrow).toHaveTextContent("Unmasked");
+    await press(narrow);
+    await expect
+      .element(
+        screen.getByText("Each message sends this chat's earlier messages again, as written."),
+      )
+      .toBeInTheDocument();
+    await press(screen.getByRole("radio", { name: /^Masked/ }));
+    expect(commands.setThreadMode).toHaveBeenLastCalledWith({
+      environmentId,
+      input: { threadId: threadRef.threadId, privacyMode: "masked" },
+    });
+  });
+
+  it("asks once before the first unmasked chat, and changes nothing until the person agrees", async () => {
+    setup(status());
+    const page = () => (
+      <AppAtomRegistryProvider>
+        {chip("claudeAgent")}
+        <UnmaskedWarningHost />
+      </AppAtomRegistryProvider>
+    );
+    await using screen = await render(page());
+    const unmasked = screen
+      .getByRole("group", { name: "How this chat is sent" })
+      .getByRole("button", { name: "Unmasked" });
+    await press(unmasked);
+    await expect.element(screen.getByText("Send this chat unmasked?")).toBeInTheDocument();
+    // An existing chat: the next message sends what came before, as written.
+    await expect
+      .element(
+        screen.getByText(
+          "Your next message sends this chat's earlier messages again, as written, to Anthropic.",
+        ),
+      )
+      .toBeInTheDocument();
+    expect(commands.setThreadMode).not.toHaveBeenCalled();
+
+    await press(screen.getByRole("button", { name: "Keep it masked" }));
+    await expect.element(screen.getByText("Send this chat unmasked?")).not.toBeInTheDocument();
+    expect(commands.setThreadMode).not.toHaveBeenCalled();
+    expect(client.setPrivacyPreference).not.toHaveBeenCalled();
+
+    await press(unmasked);
+    await press(screen.getByRole("button", { name: "Switch to Unmasked" }));
+    expect(client.setPrivacyPreference).toHaveBeenCalledWith({ kind: "unmaskedWarningRead" });
+    expect(commands.setThreadMode).toHaveBeenCalledWith({
+      environmentId,
+      input: { threadId: threadRef.threadId, privacyMode: "unmasked" },
+    });
+
+    // The server remembers it was read: the next time there is no question.
+    client.usePrivacyStatus.mockReturnValue({
+      kind: "ready",
+      status: status({ unmaskedWarningRead: true }),
+    });
+    commands.setThreadMode.mockClear();
+    await screen.rerender(page());
+    await press(unmasked);
+    expect(commands.setThreadMode).toHaveBeenCalledTimes(1);
+    await expect.element(screen.getByText("Send this chat unmasked?")).not.toBeInTheDocument();
   });
 
   it("speaks only through the chat's own turns when the chat runs on another computer", async () => {
@@ -245,8 +366,10 @@ describe("the status beside the message box", () => {
     ]);
     await screen.rerender(chip("claudeAgent"));
     await expect
-      .element(screen.getByRole("button", { name: "Privacy of this chat: Unprotected" }))
+      .element(screen.getByRole("button", { name: "Privacy of this chat: Unmasked" }))
       .toBeInTheDocument();
+    // That computer's settings are not known here: the mode is shown, not offered.
+    expect(screen.container.querySelector("[data-chat-privacy-modes]")).toBeNull();
   });
 
   it("puts what sealed files cost in the popover, not in a notice above the message box", async () => {
@@ -257,9 +380,7 @@ describe("the status beside the message box", () => {
       clear: { mostOnOneDocument: 0, perDocument: 40 },
     });
     await using screen = await render(chip("claudeAgent"));
-    const trigger = screen.getByRole("button", { name: "Privacy of this chat: De-identified" });
-    // One word on the pill, however many files are sealed.
-    await expect.element(trigger).toHaveTextContent("De-identified");
+    const trigger = screen.getByRole("button", { name: "Privacy of this chat: Masked" });
     await press(trigger);
     await expect
       .element(

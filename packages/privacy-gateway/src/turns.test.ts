@@ -48,6 +48,20 @@ describe("sessionsNamedIn", () => {
 });
 
 describe("TurnLedger", () => {
+  it("counts a request sent as written, and says when a chat's values were removed", () => {
+    const ledger = new TurnLedger();
+    ledger.add(masked({ replaced: ["[PERSON_AAAAA]"] }));
+    // The chat was switched to unmasked: its next request is passed on, and still counted.
+    ledger.add(masked({ outcome: "passed", asWritten: true }));
+    // A request the gateway merely let through says nothing about the turn.
+    ledger.add(masked({ outcome: "passed", sessions: ["other"] }));
+    expect(ledger.take([SESSION])).toMatchObject({ rewritten: 1, asWritten: 1, removed: false });
+    expect(ledger.take(["other"])).toBeUndefined();
+
+    ledger.add(masked({ replaced: ["[PERSON_AAAAA]"], removed: true }));
+    expect(ledger.take([SESSION])).toMatchObject({ rewritten: 1, asWritten: 0, removed: true });
+  });
+
   it("counts each chat apart, and a turn only once", () => {
     const ledger = new TurnLedger();
     // A client sends the whole chat again with every request: the same value, the same image.
@@ -79,6 +93,8 @@ describe("TurnLedger", () => {
       withheld: 0,
       sealed: 0,
       attribution: "session",
+      asWritten: 0,
+      removed: false,
     });
     expect(ledger.take([SESSION])).toBeUndefined();
     expect(ledger.take(["another-thread"])).toMatchObject({
@@ -97,6 +113,8 @@ describe("TurnLedger", () => {
     expect(ledger.take(["a-provider-that-names-nothing"])).toMatchObject({
       replaced: ["[ORG_DDDDD]"],
       attribution: "time",
+      asWritten: 0,
+      removed: false,
     });
   });
 

@@ -48,6 +48,7 @@ import {
   dismissThreadUserInput,
   revertThreadCheckpoint,
   setThreadInteractionMode,
+  setThreadPrivacyMode,
   setThreadRuntimeMode,
   pinThread,
   reorderPinnedThread,
@@ -385,6 +386,12 @@ export function createThreadEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
+    setPrivacyMode: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:set-privacy-mode",
+      execute: setThreadPrivacyMode,
+      scheduler,
+      concurrency,
+    }),
     setRuntimeMode: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:set-runtime-mode",
       execute: setThreadRuntimeMode,
@@ -641,6 +648,10 @@ export function createThreadEnvironmentAtoms<R, E>(
     setAutoSettle: optimistic.wrap(commands.setAutoSettle, (thread, input, now) => ({
       ...thread,
       autoSettleDisabledAt: input.enabled ? null : (thread.autoSettleDisabledAt ?? now),
+    })),
+    setPrivacyMode: optimistic.wrap(commands.setPrivacyMode, (thread, input) => ({
+      ...thread,
+      privacyMode: input.privacyMode,
     })),
     pin: optimistic.wrap(commands.pin, (thread, input, now) => ({
       ...thread,

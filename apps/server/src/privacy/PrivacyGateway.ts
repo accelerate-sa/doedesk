@@ -50,6 +50,7 @@ import * as Stream from "effect/Stream";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "../provider/ProviderInstanceRegistryMutator.ts";
+import { type ChatModes, makeChatModes } from "./chatModes.ts";
 import {
   agentWorkspaceRoots,
   sealChanged,
@@ -77,6 +78,11 @@ export class PrivacyGateway extends Context.Service<
      * the function tells, by driver kind, which providers those are.
      */
     readonly routingChanges: Stream.Stream<(provider: string) => boolean>;
+    /**
+     * Which chat a model request belongs to and that chat's mode, as the gateway asks it for
+     * every request. Kept in step with the threads by `ChatPrivacyModes`.
+     */
+    readonly chatModes: Effect.Effect<ChatModes>;
     /** A short-lived signed token proving the signed-in account to another DoeDesk service. */
     readonly accountToken: (audience: string) => Effect.Effect<string | null>;
     readonly activity: Effect.Effect<ReturnType<PrivacyController["activity"]>>;
@@ -277,6 +283,7 @@ export const makeSealedChanges = Effect.gen(function* () {
 /** The turn record as it is kept: counts by kind, and no stand-in. */
 export const turnRecordOf = (tally: TurnTally): PrivacyTurnRecord => ({
   state: "masked",
+  ...(tally.removed ? { removed: true } : {}),
   replaced: standInsByKind(tally.replaced),
   rewritten: tally.rewritten,
   refused: tally.refused,
@@ -322,6 +329,8 @@ const requestsRecordWith = (
 ): PrivacyTurnRecord | undefined => {
   // What the gateway saw decides first: a turn that began masked stays a masked turn.
   const tally = controller.takeTurn(input.runId, input.sessions);
+  // One request sent as written makes the turn an unmasked one, whatever else it sent.
+  if (tally !== undefined && tally.asWritten > 0) return { state: "unmasked", reason: "chat" };
   if (tally !== undefined) return turnRecordOf(tally);
   if (controller.environmentFor(input.driver) === undefined) {
     return { state: "unmasked", reason: controller.status().mode === "off" ? "off" : "direct" };
@@ -425,9 +434,12 @@ export const sealedAskFreelyFromEnvironment = (environment: NodeJS.ProcessEnv): 
 /** The service over a running controller: what the transport handlers and the tools call. */
 export const serviceOver = (
   controller: PrivacyController,
-  changes: Pick<PrivacyGateway["Service"], "routingChanges" | "sealedChanges">,
+  changes: Pick<PrivacyGateway["Service"], "routingChanges" | "sealedChanges"> & {
+    readonly chatModes?: ChatModes;
+  },
 ): PrivacyGateway["Service"] =>
   PrivacyGateway.of({
+    chatModes: Effect.succeed(changes.chatModes ?? makeChatModes()),
     status: Effect.sync(() => controller.status()),
     configure: Effect.fn("PrivacyGateway.configure")((input: PrivacyConfigureInput) =>
       Effect.promise(() => controller.configure(input)),
@@ -616,11 +628,13 @@ export const make = Effect.fn("PrivacyGateway.make")(function* (stateDirectory: 
   // Unbounded: each change names its own providers, so none may be dropped. Changes are rare.
   const routingChanges = yield* PubSub.unbounded<(provider: string) => boolean>();
   const sealedChanges = yield* makeSealedChanges;
+  const chatModes = makeChatModes();
   const controller = yield* Effect.acquireRelease(
     Effect.promise(() =>
       startPrivacyController({
         dataDirectory: `${stateDirectory}/privacy`,
         onRoutingChange: (changed) => PubSub.publishUnsafe(routingChanges, changed),
+        chatModeOf: chatModes.modeOf,
         platform,
         appVersion: packageJson.version,
         evaluation,
@@ -654,6 +668,7 @@ export const make = Effect.fn("PrivacyGateway.make")(function* (stateDirectory: 
   return serviceOver(controller, {
     routingChanges: Stream.fromPubSub(routingChanges),
     sealedChanges: sealedChanges.stream,
+    chatModes,
   });
 });
 

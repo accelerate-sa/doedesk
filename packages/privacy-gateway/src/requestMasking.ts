@@ -5,10 +5,13 @@ import {
   readAttachmentText,
   redactionFailedNote,
 } from "./attachments.ts";
+import { placeholderPattern } from "./placeholders.ts";
 import {
+  type DeidentificationMode,
   type MaskMode,
   type MaskStats,
   type Pseudonymizer,
+  REDACTED_LABEL,
   standInsWritten,
 } from "./pseudonymizer.ts";
 import type { Reader } from "./reader.ts";
@@ -228,6 +231,7 @@ class MaskPlan {
     handling: AttachmentHandling,
     withholdSealedText: ((text: string, typed: boolean) => string | undefined) | undefined,
     remask: ((text: string) => string | undefined) | undefined,
+    mode: DeidentificationMode,
   ): Promise<MaskStats> {
     const replacedText: Array<{ block: JsonObject; planned: PlannedAttachment }> = [];
     await Promise.all(
@@ -250,7 +254,7 @@ class MaskPlan {
           // Evaluation only: the arm that measures reading sends text, never a picture.
           !attachmentsOnly
         ) {
-          const result = await handling.redactor.redact(attachment.bytes, neverMask);
+          const result = await handling.redactor.redact(attachment.bytes, neverMask, mode);
           if (result.kind === "redacted") {
             // The legend holds stand-ins and fixed words only; it is not masked again.
             const several: Several = {
@@ -774,7 +778,68 @@ export interface MaskRequestOptions {
    * option: such a result is checked like any other tool's.
    */
   readonly webResults?: "known" | "detect" | undefined;
+  /**
+   * `redact`: the chat is in redacted mode. Everything is found as for `mask`, then each stand-in
+   * is sent as `[REDACTED]`, so the model holds nothing a reply could carry back. The stand-ins
+   * of sealed values stay: the sealed tools work by them. Without the option: `mask`.
+   */
+  readonly mode?: DeidentificationMode | undefined;
 }
+
+/**
+ * Writes `[REDACTED]` wherever a stand-in the vault can turn back into a value stands in a
+ * request body. A sealed value's stand-in is left, and so is text that only looks like one.
+ */
+const redactStandIns = (value: Json, vault: Vault): Json => {
+  if (typeof value === "string") {
+    return value.includes("[")
+      ? value.replace(placeholderPattern(), (token) =>
+          vault.resolve(token) === undefined || vault.isSealed(token) ? token : REDACTED_LABEL,
+        )
+      : value;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((entry, index) => {
+      value[index] = redactStandIns(entry, vault);
+    });
+    return value;
+  }
+  if (isObject(value)) {
+    for (const key of Object.keys(value)) {
+      const entry = value[key];
+      if (entry !== undefined) value[key] = redactStandIns(entry, vault);
+    }
+  }
+  return value;
+};
+
+/**
+ * For a chat sent as written: the body with every passage copied from a sealed document taken
+ * out, or undefined when it holds none and can be sent exactly as it came. Nothing else changes.
+ */
+export const withholdSealedPassages = (
+  body: Json,
+  withhold: (text: string, typed: boolean) => string | undefined,
+): { readonly body: Json; readonly sealed: number } | undefined => {
+  let sealed = 0;
+  const walk = (value: Json): Json => {
+    if (typeof value === "string") {
+      // A picture's bytes are one long word: a passage has spaces.
+      if (value.length < 24 || !value.includes(" ")) return value;
+      const kept = withhold(value, true);
+      if (kept === undefined) return value;
+      sealed += 1;
+      return kept;
+    }
+    if (Array.isArray(value)) return value.map(walk);
+    if (isObject(value)) {
+      return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, walk(entry)]));
+    }
+    return value;
+  };
+  const walked = walk(body);
+  return sealed === 0 ? undefined : { body: walked, sealed };
+};
 
 /** Rewrites a request body in place so that no personal data in it reaches the model. */
 export const maskRequestBody = async (
@@ -816,7 +881,9 @@ export const maskRequestBody = async (
     options?.attachments ?? { images: "text" },
     options?.withholdSealedText,
     options?.remask,
+    options?.mode ?? "mask",
   );
+  if (options?.mode === "redact") redactStandIns(body, pseudonymizer.vault);
   if (Array.isArray(system) && systemBefore !== undefined) giveUpGlobalScope(system, systemBefore);
   return {
     body,

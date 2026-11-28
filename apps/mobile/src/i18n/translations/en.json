@@ -4200,6 +4200,8 @@
   "3dbc42464b2bfb20": "Fast and Ultrafast are unavailable with this ChatGPT connection. Use an existing Codex CLI login for speed options your account supports.",
   "5c0eb4217bb673bd": "Using ChatGPT plan",
   "6df4c22a9ae17336": "Manage usage",
+  "71881c6285f4fdee": "This chat is unmasked: it is sent as written, personal details included. Change that in DoeDesk on a computer.",
+  "292a76a22113f87b": "This chat is redacted: personal details are removed before it is sent. Change that in DoeDesk on a computer.",
   "8d9617edf6eee5b9": "Failed to submit approval decision.",
   "97d6946415db6c16": [
     "Approval from ",

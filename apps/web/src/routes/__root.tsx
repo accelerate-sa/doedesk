@@ -39,6 +39,7 @@ import { ConnectDeviceApprovalCoordinator } from "../components/ConnectDeviceApp
 import { PrivacyPrompts } from "../components/privacy/PrivacyPrompts";
 import { SealedChangesFromServer } from "../components/privacy/SealedChangesFromServer";
 import { SealPromptHost } from "../components/privacy/SealPromptHost";
+import { UnmaskedWarningHost } from "../components/privacy/UnmaskedWarningHost";
 import { prefetchUsageData } from "../privacy/privacyClient";
 import { ChatGptWelcomeCoordinator } from "../components/settings/ChatGptWelcomeCoordinator";
 import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
@@ -215,6 +216,7 @@ function RootRouteBranch() {
       <ReopenClosedViewShortcut />
       <ConfirmDialogHost />
       <SealPromptHost />
+      <UnmaskedWarningHost />
       <WorktreeLayoutApprovalDialogHost />
       <CustomSnoozeDialogHost />
       <GuestShareDialogHost />

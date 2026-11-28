@@ -4193,6 +4193,8 @@
   "3dbc42464b2bfb20": "Fast e Ultrafast não estão disponíveis com esta conexão do ChatGPT. Use um login existente do Codex CLI para as opções de velocidade que sua conta permite.",
   "5c0eb4217bb673bd": "Usando o plano do ChatGPT",
   "6df4c22a9ae17336": "Gerenciar uso",
+  "71881c6285f4fdee": "Esta conversa está sem máscara: é enviada como foi escrita, com os dados pessoais. Altere isso no DoeDesk em um computador.",
+  "292a76a22113f87b": "Esta conversa está tarjada: os dados pessoais são removidos antes do envio. Altere isso no DoeDesk em um computador.",
   "8d9617edf6eee5b9": "Falha ao enviar a decisão de aprovação.",
   "97d6946415db6c16": [
     "Aprovação de ",

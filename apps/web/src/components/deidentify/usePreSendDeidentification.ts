@@ -1,4 +1,9 @@
-import type { DeidentifyFileRef, DeidentifyPolicy, EnvironmentId } from "@t3tools/contracts";
+import type {
+  ChatPrivacyMode,
+  DeidentifyFileRef,
+  DeidentifyPolicy,
+  EnvironmentId,
+} from "@t3tools/contracts";
 import { useEffect, useRef, useState } from "react";
 
 import { type DeidentifyClient, liveDeidentifyClient } from "~/privacy/deidentifyClient";
@@ -45,7 +50,7 @@ export interface PreSendController {
    * Call before sending. True: send now. False: the message waits for a review, and `send` is
    * called once the person has given it and asks to send.
    */
-  readonly guardSend: (send: () => void) => boolean;
+  readonly guardSend: (send: () => void, chatMode?: ChatPrivacyMode) => boolean;
   /** The attachments a held message is waiting on. Null when no message is held. */
   readonly waitingOn: ReadonlyArray<PreSendEntry> | null;
   readonly sendHeld: () => void;
@@ -171,11 +176,13 @@ export function usePreSendDeidentification({
   const entryById = new Map(entries.map((entry) => [entry.id, entry]));
   const unreviewed = entries.filter((entry) => entry.status !== "reviewed");
 
-  const guardSend = (send: () => void): boolean => {
+  const guardSend = (send: () => void, chatMode?: ChatPrivacyMode): boolean => {
     if (passing.current) {
       passing.current = false;
       return true;
     }
+    // An unmasked chat is sent as written: nothing in it waits for a review.
+    if (chatMode === "unmasked") return true;
     if (policy?.alwaysReviewBeforeSend !== true || unreviewed.length === 0) return true;
     setHeld({ send });
     return false;

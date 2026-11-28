@@ -37,6 +37,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { CHAT_MODE_LABELS } from "./chatModeLabels";
 import { describeClearAnswer } from "./SealedWorker.logic";
 import { SentLabel } from "./SentLabel";
 import { answerRouteLabel } from "./sealReader";
@@ -46,6 +47,7 @@ type Translate = ReturnType<typeof useGT>;
 
 const HEADLINE_ICONS = {
   replaced: ShieldCheckIcon,
+  redacted: ShieldCheckIcon,
   nothingFound: ShieldCheckIcon,
   notSent: ShieldAlertIcon,
   unmasked: ShieldOffIcon,
@@ -53,10 +55,16 @@ const HEADLINE_ICONS = {
 } as const;
 
 /** The badge under a turn: an outcome in a word or two, with the count where there is one. */
-const badgeText = (headline: TurnPrivacyHeadline, gt: Translate): string => {
+const badgeText = (
+  headline: TurnPrivacyHeadline,
+  gt: Translate,
+  resolve: ReturnType<typeof useMessages>,
+): string => {
   switch (headline.kind) {
     case "replaced":
       return gt("De-identified · {count}", { count: headline.count });
+    case "redacted":
+      return gt("Redacted · {count}", { count: headline.count });
     case "nothingFound":
       return gt("Checked", {
         $context: "badge under a reply: it was checked and held no personal details",
@@ -64,9 +72,8 @@ const badgeText = (headline: TurnPrivacyHeadline, gt: Translate): string => {
     case "notSent":
       return gt("Held · {count}", { count: headline.count });
     case "unmasked":
-      return gt("Unprotected", {
-        $context: "badge under a reply: it was sent as written, without de-identification",
-      });
+      // The chat's own word for it, so the turn and the control beside the message box agree.
+      return resolve(CHAT_MODE_LABELS.unmasked);
     case "unseen":
       return gt("Unconfirmed", {
         $context: "badge under a reply: its de-identification could not be confirmed",
@@ -80,6 +87,11 @@ const headlineText = (headline: TurnPrivacyHeadline, gt: Translate): string => {
     case "replaced":
       return gt(
         "{count, plural, one {{count} value de-identified before sending} other {{count} values de-identified before sending}}",
+        { count: headline.count },
+      );
+    case "redacted":
+      return gt(
+        "{count, plural, one {{count} value removed before sending} other {{count} values removed before sending}}",
         { count: headline.count },
       );
     case "nothingFound":
@@ -175,7 +187,7 @@ export function TurnPrivacyLine({
         label={sentence}
       >
         <Icon aria-hidden className="size-3.5 shrink-0" />
-        <span className="truncate tabular-nums">{badgeText(headline, gt)}</span>
+        <span className="truncate tabular-nums">{badgeText(headline, gt, resolve)}</span>
         {asked === 0 ? null : (
           <span data-turn-sealed-asked className="flex shrink-0 items-center gap-1 tabular-nums">
             <FileLock2Icon aria-hidden className="size-3.5" />
@@ -250,6 +262,13 @@ function ReplacedSection({
         <Note>{gt("Nothing to de-identify in this turn.")}</Note>
       ) : (
         <>
+          {record.removed === true ? (
+            <Note>
+              {gt(
+                "This chat was redacted: each value was sent as [REDACTED], not as its stand-in.",
+              )}
+            </Note>
+          ) : null}
           <Note>{gt("Includes earlier messages, which are sent again with each turn.")}</Note>
           {record.attribution === "time" ? (
             <Note>{gt("May include values from other chats running at the same time.")}</Note>
@@ -554,15 +573,17 @@ function TurnPrivacyInspect({
           ) : record.state === "unmasked" ? (
             <Section title={gt("Sent as written")}>
               <Note>
-                {record.reason === "off"
-                  ? gt(
-                      "De-identification was off, so your messages and files were sent as they are.",
-                    )
-                  : gt(
-                      "De-identification was off for this AI tool, so your messages and files were sent as they are.",
-                    )}
+                {record.reason === "chat"
+                  ? gt("This chat was unmasked, so your messages and files were sent as they are.")
+                  : record.reason === "off"
+                    ? gt(
+                        "De-identification was off, so your messages and files were sent as they are.",
+                      )
+                    : gt(
+                        "De-identification was off for this AI tool, so your messages and files were sent as they are.",
+                      )}
               </Note>
-              {local ? (
+              {local && record.reason !== "chat" ? (
                 <div className="-ms-2.5">
                   <Button
                     variant="link"

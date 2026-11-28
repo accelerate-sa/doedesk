@@ -122,6 +122,8 @@ export interface PrivacyGatewayConfig {
   readonly reader?: (() => Reader | undefined) | undefined;
   /** Returns false while masking is turned off. See `GatewayOptions.masking`. */
   readonly masking?: (() => boolean) | undefined;
+  /** How the chat a request names is sent. See `GatewayOptions.chatRouting`. */
+  readonly chatRouting?: GatewayOptions["chatRouting"] | undefined;
   /** Evaluation only. See `GatewayOptions.onSentBody`. */
   readonly onSentBody?: ((host: string, path: string, body: string) => void) | undefined;
   /** Measurement only: hosts to open besides the AI hosts, to see what a program sends them. */
@@ -248,6 +250,7 @@ export const startPrivacyGateway = async (
     ...(config.onRecord === undefined ? {} : { onRecord: config.onRecord }),
     ...(config.onRestored === undefined ? {} : { onRestored: config.onRestored }),
     ...(config.masking === undefined ? {} : { masking: config.masking }),
+    ...(config.chatRouting === undefined ? {} : { chatRouting: config.chatRouting }),
     ...(config.reader === undefined ? {} : { reader: config.reader }),
     ...(config.onSentBody === undefined ? {} : { onSentBody: config.onSentBody }),
     ...(config.onUnsentBody === undefined ? {} : { onUnsentBody: config.onUnsentBody }),

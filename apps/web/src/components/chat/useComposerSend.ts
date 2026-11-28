@@ -1,3 +1,5 @@
+import { newChatPrivacyMode } from "~/privacy/chatPrivacyMode";
+import { readPrimaryEnvironmentId } from "~/state/environments";
 import * as Equal from "effect/Equal";
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -1548,6 +1550,7 @@ export function useComposerSend(input: ComposerSendInput) {
                       modelSelection: threadCreateModelSelection,
                       runtimeMode,
                       interactionMode: DEFAULT_INTERACTION_MODE,
+                      privacyMode: newChatPrivacyMode(environmentId, readPrimaryEnvironmentId()),
                       branch: activeThreadBranch,
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,

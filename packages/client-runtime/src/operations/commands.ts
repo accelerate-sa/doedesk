@@ -10,6 +10,7 @@ import {
   OrchestrationV2CheckpointUnavailableError,
   WS_METHODS,
   type ChatAttachment,
+  type ChatPrivacyMode,
   MessageId,
   type ModelSelection,
   type NodeId,
@@ -97,6 +98,8 @@ export interface CreateThreadInput extends CommandMetadata {
   readonly modelSelection: ModelSelection;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
+  /** The mode the person chose for the chat. Absent: masked. */
+  readonly privacyMode?: ChatPrivacyMode | undefined;
   readonly branch: string | null;
   readonly worktreePath: string | null;
 }
@@ -174,6 +177,8 @@ interface StartThreadBootstrap {
     readonly modelSelection: ModelSelection;
     readonly runtimeMode: RuntimeMode;
     readonly interactionMode: ProviderInteractionMode;
+    /** The mode the person chose for the chat. Absent: masked. */
+    readonly privacyMode?: ChatPrivacyMode | undefined;
     readonly branch: string | null;
     readonly worktreePath: string | null;
     readonly createdAt: string;
@@ -512,6 +517,7 @@ export const createThread = Effect.fn("EnvironmentCommands.createThread")(functi
     modelSelection: input.modelSelection,
     runtimeMode: input.runtimeMode,
     interactionMode: input.interactionMode,
+    ...(input.privacyMode === undefined ? {} : { privacyMode: input.privacyMode }),
     branch: input.branch,
     worktreePath: input.worktreePath,
   });
@@ -625,6 +631,20 @@ export const setThreadAutoSettle = Effect.fn("EnvironmentCommands.setThreadAutoS
     enabled: input.enabled,
   });
 });
+
+export interface SetThreadPrivacyModeInput extends ThreadCommandInput {
+  readonly privacyMode: ChatPrivacyMode;
+}
+export const setThreadPrivacyMode = Effect.fn("EnvironmentCommands.setThreadPrivacyMode")(
+  function* (input: SetThreadPrivacyModeInput) {
+    return yield* dispatch({
+      type: "thread.privacy-mode.set",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+      privacyMode: input.privacyMode,
+    });
+  },
+);
 
 export const reorderPinnedThread = Effect.fn("EnvironmentCommands.reorderPinnedThread")(function* (
   input: ReorderPinnedThreadInput,
@@ -836,6 +856,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       modelSelection: input.modelSelection ?? thread.modelSelection,
       runtimeMode: input.runtimeMode,
       interactionMode: input.interactionMode,
+      ...(bootstrap?.privacyMode === undefined ? {} : { privacyMode: bootstrap.privacyMode }),
       workspaceStrategy,
       initialMessage: {
         messageId: input.message.messageId,

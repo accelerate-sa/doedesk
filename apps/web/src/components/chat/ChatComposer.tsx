@@ -152,6 +152,8 @@ import { useDictationShortcut } from "../../speech/useDictationShortcut";
 import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
 import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInput";
 import { ChatPrivacyStatus } from "../privacy/ChatPrivacyStatus";
+import { useChatPrivacyMode } from "~/privacy/chatPrivacyMode";
+import { controlledMode } from "@t3tools/client-runtime/state/thread-privacy";
 import { ComposerSpeechButton, ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { shortcutLabelForCommand, type ShortcutMatchContext } from "../../keybindings";
@@ -1073,6 +1075,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     lockedInstanceId:
       activeThread?.runtime?.providerInstanceId ?? activeThreadModelSelection?.instanceId,
   });
+  const chatPrivacy = useChatPrivacyMode({
+    environmentId,
+    threadRef: routeKind === "server" ? routeThreadRef : null,
+    driver: selectedProvider,
+  });
+  const chatMode = controlledMode(chatPrivacy.control);
   const noProviderAvailable =
     selectedProviderEntry === undefined && multipleModelSelections === null;
   const providerCatalogPending = noProviderAvailable && !providerCatalogKnown;
@@ -2501,8 +2509,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     // Attachments wait for their review where the folder asks for one; Send comes back here.
     if (
-      !preSendDeidentification.guardSend(() =>
-        submitComposerRef.current(dispatchMode, submissionIntent),
+      !preSendDeidentification.guardSend(
+        () => submitComposerRef.current(dispatchMode, submissionIntent),
+        chatMode,
       )
     ) {
       event?.preventDefault();
@@ -4353,7 +4362,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           </div>
         </ComposerSurface.Main>
       </div>
-      <PreSendDeidentificationHost controller={preSendDeidentification} />
+      <PreSendDeidentificationHost
+        chatMode={chatMode === "redacted" ? "redact" : "mask"}
+        controller={preSendDeidentification}
+      />
     </form>
   );
 });

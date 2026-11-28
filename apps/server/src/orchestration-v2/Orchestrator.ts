@@ -660,6 +660,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.snooze":
     case "thread.unsnooze":
     case "thread.auto-settle.set":
+    case "thread.privacy-mode.set":
     case "thread.pin":
     case "thread.unpin":
     case "thread.pin.reorder":
@@ -4125,10 +4126,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
+    // Only a person chooses a chat's mode. A thread an agent or the server starts takes the mode
+    // of the thread that asked for it, and is masked when no thread did or it cannot be read.
+    const askedFrom = command.initialMessage?.senderThreadId;
+    const privacyMode =
+      command.createdBy === "user"
+        ? command.privacyMode
+        : askedFrom === undefined
+          ? undefined
+          : (yield* findThread(askedFrom))?.privacyMode;
     const thread: OrchestrationV2AppThread = {
       createdBy: command.createdBy,
       creationSource: command.creationSource,
       id: command.threadId,
+      ...(privacyMode === undefined ? {} : { privacyMode }),
       projectId: command.projectId,
       title: command.title,
       ...(command.titleRenamed === true ? { titleRenamed: true } : {}),
@@ -4469,6 +4480,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.snooze"
           | "thread.unsnooze"
           | "thread.auto-settle.set"
+          | "thread.privacy-mode.set"
           | "thread.pin"
           | "thread.unpin"
           | "thread.pin.reorder"
@@ -5133,6 +5145,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             updatedAt: unchanged ? thread.updatedAt : now,
           };
         }
+        case "thread.privacy-mode.set": {
+          const unchanged = command.privacyMode === (thread.privacyMode ?? "masked");
+          return {
+            ...thread,
+            privacyMode: command.privacyMode,
+            updatedAt: unchanged ? thread.updatedAt : now,
+          };
+        }
         case "thread.pin": {
           const alreadyPinned = thread.pinnedAt != null;
           const promotes = thread.settledOverride === "settled" || thread.snoozedUntil != null;
@@ -5645,6 +5665,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.unsnoozed" as const;
         case "thread.auto-settle.set":
           return "thread.auto-settle-set" as const;
+        case "thread.privacy-mode.set":
+          return "thread.privacy-mode-updated" as const;
         case "thread.pin":
           return "thread.pinned" as const;
         case "thread.unpin":
@@ -16227,6 +16249,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.snooze":
       case "thread.unsnooze":
       case "thread.auto-settle.set":
+      case "thread.privacy-mode.set":
       case "thread.pin":
       case "thread.unpin":
       case "thread.pin.reorder":

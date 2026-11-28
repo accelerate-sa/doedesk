@@ -86,6 +86,7 @@ import {
   TextSearchIcon,
   UserPlusIcon,
   WorkflowIcon,
+  ShieldIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
@@ -258,6 +259,8 @@ import {
   sourceControlHostIcon,
 } from "./CommandPaletteAddProject";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
+import { useOpenChatMode } from "~/privacy/chatPrivacyMode";
+import { CHAT_MODE_DESCRIPTIONS, CHAT_MODE_LABELS, CHAT_MODES } from "./privacy/chatModeLabels";
 import {
   CommandPaletteThreadQueryContext,
   useCommandPaletteThreadItems,
@@ -797,6 +800,7 @@ function OpenCommandPaletteDialog(props: {
     currentProjectId,
   );
   const currentProjectCwd = currentProject?.workspaceRoot ?? null;
+  const openChatMode = useOpenChatMode();
   const currentThreadActionItems = useCommandPaletteThreadActions({
     threadRef: activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
     projectCwd: currentProjectCwd,
@@ -1639,6 +1643,23 @@ function OpenCommandPaletteDialog(props: {
   }
 
   actionItems.push(...currentThreadActionItems);
+
+  // The open chat's three modes, offered only where its control offers them.
+  if (openChatMode?.control.kind === "choose") {
+    const { control, choose } = openChatMode;
+    for (const mode of CHAT_MODES) {
+      actionItems.push({
+        kind: "action",
+        value: `action:chat-privacy:${mode}`,
+        searchTerms: ["privacy", "de-identify", "mask", "redact", "unmask", "send as written"],
+        title: gt("Send this chat: {mode}", { mode: messages(CHAT_MODE_LABELS[mode]) }),
+        description: messages(CHAT_MODE_DESCRIPTIONS[mode]),
+        icon: <ShieldIcon className={ITEM_ICON_CLASS} />,
+        checked: control.mode === mode,
+        run: async () => choose(mode),
+      });
+    }
+  }
 
   actionItems.push({
     kind: "action",

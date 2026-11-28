@@ -16,6 +16,7 @@ import {
   replaceKnownValues,
   type WireFormat,
   wireFormatForPath,
+  withholdSealedPassages,
 } from "./requestMasking.ts";
 import { SseUnmasker, unmaskDeep } from "./responseUnmasking.ts";
 import { appsBodyIsPlain, type Route, routeFor } from "./routes.ts";
@@ -125,8 +126,18 @@ export interface GatewayRecord {
   readonly redacted?: number;
   /** Texts replaced by a note because they held sealed document text. */
   readonly sealed?: number;
+  /** A model request sent as written, because its chat is in unmasked mode. */
+  readonly asWritten?: boolean;
+  /** The values counted in `masked` were sent as redaction labels: the chat is in redacted mode. */
+  readonly removed?: boolean;
   readonly reason?: string;
 }
+
+/**
+ * How one chat's model requests are sent. `mask`: values become stand-ins, put back in the
+ * reply. `redact`: values become redaction labels. `asWritten`: the request is not rewritten.
+ */
+export type ChatRouting = "mask" | "redact" | "asWritten";
 
 export interface GatewayOptions {
   readonly authority: LocalAuthority;
@@ -152,6 +163,12 @@ export interface GatewayOptions {
    * with masking off is never given the gateway.
    */
   readonly masking?: () => boolean;
+  /**
+   * How the chat a model request names is sent, by the names its provider's program gives it
+   * (`sessionsNamedIn`). Looked up per request, so a change holds from the chat's next request.
+   * Without it, and for a request that names no chat, the answer is `mask`.
+   */
+  readonly chatRouting?: (sessions: ReadonlyArray<string>) => ChatRouting;
   /**
    * Receives each request body exactly as it was sent to the model, for inspection. Bodies are
    * confidential: with masking off, or with `attachmentsOnly`, they hold the real values.
@@ -584,14 +601,43 @@ export const startGateway = (options: GatewayOptions): Promise<RunningGateway> =
     };
 
     let parsed: unknown;
+    let raw: Buffer;
     try {
-      const raw = decodeBody(await readBody(request), request.headers["content-encoding"]);
+      raw = decodeBody(await readBody(request), request.headers["content-encoding"]);
       parsed = JSON.parse(raw.toString("utf8"));
     } catch (cause) {
       refuse(`The request could not be read to check it for personal data (${String(cause)}).`);
       return;
     }
     sessions = sessionsNamedIn(request.headers, parsed);
+    // A request that names no chat cannot be the request of an unmasked one: it is masked.
+    const routing: ChatRouting =
+      sessions.length === 0 ? "mask" : (options.chatRouting?.(sessions) ?? "mask");
+    if (routing === "asWritten") {
+      // Sealed files stay sealed: a passage copied from one is taken out, and nothing else is
+      // touched. The reply is not rewritten either, so no sealed stand-in becomes a value here.
+      const withheld =
+        options.withholdSealedText === undefined
+          ? undefined
+          : withholdSealedPassages(parsed, options.withholdSealedText);
+      const sent =
+        withheld === undefined ? raw : Buffer.from(JSON.stringify(withheld.body), "utf8");
+      const connection = await open({ format, ...named() });
+      if (connection === null) return;
+      record({
+        host,
+        path,
+        method,
+        outcome: "passed",
+        format,
+        asWritten: true,
+        ...named(),
+        ...(withheld === undefined ? {} : { sealed: withheld.sealed }),
+      });
+      options.onSentBody?.(host, path, sent.toString("utf8"));
+      forward(host, request, response, sent, false, sessions, connection);
+      return;
+    }
     try {
       const attachmentsOnly = options.attachmentsOnly?.() === true;
       const masked = await maskRequestBody(
@@ -605,6 +651,7 @@ export const startGateway = (options: GatewayOptions): Promise<RunningGateway> =
           withholdSealedText: options.withholdSealedText,
           remask: (text: string) => options.restorations?.masked(text),
           webResults: options.webResults?.(),
+          mode: routing,
         },
       );
       const connection = await open({ format, ...named() });
@@ -623,6 +670,7 @@ export const startGateway = (options: GatewayOptions): Promise<RunningGateway> =
         read: masked.read,
         redacted: masked.redacted,
         ...(masked.sealed > 0 ? { sealed: masked.sealed } : {}),
+        ...(routing === "redact" ? { removed: true } : {}),
       });
       const sent = JSON.stringify(masked.body);
       options.onSentBody?.(host, path, sent);

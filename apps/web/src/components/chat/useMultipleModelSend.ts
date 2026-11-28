@@ -1,3 +1,5 @@
+import { newChatPrivacyMode } from "~/privacy/chatPrivacyMode";
+import { readPrimaryEnvironmentId } from "~/state/environments";
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
@@ -193,6 +195,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                       modelSelection: target.selection,
                       runtimeMode,
                       interactionMode: DEFAULT_INTERACTION_MODE,
+                      privacyMode: newChatPrivacyMode(environmentId, readPrimaryEnvironmentId()),
                       branch,
                       worktreePath: null,
                       createdAt: createdAt,

@@ -27,6 +27,12 @@ user can turn them off in Settings, Privacy, which adds `DISABLE_TELEMETRY=1`; t
 Claude Code's feature-flag fetch. DoeDesk does not change Codex's usage reports; OpenAI's switch
 for them is `[analytics] enabled = false` in Codex's own config.
 
+A chat's own mode (Masked, Redacted, Unmasked) changes none of this: the provider's processes
+start as in the "Masking on" column and stay in the gateway's path. The gateway decides per
+request, by the chat the request names (`sessionsNamedIn`), and passes an unmasked chat's request
+on as its tool wrote it. No process is restarted when a chat's mode changes. Only Claude Code and
+Codex name the chat in every model request; a request that names none is masked.
+
 Changing masking, for everything or for one provider, rebuilds every provider instance. Its
 running processes end, so none keeps the old route.
 
