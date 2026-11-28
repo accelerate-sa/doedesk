@@ -9,6 +9,9 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
+import arabicCatalog from "../../i18n/translations/ar.json" with { type: "json" };
+import englishCatalog from "../../i18n/translations/en.json" with { type: "json" };
+
 interface AlertButton {
   readonly text: string;
   readonly onPress?: () => void;
@@ -261,10 +264,10 @@ it("says a waiting change's reason from its code, in the language of the app", a
     ],
   });
   using view = await mount(sheet);
-  // The catalog's Arabic for the reason, not the English it stands for.
-  expect(view.container.textContent).toContain(
-    "في اسم الملف رمز بديل أو قيمة مطموسة لا يمكن إعادتها، فلم يوضع في مجلدك.",
-  );
+  // The catalog's Arabic for the reason, read from the catalog so a reviewer's rewording holds.
+  const reason = arabicCatalog["9ad877ad2a4511bb"];
+  expect(reason).not.toBe(englishCatalog["9ad877ad2a4511bb"]);
+  expect(view.container.textContent).toContain(reason);
   expect(view.container.textContent).not.toContain("The file's name holds a stand-in");
   // The place the reason is about, in the person's own words, under the sentence.
   expect(view.container.textContent).toContain("B4: Marta Kowalczyk, 4,000");
