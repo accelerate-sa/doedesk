@@ -53,10 +53,37 @@ export const makeCopyDisplay = (input: {
           "gu",
         );
   const absolute = new RegExp(`${escapeRegExp(work)}(/[^\\s"'\`<>|]*)?`, "gu");
+  // A Windows path is written three ways: `C:\a\b`, `C:/a/b` (in a link, `/C:/a/b`), and with
+  // each backslash doubled inside JSON. The real path is given back the way the copy's was.
+  const windows = work.includes("\\");
+  const windowsAbsolute = new RegExp(
+    `${work.split("\\").map(escapeRegExp).join("(?:\\\\\\\\|[\\\\/])")}((?:\\\\\\\\|[\\\\/])[^\\s"'\`<>|]*)?`,
+    "giu",
+  );
+  const windowsPaths = (written: string): string =>
+    written.replace(windowsAbsolute, (match: string, rest: string | undefined) => {
+      const styled = (path: string): string =>
+        match.includes("\\\\")
+          ? path.replaceAll("\\", "\\\\")
+          : match.includes("\\")
+            ? path
+            : path.replaceAll("\\", "/");
+      if (rest === undefined) return styled(real);
+      const inside = rest.replaceAll("\\", "/").replace(/^\/+/u, "").replaceAll("//", "/");
+      for (const entry of renamed) {
+        if (inside === entry.copy || inside.startsWith(`${entry.copy}/`)) {
+          const tail = `${entry.real}${inside.slice(entry.copy.length)}`;
+          return styled(`${real}\\${tail.replaceAll("/", "\\")}`);
+        }
+      }
+      return styled(`${real}\\${inside.replaceAll("/", "\\")}`);
+    });
 
   const paths = (written: string): string => {
     let text = written;
-    if (text.includes(work)) {
+    if (windows) {
+      text = windowsPaths(text);
+    } else if (text.includes(work)) {
       text = text.replace(absolute, (_match, rest: string | undefined) => {
         if (rest === undefined) return real;
         // The longest part of the path the copy renamed is turned back; the rest follows it.

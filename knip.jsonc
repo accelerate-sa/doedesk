@@ -193,6 +193,9 @@
         "scripts/confinement-claude.ts",
         "scripts/confinement-sandbox.ts",
         "scripts/confinement-tool.ts",
+        // Run on a Windows computer by path; it starts the stand-in program by path.
+        "scripts/confinement-windows.mjs",
+        "scripts/windows-stand-in-tool/tool.mjs",
         "scripts/copy-live-tool.ts",
         "scripts/copy-bench.ts",
         "scripts/planted-mcp-server.mjs",

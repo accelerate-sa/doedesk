@@ -12,6 +12,7 @@ import { maskClaudeToolResult } from "./claudeToolResults.ts";
 import { placeholderPattern } from "../placeholders.ts";
 import { type Pseudonymizer, REDACTED_LABEL, standInsWritten } from "../pseudonymizer.ts";
 import type { CopyMode } from "./copy.ts";
+import { windowsFileSystem } from "./windowsFiles.ts";
 
 /**
  * The de-identified copy front end: the vendor's program runs in the copy, unmodified, and is
@@ -68,11 +69,18 @@ const isUnder = (root: string, path: string): boolean => {
  * Claude Code writes its sandbox's deny list into the request, so a rule naming the folder sends
  * its path, and the client's name with it, to the AI company.
  */
-export const assertConfinable = (place: CopyPlace, home: string = NodeOS.homedir()): void => {
+export const assertConfinable = (
+  place: CopyPlace,
+  home: string = NodeOS.homedir(),
+  /** The program runs in a container that holds the copy and nothing else: no rule names a folder. */
+  contained = false,
+): void => {
   const real = resolved(place.real);
   if (isUnder(resolved(place.work), real) || isUnder(real, resolved(place.work))) {
     throw new CopyPlaceError("The copy and the folder it was made from lie inside one another.");
   }
+  // On Windows a program is confined by a container alone, wherever the person's folder lies.
+  if (contained || windowsFileSystem) return;
   if (![home, ...CLOSED_ROOTS].some((root) => isUnder(root, real))) {
     throw new CopyPlaceError(
       "This folder lies outside the home folder and the usual places for files, where an agent cannot be kept from the real files. Move it under the home folder to work on it with masking.",
@@ -115,8 +123,8 @@ export const COPY_UNCOVERED_ROUTES: ReadonlyArray<{
   readonly why: string;
 }> = [
   {
-    route: "Claude Code's shell on Windows",
-    why: "Claude Code's sandbox does not run on native Windows, so a shell command there could read the real folder. The front end removes the shell tools on Windows; the file tools stay confined.",
+    route: "a command's network on Windows",
+    why: "Claude Code's sandbox does not run on native Windows, so the whole program runs in an AppContainer that holds the copy and the public internet. A command there reaches the internet as the program does, with only de-identified content to send; it reaches no server on this computer or the local network.",
   },
   {
     route: "MCP servers other than the app's own",
@@ -182,6 +190,7 @@ export const isInsideCopy = (work: string, path: string, cwd: string = work): bo
 const PATH_FIELDS = ["file_path", "path", "notebook_path"] as const;
 const SHELL_TOOLS: ReadonlySet<string> = new Set(["Bash", "PowerShell"]);
 const OUTSIDE = "DoeDesk did not run this: it reaches outside the working folder.";
+const NO_BASH = "DoeDesk did not run this: Bash is not available here. Use the PowerShell tool.";
 const NOT_ALLOWED = "DoeDesk did not run this: the tool is not available in this chat.";
 
 /**
@@ -206,6 +215,12 @@ export interface ClaudeCopyOptions {
   readonly allowedMcpServers?: ReadonlyArray<string> | undefined;
   /** The host's platform: Claude Code has no sandbox on `win32`. */
   readonly platform: string;
+  /**
+   * On `win32`: the whole program runs in an AppContainer that holds the copy and nothing else
+   * (`windowsContainer.ts`), so its shell is confined by Windows. `home`: the settings folder it
+   * is given there, where it keeps its record of the conversation.
+   */
+  readonly contained?: { readonly home: string } | undefined;
 }
 
 interface ClaudeHookInput {
@@ -228,7 +243,8 @@ export const claudeCopySession = (
   place: CopyPlace,
   options: ClaudeCopyOptions,
 ) => {
-  assertConfinable(place);
+  const contained = options.platform === "win32" ? options.contained : undefined;
+  assertConfinable(place, undefined, contained !== undefined);
   const sandboxed = options.platform !== "win32";
   const allowedServers = new Set(options.allowedMcpServers ?? []);
   const maskResult = maskClaudeToolResult(core);
@@ -256,6 +272,10 @@ export const claudeCopySession = (
       });
     }
     if (SHELL_TOOLS.has(tool)) {
+      if (contained !== undefined) {
+        // Measured: Git Bash's runtime does not start in a container. PowerShell does.
+        return Promise.resolve(tool === "Bash" ? deny(NO_BASH) : {});
+      }
       if (!sandboxed || given.dangerouslyDisableSandbox === true) {
         return Promise.resolve(deny(OUTSIDE));
       }
@@ -310,7 +330,12 @@ export const claudeCopySession = (
       },
     },
     /** WebFetch sends the page to a model in a request of its own, which nothing here sees. */
-    disallowedTools: ["WebFetch", ...(sandboxed ? [] : [...SHELL_TOOLS])],
+    // Measured: Claude Code takes PowerShell away with Bash, so in a container both stay and
+    // the check above refuses Bash.
+    disallowedTools: [
+      "WebFetch",
+      ...(sandboxed || contained !== undefined ? [] : [...SHELL_TOOLS]),
+    ],
     environment: {
       // Claude Code's own temp folder is shared by all of a user's sessions, with other chats'
       // command output in it. This session gets one of its own; the shared ones are denied.
@@ -318,6 +343,8 @@ export const claudeCopySession = (
       TMPDIR: place.temp,
       // The memory folder lies under the home folder, outside the copy.
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+      // Set here too, so the app reads the conversation's record where the program wrote it.
+      ...(contained === undefined ? {} : { CLAUDE_CONFIG_DIR: contained.home }),
     },
     hooks: {
       PreToolUse: [{ hooks: [preToolUse] }],
