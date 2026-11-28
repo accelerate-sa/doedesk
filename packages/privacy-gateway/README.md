@@ -81,6 +81,40 @@ starts its program. Things that are easy to get wrong there:
 operating system; run it on Linux and after a macOS release. `scripts/confinement-tool.ts` runs
 a real program against every way out with a stand-in for the model.
 
+On Windows no program has a sandbox of its own to set, Claude Code included. The whole program
+starts in an AppContainer of the chat's own: `startWindowsContainer` in
+`src/copy/windowsContainer.ts` writes a policy and `native/confine` (`doedesk-confine.exe`)
+enforces it, behind the same `confinedSpawn`. No administrator is involved at install or at
+run time. Things that are easy to get wrong there:
+
+- **Windows closes its null device to every AppContainer**, and only an administrator can open
+  it. A program that starts another with "no input" opens `NUL` first, so nothing can be started
+  from inside. The launcher gives the container's processes a device map in which `NUL` is a
+  pipe it serves. A process does not hand the map on: the launcher gives it to each new process
+  of the job as Windows reports it, which is after the process exists.
+- **Every folder above the copy must be visible to the container** (that it exists, nothing
+  more), or PowerShell starts in `C:\` and relative paths miss. The drive's own top cannot be
+  changed without an administrator, and `ProgramData` and the home folder are not the app's to
+  open, so `neutralCopyRoot` is a folder at the top of the drive.
+- **Disallowing Claude Code's Bash tool takes PowerShell with it.** Both stay, and the
+  session's check refuses Bash: Git Bash's runtime makes a shared name a container may not.
+- **The sign-in goes in as the access token alone**, read outside and passed in the launcher's
+  environment. A container that held the renewing token could replace it and sign the person
+  out of their own Claude Code. An expired token is a refusal that says to open Claude Code.
+- **The app's MCP server is a relay** (`doedesk-confine mcp <pipe>`): a container has no
+  loopback, and the server's key stays with the launcher.
+- **The capabilities are the four that were measured.** Without `registryRead` Winsock does not
+  start in a less-privileged container; without `lpacCom` and `lpacInstrumentation` PowerShell
+  does not. `registryRead` is also why parts of `HKCU` can be read; a deny entry does not
+  close them.
+- **Rust programs do not start**: `std::fs::canonicalize` asks the mount manager, which is
+  closed to a container (Codex 0.172.0: `failed to canonicalize CODEX_HOME … os error 5`).
+
+A program is offered on Windows only when it is in `WINDOWS_CONTAINER_TOOLS`, after a real chat
+of it ran through the server there. `scripts/confinement-windows.mjs` is the hostile run; run
+it on a Windows computer, as an ordinary user, after a change to the launcher or a Windows
+feature update.
+
 ## Detection
 
 DoeDesk's own calls (detection, the reading service, the worker) go through the proxy the person
