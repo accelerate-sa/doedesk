@@ -46,9 +46,21 @@ export interface OfficeFormat {
  * counts into text that is read differently now, and never saw the parts read since: the file
  * is searched again and the layer brought up to it.
  */
-export const OFFICE_SCAN_REVISION = 2;
+export const OFFICE_SCAN_REVISION = 3;
 
 type Spanned = LayerItem & { readonly span: { readonly start: number; readonly end: number } };
+
+/** The values a file's parts hold whole, each with its kind: who wrote it, for which company. */
+export const namedInParts = (
+  parts: ReadonlyArray<PartText>,
+): ReadonlyArray<{ readonly surface: string; readonly kind: LayerItem["kind"] }> =>
+  parts.flatMap((part) =>
+    part.runs.flatMap((run) =>
+      run.whole === undefined || run.text.trim() === ""
+        ? []
+        : [{ surface: run.text.trim(), kind: run.whole as LayerItem["kind"] }],
+    ),
+  );
 
 /** The automatic items of a file's text parts: what a detector finds, and what is a value whole. */
 export const detectInParts = (
@@ -171,11 +183,23 @@ export const makeOfficeHandler = (format: OfficeFormat): FormatHandler => ({
     const zip = await openPackage(file.bytes, format.name);
     const warnings = new Set<string>();
     const texts = await PackageTexts.open(zip, format.parts);
+    const named = namedInParts(texts.parts);
     const found = await findInTexts(
       context,
       texts.parts.map((part) => part.text),
+      named,
     );
     const items: Array<LayerItem> = [...detectInParts(texts.parts, found, mode)];
+    // What the file's text holds is marked in its pictures too.
+    const inText = [
+      ...named,
+      ...texts.parts.flatMap((part, index) =>
+        (found[index] ?? []).map((span) => ({
+          surface: part.text.slice(span.start, span.end),
+          kind: span.kind,
+        })),
+      ),
+    ];
     for (const name of texts.unread) warnings.add(`unscanned-parts: ${name}`);
     for (const name of partsMatching(zip, format.media)) {
       const bytes = await zip.file(name)?.async("nodebuffer");
@@ -185,7 +209,7 @@ export const makeOfficeHandler = (format: OfficeFormat): FormatHandler => ({
         warnings.add(`unscanned-media: ${name}`);
         continue;
       }
-      const analysis = await analysePicture(bytes, context);
+      const analysis = await analysePicture(bytes, context, inText);
       for (const finding of analysis.findings) {
         items.push(
           pictureItem(finding, { type: "media", part: name, polygon: finding.polygon }, mode),

@@ -100,19 +100,25 @@ export const labelOfKind = (kind: EntityKind): string => KIND_LABELS[kind];
 /**
  * What detection finds in the texts of one file, without a stand-in being made. A value found
  * in one text is found in all of them: the name a detector saw on page one is hidden on page
- * three, where it missed it.
+ * three, where it missed it. So is a value the file itself `names`, which no detector was asked
+ * about: who wrote it, the names under a column's header.
  */
 export const findInTexts = async (
   context: DeidentifyContext,
   texts: ReadonlyArray<string>,
+  names: ReadonlyArray<{ readonly surface: string; readonly kind: EntityKind }> = [],
 ): Promise<ReadonlyArray<ReadonlyArray<FoundSpan>>> => {
   const found = await context.pseudonymizer.find(texts, context.neverMask ?? []);
-  const values = texts.flatMap((text, index) =>
-    (found[index] ?? []).map((span) => ({
-      surface: text.slice(span.start, span.end),
-      kind: span.kind,
-    })),
-  );
+  const values = [
+    ...texts.flatMap((text, index) =>
+      (found[index] ?? []).map((span) => ({
+        surface: text.slice(span.start, span.end),
+        kind: span.kind,
+      })),
+    ),
+    // Last: what the file says a value is stands before what a detector took it for elsewhere.
+    ...names,
+  ];
   return texts.map((text, index) => {
     const spans = found[index] ?? [];
     const repeated = otherOccurrences(text, values, spans).map((span): FoundSpan => ({

@@ -178,6 +178,8 @@ A file holds more text than its pages show, and DoeDesk searches all of it:
 - **Who the file says wrote it**: the author, the last person to save it, the manager and the
   company in the file's properties, and the name on each comment and tracked change. These are
   listed whether or not a detector knows the name, and one name is one item wherever it stands.
+  The same name is then marked everywhere else in the file: in a footer, in a chart's legend, in
+  a picture. So is a name under a column header such as "Full Name".
 - **In a workbook, what stands beside the cells**: the names of sheets, formulas, named ranges,
   comments, text boxes, link texts and page headers. A sheet whose name is hidden is renamed in
   the copy, and the formulas and charts that point at it still work.

@@ -11,17 +11,20 @@ import type {
   RedactionRecord,
   UnsealFileResult,
 } from "@t3tools/privacy-gateway";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { annotateEnvironmentRequest, requireEnvironmentScope } from "../auth/http.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as Project from "../project/ProjectService.ts";
 import * as UsageDataConsent from "../telemetry/UsageDataConsent.ts";
+import { checkpointsOfChatsThatRan } from "./chatsThatRan.ts";
 import * as DeidentifyHttp from "./deidentifyHttp.ts";
 import * as PrivacyGateway from "./PrivacyGateway.ts";
 
@@ -45,6 +48,13 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const privacy = yield* PrivacyGateway.PrivacyGateway;
     const checkpointStore = yield* CheckpointStore.CheckpointStore;
+    const sql = yield* SqlClient.SqlClient;
+    const digest = yield* Digest.Digest;
+    const chatsThatRan = (project: string, paths: ReadonlyArray<string>) =>
+      checkpointsOfChatsThatRan(project, paths).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.provideService(Digest.Digest, digest),
+      );
     const usageData = yield* UsageDataConsent.UsageDataConsent;
     const projects = yield* Project.ProjectService;
     const fs = yield* FileSystem.FileSystem;
@@ -284,15 +294,20 @@ export const layer = HttpApiBuilder.group(
           let inGit: boolean | undefined;
           let seenByChats: boolean | undefined;
           // What history holds of the files about to be sealed. A few stand for a long list.
-          const historyOf = (paths: ReadonlyArray<string>) =>
-            Effect.forEach(
+          const historyOf = Effect.fnUntraced(function* (paths: ReadonlyArray<string>) {
+            // Not known when the chats cannot be asked about: every checkpoint then counts.
+            const chats = yield* chatsThatRan(project, paths).pipe(
+              Effect.orElseSucceed(() => undefined),
+            );
+            return yield* Effect.forEach(
               paths.slice(0, 24),
               (filePath) =>
                 checkpointStore
-                  .fileHistory(filePath)
+                  .fileHistory(filePath, chats)
                   .pipe(Effect.orElseSucceed(() => ({ keptByGit: false, seenByTurns: false }))),
               { concurrency: 4 },
             );
+          });
           let unsealed: Extract<UnsealFileResult, { ok: true }> | undefined;
           let answers: ReadonlyArray<PrivacyClearAnswer> | null = null;
           let inspected: Awaited<ReturnType<PrivacyController["inspectSealTargets"]>> | undefined;

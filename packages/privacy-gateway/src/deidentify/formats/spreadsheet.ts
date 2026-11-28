@@ -3,7 +3,13 @@ import type { DeidentificationMode } from "../../pseudonymizer.ts";
 import type { CellsTarget, ItemTarget, LayerItem } from "../layer.ts";
 import { readChart } from "./chartLayout.ts";
 import { readTheme } from "./drawingml.ts";
-import { applyToParts, decidesProperties, detectInParts, OFFICE_SCAN_REVISION } from "./office.ts";
+import {
+  applyToParts,
+  decidesProperties,
+  detectInParts,
+  namedInParts,
+  OFFICE_SCAN_REVISION,
+} from "./office.ts";
 import type { OfficeChart } from "./officeLayout.ts";
 import {
   CHART_GRAMMAR,
@@ -179,14 +185,8 @@ const detectSheets = async (
   beside: ReadonlyArray<PartText> = [],
 ): Promise<ReadonlyArray<LayerItem>> => {
   const read = sheets.map(asText);
-  const found = await findInTexts(context, [
-    ...read.map((sheet) => sheet.text),
-    ...beside.map((part) => part.text),
-  ]);
-  const items: Array<LayerItem> = [...detectInParts(beside, found.slice(sheets.length), mode)];
-  sheets.forEach((sheet, sheetIndex) => {
-    const { cells } = read[sheetIndex] as ReturnType<typeof asText>;
-    // The cells under a header that names what they hold are taken whole, whatever they look like.
+  // The cells under a header that names what they hold are taken whole, whatever they look like.
+  const headed = sheets.map((sheet) => {
     const whole = new Map<string, LayerItem>();
     const [header, ...body] = sheet.rows;
     header?.cells.forEach((title, column) => {
@@ -201,6 +201,28 @@ const detectSheets = async (
         );
       }
     });
+    return whole;
+  });
+  // A name the workbook holds whole is marked wherever else it stands. A number is not: the
+  // postcode under its header is an amount in another column.
+  const names = [
+    ...headed.flatMap((whole) =>
+      [...whole.values()].flatMap((item) => {
+        const surface = item.preview?.trim() ?? "";
+        return /\p{L}/u.test(surface) ? [{ surface, kind: item.kind }] : [];
+      }),
+    ),
+    ...namedInParts(beside),
+  ];
+  const found = await findInTexts(
+    context,
+    [...read.map((sheet) => sheet.text), ...beside.map((part) => part.text)],
+    names,
+  );
+  const items: Array<LayerItem> = [...detectInParts(beside, found.slice(sheets.length), mode)];
+  sheets.forEach((sheet, sheetIndex) => {
+    const { cells } = read[sheetIndex] as ReturnType<typeof asText>;
+    const whole = headed[sheetIndex] as ReadonlyMap<string, LayerItem>;
     let cursor = 0;
     for (const span of found[sheetIndex] ?? []) {
       while (

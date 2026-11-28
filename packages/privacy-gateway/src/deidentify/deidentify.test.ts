@@ -5,6 +5,8 @@ import * as NodePath from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vite-plus/test";
 
+import { combineDetectors, patternDetector } from "../detect.ts";
+import { Pseudonymizer } from "../pseudonymizer.ts";
 import {
   codePixels,
   darkShare,
@@ -15,6 +17,7 @@ import {
   shows,
   stampOn,
 } from "../redaction/testkit.ts";
+import { Vault } from "../vault.ts";
 import { isWellFormed, readTextPart } from "./formats/ooxml.ts";
 import {
   addLayerItem,
@@ -37,6 +40,7 @@ import {
   StaleLayerError,
   UnsupportedFormatError,
 } from "./index.ts";
+import { logoPng } from "./officeFixtures.ts";
 import {
   contextWith,
   docxOf,
@@ -545,6 +549,32 @@ describe("Word documents", () => {
     );
   });
 
+  it("marks in a picture the name the file's own properties give, with no detector told of it", async () => {
+    const picture = await embeddedPicture();
+    const bytes = await docxOf(paragraph("Minutes of the meeting."), {
+      "docProps/core.xml":
+        '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" ' +
+        `xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator>${NAME}</dc:creator></cp:coreProperties>`,
+      "word/media/image1.png": picture.bytes,
+    });
+    const file = { path: "minutes.docx", bytes };
+    const context = contextWith([], plantedReader(WIDTH, picture.words));
+    const layer = await deidentifyFile(file, context, { projectId: "p1" });
+    expect(
+      layer.items.map((item) => [
+        "part" in item.target ? item.target.part : "",
+        item.kind,
+        item.preview,
+      ]),
+    ).toEqual([
+      ["docProps/core.xml", "PERSON", NAME],
+      ["word/media/image1.png", "PERSON", NAME],
+      ["word/media/image1.png", "URL", LINK],
+    ]);
+    const parts = await partsOf((await applyLayer(file, layer, context)).bytes);
+    await expectPictureScrubbed(parts.get("word/media/image1.png") as Buffer, picture);
+  });
+
   it("redacts text and pictures alike with nothing written to the vault", async () => {
     const { file, picture } = await build();
     const context = contextWith([NAME], plantedReader(WIDTH, picture.words));
@@ -694,6 +724,91 @@ describe("pictures", () => {
     ).toEqual([NAME, LINK].toSorted());
   });
 
+  it("ends a value at the end of its line when the line already holds it whole", async () => {
+    // Each first line is a value by the local rules; the line under it starts with words those
+    // rules would take as more of it: two digits after a phone number, a capital after a name.
+    const letter = [
+      ...line(80, ["Dr.", "Salma", "Yaqub"]),
+      ...line(120, ["Consultant,", "Orthopaedic", "Surgery"]),
+      ...line(200, ["+966", "55", "010", "0142"]),
+      ...line(240, ["14", "November", "2026"]),
+    ];
+    const bytes = await pngOf(paintPage(WIDTH, HEIGHT, letter));
+    const file = { path: "scans/letter.png", bytes };
+    const context = contextWith([], plantedReader(WIDTH, letter));
+    const layer = await deidentifyFile(file, context, { projectId: "p1" });
+    expect(layer.items.map((item) => [item.kind, item.preview])).toEqual([
+      ["PERSON", "Salma Yaqub"],
+      ["PHONE", "+966 55 010 0142"],
+    ]);
+    const applied = await applyLayer(file, layer, context);
+    for (const word of letter) {
+      const value = ["Salma", "Yaqub", "+966", "55", "010", "0142"].includes(word.text);
+      expect(await shows(applied.bytes, WIDTH, word), word.text).toBe(value ? "hidden" : "shown");
+    }
+  });
+
+  it("searches what a code says for names: a boarding pass, a line of text, and covers what it cannot search", async () => {
+    // A boarding pass as airlines print it: the passenger's name in fixed columns, all capitals.
+    const pass = "M1ALHARBI/SAMI MR      EXK4T2Q RUHJEDXY 0412 327Y014C0031 100";
+    const note = `Bed 4: ${NAME}, discharge on Sunday`;
+    const page = paintPage(WIDTH, HEIGHT, words);
+    stampOn(page, await codePixels(pass, "PDF417", 2), 40, 300);
+    stampOn(page, await codePixels(note), 700, 240);
+    stampOn(page, await codePixels("SHELF-7"), 700, 30);
+    const file = { path: "scans/pass.png", bytes: await pngOf(page) };
+    const codes = (layer: DeidentificationLayer) =>
+      layer.items.flatMap((item) =>
+        item.origin === "code" ? [[item.preview, item.kind, item.action, item.label]] : [],
+      );
+    const read = await deidentifyFile(file, contextWith([NAME], plantedReader(WIDTH, words)), {
+      projectId: "p1",
+    });
+    expect(codes(read).toSorted()).toEqual(
+      [
+        [pass, "PERSON", "mask", "Barcode: boarding pass (passenger name, booking reference)"],
+        [note, "PERSON", "mask", "QR code: holds a name"],
+        ["SHELF-7", "OTHER", "keep", "QR code: no personal data found"],
+      ].toSorted(),
+    );
+    // With no detection to ask, a code that is only words is covered, and says why.
+    const down = {
+      ...contextWith(),
+      pseudonymizer: new Pseudonymizer(new Vault(), {
+        detect: () => Promise.reject(new Error("The detection service did not answer.")),
+      }),
+    };
+    const unsearched = await deidentifyFile(file, down, { projectId: "p1" });
+    expect(codes(unsearched).toSorted()).toEqual(
+      [
+        [pass, "PERSON", "mask", "Barcode: boarding pass (passenger name, booking reference)"],
+        [note, "OTHER", "mask", "QR code: could not be checked"],
+        ["SHELF-7", "OTHER", "mask", "QR code: could not be checked"],
+      ].toSorted(),
+    );
+  });
+
+  it("leaves a logo open, and still covers a code it cannot decode", async () => {
+    // A reader that finds no word in either: what is covered is covered for its shapes alone.
+    const wordless = () => contextWith([], plantedReader(WIDTH, []));
+    const logo = { path: "brand/logo.png", bytes: await logoPng() };
+    expect((await deidentifyFile(logo, wordless(), { projectId: "p1" })).items).toEqual([]);
+    // A code in blue, too blurred to decode: small marks in one soft tone, as unread writing is.
+    const code = await codePixels("A1B2", "DataMatrix", 3);
+    const blurred = await sharp(code.data, {
+      raw: { width: code.width, height: code.height, channels: 3 },
+    })
+      .extend({ top: 30, bottom: 30, left: 30, right: 30, background: "#ffffff" })
+      .linear([0.8, 0.75, 0.3], [50, 60, 180])
+      .blur(1.65)
+      .png()
+      .toBuffer();
+    const unread = await deidentifyFile({ path: "scans/label.png", bytes: blurred }, wordless(), {
+      projectId: "p1",
+    });
+    expect(unread.items.map((item) => [item.origin, item.action])).toEqual([["ink", "mask"]]);
+  });
+
   it("redacts a JPEG to a JPEG, with solid boxes and an empty vault", async () => {
     const { bytes, symbol } = await picture("jpeg");
     const file = { path: "scans/contract.jpg", bytes };
@@ -827,6 +942,68 @@ describe("PDFs", () => {
         .map((entry) => entry.value)
         .toSorted(),
     ).toEqual([NAME, IBAN, LINK].toSorted());
+  });
+
+  it("marks a name found once wherever it stands: further down the page, and on the page before", async () => {
+    const opening = [
+      ...line(80, ["Contract", "of", "Sami", "Alharbi", "ends", "in", "March"]),
+      ...line(140, ["Sami", "Alharbi", "agreed"]),
+    ];
+    // Lower on its page than anything on the other: the one reader tells the pages apart by ink.
+    const closing = line(420, ["Signed", "Sami", "Alharbi", "today"]);
+    const builder = new PagePdfBuilder();
+    await builder.addPage(paintPage(WIDTH, HEIGHT, closing), WIDTH, HEIGHT);
+    await builder.addPage(paintPage(WIDTH, HEIGHT, opening), WIDTH, HEIGHT);
+    const file = { path: "letters/contract.pdf", bytes: builder.finish() };
+    const reader = plantedReader(WIDTH, [...opening, ...closing]);
+    // A detector that knows the name only where the contract introduces it.
+    const introduced = `Contract of ${NAME}`;
+    const context = {
+      ...contextWith([], reader),
+      pseudonymizer: new Pseudonymizer(
+        new Vault(),
+        combineDetectors([
+          patternDetector,
+          {
+            detect: (texts) =>
+              Promise.resolve(
+                texts.map((text) => {
+                  const at = text.indexOf(introduced);
+                  const start = at + introduced.length - NAME.length;
+                  return at === -1
+                    ? []
+                    : [{ start, end: start + NAME.length, kind: "PERSON" as const }];
+                }),
+              ),
+          },
+        ]),
+      ),
+    };
+    const layer = await deidentifyFile(file, context, { projectId: "p1" });
+    expect(
+      layer.items.map((item) => [
+        item.target.type === "region" ? item.target.page : -1,
+        item.kind,
+        item.preview,
+      ]),
+    ).toEqual([
+      [0, "PERSON", NAME],
+      [1, "PERSON", NAME],
+      [1, "PERSON", NAME],
+    ]);
+    // The first page was marked again once the second was read, without a second reading.
+    expect(reader.calls()).toBe(2);
+    const [pageOne, pageTwo] = await pagesOf((await applyLayer(file, layer, context)).bytes);
+    for (const [page, words] of [
+      [pageOne, closing],
+      [pageTwo, opening],
+    ] as const) {
+      for (const word of words) {
+        expect(await shows(page ?? Buffer.alloc(0), WIDTH, word), word.text).toBe(
+          ["Sami", "Alharbi"].includes(word.text) ? "hidden" : "shown",
+        );
+      }
+    }
   });
 
   it("leaves none of a page's own text, links or form answers in the copy", async () => {

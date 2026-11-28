@@ -357,7 +357,8 @@ export function OfficeSlidesView({
     entry === undefined ? null : { type: "part", part: entry.part },
   );
   const slide = slideOf(piece);
-  const hasNotes = entry?.notes !== null && entry?.notes !== undefined;
+  // One size for the whole deck: a slide with notes is not drawn smaller than one without.
+  const hasNotes = outline.slides.some((each) => each.notes !== null);
   const scale =
     room === null
       ? FULL_SCALE * 0.6

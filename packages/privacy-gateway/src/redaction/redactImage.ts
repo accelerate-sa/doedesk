@@ -2,9 +2,19 @@ import * as NodeCrypto from "node:crypto";
 
 import { patternDetector } from "../detect.ts";
 import { type EntityKind, placeholderPattern } from "../placeholders.ts";
-import { type DeidentificationMode, type Pseudonymizer, REDACTED_LABEL } from "../pseudonymizer.ts";
+import {
+  type DeidentificationMode,
+  otherOccurrences,
+  type Pseudonymizer,
+  REDACTED_LABEL,
+} from "../pseudonymizer.ts";
 import { normalizeForVault } from "../vault.ts";
-import { type CodeInspection, type DetectedCode, detectCodes } from "./barcodes.ts";
+import {
+  type CodeInspection,
+  type DetectedCode,
+  detectCodes,
+  searchCodeTexts,
+} from "./barcodes.ts";
 import {
   convexHull,
   type Coverage,
@@ -230,7 +240,15 @@ export interface ImageRedactor {
     bytes: Buffer,
     neverMask?: ReadonlyArray<string>,
     mode?: DeidentificationMode,
+    /** Values of the file the picture is part of: covered wherever they stand in it. */
+    known?: ReadonlyArray<KnownValue>,
   ) => Promise<RedactionResult>;
+}
+
+/** A value found elsewhere in the same file: another page, the text around a picture. */
+export interface KnownValue {
+  readonly kind: EntityKind;
+  readonly surface: string;
 }
 
 export interface ImageRedactorOptions {
@@ -322,6 +340,7 @@ class Redaction {
   readonly #policy: RedactionPolicy;
   readonly #neverMask: ReadonlyArray<string>;
   readonly #mode: DeidentificationMode;
+  readonly #known: ReadonlyArray<KnownValue>;
   reads = 0;
   /** The text of the first reading: the image's own text, before any box. */
   firstText: string | undefined;
@@ -331,11 +350,13 @@ class Redaction {
     policy: RedactionPolicy,
     neverMask: ReadonlyArray<string>,
     mode: DeidentificationMode,
+    known: ReadonlyArray<KnownValue> = [],
   ) {
     this.#options = options;
     this.#policy = policy;
     this.#neverMask = neverMask;
     this.#mode = mode;
+    this.#known = known;
   }
 
   /**
@@ -351,6 +372,13 @@ class Redaction {
       kind,
       surface,
     };
+  }
+
+  /** The codes of a picture, each with what detection finds in its text. */
+  searchCodes(codes: ReadonlyArray<DetectedCode>): Promise<ReadonlyArray<DetectedCode>> {
+    return searchCodeTexts(codes, (texts) =>
+      this.#options.pseudonymizer.find(texts, this.#neverMask),
+    );
   }
 
   /** Reads a picture, given as the bytes it would be sent as and its size in pixels. */
@@ -395,6 +423,7 @@ class Redaction {
     const marks = new Map<number, Mark>();
     const texts = detectionTexts(seen, textOf);
     const read = texts.map((mapped) => mapped.text);
+    const neverMask = [...this.#neverMask, ...(await this.#overruns(seen, texts, !asForm))];
     const located: ReadonlyArray<
       ReadonlyArray<{
         readonly start: number;
@@ -404,8 +433,8 @@ class Redaction {
       }>
     > =
       this.#mode === "redact"
-        ? await pseudonymizer.find(read, this.#neverMask)
-        : await pseudonymizer.locate(read, this.#neverMask);
+        ? await pseudonymizer.find(read, neverMask)
+        : await pseudonymizer.locate(read, neverMask);
     // The same words are often found more than once: whole in a rewritten line and in pieces in
     // the page as read, or the other way round. A word shows the stand-in of the value written
     // in a known format (a whole IBAN, a phone number in order), then of the longest, then of
@@ -436,6 +465,12 @@ class Redaction {
       const [inRows = []] = await pseudonymizer.find([rows.text], this.#neverMask, patternDetector);
       consider(rows, inRows, true);
     }
+    // A value is hidden everywhere or it is not hidden: what was found once on the page, and
+    // what the rest of its file holds, wherever else it stands here.
+    const values = [...this.#known, ...candidates];
+    texts.forEach((mapped, index) =>
+      consider(mapped, otherOccurrences(mapped.text, values, located[index] ?? []), index > 1),
+    );
     const formats = await patternDetector.detect(candidates.map((candidate) => candidate.surface));
     const wellFormed = candidates.map((candidate, index) =>
       (formats[index] ?? []).some(
@@ -503,6 +538,54 @@ class Redaction {
       });
     }
     return marks;
+  }
+
+  /**
+   * Values of the page run together (`texts[1]`) that are a line's own value grown into the
+   * line under it: no values. A line that stops short was ended, and the local rules reading
+   * past its end found the words under it ("+966 55 010 0142" above "14 November"). A full line
+   * wraps, and its value stays whole. On a re-read the line's value is boxed; the rest is none.
+   */
+  async #overruns(
+    page: PageWords,
+    texts: ReadonlyArray<MappedText>,
+    reread: boolean,
+  ): Promise<ReadonlyArray<string>> {
+    const [byLine, flat] = texts;
+    if (byLine === undefined || flat === undefined) return [];
+    const [onLines = [], runTogether = []] = await patternDetector.detect([byLine.text, flat.text]);
+    const onALine = onLines.map((span) => ({
+      kind: span.kind,
+      words: wordsIn(byLine, span.start, span.end),
+    }));
+    return runTogether.flatMap((span) => {
+      const words = wordsIn(flat, span.start, span.end);
+      const ended = words.some((word, position) => {
+        const next = page.words[words[position + 1] ?? -1];
+        const here = page.words[word];
+        return (
+          here !== undefined &&
+          next !== undefined &&
+          next.line !== here.line &&
+          endedWithRoom(page, here.line, next)
+        );
+      });
+      const heldByALine = onALine.some(
+        (value) =>
+          value.kind === span.kind &&
+          value.words.length > 0 &&
+          value.words.length < words.length &&
+          value.words.every((word) => words.includes(word)),
+      );
+      const opens = page.lines.findIndex((line) => line[0] === words[0]);
+      const before = page.words[page.lines[opens - 1]?.at(-1) ?? -1];
+      const first = page.words[words[0] ?? -1];
+      const afterAnEndedLine =
+        before !== undefined && first !== undefined && endedWithRoom(page, before.line, first);
+      return (ended && (heldByALine || reread)) || (reread && afterAnEndedLine)
+        ? [flat.text.slice(span.start, span.end)]
+        : [];
+    });
   }
 
   #knownCompact(texts: ReadonlyArray<MappedText>, marks: Map<number, Mark>): void {
@@ -596,6 +679,41 @@ class Redaction {
     return boxes;
   }
 }
+
+/** Where a line of the page stands, by the words on it. */
+const lineExtent = (page: PageWords, line: number) => {
+  const members = page.words.filter((word) => word.line === line);
+  const xs = members.flatMap((word) => word.quad.map((point) => point.x));
+  const left = Math.min(...xs);
+  const right = Math.max(...xs);
+  return {
+    left,
+    right,
+    middle: (left + right) / 2,
+    height: Math.max(...members.map((word) => word.frame.height)),
+  };
+};
+
+/**
+ * True when a line stops short: `next`, the first word of the line after it, would have fitted
+ * on it. How wide a line may be is read off the lines set like it, those that share its left
+ * edge, its right edge or its middle; a line with none beside it is taken to be full.
+ */
+const endedWithRoom = (page: PageWords, line: number, next: Word): boolean => {
+  const own = lineExtent(page, line);
+  let widest = own.right - own.left;
+  for (const other of new Set(page.words.map((word) => word.line))) {
+    const extent = lineExtent(page, other);
+    const aligned =
+      Math.abs(extent.left - own.left) <= own.height ||
+      Math.abs(extent.right - own.right) <= own.height ||
+      Math.abs(extent.middle - own.middle) <= own.height;
+    if (aligned) widest = Math.max(widest, extent.right - extent.left);
+  }
+  const xs = next.quad.map((point) => point.x);
+  const needed = Math.max(...xs) - Math.min(...xs) + 0.25 * own.height;
+  return own.right - own.left + needed <= widest;
+};
 
 /** Numbers for the tokens that could not be written out in their box, in order of appearance. */
 class Legend {
@@ -774,6 +892,8 @@ export const paintRegions = (
 
 interface Kept {
   readonly page: PageWords;
+  /** The picture's text as the reader gave it. */
+  readonly text: string | undefined;
   /** Where the page's decoded codes are, in the pixels the reader saw. */
   readonly codes: ReadonlyArray<ReadonlyArray<Point>>;
   readonly signature: string;
@@ -821,12 +941,12 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
 
   const run = async (
     bytes: Buffer,
-    neverMask: ReadonlyArray<string>,
-    mode: DeidentificationMode,
+    work: Redaction,
+    /** The picture's first reading, when it was read before: it is not read again. */
+    read?: Pick<Kept, "page" | "text">,
   ): Promise<{ readonly kept?: Kept; readonly result: RedactionResult }> => {
-    const work = new Redaction(options, policy, neverMask, mode);
     try {
-      return await attempt(bytes, work);
+      return await attempt(bytes, work, read);
     } catch (cause) {
       // Whatever went wrong, the image is not sent. If it was read first, its text is passed on.
       return { result: { kind: "withheld", reason: reasonOf(cause), readText: work.firstText } };
@@ -836,6 +956,7 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
   const attempt = async (
     bytes: Buffer,
     work: Redaction,
+    read?: Pick<Kept, "page" | "text">,
   ): Promise<{ readonly kept?: Kept; readonly result: RedactionResult }> => {
     const started = performance.now();
     const decoded = await decodeImage(bytes);
@@ -854,11 +975,14 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
       Math.max(policy.minReadEdge, Math.round(original.width * readScale)),
       Math.max(policy.minReadEdge, Math.round(original.height * readScale)),
     );
-    const page = await work.read(
-      await encodeRaster(readRaster, 8_000_000),
-      readRaster.width,
-      readRaster.height,
-    );
+    work.firstText ??= read?.text;
+    const page =
+      read?.page ??
+      (await work.read(
+        await encodeRaster(readRaster, 8_000_000),
+        readRaster.width,
+        readRaster.height,
+      ));
 
     // The picture the model gets. Positions found in the first are scaled into the second.
     const outScale = Math.min(
@@ -875,7 +999,7 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
     const scaleY = clean.height / readRaster.height;
 
     // Codes are decoded from the picture as it came: a code scaled down may no longer decode.
-    const codes = policy.codes === "off" ? [] : await detectCodes(original);
+    const codes = policy.codes === "off" ? [] : await work.searchCodes(await detectCodes(original));
     const toClean = (code: DetectedCode): ReadonlyArray<Point> =>
       convexHull(
         scaledPoints(code.polygon, clean.width / original.width, clean.height / original.height),
@@ -1083,7 +1207,10 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
             milliseconds: Math.round(performance.now() - started),
           },
         };
-        return { kept: { page, codes: codesAsRead, signature, result }, result };
+        return {
+          kept: { page, text: work.firstText, codes: codesAsRead, signature, result },
+          result,
+        };
       }
       if (fresh > 0 && round >= policy.maxRounds) {
         return {
@@ -1126,16 +1253,16 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
   const MAX_KEPT = 100;
 
   return {
-    redact: async (bytes, neverMask = [], mode = "mask") => {
+    redact: async (bytes, neverMask = [], mode = "mask", known = []) => {
       const key = `${NodeCrypto.createHash("sha256").update(bytes).digest("base64")}:${mode}:${neverMask.join("\u0000")}`;
       const running = pending.get(key);
       if (running !== undefined) return running;
       const promise = (async (): Promise<RedactionResult> => {
         try {
           const before = kept.get(key);
+          const work = new Redaction(options, policy, neverMask, mode, known);
           if (before !== undefined) {
             // A value learned since the last turn may be in this picture, unrecognised then.
-            const work = new Redaction(options, policy, neverMask, mode);
             const marks = await work.marks(
               before.page,
               () => true,
@@ -1144,7 +1271,7 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
             unmarkCodes(before.page, marks, before.codes);
             if (signatureOf(marks) === before.signature) return before.result;
           }
-          const fresh = await run(bytes, neverMask, mode);
+          const fresh = await run(bytes, work, before);
           // A picture that was withheld is tried again next time: the cause may have passed.
           kept.delete(key);
           if (fresh.kept !== undefined) kept.set(key, fresh.kept);

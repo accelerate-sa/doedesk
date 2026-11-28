@@ -14,7 +14,7 @@ import {
   PresentationIcon,
 } from "lucide-react";
 
-import type { MessageResolver } from "~/i18n/messages";
+import { getActiveLocale, type MessageResolver } from "~/i18n/messages";
 
 import { columnLetter } from "./deidentifyModel";
 
@@ -97,6 +97,45 @@ const cellsName = (item: DeidentifyItem): string | undefined => {
   return `${first}:${columnLetter(target.endColumn)}${target.endRow + 1}`;
 };
 
+/** What a code holds, by the server's word for it. Whole strings: the scanner reads literals. */
+const CODE_LABELS: Readonly<Record<string, string>> = {
+  "tax-invoice": msg(
+    "{code, select, qr {QR code} other {Barcode}}: tax invoice (seller, VAT number, time, totals)",
+  ),
+  "contact-card": msg("{code, select, qr {QR code} other {Barcode}}: contact card"),
+  "boarding-pass": msg(
+    "{code, select, qr {QR code} other {Barcode}}: boarding pass (passenger name, booking reference)",
+  ),
+  "verification-link": msg(
+    "{code, select, qr {QR code} other {Barcode}}: verification link ({host})",
+  ),
+  "record-link": msg("{code, select, qr {QR code} other {Barcode}}: link to a record ({host})"),
+  "identifier-link": msg(
+    "{code, select, qr {QR code} other {Barcode}}: link holding an identifier ({host})",
+  ),
+  "web-link": msg("{code, select, qr {QR code} other {Barcode}}: web link ({host})"),
+  // No `$context`: a message that carries one takes no values where it is said.
+  values: msg("{code, select, qr {QR code} other {Barcode}}: {kinds}"),
+  unchecked: msg("{code, select, qr {QR code} other {Barcode}}: could not be checked"),
+  nothing: msg("{code, select, qr {QR code} other {Barcode}}: no personal data found"),
+};
+
+/** A code's label in the app's language, or nothing when the server said it in words only. */
+const codeLabel = (item: DeidentifyItem, resolve: MessageResolver): string | undefined => {
+  const { code } = item;
+  const label = code === undefined ? undefined : CODE_LABELS[code.holds];
+  if (code === undefined || label === undefined) return undefined;
+  const kinds = (code.kinds ?? []).map((kind) => {
+    const known = KIND_LABELS[kind];
+    return known === undefined ? kind : resolve(known);
+  });
+  return resolve(label, {
+    code: code.symbology,
+    host: code.host ?? "",
+    kinds: new Intl.ListFormat(getActiveLocale(), { type: "conjunction" }).format(kinds),
+  });
+};
+
 const COLUMN = msg("Column {name}");
 const ROW = msg("Row {number}");
 
@@ -114,8 +153,8 @@ export const itemLabel = (item: DeidentifyItem, resolve: MessageResolver): strin
   }
   if (item.origin === "unreadable") return resolve(UNREAD_WRITING);
   if (item.origin === "ink") return resolve(UNREAD_MARKS);
-  // A code's label says what the code holds, which only the server knows.
-  if (item.origin === "code") return item.label;
+  // What a code holds only the server knows: it says so in `code`, and in English in `label`.
+  if (item.origin === "code") return codeLabel(item, resolve) ?? item.label;
   const known = KIND_LABELS[item.kind];
   return known === undefined ? item.label : resolve(known);
 };

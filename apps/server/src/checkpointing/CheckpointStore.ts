@@ -82,7 +82,7 @@ export interface DeleteCheckpointRefsInput {
 export interface FileHistory {
   /** The person's own repository holds the file, in its commits or in checkpoints kept there. */
   readonly keptByGit: boolean;
-  /** A checkpoint holds the file, so chats ran in the folder while it could be read. */
+  /** A checkpoint of a chat that ran holds the file: it could be read while that chat ran. */
   readonly seenByTurns: boolean;
 }
 
@@ -160,7 +160,14 @@ export class CheckpointStore extends Context.Service<
       input: DeleteCheckpointRefsInput,
     ) => Effect.Effect<void, CheckpointStoreError>;
 
-    readonly fileHistory: (filePath: string) => Effect.Effect<FileHistory, CheckpointStoreError>;
+    /**
+     * `chats`: the starts of the refs under which the chats that ran here keep their checkpoints.
+     * Left out, every checkpoint DoeDesk made in the repository counts as one of theirs.
+     */
+    readonly fileHistory: (
+      filePath: string,
+      chats?: ReadonlyArray<string>,
+    ) => Effect.Effect<FileHistory, CheckpointStoreError>;
 
     /**
      * Told once for each seal or unseal. A diff across it leaves those files out, and sealed
@@ -469,10 +476,11 @@ export const make = Effect.gen(function* () {
 
   const fileHistory: CheckpointStore["Service"]["fileHistory"] = Effect.fn(
     "CheckpointStore.fileHistory",
-  )(function* (filePath) {
+  )(function* (filePath, chats) {
     const file = yield* locateFile(filePath);
     if (file === null) return { keptByGit: false, seenByTurns: false };
     const operation = "CheckpointStore.fileHistory";
+    const theirs = chats?.map((prefix) => `--glob=${prefix}*`) ?? [DOEDESK_REVISIONS];
     // A history too large to walk in time is taken to hold the file: the person is then warned.
     const heldBy = (...revisions: ReadonlyArray<string>) =>
       file.git
@@ -495,7 +503,7 @@ export const make = Effect.gen(function* () {
     return {
       // The person's own commits. What DoeDesk's checkpoints hold of it is removed on sealing.
       keptByGit: !file.own && (tracked.exitCode === 0 || (yield* heldBy(...PERSONS_REVISIONS))),
-      seenByTurns: yield* heldBy(DOEDESK_REVISIONS),
+      seenByTurns: theirs.length > 0 && (yield* heldBy(...theirs)),
     };
   });
 

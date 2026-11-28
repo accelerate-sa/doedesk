@@ -562,9 +562,13 @@ const workspaceFile = (path: string): DeidentifyFileRef => ({
   path,
 });
 
-const openStudio = async (path: string, files: Readonly<Record<string, FakeFile>>) => {
+const openStudio = async (
+  path: string,
+  files: Readonly<Record<string, FakeFile>>,
   // A window as wide as a desktop's: the list of items stays beside the file.
-  await page.viewport(1280, 800);
+  window: readonly [width: number, height: number] = [1280, 800],
+) => {
+  await page.viewport(...window);
   const fake = fakeClient(files);
   const screen = await render(
     <DeidentifyStudioDialog
@@ -1015,6 +1019,29 @@ describe("Word and PowerPoint files in the studio", () => {
     // Each slide was asked for once, however often it was drawn large or small.
     const parts = asked.flatMap((want) => (want.type === "part" ? [want.part] : []));
     expect(new Set(parts).size).toBe(parts.length);
+  });
+
+  it("draws every slide of a deck at one size, with notes under it or with none", async () => {
+    // Wide and short: the slide is as tall as the room allows, and notes take a share of that.
+    const { screen } = await openStudio("board.pptx", { "board.pptx": DECK_FILE }, [1440, 720]);
+    await using _screen = screen;
+    const stage = () =>
+      document.querySelector(
+        "[data-slot=deidentify-office-surface] [data-slot=deidentify-office-slide]",
+      );
+    const strip = page.getByRole("navigation", { name: "Slides" });
+    const widthOf = async (number: number) => {
+      await strip.getByRole("button", { name: `Slide ${number}` }).click();
+      await expect
+        .poll(() => stage()?.getAttribute("data-part"))
+        .toBe(`ppt/slides/slide${number}.xml`);
+      return Math.round((stage() as Element).getBoundingClientRect().width);
+    };
+    // The second slide has speaker's notes; the first and the third have none.
+    const second = await widthOf(2);
+    expect(second).toBeGreaterThan(300);
+    expect(await widthOf(1)).toBe(second);
+    expect(await widthOf(3)).toBe(second);
   });
 
   it("marks a master's small print, a chart's words and a diagram's on the slide, and switches them", async () => {

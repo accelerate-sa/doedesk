@@ -290,6 +290,21 @@ it.layer(layerTest)("CheckpointStore.layer", (it) => {
           keptByGit: false,
           seenByTurns: true,
         });
+        // A checkpoint is not a chat: asked about the chats that ran here, one made by another
+        // DoeDesk home in this repository, or for a turn that sent nothing, does not count.
+        const ofThisChat = first.slice(0, -1);
+        const ofAnotherHome = checkpointRefForThreadTurn(ThreadId.make("thread-elsewhere"), 0);
+        expect(yield* checkpointStore.fileHistory(untracked, [])).toEqual({
+          keptByGit: false,
+          seenByTurns: false,
+        });
+        expect(yield* checkpointStore.fileHistory(untracked, [ofAnotherHome.slice(0, -1)])).toEqual(
+          { keptByGit: false, seenByTurns: false },
+        );
+        expect(yield* checkpointStore.fileHistory(untracked, [ofThisChat])).toEqual({
+          keptByGit: false,
+          seenByTurns: true,
+        });
         expect(yield* checkpointStore.fileHistory(review)).toEqual({
           keptByGit: true,
           seenByTurns: true,

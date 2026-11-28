@@ -48,7 +48,9 @@ Code: `packages/privacy-gateway/src/redaction/`. Each number is in `DEFAULT_REDA
    same value, and grown along the text to the nearest clear gap.
 4. **Detection runs on text, and is mapped back to words.** The page is given to the same
    detector and vault as any text, twice: line by line, as any document is, and as one line, so
-   that a value that wraps is one value. Lines the reader returns in an order or spacing that
+   that a value that wraps is one value. A line that stops short of the lines set like it was
+   ended on purpose: a value the local rules find on it does not run on into the line under it
+   (a phone number above a date, a name above a job title). Lines the reader returns in an order or spacing that
    hides a value are given once more, rewritten: left-to-right runs on an Arabic page put back
    in order (the reader returns a spaced IBAN last group first), letter-spaced writing joined
    up, letters written one under another joined up, a word hyphenated across a line joined up.
@@ -59,7 +61,11 @@ Code: `packages/privacy-gateway/src/redaction/`. Each number is in `DEFAULT_REDA
 6. **What cannot be read is covered.** A word the reader gives less than 0.6 confidence, a word
    less than 14 pixels high in the picture the reader saw, and text-like marks the reader
    returned no word for (letter-sized marks standing in a row or column) are covered and marked
-   `?` or `[UNREADABLE]`. A letter-spaced run with any covered piece is covered whole.
+   `?` or `[UNREADABLE]`. A letter-spaced run with any covered piece is covered whole. One
+   kind of mark is let be: fewer than a dozen large marks in colour, each where one flat tone
+   meets another, which is the outline of a logo's shapes. Marks that are many, small, black
+   on white or blurred are covered as before: that is what a code that would not decode is,
+   and a drawing in black line or of many shapes is covered with it.
 7. **The picture is read again before it is sent.** The bytes that would be sent are read by the
    reader a second time, and the detector is run on what is visible. Two things can follow.
    Something shows that the first reading did not account for (a value outside every word read
@@ -123,7 +129,7 @@ mentions, none legible. With none in 182, the rate could still be as high as abo
 - **Parts of letters.** Up to 0.18% of sensitive ink: a letter of an account's country code
   run into the previous word, the first stroke of an Arabic name, a title before a name.
 - **Faces, ID photos, signatures, logos, drawings, maps.** Not covered automatically; users can draw manual de-identification regions over them in the De-identification Studio.
-- **QR codes and barcodes.** Decoded locally (`packages/privacy-gateway/src/redaction/barcodes.ts`, `zxing-wasm`) on every image and rendered PDF page. Codes carrying personal/account identifiers, Saudi ZATCA TLV payloads, or document-verification links are covered automatically; benign codes are left open and reported so the user can override them in the Studio.
+- **QR codes and barcodes.** Decoded locally (`packages/privacy-gateway/src/redaction/barcodes.ts`, `zxing-wasm`) on every image and rendered PDF page. Codes carrying personal/account identifiers, Saudi ZATCA TLV payloads, contact cards, airline boarding passes (the passenger's name stands in fixed columns), or document-verification links are covered automatically. Any other payload is text and goes through the same detection as text, so a code that only names someone is covered too; if that detection cannot be asked, the code is covered and says it could not be checked. Benign codes are left open and reported so the user can override them in the Studio.
 - **PDFs.** Rendered locally to page images (`packages/privacy-gateway/src/deidentify/pdfPages.ts`, `pdfjs-dist` + `@napi-rs/canvas`) instead of trusting PDF text layers, then run through the same OCR, barcode, and manual region pipeline and rebuilt into a scrubbed multi-page PDF.
 - **Vertical writing in scripts other than upright Latin letters and digits** was not tested.
 

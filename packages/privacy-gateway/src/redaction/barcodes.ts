@@ -38,7 +38,27 @@ export type CodeFinding =
   /** An IBAN, an ID, a phone number, an email address. */
   | "identifier"
   | "tax-invoice"
-  | "contact-card";
+  | "contact-card"
+  /** An airline's boarding pass: the passenger's name and booking reference. */
+  | "boarding-pass"
+  /** A name or another value a detector found in the payload's text. */
+  | "value";
+
+/**
+ * What a code holds, for an app to say in its own language. `values`: the kinds in `kinds`.
+ * `unchecked`: its text could not be searched for names, so it is covered.
+ */
+export type CodeHolds =
+  | "tax-invoice"
+  | "contact-card"
+  | "boarding-pass"
+  | "verification-link"
+  | "record-link"
+  | "identifier-link"
+  | "web-link"
+  | "values"
+  | "unchecked"
+  | "nothing";
 
 /** What a code's payload holds, worked out without sending it anywhere. */
 export interface CodeInspection {
@@ -50,6 +70,11 @@ export interface CodeInspection {
   /** One line for a person to read. It describes the payload and never quotes it. */
   readonly summary: string;
   readonly invoice?: ZatcaInvoice | undefined;
+  readonly holds: CodeHolds;
+  /** The kinds of value found, for `values`. */
+  readonly kinds?: ReadonlyArray<EntityKind> | undefined;
+  /** The host a link leads to. */
+  readonly host?: string | undefined;
 }
 
 export interface DetectedCode {
@@ -134,6 +159,43 @@ const FORMAT_NAMES: Readonly<Record<string, string>> = {
   MicroQRCode: "QR code",
 };
 
+/** A kind of value as it is said inside a sentence. */
+const HELD: Readonly<Record<EntityKind, string>> = {
+  PERSON: "a name",
+  ORG: "an organisation's name",
+  LOCATION: "a place",
+  ADDRESS: "an address",
+  PHONE: "a phone number",
+  EMAIL: "an email address",
+  ID: "an ID number",
+  IBAN: "an IBAN",
+  ACCOUNT: "an account number",
+  DATE: "a date",
+  URL: "a link",
+  AMOUNT: "an amount",
+  PARCEL: "a parcel number",
+  DEED: "a deed number",
+  CASE: "a case number",
+  OTHER: "personal data",
+};
+
+const holdingValues = (name: string, kinds: ReadonlyArray<EntityKind>): CodeInspection => ({
+  identifying: true,
+  kind: kinds.length === 1 ? (kinds[0] as EntityKind) : "OTHER",
+  findings: ["identifier"],
+  summary: `${name}: holds ${kinds.map((kind) => HELD[kind]).join(", ")}`,
+  holds: "values",
+  kinds,
+});
+
+/**
+ * An airline boarding pass (IATA's bar-coded boarding pass): "M", the number of flights, the
+ * passenger's name in 20 columns as SURNAME/GIVEN, then the booking reference, the airports,
+ * the carrier, the flight and the day of the year.
+ */
+const BOARDING_PASS =
+  /^M[1-9](?=.{20})[A-Z][A-Z '.-]*\/[A-Z '.-]* *[E ][A-Z0-9 ]{7}[A-Z]{3}[A-Z]{3}[A-Z0-9 ]{3}[0-9 ]{4}[A-Z ][0-9]{3}/u;
+
 /** Says what a decoded payload holds. `format` is the decoder's name for the symbology. */
 export const inspectCodePayload = (text: string, format = "QRCode"): CodeInspection => {
   const name = FORMAT_NAMES[format] ?? "Barcode";
@@ -146,6 +208,7 @@ export const inspectCodePayload = (text: string, format = "QRCode"): CodeInspect
       findings: ["tax-invoice"],
       summary: `${name}: tax invoice (seller, VAT number, time, totals)`,
       invoice,
+      holds: "tax-invoice",
     };
   }
   if (/^(?:BEGIN:VCARD|MECARD:)/iu.test(payload)) {
@@ -154,6 +217,16 @@ export const inspectCodePayload = (text: string, format = "QRCode"): CodeInspect
       kind: "PERSON",
       findings: ["contact-card"],
       summary: `${name}: contact card`,
+      holds: "contact-card",
+    };
+  }
+  if (BOARDING_PASS.test(payload)) {
+    return {
+      identifying: true,
+      kind: "PERSON",
+      findings: ["boarding-pass"],
+      summary: `${name}: boarding pass (passenger name, booking reference)`,
+      holds: "boarding-pass",
     };
   }
   if (WEB_LINK.test(payload)) {
@@ -174,24 +247,63 @@ export const inspectCodePayload = (text: string, format = "QRCode"): CodeInspect
       kind: "URL",
       findings,
       summary: `${name}: ${said} (${hostOf(payload)})`,
+      holds: findings.includes("verification-link")
+        ? "verification-link"
+        : findings.includes("record-link")
+          ? "record-link"
+          : findings.length > 0
+            ? "identifier-link"
+            : "web-link",
+      host: hostOf(payload),
     };
   }
   const formats = findFixedFormats(payload);
   const kinds = [...new Set(formats.map((entity) => entity.kind))];
-  if (kinds.length > 0) {
-    return {
-      identifying: true,
-      kind: kinds.length === 1 ? (kinds[0] as EntityKind) : "OTHER",
-      findings: ["identifier"],
-      summary: `${name}: holds ${kinds.join(", ")}`,
-    };
-  }
+  if (kinds.length > 0) return holdingValues(name, kinds);
   return {
     identifying: false,
     kind: "OTHER",
     findings: [],
     summary: `${name}: no personal data found`,
+    holds: "nothing",
   };
+};
+
+/**
+ * Codes with the text of each searched as any text is: a payload is words, and the fixed
+ * formats know no names. `find` is the file's own detection. A code whose text could not be
+ * searched is covered and says so: what it holds is not known to be harmless.
+ */
+export const searchCodeTexts = async (
+  codes: ReadonlyArray<DetectedCode>,
+  find: (
+    texts: ReadonlyArray<string>,
+  ) => Promise<ReadonlyArray<ReadonlyArray<{ readonly kind: EntityKind }>>>,
+): Promise<ReadonlyArray<DetectedCode>> => {
+  const open = codes.filter((code) => code.inspection.holds === "nothing");
+  if (open.length === 0) return codes;
+  const found = await find(open.map((code) => code.text)).catch(() => undefined);
+  return codes.map((code) => {
+    const at = open.indexOf(code);
+    if (at === -1) return code;
+    const name = FORMAT_NAMES[code.format] ?? "Barcode";
+    if (found === undefined) {
+      return {
+        ...code,
+        inspection: {
+          identifying: true,
+          kind: "OTHER",
+          findings: [],
+          summary: `${name}: could not be checked`,
+          holds: "unchecked",
+        },
+      };
+    }
+    const kinds = [...new Set((found[at] ?? []).map((span) => span.kind))];
+    return kinds.length === 0
+      ? code
+      : { ...code, inspection: { ...holdingValues(name, kinds), findings: ["value"] } };
+  });
 };
 
 const decodeSafely = (text: string): string => {

@@ -1,17 +1,27 @@
 import type { EntityKind } from "../../placeholders.ts";
-import { type DeidentificationMode, REDACTED_LABEL } from "../../pseudonymizer.ts";
-import { type DetectedCode, detectCodes } from "../../redaction/barcodes.ts";
+import {
+  type DeidentificationMode,
+  otherOccurrences,
+  REDACTED_LABEL,
+} from "../../pseudonymizer.ts";
+import {
+  type CodeInspection,
+  type DetectedCode,
+  detectCodes,
+  searchCodeTexts,
+} from "../../redaction/barcodes.ts";
 import type { Point } from "../../redaction/geometry.ts";
 import { decodeImage, padRaster, type Raster } from "../../redaction/raster.ts";
 import {
   DEFAULT_REDACTION_POLICY,
   type ImageRedactor,
+  type KnownValue,
   makeImageRedactor,
   paintRegions,
   type RedactionPolicy,
   UNREADABLE_LABEL,
 } from "../../redaction/redactImage.ts";
-import { autoItemId, type LayerItem, type NormalizedPoint } from "../layer.ts";
+import { autoItemId, type CodeSaid, type LayerItem, type NormalizedPoint } from "../layer.ts";
 import { type DeidentifyContext, labelOfKind } from "./shared.ts";
 
 /**
@@ -26,6 +36,7 @@ export interface PictureFinding {
   readonly label: string;
   readonly preview?: string | undefined;
   readonly origin: NonNullable<LayerItem["origin"]>;
+  readonly code?: CodeSaid | undefined;
   /** False for a code that was decoded and holds nothing personal: found, and left open. */
   readonly hide: boolean;
 }
@@ -33,7 +44,22 @@ export interface PictureFinding {
 export interface PictureAnalysis {
   readonly findings: ReadonlyArray<PictureFinding>;
   readonly warnings: ReadonlyArray<string>;
+  /** The picture's words with what was found taken out, when it was read. */
+  readonly rest?: string | undefined;
 }
+
+/** The values read in a picture's writing: what the rest of its file should be searched for. */
+export const valuesIn = (analysis: PictureAnalysis): ReadonlyArray<KnownValue> =>
+  analysis.findings.flatMap((finding) =>
+    finding.origin === "value" && finding.preview !== undefined
+      ? [{ kind: finding.kind, surface: finding.preview }]
+      : [],
+  );
+
+/** True when one of the values still stands in what was left of a picture's words. */
+export const stillShows = (analysis: PictureAnalysis, values: ReadonlyArray<KnownValue>): boolean =>
+  analysis.rest !== undefined &&
+  otherOccurrences(analysis.rest.replace(/\s+/gu, " "), values, []).length > 0;
 
 /**
  * A copy for a person to review is as large as the file it came from, and the reader is asked
@@ -74,6 +100,13 @@ export const paintable = async (bytes: Buffer, context: DeidentifyContext): Prom
   return padRaster((await decodeImage(bytes)).raster, policy.minReadEdge, policy.minReadEdge);
 };
 
+const saidOf = (format: string, inspection: CodeInspection): CodeSaid => ({
+  symbology: /QRCode$/u.test(format) ? "qr" : "barcode",
+  holds: inspection.holds,
+  ...(inspection.kinds === undefined ? {} : { kinds: inspection.kinds }),
+  ...(inspection.host === undefined ? {} : { host: inspection.host }),
+});
+
 const codeFinding = (
   code: DetectedCode,
   width: number,
@@ -85,6 +118,7 @@ const codeFinding = (
   label: code.inspection.summary,
   preview: code.text,
   origin: "code",
+  code: saidOf(code.format, code.inspection),
   hide: policy.codes === "all" || code.inspection.identifying,
 });
 
@@ -112,9 +146,11 @@ const redactorOf = (context: DeidentifyContext): ImageRedactor | undefined => {
 export const analysePicture = async (
   bytes: Buffer,
   context: DeidentifyContext,
+  /** Values found elsewhere in the picture's file: marked here too, wherever they stand. */
+  known: ReadonlyArray<KnownValue> = [],
 ): Promise<PictureAnalysis> => {
   const policy = policyOf(context);
-  const result = await redactorOf(context)?.redact(bytes, context.neverMask ?? [], "redact");
+  const result = await redactorOf(context)?.redact(bytes, context.neverMask ?? [], "redact", known);
   if (result?.kind === "redacted") {
     return {
       findings: result.regions.map((region): PictureFinding => ({
@@ -129,9 +165,13 @@ export const analysePicture = async (
               : "Writing that could not be read"),
         preview: region.surface,
         origin: region.source,
+        ...(region.code === undefined
+          ? {}
+          : { code: saidOf(region.code.format, region.code.inspection) }),
         hide: region.covered,
       })),
       warnings: [],
+      rest: result.maskedText,
     };
   }
   // Not read: its codes are still decoded here, and the rest is hidden until a person looks.
@@ -148,7 +188,10 @@ export const analysePicture = async (
   if (policy.codes !== "off") {
     try {
       const raster = await paintable(bytes, context);
-      for (const code of await detectCodes(raster)) {
+      const codes = await searchCodeTexts(await detectCodes(raster), (texts) =>
+        context.pseudonymizer.find(texts, context.neverMask ?? []),
+      );
+      for (const code of codes) {
         findings.push(codeFinding(code, raster.width, raster.height, policy));
       }
     } catch (cause) {
@@ -171,6 +214,7 @@ export const pictureItem = (
   label: finding.label,
   ...(finding.preview === undefined ? {} : { preview: finding.preview }),
   origin: finding.origin,
+  ...(finding.code === undefined ? {} : { code: finding.code }),
   target,
 });
 
