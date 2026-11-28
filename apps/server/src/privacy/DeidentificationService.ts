@@ -144,6 +144,8 @@ export interface ReviewedCopy {
   readonly fileName: string;
   /** How many items were masked, redacted and kept. A redacted value is in no vault. */
   readonly counts: Readonly<Record<DeidentificationAction, number>>;
+  /** The values the person chose to redact in this file. They stay on this computer. */
+  readonly redacted: ReadonlyArray<string>;
 }
 
 /** What the service needs from the rest of the server. Tests give their own. */
@@ -206,8 +208,13 @@ export class DeidentificationService extends Context.Service<
      * as stand-ins the vault can turn back, redacted values gone. None unless a person reviewed
      * the file as it is now.
      */
+    /**
+     * `alsoRedact`: true for a value redacted elsewhere in the chat the copy is for. Where this
+     * file's review masks such a value, the copy has it redacted; the review itself is not changed.
+     */
     readonly reviewedCopy: (
       file: DeidentifyFileRef,
+      options?: { readonly alsoRedact?: ((value: string) => boolean) | undefined },
     ) => Effect.Effect<Option.Option<ReviewedCopy>, DeidentificationError>;
   }
 >()("t3/privacy/DeidentificationService") {}
@@ -898,6 +905,14 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const redactedIn = (layer: DeidentificationLayer): ReadonlyArray<string> => [
+    ...new Set(
+      layer.items.flatMap((item) =>
+        item.action === "redact" && item.preview !== undefined ? [item.preview] : [],
+      ),
+    ),
+  ];
+
   const copyOf = async (
     place: Located,
     layer: DeidentificationLayer,
@@ -912,6 +927,7 @@ const make = Effect.gen(function* () {
       mediaType: exported.mediaType,
       fileName: exported.fileName,
       counts: exported.counts,
+      redacted: redactedIn(layer),
     };
   };
 
@@ -930,7 +946,7 @@ const make = Effect.gen(function* () {
 
   const reviewedCopy: DeidentificationService["Service"]["reviewedCopy"] = Effect.fn(
     "DeidentificationService.reviewedCopy",
-  )(function* (file) {
+  )(function* (file, options) {
     const place = yield* located(file);
     const context = yield* contextNow();
     return yield* attempt(() =>
@@ -940,7 +956,33 @@ const make = Effect.gen(function* () {
           return Option.none();
         const source = readSource(place);
         if (hashOfFile(source.bytes) !== layer.fileHash) return Option.none();
-        return Option.some(await copyOf(place, layer, source, context));
+        const alsoRedact = options?.alsoRedact;
+        const moved =
+          alsoRedact === undefined
+            ? []
+            : layer.items.filter(
+                (item) =>
+                  item.action === "mask" && item.preview !== undefined && alsoRedact(item.preview),
+              );
+        if (moved.length === 0) return Option.some(await copyOf(place, layer, source, context));
+        // Made for one chat and not kept: the person's review of this file stays as they left it.
+        const exported = await exportDeidentified(
+          { ...source, path: place.name },
+          {
+            ...layer,
+            items: layer.items.map((item) =>
+              moved.includes(item) ? { ...item, action: "redact" as const } : item,
+            ),
+          },
+          context,
+        );
+        return Option.some({
+          bytes: exported.bytes,
+          mediaType: exported.mediaType,
+          fileName: exported.fileName,
+          counts: exported.counts,
+          redacted: redactedIn(layer),
+        });
       }),
     );
   });

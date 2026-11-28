@@ -62,7 +62,13 @@ interface Fixture {
 
 const withService = <A, E>(
   use: (fixture: Fixture) => Effect.Effect<A, E, Scope.Scope>,
-  options: { readonly ready?: boolean } = {},
+  options: {
+    readonly ready?: boolean;
+    /** Files a person reviewed, by path: the reviewed copy and what they redacted in it. */
+    readonly reviewed?: Readonly<
+      Record<string, { readonly text: string; readonly redacted: ReadonlyArray<string> }>
+    >;
+  } = {},
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -85,7 +91,14 @@ const withService = <A, E>(
               : ("unconfinable" as const),
         ),
       context: Effect.succeed(options.ready === false ? undefined : context),
-      reviewed: () => Effect.undefined,
+      reviewed: (file) => {
+        const copy = options.reviewed?.[file.path];
+        return Effect.succeed(
+          copy === undefined
+            ? undefined
+            : { bytes: Buffer.from(copy.text), redacted: copy.redacted },
+        );
+      },
       noteTurn: (_threadId, part) => Effect.sync(() => void noted.push(part)),
     });
     const copies = yield* WorkingCopies.WorkingCopies.pipe(
@@ -233,6 +246,69 @@ describe("WorkingCopies", () => {
           .display(THREAD)
           ?.text(`Read ${copy?.work}/cases/${person}/notes.txt about ${person}`);
         assert.strictEqual(shown, `Read ${copy?.real}/cases/${NAME}/notes.txt about ${NAME}`);
+      }),
+    ),
+  );
+
+  it.effect(
+    "redacts everywhere in a chat a value the person redacted in one of its files, and never puts it back",
+    () =>
+      withService(
+        Effect.fn(function* ({ copies, place, put, vault }) {
+          // The person reviewed `a.txt` and redacted the name there. `b.txt` holds the same
+          // name and nobody reviewed it: by detection alone it would get a stand-in.
+          put("a.txt", `Client: ${NAME}\n`);
+          put("b.txt", `Invoice for ${NAME}, due Monday.\n`);
+          const copy = yield* place("masked");
+          const prepared = yield* copies.prepareTurn({
+            threadId: THREAD,
+            text: `Compare @a.txt and @b.txt for ${NAME}.`,
+            attachments: [],
+          });
+          const read = (name: string) =>
+            NodeFS.readFileSync(NodePath.join(copy?.work ?? "", name), "utf8");
+
+          assert.strictEqual(read("a.txt"), "Client: [REDACTED]\n");
+          // The second file, the person's own message and a tool's answer: the label, no stand-in.
+          assert.strictEqual(read("b.txt"), "Invoice for [REDACTED], due Monday.\n");
+          assert.strictEqual(prepared.text, "Compare `a.txt` and `b.txt` for [REDACTED].");
+          assert.deepStrictEqual(yield* copies.maskDeep(THREAD, { row: `${NAME} called` }), {
+            row: "[REDACTED] called",
+          });
+          assert.strictEqual(yield* copies.maskText(THREAD, `Call ${NAME}`), "Call [REDACTED]");
+
+          // A stand-in the agent still holds for the value, from before or from elsewhere, is
+          // not turned back in what the person reads: the value stays redacted.
+          const person = vault.entries().find((entry) => entry.kind === "PERSON")?.token ?? "";
+          assert.notStrictEqual(person, "");
+          const shown = copies.display(THREAD)?.text(`The client is ${person}.`);
+          assert.strictEqual(shown, "The client is [REDACTED].");
+          assert.notInclude(shown ?? "", NAME);
+
+          // A later turn, and a file given later: the decision holds for the chat.
+          put("c.txt", `${NAME} signed.\n`);
+          yield* copies.prepareTurn({ threadId: THREAD, text: "And @c.txt", attachments: [] });
+          assert.strictEqual(read("c.txt"), "[REDACTED] signed.\n");
+        }),
+        { reviewed: { "a.txt": { text: "Client: [REDACTED]\n", redacted: [NAME] } } },
+      ),
+  );
+
+  it.effect("leaves a value masked in a chat where nobody redacted it", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, vault }) {
+        put("b.txt", `Invoice for ${NAME}, due Monday.\n`);
+        const copy = yield* place("masked");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Read @b.txt", attachments: [] });
+        const person = vault.entries().find((entry) => entry.kind === "PERSON")?.token ?? "";
+        assert.strictEqual(
+          NodeFS.readFileSync(NodePath.join(copy?.work ?? "", "b.txt"), "utf8"),
+          `Invoice for ${person}, due Monday.\n`,
+        );
+        assert.strictEqual(
+          copies.display(THREAD)?.text(`The client is ${person}.`),
+          `The client is ${NAME}.`,
+        );
       }),
     ),
   );

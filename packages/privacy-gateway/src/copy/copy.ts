@@ -7,8 +7,9 @@ import * as NodePath from "node:path";
 import { applyLayer, deidentifyFile, formatOf } from "../deidentify/index.ts";
 import { type DeidentifyContext, extensionOf } from "../deidentify/formats/shared.ts";
 import { textHandler } from "../deidentify/formats/text.ts";
-import { hashOfFile } from "../deidentify/layer.ts";
+import { hashOfFile, type LayerItem } from "../deidentify/layer.ts";
 import { DetectorUnavailableError } from "../detect.ts";
+import { placeholderPattern } from "../placeholders.ts";
 import { type Segment, segmentsBetween } from "./merge.ts";
 
 /**
@@ -103,6 +104,8 @@ export interface CopyEntry {
   readonly target?: string;
   /** A file attached to a message: it has no place in the real folder, and `real` is its id. */
   readonly attached?: true;
+  /** `CopyOptions.redacted.key` as it was when this file was de-identified. Unset: none. */
+  readonly redaction?: string;
 }
 
 /** A file the person attached to a message, kept by the app outside any project folder. */
@@ -176,6 +179,15 @@ export interface CopyOptions {
    */
   readonly reviewed?:
     | ((file: { readonly real: string; readonly bytes: Buffer }) => Promise<Buffer | undefined>)
+    | undefined;
+  /**
+   * Values the person redacted in this chat. Redacting is a decision about the value in the
+   * chat, not about one place it stands: wherever such a value is found in another file it is
+   * written as a redaction label, in a masked copy too. `key` names the set: a file made under
+   * another key is made again.
+   */
+  readonly redacted?:
+    | { readonly key: string; readonly has: (value: string) => boolean }
     | undefined;
   readonly limits?: Partial<CopyLimits> | undefined;
   /** Told as files are de-identified: how many of those that need it are done. */
@@ -299,8 +311,17 @@ const deidentifyNames = async (
   names: ReadonlyArray<string>,
   mode: CopyMode,
   context: DeidentifyContext,
+  redacted?: CopyOptions["redacted"],
 ): Promise<ReadonlyArray<string>> => {
   const { pseudonymizer } = context;
+  // A value the person redacted in this chat is not named by a stand-in either.
+  const withoutRedacted = (name: string): string =>
+    redacted === undefined
+      ? name
+      : name.replace(placeholderPattern(), (token) => {
+          const value = pseudonymizer.vault.resolve(token);
+          return value !== undefined && redacted.has(value) ? REDACTED_IN_NAME : token;
+        });
   const written: Array<string> = [];
   for (let from = 0; from < names.length; from += NAMES_AT_ONCE) {
     const batch = names.slice(from, from + NAMES_AT_ONCE);
@@ -309,7 +330,7 @@ const deidentifyNames = async (
         batch.map((text) => ({ text, mode: "detect" as const })),
         context.neverMask ?? [],
       );
-      written.push(...batch.map((name, index) => texts[index] ?? name));
+      written.push(...batch.map((name, index) => withoutRedacted(texts[index] ?? name)));
       continue;
     }
     // A name joins its words; read with the joins opened, the places stay the same.
@@ -507,6 +528,17 @@ const deidentify = async (
 ): Promise<Made> => {
   const defaultMode = options.mode === "masked" ? "mask" : "redact";
   const file = { path, bytes };
+  // What the person redacted elsewhere in this chat is redacted here too.
+  const withRedacted = <Item extends LayerItem>(items: ReadonlyArray<Item>): ReadonlyArray<Item> =>
+    options.redacted === undefined
+      ? items
+      : items.map((item) =>
+          item.action === "mask" &&
+          item.preview !== undefined &&
+          options.redacted?.has(item.preview) === true
+            ? { ...item, action: "redact" as const }
+            : item,
+        );
   const segmentsOf = (copy: Buffer): ReadonlyArray<Segment> | undefined => {
     const real = textOf(bytes);
     const written = textOf(copy);
@@ -531,13 +563,17 @@ const deidentify = async (
       });
       // Nobody reviewed this file: a part that was not checked may hold anything.
       if (layer.warnings.length > 0) return { withheld: "unchecked" };
-      return made((await applyLayer(file, layer, options.context)).bytes, false);
+      const decided = { ...layer, items: withRedacted(layer.items) };
+      return made((await applyLayer(file, decided, options.context)).bytes, false);
     }
     const text = textOf(bytes);
     if (text === undefined) return { withheld: "unsupported" };
     if (bytes.length > limits.maxTextBytes) return { withheld: "tooLarge" };
     const detection = await textHandler.detect(file, options.context, defaultMode);
-    return made((await textHandler.apply(file, detection.items, options.context)).bytes, false);
+    return made(
+      (await textHandler.apply(file, withRedacted(detection.items), options.context)).bytes,
+      false,
+    );
   } catch (cause) {
     return { withheld: cause instanceof DetectorUnavailableError ? "unavailable" : "unreadable" };
   }
@@ -664,7 +700,7 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
   );
   let namesWritten: ReadonlyArray<string>;
   try {
-    namesWritten = await deidentifyNames(unnamed, options.mode, options.context);
+    namesWritten = await deidentifyNames(unnamed, options.mode, options.context, options.redacted);
   } catch (cause) {
     throw new CopyUnavailableError(
       `The names of the files could not be checked for personal data, so they were not added. ${
@@ -738,8 +774,13 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
   }
 
   const sourceOf = (entry: Found): string => entry.source ?? onDisk(realRoot, entry.real);
+  const redaction = options.redacted?.key ?? "";
   const unchangedSince = (entry: Found, was: CopyEntry | undefined): boolean =>
-    was !== undefined && was.realSize === entry.size && was.realMtimeMs === entry.mtimeMs;
+    was !== undefined &&
+    was.realSize === entry.size &&
+    was.realMtimeMs === entry.mtimeMs &&
+    // What the person redacted in this chat changed since: the file is made again.
+    (was.withheld !== undefined || (was.redaction ?? "") === redaction);
   /** A file that is taken as it stands in the copy, with no reading and no detection. */
   const settled = (entry: Found): boolean => {
     const was = before.get(entry.real);
@@ -804,7 +845,12 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
     bytesRead += bytes.length;
     const realHash = hashOfFile(bytes);
     const stamp = { realHash, realSize: entry.size, realMtimeMs: entry.mtimeMs };
-    if (was?.realHash === realHash && was.withheld === undefined && NodeFS.existsSync(copyFile)) {
+    if (
+      was?.realHash === realHash &&
+      was.withheld === undefined &&
+      (was.redaction ?? "") === redaction &&
+      NodeFS.existsSync(copyFile)
+    ) {
       entries.set(entry.real, { ...was, ...stamp });
       finished();
       return;
@@ -841,6 +887,7 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
       copyHash: hashOfFile(made.bytes),
       ...(made.segments === undefined ? {} : { segments: made.segments }),
       ...attachedMark,
+      ...(redaction === "" ? {} : { redaction }),
     });
     finished();
   });
