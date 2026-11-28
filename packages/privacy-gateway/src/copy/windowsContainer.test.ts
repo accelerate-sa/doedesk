@@ -44,11 +44,7 @@ describe("what the launcher is told for a chat on Windows", () => {
   });
 
   it("grants the copy, its temp folder, a home of the chat's own and the program files, and nothing else", () => {
-    expect(policy.write).toEqual([
-      place.work,
-      place.temp,
-      "C:\\DoeDesk-1a2b3c4d\\9f8e7d6c\\h",
-    ]);
+    expect(policy.write).toEqual([place.work, place.temp, "C:\\DoeDesk-1a2b3c4d\\9f8e7d6c\\h"]);
     expect(policy.read).toEqual(["C:\\DoeDesk-1a2b3c4d\\tools"]);
     // The folders on the way to the copy are seen, not opened; the drive itself is not named.
     expect(policy.visible).toEqual(["C:\\DoeDesk-1a2b3c4d", "C:\\DoeDesk-1a2b3c4d\\9f8e7d6c"]);
@@ -142,7 +138,9 @@ describe("Claude Code's sign-in for a container", () => {
   });
 
   it("looks in the person's settings folder, not the one the container is given", () => {
-    using person = signedIn({ claudeAiOauth: { accessToken: "access", expiresAt: now + 3_600_000 } });
+    using person = signedIn({
+      claudeAiOauth: { accessToken: "access", expiresAt: now + 3_600_000 },
+    });
     const environment = { CLAUDE_CONFIG_DIR: NodePath.join(inside, ".claude") };
     expect(claude.signIn({ home: person.home, inside, environment, now })).toEqual({
       CLAUDE_CODE_OAUTH_TOKEN: "access",
@@ -176,9 +174,9 @@ describe("where copies are made on Windows", () => {
     });
     expect(sara).toMatch(/^C:\\DoeDesk-[0-9a-f]{8}$/u);
     expect(sara.toLowerCase()).not.toContain("sara");
-    expect(neutralCopyRoot("win32", { SystemDrive: "C:", USERDOMAIN: "firm", USERNAME: "SARA" })).toBe(
-      sara,
-    );
+    expect(
+      neutralCopyRoot("win32", { SystemDrive: "C:", USERDOMAIN: "firm", USERNAME: "SARA" }),
+    ).toBe(sara);
     expect(
       neutralCopyRoot("win32", { SystemDrive: "C:", USERDOMAIN: "FIRM", USERNAME: "Omar" }),
     ).not.toBe(sara);

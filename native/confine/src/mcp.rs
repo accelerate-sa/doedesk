@@ -32,7 +32,10 @@ struct Response {
 
 impl Response {
     fn header(&self, name: &str) -> Option<&str> {
-        self.headers.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value.as_str())
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
     }
 }
 
@@ -57,8 +60,9 @@ impl<R: BufRead> Read for Chunked<R> {
                 self.inner.read_line(&mut line)?;
             }
             let length = line.trim().split(';').next().unwrap_or("");
-            self.left = usize::from_str_radix(length, 16)
-                .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "chunk length"))?;
+            self.left = usize::from_str_radix(length, 16).map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::InvalidData, "chunk length")
+            })?;
             if self.left == 0 {
                 self.done = true;
                 return Ok(0);
@@ -88,7 +92,9 @@ fn post(server: &Server, session: &Mutex<Session>, body: &str) -> std::io::Resul
         request.push_str(&format!("{name}: {value}\r\n"));
     }
     {
-        let session = session.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let session = session
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(id) = &session.id {
             request.push_str(&format!("Mcp-Session-Id: {id}\r\n"));
         }
@@ -120,23 +126,38 @@ fn post(server: &Server, session: &Mutex<Session>, body: &str) -> std::io::Resul
         }
     }
     let header = |name: &str| {
-        headers.iter().find(|(key, _): &&(String, String)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value.clone())
+        headers
+            .iter()
+            .find(|(key, _): &&(String, String)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.clone())
     };
-    let chunked = header("transfer-encoding").is_some_and(|value| value.to_lowercase().contains("chunked"));
+    let chunked =
+        header("transfer-encoding").is_some_and(|value| value.to_lowercase().contains("chunked"));
     let length = header("content-length").and_then(|value| value.parse::<u64>().ok());
     let body: Box<dyn Read> = if chunked {
-        Box::new(Chunked { inner: reader, left: 0, done: false })
+        Box::new(Chunked {
+            inner: reader,
+            left: 0,
+            done: false,
+        })
     } else if let Some(length) = length {
         Box::new(reader.take(length))
     } else {
         Box::new(reader)
     };
-    Ok(Response { status, headers, body })
+    Ok(Response {
+        status,
+        headers,
+        body,
+    })
 }
 
 /// One line for the program: a JSON-RPC message never holds a raw line break.
 fn deliver(out: &Mutex<Box<dyn Write + Send>>, message: &str) {
-    let line: String = message.chars().filter(|character| *character != '\n' && *character != '\r').collect();
+    let line: String = message
+        .chars()
+        .filter(|character| *character != '\n' && *character != '\r')
+        .collect();
     if line.trim().is_empty() {
         return;
     }
@@ -147,32 +168,62 @@ fn deliver(out: &Mutex<Box<dyn Write + Send>>, message: &str) {
 }
 
 fn failure(id: &Value, message: &str) -> String {
-    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32000, "message": message } }).to_string()
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32000, "message": message } })
+        .to_string()
 }
 
 /// Sends one message of the program's to the server and hands back whatever it answers.
-fn exchange(server: &Server, session: &Mutex<Session>, out: &Mutex<Box<dyn Write + Send>>, line: &str) {
+fn exchange(
+    server: &Server,
+    session: &Mutex<Session>,
+    out: &Mutex<Box<dyn Write + Send>>,
+    line: &str,
+) {
     let parsed: Option<Value> = serde_json::from_str(line).ok();
     // Only a request waits for an answer; a notification that fails is dropped.
-    let id = parsed.as_ref().and_then(|message| message.get("id").cloned()).filter(|_| {
-        parsed.as_ref().is_some_and(|message| message.get("method").is_some())
-    });
-    let initialize = parsed.as_ref().and_then(|message| message.get("method")).and_then(Value::as_str) == Some("initialize");
+    let id = parsed
+        .as_ref()
+        .and_then(|message| message.get("id").cloned())
+        .filter(|_| {
+            parsed
+                .as_ref()
+                .is_some_and(|message| message.get("method").is_some())
+        });
+    let initialize = parsed
+        .as_ref()
+        .and_then(|message| message.get("method"))
+        .and_then(Value::as_str)
+        == Some("initialize");
     let mut response = match post(server, session, line) {
         Ok(response) => response,
         Err(cause) => {
             if let Some(id) = &id {
-                deliver(out, &failure(id, &format!("DoeDesk's tools could not be reached: {cause}")));
+                deliver(
+                    out,
+                    &failure(
+                        id,
+                        &format!("DoeDesk's tools could not be reached: {cause}"),
+                    ),
+                );
             }
             return;
         }
     };
     if let Some(given) = response.header("mcp-session-id") {
-        session.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).id = Some(given.to_owned());
+        session
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .id = Some(given.to_owned());
     }
     if !(200..300).contains(&response.status) {
         if let Some(id) = &id {
-            deliver(out, &failure(id, &format!("DoeDesk's tools answered with status {}", response.status)));
+            deliver(
+                out,
+                &failure(
+                    id,
+                    &format!("DoeDesk's tools answered with status {}", response.status),
+                ),
+            );
         }
         return;
     }
@@ -182,12 +233,22 @@ fn exchange(server: &Server, session: &Mutex<Session>, out: &Mutex<Box<dyn Write
         }
         let version = serde_json::from_str::<Value>(text)
             .ok()
-            .and_then(|message| message.pointer("/result/protocolVersion").and_then(Value::as_str).map(str::to_owned));
+            .and_then(|message| {
+                message
+                    .pointer("/result/protocolVersion")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            });
         if let Some(version) = version {
-            session.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).protocol = Some(version);
+            session
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .protocol = Some(version);
         }
     };
-    let events = response.header("content-type").is_some_and(|kind| kind.to_lowercase().starts_with("text/event-stream"));
+    let events = response
+        .header("content-type")
+        .is_some_and(|kind| kind.to_lowercase().starts_with("text/event-stream"));
     if !events {
         let mut text = String::new();
         if response.body.read_to_string(&mut text).is_ok() {
@@ -227,13 +288,19 @@ pub fn bridge(input: impl Read, output: Box<dyn Write + Send>, server: Server) {
         if line.trim().is_empty() {
             continue;
         }
-        let first = session.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).id.is_none();
+        let first = session
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .id
+            .is_none();
         let (server, session, out) = (server.clone(), Arc::clone(&session), Arc::clone(&out));
         if first {
             // Until the session has its id, messages go one at a time: the next needs it.
             exchange(&server, &session, &out, &line);
         } else {
-            pending.push(std::thread::spawn(move || exchange(&server, &session, &out, &line)));
+            pending.push(std::thread::spawn(move || {
+                exchange(&server, &session, &out, &line)
+            }));
         }
     }
     for thread in pending {
@@ -271,7 +338,8 @@ mod tests {
                 }
                 let mut body = vec![0; length];
                 reader.read_exact(&mut body).unwrap();
-                seen.send(format!("{head}\n{}", String::from_utf8(body).unwrap())).unwrap();
+                seen.send(format!("{head}\n{}", String::from_utf8(body).unwrap()))
+                    .unwrap();
                 stream.write_all(response.as_bytes()).unwrap();
             }
         });
@@ -297,14 +365,24 @@ mod tests {
             path: "/mcp".into(),
             headers: vec![("Authorization".into(), "Bearer key-of-the-app".into())],
         };
-        bridge(input.as_bytes(), Box::new(Collected(Arc::clone(&collected))), server);
+        bridge(
+            input.as_bytes(),
+            Box::new(Collected(Arc::clone(&collected))),
+            server,
+        );
         let output = String::from_utf8(collected.lock().unwrap().clone()).unwrap();
-        (output.lines().map(str::to_owned).collect(), requests.try_iter().collect())
+        (
+            output.lines().map(str::to_owned).collect(),
+            requests.try_iter().collect(),
+        )
     }
 
     fn initialized() -> String {
         let body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\"}}";
-        format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nMcp-Session-Id: s-1\r\nContent-Length: {}\r\n\r\n{body}", body.len())
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nMcp-Session-Id: s-1\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
     }
 
     fn in_chunks(head: &str, parts: &[&str]) -> String {
@@ -319,14 +397,25 @@ mod tests {
     #[test]
     fn adds_the_apps_key_and_carries_the_session_to_later_requests() {
         let input = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n";
-        let (lines, requests) = run(input, vec![initialized(), "HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\n".into()]);
-        assert_eq!(lines, ["{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\"}}"]);
+        let (lines, requests) = run(
+            input,
+            vec![
+                initialized(),
+                "HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\n".into(),
+            ],
+        );
+        assert_eq!(
+            lines,
+            ["{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\"}}"]
+        );
         assert!(requests[0].contains("POST /mcp HTTP/1.1"));
         assert!(requests[0].contains("Authorization: Bearer key-of-the-app"));
         assert!(!requests[0].contains("Mcp-Session-Id"));
         assert!(requests[1].contains("Mcp-Session-Id: s-1"));
         assert!(requests[1].contains("MCP-Protocol-Version: 2025-06-18"));
-        assert!(requests[1].ends_with("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"));
+        assert!(
+            requests[1].ends_with("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}")
+        );
     }
 
     #[test]
@@ -343,7 +432,10 @@ mod tests {
         let (lines, _) = run(input, vec![initialized(), events]);
         assert_eq!(
             lines[1..],
-            ["{\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}", "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"a\":1}}"]
+            [
+                "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}",
+                "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"a\":1}}"
+            ]
         );
     }
 
@@ -364,11 +456,24 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         drop(listener);
         let collected = Arc::new(Mutex::new(Vec::new()));
-        let server = Server { port, path: "/mcp".into(), headers: vec![] };
-        bridge("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/list\"}\n".as_bytes(), Box::new(Collected(Arc::clone(&collected))), server);
+        let server = Server {
+            port,
+            path: "/mcp".into(),
+            headers: vec![],
+        };
+        bridge(
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/list\"}\n".as_bytes(),
+            Box::new(Collected(Arc::clone(&collected))),
+            server,
+        );
         let output = String::from_utf8(collected.lock().unwrap().clone()).unwrap();
         let answer: Value = serde_json::from_str(output.trim()).unwrap();
         assert_eq!(answer["id"], 3);
-        assert!(answer["error"]["message"].as_str().unwrap().contains("could not be reached"));
+        assert!(
+            answer["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("could not be reached")
+        );
     }
 }

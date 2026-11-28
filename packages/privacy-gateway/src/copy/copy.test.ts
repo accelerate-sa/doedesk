@@ -646,9 +646,9 @@ describe("a Claude Code session in a Windows container", () => {
     const bash = await decide("Bash", { command: "ls" });
     expect(bash?.permissionDecision).toBe("deny");
     expect(bash?.permissionDecisionReason).toContain("PowerShell");
-    expect((await decide("Read", { file_path: NodePath.join(w.real, "x") }))?.permissionDecision).toBe(
-      "deny",
-    );
+    expect(
+      (await decide("Read", { file_path: NodePath.join(w.real, "x") }))?.permissionDecision,
+    ).toBe("deny");
     // Claude Code takes PowerShell away with Bash: neither is named here.
     expect(session.disallowedTools).toEqual(["WebFetch"]);
     expect(session.settings.sandbox.enabled).toBe(false);

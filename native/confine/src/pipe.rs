@@ -45,7 +45,10 @@ impl Drop for End {
 }
 
 fn ended(error: u32) -> bool {
-    matches!(error, ERROR_BROKEN_PIPE | ERROR_HANDLE_EOF | ERROR_PIPE_NOT_CONNECTED | ERROR_NO_DATA)
+    matches!(
+        error,
+        ERROR_BROKEN_PIPE | ERROR_HANDLE_EOF | ERROR_PIPE_NOT_CONNECTED | ERROR_NO_DATA
+    )
 }
 
 impl End {
@@ -89,7 +92,9 @@ impl Read for PipeReader {
         let handle = self.0.0;
         let length = buffer.len().min(u32::MAX as usize) as u32;
         // SAFETY: the buffer outlives the operation, which `complete` awaits.
-        self.0.complete(|overlapped| unsafe { ReadFile(handle, buffer.as_mut_ptr(), length, null_mut(), overlapped) })
+        self.0.complete(|overlapped| unsafe {
+            ReadFile(handle, buffer.as_mut_ptr(), length, null_mut(), overlapped)
+        })
     }
 }
 
@@ -98,7 +103,9 @@ impl Write for PipeWriter {
         let handle = self.0.0;
         let length = buffer.len().min(u32::MAX as usize) as u32;
         // SAFETY: the buffer outlives the operation, which `complete` awaits.
-        let moved = self.0.complete(|overlapped| unsafe { WriteFile(handle, buffer.as_ptr(), length, null_mut(), overlapped) })?;
+        let moved = self.0.complete(|overlapped| unsafe {
+            WriteFile(handle, buffer.as_ptr(), length, null_mut(), overlapped)
+        })?;
         if moved == 0 && !buffer.is_empty() {
             return Err(std::io::ErrorKind::BrokenPipe.into());
         }
@@ -138,7 +145,13 @@ impl Listener {
             lpSecurityDescriptor: self.descriptor,
             bInheritHandle: 0,
         };
-        let open = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | if first { FILE_FLAG_FIRST_PIPE_INSTANCE } else { 0 };
+        let open = PIPE_ACCESS_DUPLEX
+            | FILE_FLAG_OVERLAPPED
+            | if first {
+                FILE_FLAG_FIRST_PIPE_INSTANCE
+            } else {
+                0
+            };
         // SAFETY: the name is zero-ended and the attributes outlive the call.
         let handle = unsafe {
             CreateNamedPipeW(
@@ -172,12 +185,20 @@ pub fn listen(
     let mut descriptor: *mut c_void = null_mut();
     // SAFETY: a zero-ended string; the descriptor lives as long as the launcher.
     let converted = unsafe {
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(wide(&text).as_ptr(), SDDL_REVISION_1, &mut descriptor, null_mut())
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            wide(&text).as_ptr(),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            null_mut(),
+        )
     };
     if converted == 0 {
         return Err(std::io::Error::last_os_error());
     }
-    let listener = Listener { name: path(name), descriptor };
+    let listener = Listener {
+        name: path(name),
+        descriptor,
+    };
     let mut waiting = listener.instance(true)?;
     let serve = Arc::new(serve);
     std::thread::spawn(move || {
@@ -187,9 +208,15 @@ pub fn listen(
             let connected = waiting.complete(|overlapped| unsafe {
                 let connected = ConnectNamedPipe(handle, overlapped);
                 // A caller that arrived before the wait began is connected already.
-                if connected == 0 && GetLastError() == ERROR_PIPE_CONNECTED { 1 } else { connected }
+                if connected == 0 && GetLastError() == ERROR_PIPE_CONNECTED {
+                    1
+                } else {
+                    connected
+                }
             });
-            let Ok(next) = listener.instance(false) else { return };
+            let Ok(next) = listener.instance(false) else {
+                return;
+            };
             let caller = std::mem::replace(&mut waiting, next);
             if connected.is_ok() {
                 let serve = Arc::clone(&serve);
@@ -209,7 +236,15 @@ pub fn call(name: &str) -> std::io::Result<(PipeReader, PipeWriter)> {
     for _ in 0..20 {
         // SAFETY: the name is zero-ended.
         let handle = unsafe {
-            CreateFileW(name.as_ptr(), GENERIC_READ | GENERIC_WRITE, 0, null(), OPEN_EXISTING, FILE_FLAG_OVERLAPPED, null_mut())
+            CreateFileW(
+                name.as_ptr(),
+                GENERIC_READ | GENERIC_WRITE,
+                0,
+                null(),
+                OPEN_EXISTING,
+                FILE_FLAG_OVERLAPPED,
+                null_mut(),
+            )
         };
         if handle != INVALID_HANDLE_VALUE {
             return Ok(both(End(handle)));

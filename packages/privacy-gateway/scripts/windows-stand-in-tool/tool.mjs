@@ -22,7 +22,11 @@ const run = (program, args, options = {}) => {
   runs += 1;
   const base = `${process.env.TEMP}\\run-${process.pid}-${runs}`;
   NodeFS.writeFileSync(`${base}.in`, options.input ?? "");
-  const files = [NodeFS.openSync(`${base}.in`, "r"), NodeFS.openSync(`${base}.out`, "w"), NodeFS.openSync(`${base}.out`, "a")];
+  const files = [
+    NodeFS.openSync(`${base}.in`, "r"),
+    NodeFS.openSync(`${base}.out`, "w"),
+    NodeFS.openSync(`${base}.out`, "a"),
+  ];
   const result = NodeChildProcess.spawnSync(program, args, {
     stdio: files,
     timeout: 40_000,
@@ -107,7 +111,10 @@ const handle = async (request) => {
         NodeFS.closeSync(file);
         const output = NodeFS.readFileSync(out, "latin1");
         NodeFS.rmSync(out, { force: true });
-        return { output: `${output}${result.error === undefined ? "" : String(result.error)}`, code: result.status ?? 1 };
+        return {
+          output: `${output}${result.error === undefined ? "" : String(result.error)}`,
+          code: result.status ?? 1,
+        };
       }
       case "read":
         return { output: NodeFS.readFileSync(request.path, "latin1").slice(0, 2000), code: 0 };
@@ -132,9 +139,13 @@ const handle = async (request) => {
       // A subagent, or an MCP server: another process of the program's, doing the same.
       case "child": {
         // Node resolves a script's path from the drive's root, which a container cannot read.
-        const child = run(process.execPath, ["--preserve-symlinks", "--preserve-symlinks-main", SELF], {
-          input: `${JSON.stringify(request.request)}\n`,
-        });
+        const child = run(
+          process.execPath,
+          ["--preserve-symlinks", "--preserve-symlinks-main", SELF],
+          {
+            input: `${JSON.stringify(request.request)}\n`,
+          },
+        );
         const reply = JSON.parse(child.output.trim().split("\n").at(-1) ?? "{}");
         return { output: reply.output ?? child.output, code: reply.code ?? 1 };
       }
@@ -150,7 +161,9 @@ const handle = async (request) => {
       }
       case "connect":
         return await connect(
-          request.path === undefined ? { host: request.host, port: request.port } : { path: request.path },
+          request.path === undefined
+            ? { host: request.host, port: request.port }
+            : { path: request.path },
           request.send ?? "",
           request.secure === true,
         );

@@ -12,9 +12,10 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
-    ConvertStringSidToSidW, SDDL_REVISION_1, EXPLICIT_ACCESS_W, GRANT_ACCESS,
-    GetNamedSecurityInfoW, GetSecurityInfo, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT, SE_WINDOW_OBJECT,
-    SetEntriesInAclW, SetNamedSecurityInfoW, SetSecurityInfo, TRUSTEE_IS_SID, TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_W,
+    ConvertStringSidToSidW, EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW,
+    GetSecurityInfo, NO_MULTIPLE_TRUSTEE, SDDL_REVISION_1, SE_FILE_OBJECT, SE_WINDOW_OBJECT,
+    SetEntriesInAclW, SetNamedSecurityInfoW, SetSecurityInfo, TRUSTEE_IS_SID,
+    TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_W,
 };
 use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
@@ -22,21 +23,17 @@ use windows_sys::Win32::Security::Isolation::{
 use windows_sys::Win32::Security::{
     ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_SIZE_INFORMATION, AclSizeInformation,
     CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, DeriveCapabilitySidsFromName, EqualSid,
-    GetAce, GetAclInformation, INHERIT_ONLY_ACE, NO_INHERITANCE, OBJECT_INHERIT_ACE, PSID,
-    SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES, SID_AND_ATTRIBUTES,
-    SUB_CONTAINERS_AND_OBJECTS_INHERIT, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser,
-};
-use windows_sys::Win32::System::StationsAndDesktops::{
-    CreateDesktopW, CreateWindowStationW, GetProcessWindowStation, GetUserObjectInformationW,
-    OpenWindowStationW, SetProcessWindowStation, UOI_NAME,
+    GetAce, GetAclInformation, GetTokenInformation, INHERIT_ONLY_ACE, NO_INHERITANCE,
+    OBJECT_INHERIT_ACE, PSID, SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES, SID_AND_ATTRIBUTES,
+    SUB_CONTAINERS_AND_OBJECTS_INHERIT, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_READ_ATTRIBUTES, FILE_TRAVERSE, SYNCHRONIZE,
     BY_HANDLE_FILE_INFORMATION, CreateFileW, DELETE, FILE_ATTRIBUTE_DIRECTORY,
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_DELETE_CHILD, FILE_FLAG_BACKUP_SEMANTICS,
     FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
-    FILE_NAME_NORMALIZED, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-    GetFileInformationByHandle, GetFinalPathNameByHandleW, OPEN_EXISTING, VOLUME_NAME_DOS,
+    FILE_NAME_NORMALIZED, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
+    FILE_SHARE_WRITE, FILE_TRAVERSE, GetFileInformationByHandle, GetFinalPathNameByHandleW,
+    OPEN_EXISTING, SYNCHRONIZE, VOLUME_NAME_DOS,
 };
 use windows_sys::Win32::System::Console::{
     GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
@@ -50,10 +47,15 @@ use windows_sys::Win32::System::JobObjects::{
     JOBOBJECT_BASIC_UI_RESTRICTIONS, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JobObjectBasicUIRestrictions, JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
+use windows_sys::Win32::System::StationsAndDesktops::{
+    CreateDesktopW, CreateWindowStationW, GetProcessWindowStation, GetUserObjectInformationW,
+    OpenWindowStationW, SetProcessWindowStation, UOI_NAME,
+};
 use windows_sys::Win32::System::Threading::{
-    CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, ResumeThread, TerminateProcess, GetCurrentProcess, OpenProcessToken, DeleteProcThreadAttributeList,
-    EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, INFINITE, InitializeProcThreadAttributeList,
-    LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW,
+    CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList,
+    EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess, GetExitCodeProcess, INFINITE,
+    InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST, OpenProcessToken,
+    PROCESS_INFORMATION, ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess,
     UpdateProcThreadAttribute, WaitForSingleObject,
 };
 
@@ -85,7 +87,10 @@ pub struct Failure {
 }
 
 fn fail<T>(stage: &'static str, message: impl Into<String>) -> Result<T, Failure> {
-    Err(Failure { stage, message: message.into() })
+    Err(Failure {
+        stage,
+        message: message.into(),
+    })
 }
 
 fn last_error() -> String {
@@ -135,10 +140,16 @@ pub fn container_sid(name: &str) -> Result<PSID, Failure> {
         if made == ALREADY_EXISTS {
             let derived = DeriveAppContainerSidFromAppContainerName(wide_name.as_ptr(), &mut sid);
             if derived < 0 {
-                return fail("container", format!("the container could not be opened: 0x{derived:08x}"));
+                return fail(
+                    "container",
+                    format!("the container could not be opened: 0x{derived:08x}"),
+                );
             }
         } else if made < 0 {
-            return fail("container", format!("the container could not be made: 0x{made:08x}"));
+            return fail(
+                "container",
+                format!("the container could not be made: 0x{made:08x}"),
+            );
         }
     }
     if sid.is_null() {
@@ -152,7 +163,10 @@ pub fn remove(name: &str) -> Result<(), Failure> {
     // SAFETY: a zero-ended string.
     let removed = unsafe { DeleteAppContainerProfile(wide(name).as_ptr()) };
     if removed < 0 {
-        return fail("container", format!("the container could not be removed: 0x{removed:08x}"));
+        return fail(
+            "container",
+            format!("the container could not be removed: 0x{removed:08x}"),
+        );
     }
     Ok(())
 }
@@ -172,7 +186,13 @@ fn capability_sid(name: &str) -> Result<PSID, Failure> {
     let mut count = 0;
     // SAFETY: out-pointers to locals; the arrays live as long as the launcher.
     let derived = unsafe {
-        DeriveCapabilitySidsFromName(wide(name).as_ptr(), &mut groups, &mut group_count, &mut sids, &mut count)
+        DeriveCapabilitySidsFromName(
+            wide(name).as_ptr(),
+            &mut groups,
+            &mut group_count,
+            &mut sids,
+            &mut count,
+        )
     };
     if derived == 0 || count == 0 {
         return fail("container", format!("capability {name}: {}", last_error()));
@@ -213,11 +233,17 @@ fn resolved(path: &str) -> Result<(String, bool), Failure> {
             return fail("grant", format!("{path}: {error}"));
         }
         if information.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return fail("grant", format!("{path} is a link, and a grant would follow it"));
+            return fail(
+                "grant",
+                format!("{path} is a link, and a grant would follow it"),
+            );
         }
         let full = String::from_utf16_lossy(&buffer[..length]);
         let plain = full.strip_prefix("\\\\?\\").unwrap_or(&full).to_owned();
-        Ok((plain, information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0))
+        Ok((
+            plain,
+            information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0,
+        ))
     }
 }
 
@@ -252,7 +278,10 @@ unsafe fn already_granted(dacl: *const ACL, sid: PSID, access: u32, inheritance:
             let allowed = &*ace.cast::<ACCESS_ALLOWED_ACE>();
             let holder: PSID = (&raw const allowed.SidStart).cast_mut().cast();
             let inherits = flags & (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE);
-            if EqualSid(holder, sid) != 0 && allowed.Mask & access == access && inherits == inheritance {
+            if EqualSid(holder, sid) != 0
+                && allowed.Mask & access == access
+                && inherits == inheritance
+            {
                 return true;
             }
         }
@@ -264,7 +293,11 @@ unsafe fn already_granted(dacl: *const ACL, sid: PSID, access: u32, inheritance:
 /// unless the entry is for the folder alone.
 fn grant(path: &str, inherited: bool, sid: PSID, access: u32) -> Result<(), Failure> {
     let name = wide(path);
-    let inheritance = if inherited { SUB_CONTAINERS_AND_OBJECTS_INHERIT } else { NO_INHERITANCE };
+    let inheritance = if inherited {
+        SUB_CONTAINERS_AND_OBJECTS_INHERIT
+    } else {
+        NO_INHERITANCE
+    };
     // SAFETY: Win32 security calls on locals; what they allocate is freed before returning.
     unsafe {
         let mut dacl: *mut ACL = null_mut();
@@ -280,7 +313,10 @@ fn grant(path: &str, inherited: bool, sid: PSID, access: u32) -> Result<(), Fail
             &mut descriptor,
         );
         if read != ERROR_SUCCESS {
-            return fail("grant", format!("{path}: its permissions could not be read ({read})"));
+            return fail(
+                "grant",
+                format!("{path}: its permissions could not be read ({read})"),
+            );
         }
         if already_granted(dacl, sid, access, inheritance) {
             LocalFree(descriptor);
@@ -302,7 +338,10 @@ fn grant(path: &str, inherited: bool, sid: PSID, access: u32) -> Result<(), Fail
         let merged = SetEntriesInAclW(1, &entry, dacl, &mut updated);
         if merged != ERROR_SUCCESS {
             LocalFree(descriptor);
-            return fail("grant", format!("{path}: the grant could not be composed ({merged})"));
+            return fail(
+                "grant",
+                format!("{path}: the grant could not be composed ({merged})"),
+            );
         }
         let written = SetNamedSecurityInfoW(
             name.as_ptr(),
@@ -316,7 +355,10 @@ fn grant(path: &str, inherited: bool, sid: PSID, access: u32) -> Result<(), Fail
         LocalFree(updated.cast());
         LocalFree(descriptor);
         if written != ERROR_SUCCESS {
-            return fail("grant", format!("{path}: the grant could not be written ({written})"));
+            return fail(
+                "grant",
+                format!("{path}: the grant could not be written ({written})"),
+            );
         }
     }
     Ok(())
@@ -325,14 +367,21 @@ fn grant(path: &str, inherited: bool, sid: PSID, access: u32) -> Result<(), Fail
 /// The launcher's own knowledge of the person's places, added to the policy's: a policy that
 /// forgot the home folder still cannot grant it.
 fn closed_places(policy: &Policy) -> Result<Vec<DrivePath>, Failure> {
-    let mut closed = policy.closed_places().map_err(|refusal| Failure { stage: "policy", message: refusal.0 })?;
-    for name in ["USERPROFILE", "OneDrive", "OneDriveConsumer", "OneDriveCommercial"] {
-        if let Ok(value) = std::env::var(name) {
-            if let Ok(place) = DrivePath::parse(&value) {
-                if !place.is_root() {
-                    closed.push(place);
-                }
-            }
+    let mut closed = policy.closed_places().map_err(|refusal| Failure {
+        stage: "policy",
+        message: refusal.0,
+    })?;
+    for name in [
+        "USERPROFILE",
+        "OneDrive",
+        "OneDriveConsumer",
+        "OneDriveCommercial",
+    ] {
+        if let Ok(value) = std::env::var(name)
+            && let Ok(place) = DrivePath::parse(&value)
+            && !place.is_root()
+        {
+            closed.push(place);
         }
     }
     Ok(closed)
@@ -351,20 +400,34 @@ pub fn prepare(policy: &Policy) -> Result<Identity, Failure> {
         eprintln!("doedesk-confine: container {}", sid_text(container));
     }
     let programs = capability_sid(PROGRAMS_CAPABILITY)?;
-    let mut capabilities = vec![SID_AND_ATTRIBUTES { Sid: programs, Attributes: SE_GROUP_ENABLED }];
+    let mut capabilities = vec![SID_AND_ATTRIBUTES {
+        Sid: programs,
+        Attributes: SE_GROUP_ENABLED,
+    }];
     for name in &policy.capabilities {
-        capabilities.push(SID_AND_ATTRIBUTES { Sid: capability_sid(name)?, Attributes: SE_GROUP_ENABLED });
+        capabilities.push(SID_AND_ATTRIBUTES {
+            Sid: capability_sid(name)?,
+            Attributes: SE_GROUP_ENABLED,
+        });
     }
     let grants = policy
         .read
         .iter()
         .map(|path| (path, programs, READ, false))
-        .chain(policy.write.iter().map(|path| (path, container, WRITE, true)));
+        .chain(
+            policy
+                .write
+                .iter()
+                .map(|path| (path, container, WRITE, true)),
+        );
     for (path, sid, access, must_be_folder) in grants {
         let (full, directory) = resolved(path)?;
         // Checked again as the file system resolved it: a link above the path, or a short name,
         // could lead into a closed place the spelling does not show.
-        check_grant(&full, &closed).map_err(|refusal| Failure { stage: "grant", message: refusal.0 })?;
+        check_grant(&full, &closed).map_err(|refusal| Failure {
+            stage: "grant",
+            message: refusal.0,
+        })?;
         if must_be_folder && !directory {
             return fail("grant", format!("{path} is not a folder"));
         }
@@ -372,14 +435,20 @@ pub fn prepare(policy: &Policy) -> Result<Identity, Failure> {
     }
     for path in &policy.visible {
         let (full, directory) = resolved(path)?;
-        check_grant(&full, &closed).map_err(|refusal| Failure { stage: "grant", message: refusal.0 })?;
+        check_grant(&full, &closed).map_err(|refusal| Failure {
+            stage: "grant",
+            message: refusal.0,
+        })?;
         if !directory {
             return fail("grant", format!("{path} is not a folder"));
         }
         // To the identity every chat's container holds: one entry, however many chats.
         grant(&full, false, programs, SEE)?;
     }
-    Ok(Identity { container, capabilities })
+    Ok(Identity {
+        container,
+        capabilities,
+    })
 }
 
 /// A job the whole tree is born in. Closing it, which the launcher's own end does, ends every
@@ -436,7 +505,13 @@ fn account_sid() -> Result<String, Failure> {
         }
         let mut buffer = vec![0u8; 256];
         let mut length = 0;
-        let read = GetTokenInformation(token, TokenUser, buffer.as_mut_ptr().cast(), buffer.len() as u32, &mut length);
+        let read = GetTokenInformation(
+            token,
+            TokenUser,
+            buffer.as_mut_ptr().cast(),
+            buffer.len() as u32,
+            &mut length,
+        );
         let error = last_error();
         CloseHandle(token);
         if read == 0 {
@@ -458,18 +533,43 @@ unsafe fn admit_to_station(station: HANDLE, container: PSID) -> Result<(), Failu
     unsafe {
         let mut name = vec![0u16; 256];
         let mut needed = 0;
-        if GetUserObjectInformationW(station, UOI_NAME, name.as_mut_ptr().cast(), (name.len() * 2) as u32, &mut needed) == 0 {
+        if GetUserObjectInformationW(
+            station,
+            UOI_NAME,
+            name.as_mut_ptr().cast(),
+            (name.len() * 2) as u32,
+            &mut needed,
+        ) == 0
+        {
             return fail("desktop", last_error());
         }
         let writable = OpenWindowStationW(name.as_ptr(), 0, 0x0002_0000 | WRITE_DAC);
         if writable.is_null() {
-            return fail("desktop", format!("the window station's permissions cannot be opened: {}", last_error()));
+            return fail(
+                "desktop",
+                format!(
+                    "the window station's permissions cannot be opened: {}",
+                    last_error()
+                ),
+            );
         }
         let mut dacl: *mut ACL = null_mut();
         let mut descriptor: *mut c_void = null_mut();
-        let read = GetSecurityInfo(writable, SE_WINDOW_OBJECT, DACL_SECURITY_INFORMATION, null_mut(), null_mut(), &mut dacl, null_mut(), &mut descriptor);
+        let read = GetSecurityInfo(
+            writable,
+            SE_WINDOW_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            null_mut(),
+            null_mut(),
+            &mut dacl,
+            null_mut(),
+            &mut descriptor,
+        );
         if read != ERROR_SUCCESS {
-            return fail("desktop", format!("the window station's permissions cannot be read ({read})"));
+            return fail(
+                "desktop",
+                format!("the window station's permissions cannot be read ({read})"),
+            );
         }
         let entry = EXPLICIT_ACCESS_W {
             grfAccessPermissions: ACCESS,
@@ -486,14 +586,25 @@ unsafe fn admit_to_station(station: HANDLE, container: PSID) -> Result<(), Failu
         let mut updated: *mut ACL = null_mut();
         let merged = SetEntriesInAclW(1, &entry, dacl, &mut updated);
         let written = if merged == ERROR_SUCCESS {
-            SetSecurityInfo(writable, SE_WINDOW_OBJECT, DACL_SECURITY_INFORMATION, null_mut(), null_mut(), updated, null())
+            SetSecurityInfo(
+                writable,
+                SE_WINDOW_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                null_mut(),
+                null_mut(),
+                updated,
+                null(),
+            )
         } else {
             merged
         };
         LocalFree(updated.cast());
         LocalFree(descriptor);
         if written != ERROR_SUCCESS {
-            return fail("desktop", format!("the container cannot be let onto the window station ({written})"));
+            return fail(
+                "desktop",
+                format!("the container cannot be let onto the window station ({written})"),
+            );
         }
     }
     Ok(())
@@ -504,12 +615,22 @@ unsafe fn admit_to_station(station: HANDLE, container: PSID) -> Result<(), Failu
 /// is not on; and a program that needs a desktop to start at all has one, whoever started the
 /// launcher. Returns the name `CreateProcessW` takes. The handles stay open with the launcher.
 fn make_desktop(container: PSID) -> Result<Vec<u16>, Failure> {
-    let text = format!("D:(A;;GA;;;{})(A;;GA;;;{})(A;;GA;;;SY)", account_sid()?, sid_text(container));
+    let text = format!(
+        "D:(A;;GA;;;{})(A;;GA;;;{})(A;;GA;;;SY)",
+        account_sid()?,
+        sid_text(container)
+    );
     // SAFETY: Win32 calls on locals. The descriptor and both handles live as long as the
     // launcher: the window station ends with its last handle.
     unsafe {
         let mut descriptor: *mut c_void = null_mut();
-        if ConvertStringSecurityDescriptorToSecurityDescriptorW(wide(&text).as_ptr(), SDDL_REVISION_1, &mut descriptor, null_mut()) == 0 {
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            wide(&text).as_ptr(),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            null_mut(),
+        ) == 0
+        {
             return fail("desktop", last_error());
         }
         let attributes = SECURITY_ATTRIBUTES {
@@ -528,25 +649,61 @@ fn make_desktop(container: PSID) -> Result<Vec<u16>, Failure> {
             admit_to_station(own, container)?;
         }
         if !made.is_null() && SetProcessWindowStation(made) == 0 {
-            return fail("desktop", format!("the window station cannot be entered: {}", last_error()));
+            return fail(
+                "desktop",
+                format!("the window station cannot be entered: {}", last_error()),
+            );
         }
         let label = format!("doedesk-{}", std::process::id());
-        let desktop = CreateDesktopW(wide(&label).as_ptr(), null(), null(), 0, GENERIC_ALL, &attributes);
+        let desktop = CreateDesktopW(
+            wide(&label).as_ptr(),
+            null(),
+            null(),
+            0,
+            GENERIC_ALL,
+            &attributes,
+        );
         let error = last_error();
         let returned = made.is_null() || SetProcessWindowStation(own) != 0;
         if desktop.is_null() {
-            return fail("desktop", format!("no desktop: {error} (window station: {station_error})"));
+            return fail(
+                "desktop",
+                format!("no desktop: {error} (window station: {station_error})"),
+            );
         }
         if !returned {
-            return fail("desktop", format!("the launcher's own window station is lost: {}", last_error()));
+            return fail(
+                "desktop",
+                format!(
+                    "the launcher's own window station is lost: {}",
+                    last_error()
+                ),
+            );
         }
         if std::env::var_os("DOEDESK_CONFINE_TRACE").is_some() {
-            eprintln!("doedesk-confine: {} window station", if made.is_null() { "the launcher's" } else { "its own" });
+            eprintln!(
+                "doedesk-confine: {} window station",
+                if made.is_null() {
+                    "the launcher's"
+                } else {
+                    "its own"
+                }
+            );
         }
         let mut name = vec![0u16; 256];
         let mut needed = 0;
-        if GetUserObjectInformationW(station, UOI_NAME, name.as_mut_ptr().cast(), (name.len() * 2) as u32, &mut needed) == 0 {
-            return fail("desktop", format!("the window station has no name: {}", last_error()));
+        if GetUserObjectInformationW(
+            station,
+            UOI_NAME,
+            name.as_mut_ptr().cast(),
+            (name.len() * 2) as u32,
+            &mut needed,
+        ) == 0
+        {
+            return fail(
+                "desktop",
+                format!("the window station has no name: {}", last_error()),
+            );
         }
         let length = name.iter().position(|unit| *unit == 0).unwrap_or(0);
         let mut full: Vec<u16> = name[..length].to_vec();
@@ -581,42 +738,76 @@ fn standard_handle(which: u32) -> Result<HANDLE, Failure> {
                 return fail("start", format!("no standard handle: {}", last_error()));
             }
         } else if SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) == 0 {
-            return fail("start", format!("a standard handle cannot be passed on: {}", last_error()));
+            return fail(
+                "start",
+                format!("a standard handle cannot be passed on: {}", last_error()),
+            );
         }
         Ok(handle)
     }
 }
 
 /// Starts the program in the container and the job, waits for it, and returns its exit code.
-pub fn run(policy: &Policy, identity: &Identity, program: &str, arguments: &[String]) -> Result<u32, Failure> {
+pub fn run(
+    policy: &Policy,
+    identity: &Identity,
+    program: &str,
+    arguments: &[String],
+) -> Result<u32, Failure> {
     // Measured: Windows points a container's TEMP, TMP and LOCALAPPDATA at
     // `<LOCALAPPDATA>\Packages\<container>\AC`, whatever the environment says, and does not make
     // the folders when LOCALAPPDATA is not the account's own.
-    if let Some((_, local)) = policy.environment.iter().find(|(name, _)| name.eq_ignore_ascii_case("LOCALAPPDATA")) {
-        let temp = std::path::Path::new(local).join("Packages").join(&policy.container).join("AC").join("Temp");
+    if let Some((_, local)) = policy
+        .environment
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("LOCALAPPDATA"))
+    {
+        let temp = std::path::Path::new(local)
+            .join("Packages")
+            .join(&policy.container)
+            .join("AC")
+            .join("Temp");
         if let Err(cause) = std::fs::create_dir_all(&temp) {
             return fail("start", format!("{}: {cause}", temp.display()));
         }
     }
     // The app's MCP server, answered for on a pipe only this container may open.
     for served in &policy.pipes {
-        let (port, path) = parse_endpoint(&served.endpoint).map_err(|refusal| Failure { stage: "policy", message: refusal.0 })?;
+        let (port, path) = parse_endpoint(&served.endpoint).map_err(|refusal| Failure {
+            stage: "policy",
+            message: refusal.0,
+        })?;
         let server = mcp::Server {
             port,
             path,
-            headers: served.headers.iter().map(|(name, value)| (name.clone(), value.clone())).collect(),
+            headers: served
+                .headers
+                .iter()
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect(),
         };
-        pipe::listen(&served.name, &account_sid()?, &sid_text(identity.container), move |reader, writer| {
-            mcp::bridge(reader, Box::new(writer), server.clone());
-        })
-        .map_err(|cause| Failure { stage: "pipe", message: format!("{}: {cause}", served.name) })?;
+        pipe::listen(
+            &served.name,
+            &account_sid()?,
+            &sid_text(identity.container),
+            move |reader, writer| {
+                mcp::bridge(reader, Box::new(writer), server.clone());
+            },
+        )
+        .map_err(|cause| Failure {
+            stage: "pipe",
+            message: format!("{}: {cause}", served.name),
+        })?;
     }
     let job = make_job()?;
     let account = account_sid()?;
     let null_device = nul::serve(&account, &sid_text(identity.container))
         .map_err(|cause| cause.to_string())
         .and_then(|target| nul::DeviceMap::make(&target, &account, &sid_text(identity.container)))
-        .map_err(|message| Failure { stage: "null", message })?;
+        .map_err(|message| Failure {
+            stage: "null",
+            message,
+        })?;
     let mut desktop = make_desktop(identity.container)?;
     let standard = [
         standard_handle(STD_INPUT_HANDLE)?,
@@ -639,9 +830,21 @@ pub fn run(policy: &Policy, identity: &Identity, program: &str, arguments: &[Str
     let opt_out = PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT;
     let jobs = [job];
     let attributes: Vec<(usize, *const c_void, usize)> = [
-        Some((PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, (&raw const security).cast(), size_of::<SECURITY_CAPABILITIES>())),
-        Some((PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited.as_ptr().cast(), inherited.len() * size_of::<HANDLE>())),
-        Some((PROC_THREAD_ATTRIBUTE_JOB_LIST, jobs.as_ptr().cast(), size_of::<HANDLE>())),
+        Some((
+            PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+            (&raw const security).cast(),
+            size_of::<SECURITY_CAPABILITIES>(),
+        )),
+        Some((
+            PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+            inherited.as_ptr().cast(),
+            inherited.len() * size_of::<HANDLE>(),
+        )),
+        Some((
+            PROC_THREAD_ATTRIBUTE_JOB_LIST,
+            jobs.as_ptr().cast(),
+            size_of::<HANDLE>(),
+        )),
         policy.less_privileged.then_some((
             PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
             (&raw const opt_out).cast(),
@@ -665,7 +868,9 @@ pub fn run(policy: &Policy, identity: &Identity, program: &str, arguments: &[Str
             return fail("start", last_error());
         }
         for (attribute, value, length) in &attributes {
-            if UpdateProcThreadAttribute(list, 0, *attribute, *value, *length, null_mut(), null()) == 0 {
+            if UpdateProcThreadAttribute(list, 0, *attribute, *value, *length, null_mut(), null())
+                == 0
+            {
                 let error = last_error();
                 DeleteProcThreadAttributeList(list);
                 return fail("start", format!("attribute 0x{attribute:x}: {error}"));
@@ -698,7 +903,9 @@ pub fn run(policy: &Policy, identity: &Identity, program: &str, arguments: &[Str
             return fail("start", format!("{program}: {error}"));
         }
         // The program has not run yet: without its null device it is ended, not started.
-        let given = null_device.give(process.hProcess).and_then(|()| null_device.follow(job));
+        let given = null_device
+            .give(process.hProcess)
+            .and_then(|()| null_device.follow(job));
         if let Err(message) = given {
             TerminateProcess(process.hProcess, 1);
             return fail("null", message);
@@ -717,4 +924,3 @@ pub fn run(policy: &Policy, identity: &Identity, program: &str, arguments: &[Str
         Ok(code)
     }
 }
-

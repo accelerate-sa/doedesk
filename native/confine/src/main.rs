@@ -34,7 +34,9 @@ struct Invocation {
 fn parse_arguments(arguments: &[String]) -> Result<Invocation, String> {
     let mut rest = arguments.iter();
     if rest.next().map(String::as_str) != Some("run") {
-        return Err("usage: doedesk-confine run --policy <file> -- <program.exe> [arguments]".into());
+        return Err(
+            "usage: doedesk-confine run --policy <file> -- <program.exe> [arguments]".into(),
+        );
     }
     if rest.next().map(String::as_str) != Some("--policy") {
         return Err("--policy <file> comes first".into());
@@ -49,24 +51,36 @@ fn parse_arguments(arguments: &[String]) -> Result<Invocation, String> {
         return Err(format!("only a program file can be started, not {program}"));
     }
     policy::DrivePath::parse(&program).map_err(|refusal| refusal.0)?;
-    Ok(Invocation { policy_file, program, arguments: rest.cloned().collect() })
+    Ok(Invocation {
+        policy_file,
+        program,
+        arguments: rest.cloned().collect(),
+    })
 }
 
 fn refused(stage: &str, message: &str) -> ExitCode {
-    let line = serde_json::json!({ "doedeskConfine": "refused", "stage": stage, "message": message });
+    let line =
+        serde_json::json!({ "doedeskConfine": "refused", "stage": stage, "message": message });
     eprintln!("{line}");
     ExitCode::from(REFUSED)
 }
 
 #[cfg(windows)]
 fn start(policy: &Policy, invocation: &Invocation) -> ExitCode {
-    let started = win::prepare(policy)
-        .and_then(|identity| win::run(policy, &identity, &invocation.program, &invocation.arguments));
+    let started = win::prepare(policy).and_then(|identity| {
+        win::run(
+            policy,
+            &identity,
+            &invocation.program,
+            &invocation.arguments,
+        )
+    });
     match started {
         // Windows exit codes are 32 bits; a shell's are 8. One that does not fit is a program
         // Windows itself ended, and is named on standard error.
         Ok(code) if code > 255 => {
-            let line = serde_json::json!({ "doedeskConfine": "ended", "code": format!("0x{code:08x}") });
+            let line =
+                serde_json::json!({ "doedeskConfine": "ended", "code": format!("0x{code:08x}") });
             eprintln!("{line}");
             ExitCode::from(1)
         }
@@ -77,7 +91,10 @@ fn start(policy: &Policy, invocation: &Invocation) -> ExitCode {
 
 #[cfg(not(windows))]
 fn start(_policy: &Policy, _invocation: &Invocation) -> ExitCode {
-    refused("platform", "this launcher confines programs on Windows only")
+    refused(
+        "platform",
+        "this launcher confines programs on Windows only",
+    )
 }
 
 #[cfg(windows)]
@@ -90,7 +107,10 @@ fn remove(container: &str) -> ExitCode {
 
 #[cfg(not(windows))]
 fn remove(_container: &str) -> ExitCode {
-    refused("platform", "this launcher confines programs on Windows only")
+    refused(
+        "platform",
+        "this launcher confines programs on Windows only",
+    )
 }
 
 /// Inside the container: the program's MCP messages, passed to the launcher's pipe and back.
@@ -113,7 +133,11 @@ fn relay(name: &str) -> ExitCode {
             Ok(0) | Err(_) => return ExitCode::SUCCESS,
             Ok(read) => {
                 use std::io::Write;
-                if out.write_all(&buffer[..read]).and_then(|()| out.flush()).is_err() {
+                if out
+                    .write_all(&buffer[..read])
+                    .and_then(|()| out.flush())
+                    .is_err()
+                {
                     return ExitCode::SUCCESS;
                 }
             }
@@ -123,7 +147,10 @@ fn relay(name: &str) -> ExitCode {
 
 #[cfg(not(windows))]
 fn relay(_name: &str) -> ExitCode {
-    refused("platform", "this launcher confines programs on Windows only")
+    refused(
+        "platform",
+        "this launcher confines programs on Windows only",
+    )
 }
 
 fn main() -> ExitCode {
@@ -154,7 +181,9 @@ fn main() -> ExitCode {
         },
         None => match std::fs::read_to_string(&invocation.policy_file) {
             Ok(text) => text,
-            Err(cause) => return refused("policy", &format!("{}: {cause}", invocation.policy_file)),
+            Err(cause) => {
+                return refused("policy", &format!("{}: {cause}", invocation.policy_file));
+            }
         },
     };
     let policy = match Policy::parse(text.trim_start_matches('\u{feff}')) {
@@ -169,12 +198,27 @@ mod tests {
     use super::*;
 
     fn parse(arguments: &[&str]) -> Result<Invocation, String> {
-        parse_arguments(&arguments.iter().map(|text| (*text).to_owned()).collect::<Vec<_>>())
+        parse_arguments(
+            &arguments
+                .iter()
+                .map(|text| (*text).to_owned())
+                .collect::<Vec<_>>(),
+        )
     }
 
     #[test]
     fn reads_the_policy_the_program_and_its_arguments() {
-        let invocation = parse(&["run", "--policy", "p.json", "--", "C:\\Tools\\claude.exe", "--print", "--", "x"]).unwrap();
+        let invocation = parse(&[
+            "run",
+            "--policy",
+            "p.json",
+            "--",
+            "C:\\Tools\\claude.exe",
+            "--print",
+            "--",
+            "x",
+        ])
+        .unwrap();
         assert_eq!(invocation.policy_file, "p.json");
         assert_eq!(invocation.program, "C:\\Tools\\claude.exe");
         assert_eq!(invocation.arguments, ["--print", "--", "x"]);
@@ -193,6 +237,15 @@ mod tests {
     fn refuses_a_script_and_a_program_found_by_name() {
         assert!(parse(&["run", "--policy", "p.json", "--", "C:\\Tools\\claude.cmd"]).is_err());
         assert!(parse(&["run", "--policy", "p.json", "--", "claude.exe"]).is_err());
-        assert!(parse(&["run", "--policy", "p.json", "--", "\\\\server\\share\\claude.exe"]).is_err());
+        assert!(
+            parse(&[
+                "run",
+                "--policy",
+                "p.json",
+                "--",
+                "\\\\server\\share\\claude.exe"
+            ])
+            .is_err()
+        );
     }
 }

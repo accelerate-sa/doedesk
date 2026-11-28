@@ -18,7 +18,9 @@ use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
 };
-use windows_sys::Win32::System::IO::{CreateIoCompletionPort, GetQueuedCompletionStatus, OVERLAPPED};
+use windows_sys::Win32::System::IO::{
+    CreateIoCompletionPort, GetQueuedCompletionStatus, OVERLAPPED,
+};
 use windows_sys::Win32::System::JobObjects::{
     JOBOBJECT_ASSOCIATE_COMPLETION_PORT, JobObjectAssociateCompletionPortInformation,
     SetInformationJobObject,
@@ -50,14 +52,23 @@ struct ObjectAttributes {
 
 #[link(name = "ntdll")]
 unsafe extern "system" {
-    fn NtCreateDirectoryObject(handle: *mut HANDLE, access: u32, attributes: *const ObjectAttributes) -> i32;
+    fn NtCreateDirectoryObject(
+        handle: *mut HANDLE,
+        access: u32,
+        attributes: *const ObjectAttributes,
+    ) -> i32;
     fn NtCreateSymbolicLinkObject(
         handle: *mut HANDLE,
         access: u32,
         attributes: *const ObjectAttributes,
         target: *const UnicodeString,
     ) -> i32;
-    fn NtSetInformationProcess(process: HANDLE, class: u32, information: *const c_void, length: u32) -> i32;
+    fn NtSetInformationProcess(
+        process: HANDLE,
+        class: u32,
+        information: *const c_void,
+        length: u32,
+    ) -> i32;
 }
 
 // From ntddk.h and winnt.h.
@@ -75,7 +86,12 @@ fn descriptor(text: &str) -> std::io::Result<*mut c_void> {
     let mut descriptor: *mut c_void = null_mut();
     // SAFETY: a zero-ended string; the descriptor lives as long as the launcher.
     let converted = unsafe {
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(wide(text).as_ptr(), SDDL_REVISION_1, &mut descriptor, null_mut())
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            wide(text).as_ptr(),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            null_mut(),
+        )
     };
     if converted == 0 {
         return Err(std::io::Error::last_os_error());
@@ -107,7 +123,12 @@ impl Instances {
         let handle = unsafe {
             CreateNamedPipeW(
                 self.name.as_ptr(),
-                PIPE_ACCESS_DUPLEX | if first { FILE_FLAG_FIRST_PIPE_INSTANCE } else { 0 },
+                PIPE_ACCESS_DUPLEX
+                    | if first {
+                        FILE_FLAG_FIRST_PIPE_INSTANCE
+                    } else {
+                        0
+                    },
                 PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
                 PIPE_UNLIMITED_INSTANCES,
                 4096,
@@ -135,7 +156,13 @@ fn answer(instance: Instance) {
         }
         loop {
             let mut read = 0;
-            let more = ReadFile(instance.0, buffer.as_mut_ptr(), buffer.len() as u32, &mut read, null_mut());
+            let more = ReadFile(
+                instance.0,
+                buffer.as_mut_ptr(),
+                buffer.len() as u32,
+                &mut read,
+                null_mut(),
+            );
             // ERROR_MORE_DATA: the rest of a long message comes with the next read.
             if more == 0 && GetLastError() != 234 {
                 break;
@@ -148,12 +175,18 @@ fn answer(instance: Instance) {
 fn accept(instances: std::sync::Arc<Instances>, mut waiting: Instance) {
     loop {
         // SAFETY: the handle is a pipe instance this thread owns.
-        let connected = unsafe { ConnectNamedPipe(waiting.0, null_mut()) != 0 || GetLastError() == ERROR_PIPE_CONNECTED };
+        let connected = unsafe {
+            ConnectNamedPipe(waiting.0, null_mut()) != 0 || GetLastError() == ERROR_PIPE_CONNECTED
+        };
         // The next instance exists before this one is answered: an opening never finds none.
-        let Ok(next) = instances.make(false) else { return };
+        let Ok(next) = instances.make(false) else {
+            return;
+        };
         let caller = std::mem::replace(&mut waiting, next);
         if connected {
-            let started = std::thread::Builder::new().stack_size(128 * 1024).spawn(move || answer(caller));
+            let started = std::thread::Builder::new()
+                .stack_size(128 * 1024)
+                .spawn(move || answer(caller));
             if started.is_err() {
                 return;
             }
@@ -173,19 +206,27 @@ pub fn serve(account: &str, container: &str) -> std::io::Result<String> {
     let name = format!("doedesk-nul-{}-{nanos:08x}", std::process::id());
     let instances = std::sync::Arc::new(Instances {
         name: wide(&format!("\\\\.\\pipe\\{name}")),
-        descriptor: descriptor(&format!("D:P(A;;GA;;;{account})(A;;GA;;;SY)(A;;{CALLER};;;{container})"))?,
+        descriptor: descriptor(&format!(
+            "D:P(A;;GA;;;{account})(A;;GA;;;SY)(A;;{CALLER};;;{container})"
+        ))?,
     });
     // Several wait at once, so a burst of openings finds an instance free.
     for index in 0..4 {
         let waiting = instances.make(index == 0)?;
         let instances = std::sync::Arc::clone(&instances);
-        std::thread::Builder::new().stack_size(128 * 1024).spawn(move || accept(instances, waiting))?;
+        std::thread::Builder::new()
+            .stack_size(128 * 1024)
+            .spawn(move || accept(instances, waiting))?;
     }
     Ok(format!("\\Device\\NamedPipe\\{name}"))
 }
 
 fn counted(text: &[u16]) -> UnicodeString {
-    UnicodeString { length: (text.len() * 2) as u16, maximum_length: (text.len() * 2) as u16, buffer: text.as_ptr() }
+    UnicodeString {
+        length: (text.len() * 2) as u16,
+        maximum_length: (text.len() * 2) as u16,
+        buffer: text.as_ptr(),
+    }
 }
 
 /// A device map of the container's own: one name, `NUL`, leading to `target`. Every other name
@@ -198,8 +239,10 @@ unsafe impl Sync for DeviceMap {}
 
 impl DeviceMap {
     pub fn make(target: &str, account: &str, container: &str) -> Result<Self, String> {
-        let security = descriptor(&format!("D:P(A;;GA;;;{account})(A;;GA;;;SY)(A;;{TRAVERSE};;;{container})"))
-            .map_err(|cause| cause.to_string())?;
+        let security = descriptor(&format!(
+            "D:P(A;;GA;;;{account})(A;;GA;;;SY)(A;;{TRAVERSE};;;{container})"
+        ))
+        .map_err(|cause| cause.to_string())?;
         // SAFETY: every structure outlives the call that reads it.
         unsafe {
             let mut directory: HANDLE = null_mut();
@@ -228,9 +271,16 @@ impl DeviceMap {
                 quality_of_service: null_mut(),
             };
             let mut link: HANDLE = null_mut();
-            let linked = NtCreateSymbolicLinkObject(&mut link, SYMBOLIC_LINK_ALL_ACCESS, &attributes, &target);
+            let linked = NtCreateSymbolicLinkObject(
+                &mut link,
+                SYMBOLIC_LINK_ALL_ACCESS,
+                &attributes,
+                &target,
+            );
             if linked < 0 {
-                return Err(format!("the null device's name could not be made: 0x{linked:08x}"));
+                return Err(format!(
+                    "the null device's name could not be made: 0x{linked:08x}"
+                ));
             }
             Ok(Self(directory))
         }
@@ -241,7 +291,12 @@ impl DeviceMap {
         let directory = self.0;
         // SAFETY: the information is one handle, read during the call.
         let set = unsafe {
-            NtSetInformationProcess(process, PROCESS_DEVICE_MAP, (&raw const directory).cast(), size_of::<HANDLE>() as u32)
+            NtSetInformationProcess(
+                process,
+                PROCESS_DEVICE_MAP,
+                (&raw const directory).cast(),
+                size_of::<HANDLE>() as u32,
+            )
         };
         if set < 0 {
             return Err(format!("the device map could not be given: 0x{set:08x}"));
@@ -258,7 +313,10 @@ impl DeviceMap {
             if port.is_null() {
                 return Err(std::io::Error::last_os_error().to_string());
             }
-            let association = JOBOBJECT_ASSOCIATE_COMPLETION_PORT { CompletionKey: job, CompletionPort: port };
+            let association = JOBOBJECT_ASSOCIATE_COMPLETION_PORT {
+                CompletionKey: job,
+                CompletionPort: port,
+            };
             let associated = SetInformationJobObject(
                 job,
                 JobObjectAssociateCompletionPortInformation,
@@ -274,7 +332,14 @@ impl DeviceMap {
                     let mut message = 0;
                     let mut key = 0;
                     let mut detail: *mut OVERLAPPED = zeroed();
-                    if GetQueuedCompletionStatus(port as HANDLE, &mut message, &mut key, &mut detail, u32::MAX) == 0 {
+                    if GetQueuedCompletionStatus(
+                        port as HANDLE,
+                        &mut message,
+                        &mut key,
+                        &mut detail,
+                        u32::MAX,
+                    ) == 0
+                    {
                         return;
                     }
                     if message != JOB_OBJECT_MSG_NEW_PROCESS {

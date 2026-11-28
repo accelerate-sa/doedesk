@@ -7,7 +7,12 @@ use serde::Deserialize;
 
 /// Capabilities the launcher will give a container. Anything else is refused: the local network,
 /// the person's libraries and their Windows sign-in are capabilities too.
-const CAPABILITIES: &[&str] = &["internetClient", "registryRead", "lpacCom", "lpacInstrumentation"];
+const CAPABILITIES: &[&str] = &[
+    "internetClient",
+    "registryRead",
+    "lpacCom",
+    "lpacInstrumentation",
+];
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -144,7 +149,9 @@ pub fn check_grant(path: &str, closed: &[DrivePath]) -> Result<DrivePath, Refusa
 /// The MCP server's address: on this computer only, so the launcher cannot be turned into a way
 /// to another one.
 pub fn parse_endpoint(endpoint: &str) -> Result<(u16, String), Refusal> {
-    let rest = endpoint.strip_prefix("http://127.0.0.1:").or_else(|| endpoint.strip_prefix("http://localhost:"));
+    let rest = endpoint
+        .strip_prefix("http://127.0.0.1:")
+        .or_else(|| endpoint.strip_prefix("http://localhost:"));
     let Some(rest) = rest else {
         return refuse("the MCP server must be at http://127.0.0.1");
     };
@@ -170,7 +177,10 @@ impl Policy {
     }
 
     pub fn closed_places(&self) -> Result<Vec<DrivePath>, Refusal> {
-        self.closed.iter().map(|path| DrivePath::parse(path)).collect()
+        self.closed
+            .iter()
+            .map(|path| DrivePath::parse(path))
+            .collect()
     }
 
     fn check(&self) -> Result<(), Refusal> {
@@ -195,7 +205,9 @@ impl Policy {
             let seen = check_grant(path, &closed)?;
             // Only a folder that leads to a granted one: seeing is for finding the way there.
             if !granted.iter().any(|grant| grant.is_within(&seen)) {
-                return refuse(format!("a visible folder leads to nothing that is granted: {path}"));
+                return refuse(format!(
+                    "a visible folder leads to nothing that is granted: {path}"
+                ));
             }
         }
         let cwd = DrivePath::parse(&self.cwd)?;
@@ -214,14 +226,21 @@ impl Policy {
             }
         }
         // Windows needs it to load a program at all, and no default is taken from the launcher.
-        if !self.environment.keys().any(|name| name.eq_ignore_ascii_case("SystemRoot")) {
+        if !self
+            .environment
+            .keys()
+            .any(|name| name.eq_ignore_ascii_case("SystemRoot"))
+        {
             return refuse("the environment lacks SystemRoot");
         }
         for pipe in &self.pipes {
             container_name(&pipe.name)?;
             parse_endpoint(&pipe.endpoint)?;
             for (name, value) in &pipe.headers {
-                if name.is_empty() || name.contains([':', '\r', '\n']) || value.contains(['\r', '\n']) {
+                if name.is_empty()
+                    || name.contains([':', '\r', '\n'])
+                    || value.contains(['\r', '\n'])
+                {
                     return refuse("an MCP header is malformed");
                 }
             }
@@ -233,13 +252,21 @@ impl Policy {
     /// block itself ended by a zero.
     /// The program's variables: the policy's own, and of `own` (the launcher's) those inherited.
     /// A name the policy sets is never taken from the launcher.
-    pub fn environment_of(&self, own: impl Iterator<Item = (String, String)>) -> BTreeMap<String, String> {
+    pub fn environment_of(
+        &self,
+        own: impl Iterator<Item = (String, String)>,
+    ) -> BTreeMap<String, String> {
         let mut all = self.environment.clone();
         for (name, value) in own {
-            let inherited = self.inherits.iter().any(|pattern| match pattern.strip_suffix('*') {
-                Some(start) => name.len() >= start.len() && name[..start.len()].eq_ignore_ascii_case(start),
-                None => name.eq_ignore_ascii_case(pattern),
-            });
+            let inherited = self
+                .inherits
+                .iter()
+                .any(|pattern| match pattern.strip_suffix('*') {
+                    Some(start) => {
+                        name.len() >= start.len() && name[..start.len()].eq_ignore_ascii_case(start)
+                    }
+                    None => name.eq_ignore_ascii_case(pattern),
+                });
             let set = all.keys().any(|known| known.eq_ignore_ascii_case(&name));
             if inherited && !set && !value.contains('\0') {
                 all.insert(name, value);
@@ -293,7 +320,12 @@ mod tests {
 
     #[test]
     fn refuses_a_grant_on_the_home_folder_above_it_or_inside_it() {
-        for path in ["C:\\Users\\Sara", "C:\\Users", "c:/users/sara/Documents", "C:\\USERS\\SARA\\.claude"] {
+        for path in [
+            "C:\\Users\\Sara",
+            "C:\\Users",
+            "c:/users/sara/Documents",
+            "C:\\USERS\\SARA\\.claude",
+        ] {
             let message = refused(|value| value["read"] = serde_json::json!([path]));
             assert!(message.contains("stays closed"), "{path}: {message}");
         }
@@ -303,8 +335,16 @@ mod tests {
 
     #[test]
     fn refuses_a_whole_drive_a_network_path_and_a_device_path() {
-        assert!(refused(|value| value["read"] = serde_json::json!(["C:\\"])).contains("whole drive"));
-        for path in ["\\\\server\\share\\x", "\\\\?\\C:\\ProgramData\\x", "\\\\.\\C:\\x", "tools\\claude", "C:tools"] {
+        assert!(
+            refused(|value| value["read"] = serde_json::json!(["C:\\"])).contains("whole drive")
+        );
+        for path in [
+            "\\\\server\\share\\x",
+            "\\\\?\\C:\\ProgramData\\x",
+            "\\\\.\\C:\\x",
+            "tools\\claude",
+            "C:tools",
+        ] {
             let message = refused(|value| value["read"] = serde_json::json!([path]));
             assert!(message.contains("lettered drive"), "{path}: {message}");
         }
@@ -324,19 +364,41 @@ mod tests {
 
     #[test]
     fn refuses_a_policy_with_nothing_closed_or_nothing_to_work_in() {
-        assert!(refused(|value| value["closed"] = serde_json::json!([])).contains("no closed place"));
+        assert!(
+            refused(|value| value["closed"] = serde_json::json!([])).contains("no closed place")
+        );
         assert!(refused(|value| value["write"] = serde_json::json!([])).contains("no folder"));
-        assert!(refused(|value| value.as_object_mut().unwrap().remove("closed").map(|_| ()).unwrap())
-            .contains("closed"));
+        assert!(
+            refused(|value| value
+                .as_object_mut()
+                .unwrap()
+                .remove("closed")
+                .map(|_| ())
+                .unwrap())
+            .contains("closed")
+        );
     }
 
     #[test]
     fn a_visible_folder_must_lead_to_a_grant_and_stay_out_of_closed_places() {
-        policy(|value| value["visible"] = serde_json::json!(["C:\\ProgramData\\DoeDesk", "C:\\ProgramData\\DoeDesk\\copies\\a1"]))
-            .expect("accepted");
-        assert!(refused(|value| value["visible"] = serde_json::json!(["C:\\Elsewhere"])).contains("leads to nothing"));
-        assert!(refused(|value| value["visible"] = serde_json::json!(["C:\\Users"])).contains("stays closed"));
-        assert!(refused(|value| value["visible"] = serde_json::json!(["C:\\"])).contains("whole drive"));
+        policy(|value| {
+            value["visible"] = serde_json::json!([
+                "C:\\ProgramData\\DoeDesk",
+                "C:\\ProgramData\\DoeDesk\\copies\\a1"
+            ])
+        })
+        .expect("accepted");
+        assert!(
+            refused(|value| value["visible"] = serde_json::json!(["C:\\Elsewhere"]))
+                .contains("leads to nothing")
+        );
+        assert!(
+            refused(|value| value["visible"] = serde_json::json!(["C:\\Users"]))
+                .contains("stays closed")
+        );
+        assert!(
+            refused(|value| value["visible"] = serde_json::json!(["C:\\"])).contains("whole drive")
+        );
     }
 
     #[test]
@@ -347,7 +409,13 @@ mod tests {
 
     #[test]
     fn refuses_capabilities_that_open_the_local_network_or_the_persons_libraries() {
-        for capability in ["privateNetworkClientServer", "enterpriseAuthentication", "documentsLibrary", "internetClientServer", "lpacIdentityServices"] {
+        for capability in [
+            "privateNetworkClientServer",
+            "enterpriseAuthentication",
+            "documentsLibrary",
+            "internetClientServer",
+            "lpacIdentityServices",
+        ] {
             let message = refused(|value| value["capabilities"] = serde_json::json!([capability]));
             assert!(message.contains("capability not allowed"), "{message}");
         }
@@ -357,14 +425,23 @@ mod tests {
     fn refuses_unknown_keys_and_a_malformed_environment() {
         assert!(refused(|value| value["allowEverything"] = true.into()).contains("unknown field"));
         assert!(refused(|value| value["environment"]["A=B"] = "x".into()).contains("malformed"));
-        assert!(refused(|value| value["environment"] = serde_json::json!({ "PATH": "x" })).contains("SystemRoot"));
+        assert!(
+            refused(|value| value["environment"] = serde_json::json!({ "PATH": "x" }))
+                .contains("SystemRoot")
+        );
     }
 
     #[test]
     fn refuses_an_mcp_server_that_is_not_on_this_computer() {
-        for endpoint in ["http://10.0.0.5:80/mcp", "https://127.0.0.1:1/mcp", "http://127.0.0.1/mcp", "http://127.0.0.1:x/mcp"] {
+        for endpoint in [
+            "http://10.0.0.5:80/mcp",
+            "https://127.0.0.1:1/mcp",
+            "http://127.0.0.1/mcp",
+            "http://127.0.0.1:x/mcp",
+        ] {
             refused(|value| {
-                value["pipes"] = serde_json::json!([{ "name": "doedesk-a1", "endpoint": endpoint }]);
+                value["pipes"] =
+                    serde_json::json!([{ "name": "doedesk-a1", "endpoint": endpoint }]);
             });
         }
         let accepted = policy(|value| {
@@ -375,7 +452,10 @@ mod tests {
             }]);
         })
         .expect("accepted");
-        assert_eq!(parse_endpoint(&accepted.pipes[0].endpoint), Ok((3773, "/mcp".to_owned())));
+        assert_eq!(
+            parse_endpoint(&accepted.pipes[0].endpoint),
+            Ok((3773, "/mcp".to_owned()))
+        );
     }
 
     #[test]
@@ -395,18 +475,30 @@ mod tests {
         .into_iter()
         .map(|(name, value)| (name.to_owned(), value.to_owned()));
         let all = policy.environment_of(own);
-        assert_eq!(all.get("CLAUDE_CODE_OAUTH_TOKEN").map(String::as_str), Some("token"));
-        assert_eq!(all.get("ANTHROPIC_API_KEY").map(String::as_str), Some("key"));
-        assert_eq!(all.get("CLAUDE_CONFIG_DIR").map(String::as_str), Some("C:\\chat\\h"));
+        assert_eq!(
+            all.get("CLAUDE_CODE_OAUTH_TOKEN").map(String::as_str),
+            Some("token")
+        );
+        assert_eq!(
+            all.get("ANTHROPIC_API_KEY").map(String::as_str),
+            Some("key")
+        );
+        assert_eq!(
+            all.get("CLAUDE_CONFIG_DIR").map(String::as_str),
+            Some("C:\\chat\\h")
+        );
         assert!(!all.contains_key("claude_config_dir"));
         assert!(!all.contains_key("USERPROFILE") && !all.contains_key("OneDrive"));
-        assert!(refused(|value| value["inherits"] = serde_json::json!(["*"])).contains("malformed"));
+        assert!(
+            refused(|value| value["inherits"] = serde_json::json!(["*"])).contains("malformed")
+        );
     }
 
     #[test]
     fn writes_the_environment_sorted_and_ended_twice() {
         let policy = policy(|value| {
-            value["environment"] = serde_json::json!({ "b": "2", "SystemRoot": "C:\\Windows", "A": "1" });
+            value["environment"] =
+                serde_json::json!({ "b": "2", "SystemRoot": "C:\\Windows", "A": "1" });
         })
         .expect("accepted");
         let block = String::from_utf16(&policy.environment_block(std::iter::empty())).unwrap();

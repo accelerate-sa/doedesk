@@ -297,7 +297,9 @@ export const startWindowsContainer = (input: {
     now: input.now ?? Date.now(),
   });
   const pipe =
-    input.mcp === undefined ? undefined : `doedesk-mcp-${NodeCrypto.randomBytes(8).toString("hex")}`;
+    input.mcp === undefined
+      ? undefined
+      : `doedesk-mcp-${NodeCrypto.randomBytes(8).toString("hex")}`;
   const policy = windowsContainerPolicy({
     tool,
     place,
@@ -322,9 +324,7 @@ export const startWindowsContainer = (input: {
     args: ["run", "--policy", `env:${POLICY_VARIABLE}`, "--", programInside, ...program.args],
     environment,
     cwd: place.work,
-    ...(pipe === undefined
-      ? {}
-      : { mcpServer: { command: launcherInside, args: ["mcp", pipe] } }),
+    ...(pipe === undefined ? {} : { mcpServer: { command: launcherInside, args: ["mcp", pipe] } }),
     close: () =>
       new Promise((resolve) => {
         // The container's registration goes with the run; its grants stay with the folders.

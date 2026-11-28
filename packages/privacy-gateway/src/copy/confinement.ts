@@ -332,7 +332,10 @@ export const claudeCopySession = (
     /** WebFetch sends the page to a model in a request of its own, which nothing here sees. */
     // Measured: Claude Code takes PowerShell away with Bash, so in a container both stay and
     // the check above refuses Bash.
-    disallowedTools: ["WebFetch", ...(sandboxed || contained !== undefined ? [] : [...SHELL_TOOLS])],
+    disallowedTools: [
+      "WebFetch",
+      ...(sandboxed || contained !== undefined ? [] : [...SHELL_TOOLS]),
+    ],
     environment: {
       // Claude Code's own temp folder is shared by all of a user's sessions, with other chats'
       // command output in it. This session gets one of its own; the shared ones are denied.

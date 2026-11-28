@@ -1932,12 +1932,16 @@ export const layerQueryRunner: Layer.Layer<
                   signal: spawnOptions.signal,
                   windowsHide: true,
                 })
-              : SpawnWorker.spawnPiped(container.command, [...container.args, ...spawnOptions.args], {
-                  cwd: container.cwd,
-                  env: { ...container.inherited?.(spawnOptions.env), ...container.env },
-                  signal: spawnOptions.signal,
-                  windowsHide: true,
-                });
+              : SpawnWorker.spawnPiped(
+                  container.command,
+                  [...container.args, ...spawnOptions.args],
+                  {
+                    cwd: container.cwd,
+                    env: { ...container.inherited?.(spawnOptions.env), ...container.env },
+                    signal: spawnOptions.signal,
+                    windowsHide: true,
+                  },
+                );
           if (container !== undefined) {
             child.once("exit", () => runFork(Scope.close(containerScope, Exit.void)));
           }
