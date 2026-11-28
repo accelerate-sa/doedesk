@@ -200,7 +200,8 @@ and undoing the turn takes it back.
 The copies are on this computer, in `/Users/Shared/DoeDesk` on a Mac, a folder named
 `DoeDesk-…` at the top of the system drive on Windows (`C:\DoeDesk-1a2b3c4d`, which only your
 Windows account can open) and `/var/tmp/doedesk-…` on Linux, one folder for each chat. A copy takes about as
-much disk as the files you added to its chat. It is removed when you delete the chat. If you
+much disk as the files you added to its chat. It is removed when you delete the chat. On Windows the whole folder is removed once no chat
+uses it, and when you uninstall DoeDesk. If you
 delete the folder yourself, the copy is made again at the chat's next turn, and your own files
 are not touched.
 
@@ -665,10 +666,10 @@ chat Unmasked.
 
 ## Limits
 
-- On Windows, a contained AI tool can read parts of your account's settings that Windows opens
-  to all such programs: your environment variables, and the names of files and folders you
-  opened recently or typed into Explorer. A file's name can name a client. Your files
-  themselves stay closed.
+- On Windows, a contained AI tool can read the names, never the contents, of files and
+  folders you opened recently or typed into Explorer, and your account's environment variables:
+  Windows opens these to every contained program and DoeDesk cannot close them without an
+  administrator. If a file's name names a client, that name is not de-identified.
 - Detection is not perfect. A name the service misses is given to your AI as written, unless
   the same name was caught earlier or you marked it in the De-identification Studio. Check **Settings → Privacy** when the material matters.
 - Details that are not identifiers on their own, such as a plot number, a district or a date, are
