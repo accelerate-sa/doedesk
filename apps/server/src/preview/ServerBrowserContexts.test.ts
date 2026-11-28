@@ -385,22 +385,39 @@ describe("ServerBrowserContexts", () => {
     expect(browser.created[0]?.close).toHaveBeenCalled();
   });
 
-  it("uploads a file over 50 MB to a desktop tab, which shares the server's filesystem", async () => {
+  it("uploads a file over 50 MB to a desktop tab, which shares the server's filesystem", async ({
+    signal,
+  }) => {
     const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-desktop-upload-"));
     const userDataDir = NodePath.join(directory, "profile");
+    const portFile = NodePath.join(userDataDir, "DevToolsActivePort");
     const pool = new ServerBrowserContexts(options());
+    const watch = new AbortController();
     try {
-      // Chromium can write DevToolsActivePort after Playwright's launch resolves, so the port is chosen here.
-      const reserved = NodeHttp.createServer();
-      await new Promise<void>((resolve) => reserved.listen(0, "127.0.0.1", resolve));
-      const { port } = reserved.address() as NodeNet.AddressInfo;
-      await new Promise((resolve) => reserved.close(resolve));
+      NodeFS.mkdirSync(userDataDir);
+      // Chromium owns the port from allocation through shutdown. Watch before launch, which
+      // can return over the Playwright pipe before the separate CDP listener is ready.
+      const changes = NodeFS.promises.watch(userDataDir, {
+        signal: AbortSignal.any([signal, watch.signal]),
+      });
+      const readEndpoint = async () => {
+        for await (const { filename } of changes) {
+          if (filename !== "DevToolsActivePort" || !NodeFS.existsSync(portFile)) continue;
+          const [port, target] = NodeFS.readFileSync(portFile, "utf8").trim().split("\n");
+          if (port && /^\d+$/.test(port) && target?.startsWith("/devtools/browser/")) {
+            return `http://127.0.0.1:${port}`;
+          }
+        }
+        throw new Error("Chromium did not publish a CDP endpoint");
+      };
+      const endpoint = readEndpoint();
+      void endpoint.catch(() => undefined);
       const desktop = await launchPersistentChromium(userDataDir, {
         headless: true,
-        args: [`--remote-debugging-port=${port}`],
+        args: ["--remote-debugging-port=0"],
       });
       try {
-        const { browser, page } = await pool.connectDesktopPage(`http://127.0.0.1:${port}`);
+        const { browser, page } = await pool.connectDesktopPage(await endpoint);
         try {
           const file = NodePath.join(directory, "large.bin");
           NodeFS.writeFileSync(file, "");
@@ -423,6 +440,7 @@ describe("ServerBrowserContexts", () => {
         await desktop.close();
       }
     } finally {
+      watch.abort();
       NodeFS.rmSync(directory, { recursive: true, force: true });
     }
   });
