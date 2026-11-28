@@ -61,7 +61,7 @@ use windows_sys::Win32::System::Threading::{
 
 use crate::cmdline::command_line;
 use crate::policy::{DrivePath, Policy, check_grant, parse_endpoint};
-use crate::{mcp, nul, pipe};
+use crate::{mcp, null_device, pipe};
 
 // From WinBase.h: the crate does not carry the composed attribute numbers.
 const PROC_THREAD_ATTRIBUTE_HANDLE_LIST: usize = 0x0002_0002;
@@ -801,9 +801,11 @@ pub fn run(
     }
     let job = make_job()?;
     let account = account_sid()?;
-    let null_device = nul::serve(&account, &sid_text(identity.container))
+    let null_device = null_device::serve(&account, &sid_text(identity.container))
         .map_err(|cause| cause.to_string())
-        .and_then(|target| nul::DeviceMap::make(&target, &account, &sid_text(identity.container)))
+        .and_then(|target| {
+            null_device::DeviceMap::make(&target, &account, &sid_text(identity.container))
+        })
         .map_err(|message| Failure {
             stage: "null",
             message,

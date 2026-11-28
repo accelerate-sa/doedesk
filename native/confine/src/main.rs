@@ -15,7 +15,7 @@
 mod cmdline;
 mod mcp;
 #[cfg(windows)]
-mod nul;
+mod null_device;
 #[cfg(windows)]
 mod pipe;
 mod policy;
