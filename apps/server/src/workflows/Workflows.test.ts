@@ -1045,8 +1045,10 @@ const harness = Effect.fnUntraced(function* (store?: typeof WorkflowStore.layer)
     about,
     aboutFinder,
   ];
+  // A single runner still exercises durable mail, locks and restarts without refreshing
+  // hundreds of idle SQLite shard leases every few seconds of virtual time.
   const engineOf = (registered: typeof all) =>
-    WorkflowEngine.layer(registered, store).pipe(
+    WorkflowEngine.layer(registered, store, { shardsPerGroup: 1 }).pipe(
       Layer.provide(Layer.succeed(WorkflowAgents, agents.service)),
       Layer.provide(Layer.succeed(WorkflowForge, forge.service)),
       Layer.provide(database),

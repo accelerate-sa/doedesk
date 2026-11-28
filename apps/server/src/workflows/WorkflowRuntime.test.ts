@@ -70,7 +70,7 @@ const setup = Effect.fn("setup")(function* (
     Effect.succeed(
       (definitions: ReadonlyArray<WorkflowDefinition>) =>
         engine?.(definitions) ??
-        WorkflowEngine.layer(definitions).pipe(
+        WorkflowEngine.layer(definitions, undefined, { shardsPerGroup: 1 }).pipe(
           Layer.provide(
             agents === undefined
               ? Layer.mock(WorkflowAgents)({})
@@ -248,10 +248,7 @@ it.live(
           (yield* workflows.list()).map((run) => run.runId),
           [held.runId, greeted.runId],
         );
-      }).pipe(
-        Effect.provide(runtime),
-        Effect.scoped,
-      );
+      }).pipe(Effect.provide(runtime), Effect.scoped);
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
