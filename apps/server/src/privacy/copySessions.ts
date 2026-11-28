@@ -16,6 +16,8 @@ const threadOf = (value: unknown): string | undefined => {
 };
 
 const MAX_REQUESTS = 256;
+const MAX_SUBAGENTS = 512;
+const MAX_SUBAGENT_DEPTH = 6;
 
 /**
  * A provider session for chats that run in de-identified copies. What the person wrote is masked
@@ -25,11 +27,42 @@ const MAX_REQUESTS = 256;
 export const carryInCopies = (runtime: Runtime, copies: Copies): Runtime => {
   /** The chat a question of the agent belongs to: the answer names only the question. */
   const requestThreads = new Map<string, string>();
+  /**
+   * The chat a subagent of the vendor's program belongs to. It reports under a thread of its
+   * own, and works in its parent's copy.
+   */
+  const parents = new Map<string, string>();
+  const displayOf = (threadId: string | undefined) => {
+    let current = threadId;
+    for (let depth = 0; current !== undefined && depth < MAX_SUBAGENT_DEPTH; depth += 1) {
+      const display = copies.display(current);
+      if (display !== undefined) return display;
+      current = parents.get(current);
+    }
+    return undefined;
+  };
 
   const shown = (event: Event): Event => {
     switch (event.type) {
+      case "app_thread.created": {
+        const { lineage } = event.appThread;
+        if (lineage.relationshipToParent === "subagent" && lineage.parentThreadId !== null) {
+          parents.set(event.appThread.id, lineage.parentThreadId);
+          for (const oldest of parents.keys()) {
+            if (parents.size <= MAX_SUBAGENTS) break;
+            parents.delete(oldest);
+          }
+        }
+        const display = displayOf(event.appThread.id);
+        return display === undefined
+          ? event
+          : {
+              ...event,
+              appThread: { ...event.appThread, title: display.text(event.appThread.title) },
+            };
+      }
       case "message.updated": {
-        const display = copies.display(event.message.threadId);
+        const display = displayOf(event.message.threadId);
         if (display === undefined) return event;
         const text = display.text(event.message.text);
         // The start of a stand-in at the end of a text still arriving is not shown half made.
@@ -40,7 +73,7 @@ export const carryInCopies = (runtime: Runtime, copies: Copies): Runtime => {
         };
       }
       case "turn_item.updated": {
-        const display = copies.display(event.turnItem.threadId);
+        const display = displayOf(event.turnItem.threadId);
         return display === undefined ? event : { ...event, turnItem: display.deep(event.turnItem) };
       }
       case "runtime_request.updated": {
@@ -51,25 +84,25 @@ export const carryInCopies = (runtime: Runtime, copies: Copies): Runtime => {
           if (requestThreads.size <= MAX_REQUESTS) break;
           requestThreads.delete(oldest);
         }
-        const display = copies.display(threadId);
+        const display = displayOf(threadId);
         return display === undefined
           ? event
           : { ...event, runtimeRequest: display.deep(event.runtimeRequest) };
       }
       case "plan.updated": {
-        const display = copies.display(threadOf(event.plan) ?? "");
+        const display = displayOf(threadOf(event.plan));
         return display === undefined ? event : { ...event, plan: display.deep(event.plan) };
       }
       case "subagent.updated": {
-        const display = copies.display(threadOf(event.subagent) ?? "");
+        const display = displayOf(threadOf(event.subagent));
         return display === undefined ? event : { ...event, subagent: display.deep(event.subagent) };
       }
       case "command_output.delta": {
-        const display = copies.display(event.threadId);
+        const display = displayOf(event.threadId);
         return display === undefined ? event : { ...event, chunk: display.text(event.chunk) };
       }
       case "prompt_suggestion.updated": {
-        const display = copies.display(event.threadId);
+        const display = displayOf(event.threadId);
         return display === undefined ? event : { ...event, text: display.text(event.text) };
       }
       default:

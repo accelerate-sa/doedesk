@@ -410,6 +410,19 @@ describe("a provider session that carries chats in copies", () => {
               detail: { old: person },
             },
           },
+          // A subagent of the program reports under a thread of its own, in its parent's copy.
+          {
+            type: "app_thread.created",
+            appThread: {
+              id: "thread-sub",
+              title: `Read about ${person}`,
+              lineage: { parentThreadId: THREAD, relationshipToParent: "subagent" },
+            },
+          },
+          {
+            type: "message.updated",
+            message: { threadId: "thread-sub", text: person, streaming: false },
+          },
           // Another chat on the same session works in its own folder: nothing of it is touched.
           {
             type: "message.updated",
@@ -445,6 +458,15 @@ describe("a provider session that carries chats in copies", () => {
                 detail: { old: NAME },
               },
             },
+            {
+              type: "app_thread.created",
+              appThread: {
+                id: "thread-sub",
+                title: `Read about ${NAME}`,
+                lineage: { parentThreadId: THREAD, relationshipToParent: "subagent" },
+              },
+            },
+            NAME,
             person,
           ],
         );
