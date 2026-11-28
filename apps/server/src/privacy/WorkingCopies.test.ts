@@ -11,6 +11,7 @@ import {
   DetectorUnavailableError,
   NOTICE_FILE,
   Pseudonymizer,
+  REDACTED_LABEL,
   Vault,
 } from "@t3tools/privacy-gateway";
 import { workingCopyAt } from "@t3tools/provider-core/server/workingCopy";
@@ -23,6 +24,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as Stream from "effect/Stream";
 
 import { carryInCopies } from "./copySessions.ts";
+import * as Deidentification from "./DeidentificationService.ts";
 import * as WorkingCopies from "./WorkingCopies.ts";
 
 const NAME = "Marta Kowalczyk";
@@ -62,6 +64,8 @@ interface Fixture {
   ) => ReturnType<WorkingCopies.WorkingCopies["Service"]["placeFor"]>;
   /** The service as a server started again finds it: the same folders, nothing in memory. */
   readonly restarted: Effect.Effect<WorkingCopies.WorkingCopies["Service"], never, Scope.Scope>;
+  /** The De-identification Studio's own service over the same folder and vault. */
+  readonly studio: Deidentification.DeidentificationService["Service"];
 }
 
 const withService = <A, E>(
@@ -96,6 +100,21 @@ const withService = <A, E>(
       ),
     };
     const noted: Fixture["noted"] = [];
+    const studio = yield* Deidentification.DeidentificationService.pipe(
+      Effect.provide(
+        Deidentification.layerWithSources.pipe(
+          Layer.provide(
+            Layer.succeed(Deidentification.DeidentificationSources, {
+              stateDir: NodePath.join(root, "studio"),
+              attachmentsDir: NodePath.join(root, "attachments"),
+              context: Effect.succeed(context),
+              projectRoot: (projectId) => Effect.succeed(projectId === PROJECT ? real : undefined),
+              reveal: () => Effect.succeed(true),
+            }),
+          ),
+        ),
+      ),
+    );
     const sources = Layer.succeed(WorkingCopies.WorkingCopySources, {
       stateDir: NodePath.join(root, "state"),
       copyRoot: options.copyRoot?.(root) ?? NodePath.join(root, "c"),
@@ -110,7 +129,8 @@ const withService = <A, E>(
         ),
       context: Effect.succeed(options.ready === false ? undefined : context),
       reviewed: (file) => {
-        const copy = options.reviewed?.[file.path];
+        if (options.reviewed === undefined) return WorkingCopies.reviewedBy(studio)(file);
+        const copy = options.reviewed[file.path];
         return Effect.succeed(
           copy === undefined
             ? undefined
@@ -124,6 +144,7 @@ const withService = <A, E>(
     );
     const copies = yield* started;
     return yield* use({
+      studio,
       restarted: started,
       copies,
       real,
@@ -668,6 +689,157 @@ describe("WorkingCopies", () => {
         }),
         { ready: false },
       ),
+  );
+});
+
+describe("what a person hid by hand in the De-identification Studio", () => {
+  const WORD = "Falcon";
+  const memo = (more = "") => `Client: ${NAME}\nProject ${WORD} is late.\n${more}`;
+  const file = (path: string) => ({ kind: "workspace", projectId: PROJECT, path }) as const;
+  const hide = (
+    studio: Fixture["studio"],
+    path: string,
+    text: string,
+    word: string,
+    reviewed: boolean,
+    action: "mask" | "redact" = "mask",
+  ) =>
+    Effect.gen(function* () {
+      yield* studio.inspect({ file: file(path) });
+      const start = text.indexOf(word);
+      yield* studio.updateLayer({
+        file: file(path),
+        changes: [
+          {
+            type: "addItem",
+            action,
+            target: { type: "text", start, end: start + word.length },
+          },
+          ...(reviewed ? [{ type: "setReviewState" as const, state: "reviewed" as const }] : []),
+        ],
+      });
+    });
+  const inCopy = (copy: { readonly work: string } | undefined, path: string) =>
+    NodeFS.readFileSync(NodePath.join(copy?.work ?? "", path), "utf8");
+
+  it.effect("stays hidden when the file changes between two turns", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real, studio }) {
+        put("memo.txt", memo());
+        yield* hide(studio, "memo.txt", memo(), WORD, true);
+        const copy = yield* place("masked");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Read @memo.txt", attachments: [] });
+        const first = inCopy(copy, "memo.txt");
+        assert.notInclude(first, WORD);
+        assert.notInclude(first, NAME);
+        assert.include(first, "is late.");
+
+        // The person saves the file again, with a line more. Nobody opens the Studio.
+        put("memo.txt", memo("Budget is due in May.\n"));
+        NodeFS.utimesSync(NodePath.join(real, "memo.txt"), 2_000_000_000, 2_000_000_000);
+        assert.strictEqual(yield* studio.status(file("memo.txt")), "stale");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Go on.", attachments: [] });
+        const second = inCopy(copy, "memo.txt");
+        assert.include(second, "Budget is due in May.");
+        assert.notInclude(second, WORD);
+        assert.notInclude(second, NAME);
+        // What the agent says with the stand-in reads, to the person, as the word they hid.
+        const standIn = /Project (\S+) is late/u.exec(second)?.[1] ?? "";
+        assert.strictEqual(copies.display(THREAD)?.text(`About ${standIn}.`), `About ${WORD}.`);
+      }),
+    ),
+  );
+
+  it.effect("stays hidden in a file they marked and did not confirm as reviewed", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, studio }) {
+        put("memo.txt", memo());
+        yield* hide(studio, "memo.txt", memo(), WORD, false);
+        assert.notStrictEqual(yield* studio.status(file("memo.txt")), "reviewed");
+        const copy = yield* place("masked");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Read @memo.txt", attachments: [] });
+        assert.notInclude(inCopy(copy, "memo.txt"), WORD);
+        assert.notInclude(inCopy(copy, "memo.txt"), NAME);
+      }),
+    ),
+  );
+
+  it.effect("is a redaction label, with nothing to put back, in a redacted chat", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real, studio, vault }) {
+        put("memo.txt", memo());
+        yield* hide(studio, "memo.txt", memo(), WORD, true);
+        const copy = yield* place("redacted");
+        const read = Effect.gen(function* () {
+          yield* copies.prepareTurn({ threadId: THREAD, text: "Read @memo.txt", attachments: [] });
+          const text = inCopy(copy, "memo.txt");
+          assert.notInclude(text, WORD);
+          assert.notInclude(text, NAME);
+          for (const entry of vault.entries()) assert.notInclude(text, entry.token);
+          return text;
+        });
+        assert.include(yield* read, `Project ${REDACTED_LABEL} is late.`);
+        put("memo.txt", memo("Budget is due in May.\n"));
+        NodeFS.utimesSync(NodePath.join(real, "memo.txt"), 2_000_000_000, 2_000_000_000);
+        assert.include(yield* read, "Budget is due in May.");
+      }),
+    ),
+  );
+
+  it.effect("holds the file back when their choices cannot be carried out", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real, studio }) {
+        put("memo.txt", memo());
+        yield* hide(studio, "memo.txt", memo(), WORD, true);
+        yield* place("masked");
+        const failing = WorkingCopies.reviewedBy({
+          ...studio,
+          copyForChat: () =>
+            Effect.fail(new Deidentification.DeidentificationError({ reason: "unreadable" })),
+        });
+        const refused = yield* Effect.flip(
+          failing({ projectId: PROJECT, path: "memo.txt", alsoRedact: () => false }),
+        );
+        // The copy's maker takes a failure here for a file it cannot give: never detection alone.
+        assert.strictEqual(refused.reason, "unreadable");
+        assert.isTrue(NodeFS.existsSync(NodePath.join(real, "memo.txt")));
+        assert.isUndefined(copies.display("no-such-chat"));
+      }),
+    ),
+  );
+});
+
+describe("a word a person redacted by hand in the Studio", () => {
+  it.effect("stays redacted in a masked chat when the file changes between two turns", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real, studio }) {
+        const text = `Client: ${NAME}\nProject Falcon is late.\n`;
+        const ref = { kind: "workspace", projectId: PROJECT, path: "memo.txt" } as const;
+        put("memo.txt", text);
+        yield* studio.inspect({ file: ref });
+        const start = text.indexOf("Falcon");
+        yield* studio.updateLayer({
+          file: ref,
+          changes: [
+            { type: "addItem", action: "redact", target: { type: "text", start, end: start + 6 } },
+            { type: "setReviewState", state: "reviewed" },
+          ],
+        });
+        const copy = yield* place("masked");
+        const read = Effect.gen(function* () {
+          yield* copies.prepareTurn({ threadId: THREAD, text: "Read @memo.txt", attachments: [] });
+          return NodeFS.readFileSync(NodePath.join(copy?.work ?? "", "memo.txt"), "utf8");
+        });
+        assert.include(yield* read, `Project ${REDACTED_LABEL} is late.`);
+        // A redacted value is in no vault: nothing but the person's layer knows to hide it.
+        put("memo.txt", `${text}Budget is due in May.\n`);
+        NodeFS.utimesSync(NodePath.join(real, "memo.txt"), 2_000_000_000, 2_000_000_000);
+        const second = yield* read;
+        assert.include(second, "Budget is due in May.");
+        assert.include(second, `Project ${REDACTED_LABEL} is late.`);
+        assert.notInclude(second, "Falcon");
+      }),
+    ),
   );
 });
 

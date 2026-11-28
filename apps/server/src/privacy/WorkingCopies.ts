@@ -77,15 +77,18 @@ export class WorkingCopySources extends Context.Service<
     /** The detector, the vault and the reader. Undefined while privacy is not set up. */
     readonly context: Effect.Effect<DeidentifyContext | undefined>;
     /**
-     * The copy a person reviewed of a file as it is now, when there is one, and the values they
-     * chose to redact in it. `alsoRedact`: true for a value redacted elsewhere in the chat.
+     * A file as the person decided in the Studio it goes to a chat, when they opened it there,
+     * and the values they chose to redact in it. `alsoRedact`: true for a value this chat redacts.
      */
     readonly reviewed: (file: {
       readonly projectId: string;
       readonly path: string;
       readonly alsoRedact: (value: string) => boolean;
     }) => Effect.Effect<
-      { readonly bytes: Buffer; readonly redacted: ReadonlyArray<string> } | undefined
+      { readonly bytes: Buffer; readonly redacted: ReadonlyArray<string> } | undefined,
+      // The person made choices about the file and they could not be carried out: the file is
+      // withheld, never made by detection alone.
+      Deidentification.DeidentificationError
     >;
     /** Counts, for the turn's record, what was done for a chat. */
     readonly noteTurn: (
@@ -663,7 +666,9 @@ const make = Effect.gen(function* () {
           sources.reviewed({
             projectId: state.projectId,
             path: file.real,
-            alsoRedact: (value) => redaction?.has(value) === true,
+            // In a redacted chat there is nothing to put back: every value the person chose
+            // to hide, by stand-in or by label, is a label here.
+            alsoRedact: (value) => copy.mode === "redacted" || redaction?.has(value) === true,
           }),
         ).then((reviewed) => {
           learned.push(...(reviewed?.redacted ?? []));
@@ -677,9 +682,7 @@ const make = Effect.gen(function* () {
         context,
         selection: state.selection,
         attached: state.attached,
-        // A reviewed copy holds the person's choices, stand-ins among them: in a redacted
-        // chat there is nothing to put back, so the file is made again with labels.
-        ...(copy.mode === "masked" ? { reviewed: reviewedOf } : {}),
+        reviewed: reviewedOf,
         ...(copy.mode === "masked" && redaction !== undefined
           ? { redacted: { key: redaction.key, has: redaction.has } }
           : {}),
@@ -1187,6 +1190,30 @@ const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(WorkingCopies, make);
 
+/**
+ * A file as the person decided in the De-identification Studio it goes to a chat. It holds for a
+ * file they reviewed, one they changed afterwards, and one they only opened and marked: a word
+ * they chose to hide never reaches the AI because the file was saved again or not yet confirmed.
+ */
+export const reviewedBy =
+  (
+    deidentification: Deidentification.DeidentificationService["Service"],
+  ): WorkingCopySources["Service"]["reviewed"] =>
+  (file) =>
+    deidentification
+      .copyForChat(
+        { kind: "workspace", projectId: file.projectId, path: file.path },
+        { alsoRedact: file.alsoRedact },
+      )
+      .pipe(
+        Effect.map(
+          Option.match({
+            onNone: () => undefined,
+            onSome: (copy) => ({ bytes: copy.bytes, redacted: copy.redacted }),
+          }),
+        ),
+      );
+
 /** The sources as the running server has them. */
 export const layerSources = Layer.effect(
   WorkingCopySources,
@@ -1202,26 +1229,9 @@ export const layerSources = Layer.effect(
       attachmentsDir: config.attachmentsDir,
       masking: privacy.maskingFor,
       context: privacy.deidentifyContext,
-      reviewed: Effect.fn("WorkingCopySources.reviewed")(function* (file) {
-        if (Option.isNone(deidentification)) return undefined;
-        const ref = { kind: "workspace", projectId: file.projectId, path: file.path } as const;
-        const copy = yield* deidentification.value
-          .reviewedCopy(ref, { alsoRedact: file.alsoRedact })
-          .pipe(Effect.orElseSucceed(() => Option.none<Deidentification.ReviewedCopy>()));
-        if (Option.isSome(copy)) {
-          return { bytes: copy.value.bytes, redacted: copy.value.redacted };
-        }
-        // A file the person reviewed and then changed: their choice for each value, and what
-        // they marked themselves, is carried out wherever it still stands in the file. Without
-        // this a word they chose to hide would reach the AI the moment the file was saved again.
-        const status = yield* deidentification.value
-          .status(ref)
-          .pipe(Effect.orElseSucceed(() => "notScanned" as const));
-        if (status !== "stale") return undefined;
-        return yield* deidentification.value.exportCopy(ref).pipe(
-          Effect.map((exported) => ({ bytes: exported.bytes, redacted: exported.redacted })),
-          Effect.orElseSucceed(() => undefined),
-        );
+      reviewed: Option.match(deidentification, {
+        onNone: () => () => Effect.undefined,
+        onSome: reviewedBy,
       }),
       noteTurn: privacy.noteCopyTurn,
     });

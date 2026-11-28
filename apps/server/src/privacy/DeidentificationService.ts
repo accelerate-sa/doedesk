@@ -216,6 +216,16 @@ export class DeidentificationService extends Context.Service<
       file: DeidentifyFileRef,
       options?: { readonly alsoRedact?: ((value: string) => boolean) | undefined },
     ) => Effect.Effect<Option.Option<ReviewedCopy>, DeidentificationError>;
+    /**
+     * The copy a chat's agent is given of a file a person has opened here, whatever its review
+     * state: their choice for each value, and what they marked themselves, carried out in the
+     * file as it is now. None for a file with no layer, and for one with a part that could not
+     * be checked and that nobody has reviewed as it is now.
+     */
+    readonly copyForChat: (
+      file: DeidentifyFileRef,
+      options?: { readonly alsoRedact?: ((value: string) => boolean) | undefined },
+    ) => Effect.Effect<Option.Option<ReviewedCopy>, DeidentificationError>;
   }
 >()("t3/privacy/DeidentificationService") {}
 
@@ -987,6 +997,52 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const copyForChat: DeidentificationService["Service"]["copyForChat"] = Effect.fn(
+    "DeidentificationService.copyForChat",
+  )(function* (file, options) {
+    // A file this service has no place for has no layer: it is made as any file nobody opened.
+    const found = yield* Effect.option(located(file));
+    if (Option.isNone(found)) return Option.none();
+    const place = found.value;
+    if (store.read(place.namespace, place.layerPath) === undefined) return Option.none();
+    // From here the person has made choices about this file: a failure is a failure, never a
+    // copy made without them.
+    const context = yield* contextNow();
+    return yield* attempt(() =>
+      oneAtATime(place, async () => {
+        if (store.read(place.namespace, place.layerPath) === undefined) return Option.none();
+        const source = readSource(place);
+        const layer = await currentLayer(place, source, context);
+        if (layer.reviewState !== "reviewed" && layer.warnings.length > 0) return Option.none();
+        const alsoRedact = options?.alsoRedact;
+        // Made for one chat and not kept: the person's layer stays as they left it.
+        const forChat =
+          alsoRedact === undefined
+            ? layer
+            : {
+                ...layer,
+                items: layer.items.map((item) =>
+                  item.action === "mask" && item.preview !== undefined && alsoRedact(item.preview)
+                    ? { ...item, action: "redact" as const }
+                    : item,
+                ),
+              };
+        const exported = await exportDeidentified(
+          { ...source, path: place.name },
+          forChat,
+          context,
+        );
+        return Option.some({
+          bytes: exported.bytes,
+          mediaType: exported.mediaType,
+          fileName: exported.fileName,
+          counts: exported.counts,
+          redacted: redactedIn(layer),
+        });
+      }),
+    );
+  });
+
   const status: DeidentificationService["Service"]["status"] = Effect.fn(
     "DeidentificationService.status",
   )(function* (file) {
@@ -1084,6 +1140,7 @@ const make = Effect.gen(function* () {
     policy,
     status,
     reviewedCopy,
+    copyForChat,
   });
 });
 
