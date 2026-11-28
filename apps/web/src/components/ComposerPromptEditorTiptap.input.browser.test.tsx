@@ -1508,10 +1508,16 @@ it.each([{ dir: "ltr" }, { dir: "rtl" }] as const)(
     const handle = rectOf(editor.view.dom, "DOC_2");
     expect(latin.getBoundingClientRect().right).toBeLessThanOrEqual(handle.left + 1);
     expect(handle.height).toBeLessThan(rectOf(editor.view.dom, "Compare").height);
+    // The word after the handle stands further from it than the name does, so it is not read
+    // as part of the handle.
+    const first = rectOf(editor.view.dom, "DOC_1");
+    const inside = first.left - arabic.getBoundingClientRect().right;
+    expect(inside).toBeGreaterThan(2);
+    expect(rectOf(editor.view.dom, "with").left - first.right).toBeGreaterThanOrEqual(inside * 1.5);
     // An Arabic name reads from the right, and its type follows it on the side this line of
     // the message ends: the line is English, so on the right whichever way the interface runs.
     expect(rectOf(arabic, "اتفاقية").left).toBeGreaterThan(rectOf(arabic, "تسوية").left);
-    expect(rectOf(arabic, ".docx").left).toBeGreaterThanOrEqual(
+    expect(rectOf(arabic, "docx").left).toBeGreaterThanOrEqual(
       rectOf(arabic, "اتفاقية تسوية").right - 1,
     );
 

@@ -24,6 +24,7 @@ import {
   Table2Icon,
 } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { redactedAsShown } from "~/privacy/redactedShown";
 import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { m, type MessageResolver } from "~/i18n/messages";
 
@@ -317,7 +318,11 @@ export function AttachmentFilePreview(props: {
     <FileSurfaceLoading />
   ) : needsText && content ? (
     delimiter && rendered ? (
-      <DelimitedTablePreview name={props.name} text={content.text} delimiter={delimiter} />
+      <DelimitedTablePreview
+        name={props.name}
+        text={redactedAsShown(content.text, messages)}
+        delimiter={delimiter}
+      />
     ) : kind === "mermaid" && rendered ? (
       <Suspense fallback={<FileSurfaceLoading />}>
         <MermaidFilePreview text={content.text} />
@@ -331,7 +336,11 @@ export function AttachmentFilePreview(props: {
         />
       </ScrollArea>
     ) : (
-      <ReadOnlySourcePreview name={props.name} text={content.text} wordWrap={wordWrap} />
+      <ReadOnlySourcePreview
+        name={props.name}
+        text={redactedAsShown(content.text, messages)}
+        wordWrap={wordWrap}
+      />
     )
   ) : kind === "archive" || kind === "sqlite" ? (
     <BinaryFilePreview

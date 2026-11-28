@@ -1,4 +1,5 @@
-import { T, Var, useGT } from "gt-react";
+import { T, Var, useGT, useMessages } from "gt-react";
+import { redactedAsShown } from "~/privacy/redactedShown";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type {
   EnvironmentId,
@@ -84,7 +85,11 @@ function StructuredValue({
   readonly highlightJson?: boolean;
   readonly language?: "typescript" | "html" | "json";
 }) {
-  const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+  const m = useMessages();
+  const text = redactedAsShown(
+    typeof value === "string" ? value : JSON.stringify(value, null, 2),
+    m,
+  );
   const isJson = highlightJson && isJsonToolText(text);
   if (!text) return null;
   return (

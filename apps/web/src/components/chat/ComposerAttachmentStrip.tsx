@@ -585,7 +585,8 @@ export function ComposerAttachmentFileList({
             >
               <FileName name={file.name} />
             </button>
-            <span className="shrink-0 text-xs text-secondary-label tabular-nums">
+            {/* dir="auto": a size keeps its order ("38 KB") in a right-to-left row. */}
+            <span className="shrink-0 text-xs text-secondary-label tabular-nums" dir="auto">
               {needsReattach ? (
                 canReattachFile ? (
                   gt("Attach again")

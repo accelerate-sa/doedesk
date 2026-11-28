@@ -1,6 +1,7 @@
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
+import { redactedAsShown } from "~/privacy/redactedShown";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { clientHostEnvironmentAtom } from "../state/clientHostEnvironment";
 import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "@t3tools/shared/fileLinks";
@@ -2084,7 +2085,7 @@ const MarkdownSource = memo(function MarkdownSource({
 });
 
 function ChatMarkdown({
-  text,
+  text: source,
   className,
   inline = false,
   lineBreaks = false,
@@ -2094,6 +2095,9 @@ function ChatMarkdown({
   ...props
 }: ChatMarkdownProps) {
   const { isStreaming, streamingId } = props;
+  const messages = useMessages();
+  // A task edit is written back by its offset in the text as it was given.
+  const text = props.onTaskListChange ? source : redactedAsShown(source, messages);
   const [textAtMount] = useState(text);
   const [remounted] = useState(
     () => streamingId !== undefined && shownStreamingIds.has(streamingId),

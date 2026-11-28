@@ -188,7 +188,9 @@ export function ImageChipButton({
         <span className="min-w-0 max-w-72 overflow-x-clip text-ellipsis whitespace-nowrap">
           <FileName name={middleTruncateAttachmentName(name)} />
         </span>
-        <span className="shrink-0 text-3xs text-current">{size}</span>
+        <span className="shrink-0 text-3xs text-current" dir="auto">
+          {size}
+        </span>
         {suffix ? <span className="text-3xs text-current">{suffix}</span> : null}
       </ContextChipLabel>
     </ContextChip>
@@ -331,7 +333,9 @@ function FileChipContent(props: {
         <span className="min-w-0 max-w-72 overflow-x-clip text-ellipsis whitespace-nowrap">
           <FileName name={middleTruncateAttachmentName(props.name)} />
         </span>
-        <span className="shrink-0 text-3xs text-current">{props.size}</span>
+        <span className="shrink-0 text-3xs text-current" dir="auto">
+          {props.size}
+        </span>
         {props.suffix ? <span className="text-3xs text-current">{props.suffix}</span> : null}
       </ContextChipLabel>
     </>

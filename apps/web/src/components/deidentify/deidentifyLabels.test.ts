@@ -6,6 +6,8 @@ import { m, type MessageResolver, setActiveLocale } from "~/i18n/messages";
 import arabic from "~/i18n/translations/ar.json";
 import english from "~/i18n/translations/en.json";
 
+import { redactedAsShown } from "~/privacy/redactedShown";
+
 import { itemLabel, REDACTED_SHOWN } from "./deidentifyLabels";
 
 /** Says a message as the Arabic catalog has it, found there by its English text. */
@@ -66,6 +68,12 @@ describe("what a code is called in the list", () => {
     expect(itemLabel(iban, inArabic)).toBe("آيبان");
     expect(inArabic(REDACTED_SHOWN)).toBe("[مطموس]");
     expect(m(REDACTED_SHOWN)).toBe(DEIDENTIFY_REDACTED_LABEL);
+  });
+
+  it("shows the marker in a reply in Arabic, and in English as it was written", () => {
+    const reply = "الآيبان [REDACTED] والجوال [REDACTED].";
+    expect(redactedAsShown(reply, inArabic)).toBe("الآيبان [مطموس] والجوال [مطموس].");
+    expect(redactedAsShown(reply, m)).toBe(reply);
   });
 
   it("falls back to the server's words for a code it was told nothing more about", () => {

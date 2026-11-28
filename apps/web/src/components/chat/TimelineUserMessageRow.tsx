@@ -134,7 +134,7 @@ function UserFileCard({
           ) : (
             <>
               {!pastedText && `${extension} · `}
-              {formatBytes(file.sizeBytes)}
+              <bdi>{formatBytes(file.sizeBytes)}</bdi>
             </>
           )}
         </span>
@@ -1036,7 +1036,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                             {file.downloadable === false ? (
                               <T>Sending…</T>
                             ) : (
-                              formatBytes(file.sizeBytes)
+                              <bdi>{formatBytes(file.sizeBytes)}</bdi>
                             )}
                           </span>
                         ) : null}

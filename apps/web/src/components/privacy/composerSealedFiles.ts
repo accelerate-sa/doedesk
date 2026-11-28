@@ -42,12 +42,14 @@ const nameBefore = (handle: string, name: string) => (): HTMLElement => {
   // As `FileName` draws it: an Arabic name reads from the right, with its type after it.
   const { stem, type } = fileNameParts(name);
   if (type === null) words.append(isolated(name, "ltr"));
-  else words.append(isolated(stem, "rtl"), isolated(type, "ltr"));
+  else if (type === "") words.append(isolated(stem, "rtl"));
+  else words.append(isolated(stem, "rtl"), ".", isolated(type.slice(1), "ltr"));
   label.append(icon, words);
   return label;
 };
 
-const HANDLE_CLASS = "font-mono text-[0.8em] opacity-65";
+// The margin keeps the handle apart from the word after it: a space alone is the gap inside.
+const HANDLE_CLASS = "me-[0.3em] font-mono text-[0.8em] opacity-65";
 
 const decorate = (doc: ProseMirrorNode, names: ReadonlyMap<string, string>): DecorationSet => {
   if (names.size === 0) return DecorationSet.empty;

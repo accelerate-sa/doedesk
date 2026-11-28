@@ -4,6 +4,8 @@ import { AsyncResult } from "effect/reactivity";
 import { type ReactElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
+import { getTranslationsSnapshot, GTProvider } from "gt-react";
+import { initializeI18n } from "~/i18n/initializeI18n";
 
 import { act, render } from "../../test/render";
 import "../index.css";
@@ -800,11 +802,35 @@ describe.each([{ dir: "ltr" }, { dir: "rtl" }] as const)(
       expect(latin.querySelector(".file-name")?.textContent).toBe("lease.pdf");
       // The Arabic name reads from the right and its type comes after it, not in front.
       expect(drawnAt(arabic, "اتفاقية").left).toBeGreaterThan(drawnAt(arabic, "تسوية").left);
-      expect(drawnAt(arabic, ".docx").left).toBeGreaterThanOrEqual(
+      expect(drawnAt(arabic, "docx").left).toBeGreaterThanOrEqual(
         drawnAt(arabic, "اتفاقية تسوية").right - 1,
       );
       // A handle no file has, and one written as code, stay as they are written.
       expect(screen.container.textContent).toContain("not DOC_9 or DOC_2.");
+    });
+
+    it("keeps a space between a sealed file's handle and the words after it", async () => {
+      setup();
+      document.documentElement.dir = dir;
+      using _direction = {
+        [Symbol.dispose]: () => document.documentElement.removeAttribute("dir"),
+      };
+      sealedNames.set("DOC_1", "Medical report.docx");
+      await using screen = await renderText("DOC_1 Does it recommend sick leave?", {
+        className: "text-message-foreground user-message-markdown",
+        lineBreaks: true,
+        parseRawHtml: false,
+        extensions: { userMessage: true, leadingWhitespace: true },
+      });
+      await expect.poll(() => screen.container.querySelector("[data-sealed-file]")).not.toBeNull();
+      const file = screen.container.querySelector("[data-sealed-file]") as HTMLElement;
+      const handle = drawnAt(file, "DOC_1");
+      const name = (file.querySelector(".file-name") as HTMLElement).getBoundingClientRect();
+      const next = drawnAt(screen.container, "Does");
+      // Wider than the gap inside the chip, or the handle reads as joined to the next word.
+      const inside = handle.left - name.right;
+      expect(inside).toBeGreaterThan(2);
+      expect(next.left - handle.right).toBeGreaterThanOrEqual(inside * 1.5);
     });
   },
 );
@@ -1354,5 +1380,31 @@ describe("ChatMarkdown host media", () => {
       expect(screen.container.textContent).toContain(MISSING_FILE_ACCESS_MESSAGE),
     );
     expect(screen.container.textContent).not.toContain("Retry video");
+  });
+});
+
+// Last in the file: the Arabic interface stays GT's language for whatever renders after it.
+describe("ChatMarkdown redaction marker", () => {
+  const reply = "يُحوَّل المبلغ إلى الآيبان [REDACTED].\n\n```\nIBAN: [REDACTED]\n```";
+
+  it("says the marker as the AI wrote it in English", async () => {
+    setup();
+    await using screen = await render(<ChatMarkdown cwd={undefined} text={reply} />);
+    expect(screen.container.textContent).toContain("الآيبان [REDACTED].");
+    expect(screen.container.textContent).toContain("IBAN: [REDACTED]");
+  });
+
+  it("says the marker in Arabic in the Arabic interface, as the Studio does", async () => {
+    setup();
+    initializeI18n(() => {});
+    const translations = await getTranslationsSnapshot("ar");
+    await using screen = await render(
+      <GTProvider locale="ar" translations={translations}>
+        <ChatMarkdown cwd={undefined} text={reply} />
+      </GTProvider>,
+    );
+    expect(screen.container.textContent).toContain("الآيبان [مطموس].");
+    expect(screen.container.textContent).toContain("IBAN: [مطموس]");
+    expect(screen.container.textContent).not.toContain("REDACTED");
   });
 });

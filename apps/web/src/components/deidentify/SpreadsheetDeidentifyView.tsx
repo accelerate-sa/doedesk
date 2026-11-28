@@ -373,8 +373,12 @@ export function SpreadsheetDeidentifyView({
                       // marked: a mark counts into the value itself.
                       const written = inside.length === 0 ? (row.shown?.[column] ?? null) : null;
                       const tinted = whole !== undefined && view === "original";
+                      // A cell with a value to hide is not cut to the sheet's column: the
+                      // person checks the whole value, and the whole of what stands for it.
                       const width =
-                        span === undefined ? columnWidth(look?.widths[column]) : undefined;
+                        span === undefined && whole === undefined && inside.length === 0
+                          ? columnWidth(look?.widths[column])
+                          : undefined;
                       return (
                         <td
                           aria-selected={chosen}

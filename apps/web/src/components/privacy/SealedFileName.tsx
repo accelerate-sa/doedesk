@@ -9,7 +9,7 @@ import { useSealedFileName } from "./sealedFileNames";
 
 /**
  * A sealed file as the person knows it: a lock, its own name, and after them the handle the AI
- * is told in its place.
+ * is told in its place. The margin after it keeps the handle apart from the next word.
  */
 export function SealedFileName({
   name,
@@ -23,7 +23,7 @@ export function SealedFileName({
   const gt = useGT();
   return (
     <span
-      className={cn("inline-flex max-w-full items-baseline gap-1", className)}
+      className={cn("me-1 inline-flex max-w-full items-baseline gap-1", className)}
       data-sealed-file={handle}
     >
       <FileLock2Icon aria-hidden className="size-[0.95em] shrink-0 self-center" />

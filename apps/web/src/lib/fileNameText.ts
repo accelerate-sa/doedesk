@@ -24,7 +24,9 @@ export const fileNameParts = (
  */
 export const fileNameInText = (name: string): string => {
   const { stem, type } = fileNameParts(name);
-  return type === null ? `\u2066${name}\u2069` : `\u2067${stem}\u2069\u2066${type}\u2069`;
+  if (type === null) return `\u2066${name}\u2069`;
+  // The dot stands outside both, so it lies between them whichever way the sentence runs.
+  return type === "" ? `\u2067${stem}\u2069` : `\u2067${stem}\u2069.\u2066${type.slice(1)}\u2069`;
 };
 
 /** A path, or a handle such as `DOC_1.pdf`, put into a sentence: always left to right. */

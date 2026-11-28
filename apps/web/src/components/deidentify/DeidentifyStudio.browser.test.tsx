@@ -637,6 +637,7 @@ const drawnAt = (within: Element, words: string): DOMRect => {
 };
 
 const PHONE = "+966 55 010 0142";
+const MOBILE = "+966 50 123 4567";
 const REFERENCE = "INV-2026/014";
 const MANAGER = "خالد العتيبي";
 const DEPUTY = "سعد الحربي";
@@ -654,6 +655,7 @@ const arabicLetter = (): FakeFile => {
       (_, index) =>
         `${"البند ".repeat(index + 4)}للتواصل هاتف ${PHONE} والمرجع ${REFERENCE} داخل المملكة.`,
     ),
+    `الجوال: ${MOBILE}`,
   ];
   const text = `${lines.join("\n")}\n`;
   const starts = lines.map(
@@ -687,6 +689,21 @@ const arabicLetter = (): FakeFile => {
       person("manager", MANAGER),
       person("deputy", DEPUTY),
       person("signed", MANAGER, text.indexOf(DEPUTY)),
+      // As a detector finds a number: its digits, without the plus in front of them.
+      {
+        id: "mobile",
+        source: "auto",
+        action: "redact",
+        kind: "PHONE",
+        label: "Phone",
+        preview: MOBILE.slice(1),
+        target: {
+          type: "xml",
+          part: BODY,
+          start: text.indexOf(MOBILE) + 1,
+          end: text.indexOf(MOBILE) + MOBILE.length,
+        },
+      },
     ],
     layout: (want) =>
       want.type !== "pages"
@@ -1514,6 +1531,99 @@ describe.each(INTERFACES)("right-to-left content in the $language interface", (s
     expect(drawnAt(first, PHONE).right).toBeLessThan(drawnAt(first, "هاتف").left);
   });
 
+  it("shows a whole IBAN in a narrow column, and its whole stand-in", async () => {
+    using app = await inInterface(shown);
+    const iban = (id: string, row: number): DeidentifyItem => ({
+      id,
+      source: "auto",
+      action: "mask",
+      kind: "IBAN",
+      label: "IBAN",
+      preview: IBAN,
+      target: {
+        type: "cells",
+        sheet: "الرواتب",
+        scope: "cell",
+        startRow: row,
+        endRow: row,
+        startColumn: 1,
+        endColumn: 1,
+      },
+    });
+    const narrow: FakeFile = {
+      family: "xlsx",
+      preview: {
+        type: "sheets",
+        sheets: [
+          {
+            name: "الرواتب",
+            columnCount: 2,
+            rowCount: 3,
+            rows: [
+              { index: 0, cells: ["الموظف", "الآيبان"] },
+              { index: 1, cells: ["هدى القحطاني", IBAN] },
+              { index: 2, cells: ["سارة العتيبي", IBAN] },
+            ],
+            // As the sheet states them: the IBAN column is narrower than an IBAN.
+            look: { rtl: true, widths: [18, 9], merges: [], styles: [{}] },
+          },
+        ],
+      },
+      items: [iban("first", 1), iban("second", 2)],
+    };
+    const { screen } = await openStudio(
+      "رواتب.xlsx",
+      { "رواتب.xlsx": narrow },
+      undefined,
+      app.wrap,
+    );
+    await using _screen = screen;
+    const cell = () => document.querySelector<HTMLTableCellElement>('[data-cell="1:1"]');
+    await expect.poll(() => cell()?.textContent).toBe(IBAN);
+    // Nothing of the value is cut, and it starts at "SA".
+    const original = cell() as HTMLTableCellElement;
+    // Were a value too long for any column, it would lose its end, not its start.
+    expect(getComputedStyle(original).direction).toBe("ltr");
+    expect(original.scrollWidth).toBeLessThanOrEqual(original.clientWidth);
+    const within = original.getBoundingClientRect();
+    const start = drawnAt(original, "SA03");
+    expect(start.left).toBeGreaterThanOrEqual(within.left);
+    expect(drawnAt(original, "7519").right).toBeLessThanOrEqual(within.right);
+    expect(start.left).toBeLessThan(drawnAt(original, "7519").left);
+
+    await page.getByRole("button", { name: arabic ? "مخفي البيانات" : "De-identified" }).click();
+    await expect.poll(() => cell()?.querySelector("[data-stand-in=mask]")).not.toBeNull();
+    const shownCell = cell() as HTMLTableCellElement;
+    const chip = (
+      shownCell.querySelector("[data-stand-in=mask]") as Element
+    ).getBoundingClientRect();
+    const edges = shownCell.getBoundingClientRect();
+    expect(chip.left).toBeGreaterThanOrEqual(edges.left);
+    expect(chip.right).toBeLessThanOrEqual(edges.right);
+  });
+
+  it("keeps a number's plus in front of it, where the number alone is marked", async () => {
+    using app = await inInterface(shown);
+    const { screen } = await openStudio(
+      ARABIC_NAMED,
+      { [ARABIC_NAMED]: arabicLetter() },
+      undefined,
+      app.wrap,
+    );
+    await using _screen = screen;
+    const line = () =>
+      [...document.querySelectorAll("[data-slot=deidentify-office-page] p")].find((entry) =>
+        entry.textContent?.includes("الجوال"),
+      );
+    await expect.poll(line).toBeDefined();
+    const drawn = line() as Element;
+    // "الجوال: +966 50 123 4567": the plus on the left of the code, the label on the right.
+    const plus = drawnAt(drawn, "+");
+    expect(plus.right).toBeLessThanOrEqual(drawnAt(drawn, "966").left + 1);
+    expect(drawnAt(drawn, "966").left).toBeLessThan(drawnAt(drawn, "4567").left);
+    expect(drawnAt(drawn, "4567").right).toBeLessThan(drawnAt(drawn, "الجوال").left);
+  });
+
   it("tells two people apart where the copy is shown, and one person from themselves never", async () => {
     using app = await inInterface(shown);
     const { screen } = await openStudio(
@@ -1543,13 +1653,19 @@ describe.each(INTERFACES)("right-to-left content in the $language interface", (s
     using app = await inInterface(shown);
     const typeFollows = (name: Element) => {
       const words = drawnAt(name, "اتفاقية تسوية");
-      const type = drawnAt(name, ".docx");
-      // After the name on the side the interface ends: never in front of it.
-      if (arabic) expect(type.right).toBeLessThanOrEqual(words.left + 1);
-      else expect(type.left).toBeGreaterThanOrEqual(words.right - 1);
-      // The name's own words read from the right, and the type from the left.
+      const type = drawnAt(name, "docx");
+      const dot = drawnAt(name, ".");
+      // After the name on the side the interface ends, never in front of it, and the type's
+      // dot between the two: "docx." at the far side reads as a type that ends in a dot.
+      if (arabic) {
+        expect(type.right).toBeLessThanOrEqual(dot.left + 1);
+        expect(dot.right).toBeLessThanOrEqual(words.left + 1);
+      } else {
+        expect(dot.left).toBeGreaterThanOrEqual(words.right - 1);
+        expect(type.left).toBeGreaterThanOrEqual(dot.right - 1);
+      }
+      // The name's own words read from the right.
       expect(drawnAt(name, "اتفاقية").left).toBeGreaterThan(drawnAt(name, "تسوية").left);
-      expect(drawnAt(name, ".").left).toBeLessThan(drawnAt(name, "docx").left);
     };
     {
       const { screen } = await openStudio(
