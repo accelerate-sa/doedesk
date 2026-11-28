@@ -1,6 +1,5 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 
@@ -20,58 +19,11 @@ import {
   maskForCopy,
 } from "./confinement.ts";
 import { makeCopyDisplay } from "./display.ts";
-import { type CopyMode, newCopyPlace, NOTICE_FILE, readManifest, syncCopy } from "./copy.ts";
+import { newCopyPlace, NOTICE_FILE, readManifest, syncCopy } from "./copy.ts";
 import { applySegments, restoreEdit, segmentsBetween } from "./merge.ts";
-import { heldChanges, resolveHeld, writeBack } from "./writeBack.ts";
+import { NAME, PHONE, STAND_IN, world } from "./testkit.ts";
 import { windowsCopyName, windowsFileSystem } from "./windowsFiles.ts";
-
-const NAME = "Marta Kowalczyk";
-const PHONE = "+48 601 234 567";
-const STAND_IN = /DOE_(?:PERSON|PHONE)_[A-HJ-NP-Z2-9]{5}/gu;
-
-/** A real folder, a place for its copy and one for the manifest, removed with the test. */
-const world = (mode: CopyMode = "masked", names: ReadonlyArray<string> = [NAME]) => {
-  const root = NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "copy-")));
-  const real = NodePath.join(root, "real");
-  const copy = NodePath.join(root, "copy");
-  const stateDir = NodePath.join(root, "state");
-  NodeFS.mkdirSync(real);
-  const context = contextWith(names);
-  // The whole folder is what the person added, unless a test adds less.
-  const options = { realRoot: real, copyRoot: copy, stateDir, mode, context, selection: [""] };
-  const put = (path: string, content: string | Buffer) => {
-    NodeFS.mkdirSync(NodePath.dirname(NodePath.join(real, path)), { recursive: true });
-    NodeFS.writeFileSync(NodePath.join(real, path), content);
-  };
-  const tree = (folder = copy, prefix = ""): Array<string> =>
-    NodeFS.readdirSync(folder, { withFileTypes: true })
-      .flatMap((entry) =>
-        entry.isDirectory()
-          ? tree(NodePath.join(folder, entry.name), `${prefix}${entry.name}/`)
-          : [`${prefix}${entry.name}`],
-      )
-      // The note is in every copy: a test looks at the files beside it.
-      .filter((path) => path !== NOTICE_FILE)
-      .toSorted();
-  return {
-    root,
-    real,
-    copy,
-    options,
-    put,
-    tree,
-    vault: context.pseudonymizer.vault,
-    sync: () => syncCopy(options),
-    back: () =>
-      writeBack({ realRoot: real, copyRoot: copy, stateDir, vault: context.pseudonymizer.vault }),
-    inReal: (path: string) => NodeFS.readFileSync(NodePath.join(real, path), "utf8"),
-    inCopy: (path: string) => NodeFS.readFileSync(NodePath.join(copy, path), "utf8"),
-    /** The copy's path of a real path. */
-    copyOf: (path: string) =>
-      readManifest(stateDir)?.entries.find((entry) => entry.real === path)?.copy ?? "",
-    [Symbol.dispose]: () => NodeFS.rmSync(root, { recursive: true, force: true }),
-  };
-};
+import { heldChanges, resolveHeld } from "./writeBack.ts";
 
 describe("the de-identified copy", () => {
   it("holds every file de-identified, under de-identified names, and never the history", async () => {
@@ -462,20 +414,23 @@ describe("writing back", () => {
     expect(w.inReal("moved.txt")).toBe(`Client: ${NAME}\n`);
   });
 
-  it("holds an edited Office file and a new file that is not text", async () => {
+  it("holds a new picture, and takes an Office file that was only written again for unchanged", async () => {
     using w = world();
     w.put("offer.docx", await docxOf(paragraph(`Offer for ${NAME}`)));
     await w.sync();
     const before = NodeFS.readFileSync(NodePath.join(w.real, "offer.docx"));
 
+    // The same parts in another archive: what a tool does that opens and saves a file.
     NodeFS.appendFileSync(NodePath.join(w.copy, "offer.docx"), "x");
     NodeFS.writeFileSync(NodePath.join(w.copy, "chart.png"), Buffer.from([0x89, 0x50, 0, 1]));
     const report = await w.back();
 
     expect(report.applied).toEqual([]);
-    expect(report.held.map((held) => held.copy)).toEqual(["chart.png", "offer.docx"]);
+    expect(report.held).toMatchObject([{ copy: "chart.png", reason: "document", appliable: true }]);
     expect(NodeFS.readFileSync(NodePath.join(w.real, "offer.docx")).equals(before)).toBe(true);
     expect(NodeFS.existsSync(NodePath.join(w.real, "chart.png"))).toBe(false);
+    // Nothing is found again the next time.
+    expect((await w.back()).held).toHaveLength(1);
   });
 
   it("lists what it held, and settles each as the person says", async () => {
@@ -539,7 +494,7 @@ describe("writing back", () => {
     const text = (await zip.file("word/document.xml")?.async("string")) ?? "";
     expect(text).toContain(`Dear ${NAME} &amp; family`);
     expect(text).not.toContain(person);
-    expect(report.held).toMatchObject([{ copy: "split.docx", reason: "newDocument" }]);
+    expect(report.held).toMatchObject([{ copy: "split.docx", reason: "standInLeft" }]);
     expect(NodeFS.existsSync(NodePath.join(w.real, "split.docx"))).toBe(false);
   });
 
@@ -795,7 +750,7 @@ describe("Windows file handling", () => {
       try {
         const report = await w.back();
         expect(report.applied).toEqual([]);
-        expect(report.held).toMatchObject([{ kind: "edited", reason: "notFollowed" }]);
+        expect(report.held).toMatchObject([{ kind: "edited", reason: "unwritable" }]);
         expect(w.inReal("تقرير.txt")).toBe(`For ${NAME}\r\n`);
         expect(NodeFS.statSync(real).mode & 0o200).toBe(0);
       } finally {
@@ -830,7 +785,7 @@ describe("Windows file handling", () => {
       try {
         const started = new Promise<string>((resolve) => lines.once("line", resolve));
         expect(await Promise.race([started, closed])).toBe("locked");
-        expect((await w.back()).held).toMatchObject([{ kind: "edited", reason: "notFollowed" }]);
+        expect((await w.back()).held).toMatchObject([{ kind: "edited", reason: "unwritable" }]);
         expect(NodeFS.readdirSync(w.real)).toEqual(["تقرير.txt"]);
         expect(NodeFS.readFileSync(copy, "utf8")).toBe(edit);
       } finally {

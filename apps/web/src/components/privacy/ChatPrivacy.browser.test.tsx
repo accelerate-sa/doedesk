@@ -57,13 +57,8 @@ const MASKED: PrivacyTurnRecord = {
     { kind: "PERSON", count: 1 },
     { kind: "IBAN", count: 1 },
   ],
-  rewritten: 3,
   refused: 0,
-  redacted: 1,
-  read: 0,
-  withheld: 0,
-  sealed: 0,
-  attribution: "session",
+  withheld: 1,
 };
 
 const press = async (locator: Locator) => {
@@ -108,7 +103,7 @@ describe("the badge under a turn and its detail", () => {
     await expect.element(screen.getByText("Privacy in this turn")).toBeInTheDocument();
     // Counts by kind are on the turn; the values are not read until the person asks.
     await expect.element(screen.getByText("People 1")).toBeInTheDocument();
-    await expect.element(screen.getByText("1 image redacted")).toBeInTheDocument();
+    await expect.element(screen.getByText("1 image or file withheld")).toBeInTheDocument();
     expect(client.fetchTurnValues).not.toHaveBeenCalled();
     expect(document.body.textContent).not.toContain("Khalid");
 
@@ -187,7 +182,8 @@ describe("the badge under a turn and its detail", () => {
 
   it("shows a chat on another computer the handles and the counts, and reads nothing here", async () => {
     setup(status(), {
-      state: "unseen",
+      state: "unmasked",
+      reason: "chat",
       sealedFiles: { asked: ["DOC_1"], askedCount: 1, clear: 1 },
     });
     environments.usePrimaryEnvironmentId.mockReturnValue(EnvironmentId.make("another-computer"));
@@ -207,7 +203,7 @@ describe("the badge under a turn and its detail", () => {
     expect(client.useSealedDocuments).toHaveBeenCalledWith(null);
   });
 
-  it("says nothing for a turn the gateway has no record of", async () => {
+  it("says nothing for a turn that has no record", async () => {
     setup(status());
     await using screen = await render(
       <TurnPrivacyLine threadRef={threadRef} runId={runId} environmentId={environmentId} />,
@@ -223,6 +219,10 @@ describe("the status beside the message box", () => {
       threadRef={threadRef}
       projectId={projectId}
       driver={ProviderDriverKind.make(driver)}
+      // What the server says of each tool: Claude Code can be kept in a copy here, Kiro cannot.
+      confinement={
+        driver === "kiro" ? { confinable: false, reason: "noDescription" } : { confinable: true }
+      }
       compact={compact}
     />
   );
@@ -262,13 +262,17 @@ describe("the status beside the message box", () => {
       )
       .toBeInTheDocument();
 
-    // The chat's provider changes to one DoeDesk was never tested with.
+    // The chat's AI tool changes to one that cannot be kept to a copy on this computer: a
+    // masked message would not be sent, and the chat says so before Send.
     await screen.rerender(chip("kiro"));
+    const held = screen.getByRole("button", { name: "Privacy of this chat: Held" });
+    await expect.element(held).toBeInTheDocument();
+    await press(held);
     await expect
-      .element(screen.getByRole("button", { name: "Privacy of this chat: Unconfirmed" }))
+      .element(screen.getByText(/cannot be kept to a de-identified copy of your files/))
       .toBeInTheDocument();
-    // Its requests name no chat, so there is no single chat to redact or unmask: no modes.
-    expect(screen.container.querySelector("[data-chat-privacy-modes]")).toBeNull();
+    // The three modes are still offered: Unmasked is the way to use this tool here.
+    expect(screen.container.querySelector("[data-chat-privacy-modes]")).not.toBeNull();
   });
 
   it("offers the three modes beside the message box, and in the chip's menu where it is narrow", async () => {

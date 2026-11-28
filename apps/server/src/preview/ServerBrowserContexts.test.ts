@@ -20,12 +20,17 @@ const launches = vi.hoisted(() => ({
   persistent: vi.fn<BrowserType["launchPersistentContext"]>(),
   mkdir: vi.fn().mockResolvedValue(undefined),
   rm: vi.fn().mockResolvedValue(undefined),
+  stat: vi.fn(async (path: string) => ({ dev: path.startsWith("/Volumes/") ? 2 : 1 })),
 }));
 const launchChromium = chromium.launch.bind(chromium);
 const launchPersistentChromium = chromium.launchPersistentContext.bind(chromium);
 vi.spyOn(chromium, "launch").mockImplementation(launches.launch);
 vi.spyOn(chromium, "launchPersistentContext").mockImplementation(launches.persistent);
-vi.mock("node:fs/promises", () => ({ mkdir: launches.mkdir, rm: launches.rm }));
+vi.mock("node:fs/promises", () => ({
+  mkdir: launches.mkdir,
+  rm: launches.rm,
+  stat: launches.stat,
+}));
 
 const makeContext = () => {
   const events = new NodeEvents.EventEmitter();
@@ -328,6 +333,26 @@ describe("ServerBrowserContexts", () => {
       expect.objectContaining({ chromiumSandbox: false }),
     );
     await pool.close();
+  });
+
+  it("keeps the GPU in the browser process when macOS Chrome is on another volume", async () => {
+    const launchArgs = async (platform: NodeJS.Platform, executable: string) => {
+      launches.launch.mockResolvedValue(makeBrowser() as unknown as Browser);
+      const pool = new ServerBrowserContexts({
+        ...options(),
+        executable: vi.fn(async () => executable),
+        chrome: { version: "157.0.8103.78", platform },
+      });
+      await pool.contextFor(INCOGNITO_BROWSER_PROFILE_ID);
+      await pool.close();
+      return launches.launch.mock.lastCall?.[0]?.args ?? [];
+    };
+    const external = "/Volumes/work/.t3/tools/chrome-headless-shell";
+    expect(await launchArgs("darwin", external)).toContain("--in-process-gpu");
+    expect(await launchArgs("darwin", "/Users/me/.t3/tools/chrome")).not.toContain(
+      "--in-process-gpu",
+    );
+    expect(await launchArgs("linux", external)).not.toContain("--in-process-gpu");
   });
 
   it("retries a failed startup on a later request with sandboxing still enabled", async () => {

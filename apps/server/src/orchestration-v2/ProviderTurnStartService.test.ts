@@ -30,6 +30,8 @@ import {
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   type OrchestrationV2ThreadProjection,
   OrchestrationV2DomainEvent,
+  providerNotConfinableReason,
+  WorkingCopyError,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -47,6 +49,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import { setSealedFilesSource, setSealedFolderChecks } from "../privacy/agentWorkspaces.ts";
+import * as WorkingCopies from "../privacy/WorkingCopies.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as CheckpointService from "./CheckpointService.ts";
@@ -2458,6 +2461,99 @@ effectIt.effect.each([
     }).pipe(Effect.ensuring(Effect.sync(() => setSealedFolderChecks(NO_SEALED_FOLDERS)))),
 );
 
+effectIt.effect.each([
+  ...(
+    [
+      "noDescription",
+      "notProven",
+      "operatingSystem",
+      "sandboxMissing",
+      "signInUnreachable",
+    ] as const
+  ).map((confinement) => ({
+    reason: "toolNotConfinable" as const,
+    confinement,
+    title: "This AI tool cannot be used with masking here",
+    // The seam's reason goes with the refusal, so a client can word it and offer what to do.
+    code: `doedesk_tool_not_confinable:${confinement}`,
+  })),
+  {
+    reason: "unavailable" as const,
+    confinement: undefined,
+    title: "The de-identified copy could not be prepared",
+    code: "doedesk_not_sent",
+  },
+  {
+    reason: "notConfinable" as const,
+    confinement: undefined,
+    title: "The de-identified copy could not be prepared",
+    code: "doedesk_not_sent",
+  },
+])(
+  "a masked turn is not sent when its copy cannot be had ($reason $confinement), and the chat says why",
+  ({ reason, confinement, title, code }) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({ text: "Summarise the contracts" });
+      const refusal = new WorkingCopyError({
+        threadId: harness.projection().thread.id,
+        reason,
+        ...(confinement === undefined ? {} : { confinement }),
+      });
+      yield* harness.start.pipe(
+        Effect.provideService(
+          WorkingCopies.WorkingCopies,
+          WorkingCopies.WorkingCopies.of({
+            placeFor: () => Effect.fail(refusal),
+          } as unknown as WorkingCopies.WorkingCopies["Service"]),
+        ),
+      );
+      // Nothing was handed to the provider's program, in a copy or in the person's own folder.
+      expect(harness.startTurn).not.toHaveBeenCalled();
+      expect(harness.startRootRun).not.toHaveBeenCalled();
+      expect(harness.settledRuns).toEqual(["failed"]);
+      expect(providerNotConfinableReason(code)).toBe(confinement);
+      expect(harness.projection().turnItems).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: "error",
+            title,
+            failure: expect.objectContaining({
+              message: refusal.message,
+              code,
+              retryable: false,
+            }),
+          }),
+        ]),
+      );
+    }),
+);
+
+effectIt.effect("an unmasked turn of a tool that cannot be confined starts as it always did", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Summarise the contracts",
+      manualContinuation: true,
+      steeringRestart: true,
+      nativeResumeUnsupported: true,
+      sideChat: { contextRun: "delivered" },
+    });
+    yield* harness.start.pipe(
+      Effect.provideService(
+        WorkingCopies.WorkingCopies,
+        WorkingCopies.WorkingCopies.of({
+          // Unmasked: the copy service answers that the chat works in the person's own folder.
+          placeFor: () => Effect.undefined,
+          ofThread: () => undefined,
+          conversationMoved: () => false,
+          noteConversation: () => undefined,
+        } as unknown as WorkingCopies.WorkingCopies["Service"]),
+      ),
+    );
+    expect(harness.startTurn).toHaveBeenCalledTimes(1);
+    expect(harness.settledRuns).not.toContain("failed");
+  }),
+);
+
 effectIt.effect(
   "an ordinary turn in a project with sealed files starts with the note about them",
   () =>
@@ -3716,4 +3812,48 @@ effectIt.effect("rejects citation expansion before opening a provider session", 
     ]);
     expect(harness.projection().messages[0]?.text).toBe(text);
   }),
+);
+
+effectIt.effect.each([
+  { where: "the fork works in a copy", inCopy: true, sourceWasInCopy: false },
+  { where: "its source's conversation was held in a copy", inCopy: false, sourceWasInCopy: true },
+] as const)(
+  "a fork never takes up its source's conversation in another folder when $where",
+  ({ inCopy, sourceWasInCopy }) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "What is the main thread doing?",
+        sideChat: { contextRun: "current", nativeForkFrom: "idle", sourceBoundary: "native" },
+      });
+      const copy = {
+        work: "/Users/Shared/DoeDesk/fork/work",
+        temp: "/Users/Shared/DoeDesk/fork/t",
+        real: "/Users/someone/Clients",
+        mode: "masked" as const,
+        threadId: harness.projection().thread.id,
+      };
+      const placeFor = vi.fn(() => Effect.succeed(inCopy ? copy : undefined));
+      yield* harness.start.pipe(
+        Effect.provideService(
+          WorkingCopies.WorkingCopies,
+          WorkingCopies.WorkingCopies.of({
+            placeFor,
+            ofThread: () => (inCopy ? copy : undefined),
+            // Asked of the fork's own conversation (none yet) and of its source's.
+            conversationMoved: (threadId: string) =>
+              sourceWasInCopy && threadId !== harness.projection().thread.id,
+            noteConversation: () => undefined,
+          } as unknown as WorkingCopies.WorkingCopies["Service"]),
+        ),
+      );
+      // A conversation of the fork's own, in its own folder, with the chat so far handed over.
+      expect(harness.forkThread).not.toHaveBeenCalled();
+      expect(harness.startTurn).toHaveBeenCalledTimes(1);
+      if (inCopy) {
+        expect(harness.startTurn.mock.calls[0]?.[0].runtimePolicy.cwd).toBe(copy.work);
+      }
+      expect(harness.projection().contextTransfers).toMatchObject([
+        { id: "side-chat-fork", status: "resolved_portable" },
+      ]);
+    }),
 );

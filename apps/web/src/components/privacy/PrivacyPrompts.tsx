@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 
 import { reloadPrivacyStatus, usePrivacyStatus, useUsageData } from "~/privacy/privacyClient";
-import { watchesRefusedHosts } from "./privacyComposerBanners.logic";
 import { ProviderMaskingNoticeOnce } from "./ProviderMasking";
 import { TermsAcceptanceSheet, termsAcceptanceDue } from "./TermsAcceptanceSheet";
 import { usageDataChoiceDue, UsageDataChoiceOnce } from "./UsageData";
@@ -31,8 +30,8 @@ export function PrivacyPrompts({
   if (onWelcome && usagePrompt === "open") setUsagePrompt("idle");
   if (usagePrompt === "idle" && !onWelcome && usageDataChoiceDue(usage)) setUsagePrompt("open");
 
-  const watched = status?.mode === "cloud" || watchesRefusedHosts(status);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer re-reads the server's status while an account is signed in or hosts can be refused, so a refusal brings up the sheet or the line by the composer
+  const watched = status?.mode === "cloud";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer re-reads the server's status while an account is signed in, so a refusal for the Terms brings up the sheet
   useEffect(() => {
     if (!watched) return;
     const timer = window.setInterval(() => {

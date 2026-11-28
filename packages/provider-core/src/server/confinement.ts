@@ -1,0 +1,103 @@
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
+
+import { type WorkingCopy, workingCopyAt } from "./workingCopy.ts";
+
+/**
+ * Whether a provider's program can be kept inside a chat's de-identified copy on this computer,
+ * and the start of one that can. The privacy service sets the source; a provider asks where it
+ * starts its program. Until a source is set no provider can be confined.
+ */
+export type ProviderConfinementReason =
+  /** The app has no description of what this program needs. */
+  | "noDescription"
+  /** Described, and never run for real on this operating system. */
+  | "notProven"
+  /** No sandbox is built for this operating system. */
+  | "operatingSystem"
+  /** The operating system's sandbox program is missing or may not be used. */
+  | "sandboxMissing"
+  /** The program's sign-in is kept where a confined program cannot reach it. */
+  | "signInUnreachable";
+
+export type ProviderConfinement =
+  | { readonly confinable: true }
+  | { readonly confinable: false; readonly reason: ProviderConfinementReason };
+
+export interface SpawnToConfine {
+  /** The provider's driver, which names the program's description. */
+  readonly driver: string;
+  readonly command: string;
+  readonly args: ReadonlyArray<string>;
+  /** The environment the program would get with no confinement. */
+  readonly env: NodeJS.ProcessEnv | undefined;
+  /** The chat's model: a model hosted by another company adds that company's host. */
+  readonly model?: string | undefined;
+  /** Ports the program opens that the app calls. */
+  readonly listenPorts?: ReadonlyArray<number>;
+}
+
+export interface ConfinedSpawn {
+  readonly command: string;
+  readonly args: ReadonlyArray<string>;
+  /** The whole environment of the program. */
+  readonly env: Readonly<Record<string, string>>;
+  readonly cwd: string;
+  readonly close: () => Promise<void>;
+}
+
+/** The program is not started: in a copy it runs confined or not at all. */
+export class ConfinementRefusedError extends Schema.TaggedError<ConfinementRefusedError>()(
+  "ConfinementRefusedError",
+  { driver: Schema.String, detail: Schema.String, cause: Schema.optional(Schema.Defect()) },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+interface ConfinementSource {
+  readonly of: (driver: string) => ProviderConfinement;
+  readonly confine: (copy: WorkingCopy, spawn: SpawnToConfine) => Promise<ConfinedSpawn>;
+}
+
+let source: ConfinementSource = {
+  of: () => ({ confinable: false, reason: "noDescription" }),
+  confine: () => Promise.reject(new Error("Confinement is not set up.")),
+};
+
+export const setConfinementSource = (next: ConfinementSource): void => {
+  source = next;
+};
+
+/** Whether this provider's program can be confined on this computer, and why not. */
+export const providerConfinement = (driver: string): ProviderConfinement => source.of(driver);
+
+/**
+ * For the place a provider starts its program. In a person's own folder the answer is undefined
+ * and the program starts as it always did. In a chat's copy it is the command that starts the
+ * program confined, released with the scope, or a refusal: nothing starts unconfined there.
+ */
+export const confinedSpawn = (
+  cwd: string | null | undefined,
+  spawn: SpawnToConfine,
+): Effect.Effect<ConfinedSpawn | undefined, ConfinementRefusedError, Scope.Scope> => {
+  const copy = workingCopyAt(cwd);
+  if (copy === undefined) return Effect.undefined;
+  return Effect.acquireRelease(
+    Effect.tryPromise({
+      try: () => source.confine(copy, spawn),
+      catch: (cause) =>
+        new ConfinementRefusedError({
+          driver: spawn.driver,
+          detail:
+            cause instanceof Error
+              ? cause.message
+              : "This agent cannot be kept inside the de-identified copy on this computer.",
+          cause,
+        }),
+    }),
+    (confined) => Effect.promise(() => confined.close()),
+  );
+};

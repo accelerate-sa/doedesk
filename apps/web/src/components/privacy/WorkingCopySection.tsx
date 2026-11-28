@@ -18,14 +18,41 @@ type CopyTurn = NonNullable<Extract<PrivacyTurnRecord, { state: "masked" }>["cop
 
 /** Why a change was not carried to the person's folder, in a sentence. */
 const HELD_REASONS: Readonly<Record<WorkingCopyHeldReason, string>> = {
+  approval: msg(
+    "Your AI wants to make this change. Nothing in your folder changes until you approve it.",
+  ),
+  interrupted: msg(
+    "Your AI's turn stopped before this change reached your folder. Look at it, then apply or discard it.",
+  ),
   changedUnderneath: msg(
-    "You changed this file after your AI got its copy. Both versions are kept: yours is in your folder.",
+    "This file was changed in your folder after your AI got its copy. Your version is in your folder and the AI's is waiting: keep yours, use the AI's, or save the AI's as a new file beside yours.",
+  ),
+  removedUnderneath: msg(
+    "This file was deleted, moved or renamed in your folder after your AI got its copy. You can put the AI's version back in its old place, or discard it.",
+  ),
+  replacedUnderneath: msg(
+    "A folder or a link now stands where this file was in your folder. You can save the AI's version as a new file beside it, or discard it.",
+  ),
+  nameTaken: msg(
+    "Your folder already has a file with this name, which your AI was not given. You can save the AI's file under a new name beside it, replace your file with it, or discard it.",
+  ),
+  openElsewhere: msg(
+    "This file is open in Word, Excel or PowerPoint. Close it there, then apply the change.",
+  ),
+  unwritable: msg(
+    "The change could not be written to your folder: the file or folder is read-only, in use, or its drive cannot be reached. Nothing was changed. Try again, or save the AI's version as a new file.",
   ),
   document: msg(
-    "Your AI edited a Word, Excel, PowerPoint, PDF or picture file. An edit inside such a file cannot be carried to your folder yet, so your file is unchanged.",
+    "Your AI made or edited a PDF or a picture. DoeDesk cannot put the real values back into such a file: it shows stand-ins and covered areas where your AI could not see them. Nothing of yours was changed; you can keep the AI's file as a new file in your folder.",
   ),
-  newDocument: msg(
-    "Your AI made a file that is not text and holds stand-ins that could not be turned back, so it was not put in your folder.",
+  coveredPicture: msg(
+    "Your AI changed a picture in this file that DoeDesk had covered parts of before showing it. What was under the cover cannot be put back into the AI's picture, so your file is unchanged. You can save the AI's version as a new file beside it.",
+  ),
+  removedValues: msg(
+    "Your AI rewrote a part of this file from which DoeDesk had removed values, not replaced them with stand-ins. Removed values are kept nowhere, so they cannot be put back into the AI's version, and your file is unchanged. You can save the AI's version as a new file beside it; it shows [REDACTED] where the values were.",
+  ),
+  standInLeft: msg(
+    "The AI's file holds a stand-in that DoeDesk has no value for, so it was not put in your folder. You can put it there as it is and correct it yourself.",
   ),
   name: msg(
     "The file's name holds a stand-in or a removed value that cannot be turned back, so it was not put in your folder.",
@@ -39,6 +66,9 @@ const HELD_REASONS: Readonly<Record<WorkingCopyHeldReason, string>> = {
   linkOut: msg(
     "Your AI made a link that leads outside its working folder. It was not carried over.",
   ),
+  outsideFolder: msg(
+    "This change would be written through a link that leads outside your folder, so it was not made.",
+  ),
   manyDeleted: msg(
     "Your AI removed most of the files it was given. They were not deleted from your folder.",
   ),
@@ -51,6 +81,7 @@ const HELD_REASONS: Readonly<Record<WorkingCopyHeldReason, string>> = {
 const WITHHELD_REASONS: Readonly<Record<WorkingCopyWithheldReason, string>> = {
   unsupported: msg("this kind of file cannot be de-identified"),
   tooLarge: msg("too large to de-identify"),
+  encrypted: msg("it is protected with a password"),
   unchecked: msg("a part of it could not be checked"),
   unavailable: msg("the check for personal details was not available"),
   unreadable: msg("it could not be opened"),

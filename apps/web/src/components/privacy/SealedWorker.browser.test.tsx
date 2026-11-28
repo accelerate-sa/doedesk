@@ -3,8 +3,8 @@ import { userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
-import { EgressSection, SealedDocumentsSection, WorkerSection } from "./SealedWorker";
-import { egressOf, parseHosts, workerOf, workerRequest } from "./SealedWorker.logic";
+import { SealedDocumentsSection, WorkerSection } from "./SealedWorker";
+import { workerOf, workerRequest } from "./SealedWorker.logic";
 import { useSealPrompt } from "~/privacy/sealPrompt";
 
 const client = vi.hoisted(() => ({
@@ -67,12 +67,8 @@ describe("the worker's settings", () => {
     });
     expect(workerRequest({ ...form, model: "" })).toEqual({ problem: "Enter the model's name." });
     expect(workerRequest({ ...form, kind: "cloud" })).toEqual({ request: { kind: "cloud" } });
-    // A server from before the worker existed reports no worker and an open rule.
+    // A server from before the worker existed reports no worker.
     expect(workerOf(status()).kind).toBe("off");
-    expect(egressOf(status())).toEqual({ policy: "open", hosts: [] });
-    expect(
-      parseHosts("https://GitHub.com/acme, registry.npmjs.org\nnot a host  github.com"),
-    ).toEqual(["github.com", "registry.npmjs.org"]);
   });
 
   it("shows sealed-file disclosure, status, and second-check switch without duplicating the provider picker", async () => {
@@ -209,30 +205,6 @@ describe("the worker's settings", () => {
       )
       .toBeInTheDocument();
     expect(screen.getByLabelText("Account region").query()).toBeNull();
-  });
-});
-
-describe("other hosts", () => {
-  it("shows the list under the listed-hosts rule, with nothing about sealing, and saves it", async () => {
-    setup();
-    await using screen = await render(
-      <EgressSection status={status({ egress: { policy: "allowlist", hosts: ["github.com"] } })} />,
-      // No route is read: the section is rendered on its own.
-      { router: false },
-    );
-    expect(screen.getByText(/until you remove those documents/).query()).toBeNull();
-    await userEvent.fill(
-      screen.getByLabelText("Hosts that may be reached"),
-      "github.com, pypi.org",
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    await vi.waitFor(() =>
-      expect(client.setPrivacyPreference).toHaveBeenCalledWith({
-        kind: "egress",
-        policy: "allowlist",
-        hosts: ["github.com", "pypi.org"],
-      }),
-    );
   });
 });
 

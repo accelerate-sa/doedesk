@@ -1,54 +1,39 @@
-# Privacy gateway
+# Privacy
 
-DoeDesk keeps personal data away from the AI model. Before a request leaves your computer, names,
-phone numbers, IDs, emails, IBANs, addresses and organization names are replaced with stand-ins
-such as `DOE_PERSON_FBJD2`. The model works with the stand-ins. When it answers, writes a file or
-runs a tool, the real values are put back on your computer, so what you see and what lands on disk
-is real.
+DoeDesk keeps personal data away from the AI model. Before your AI is given a message or a file,
+names, phone numbers, IDs, emails, IBANs, addresses and organization names in it are replaced
+with stand-ins such as `DOE_PERSON_FBJD2`. The model works with the stand-ins. What you read in
+the chat and what lands in your folder has the real values, put back on your computer.
 
 ## How it works
 
-- A small proxy runs on your computer, on a local port. Every agent DoeDesk starts is told to send
-  its traffic through it and to trust its certificate. Your system's trust settings are not
-  changed.
-- The proxy opens requests to model providers only. Other traffic passes through untouched.
+- Your AI works in a de-identified copy of the files you give a chat, and the operating system
+  keeps it there: it cannot open your real files. See
+  [Working on a de-identified copy](#working-on-a-de-identified-copy).
+- DoeDesk changes nothing on the way to the AI company. There is no proxy between your AI tool
+  and its company and no certificate to trust: the tool sends its own requests, as it would
+  without DoeDesk, and what it has to send already holds stand-ins.
 - The table that maps real values to stand-ins is the vault. It is a file in the DoeDesk data
   folder (`privacy/vault.json`) and never leaves the computer. Stand-ins are random; one cannot be
   turned back into a value without the vault.
-- If a request cannot be checked, for example because the detection service is unreachable, it is
-  not sent. DoeDesk tries again for a few seconds first; after that the agent shows an error that
-  says what happened and what to do, and you send your message again.
-- If your computer is set to use a proxy (`HTTPS_PROXY`, `NO_PROXY`) or its own certificate
-  bundle (`SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS` and similar), DoeDesk's proxy sends through yours
-  and adds your certificates to the ones agents trust. DoeDesk reads these when it starts. What
-  goes through your proxy: every request to an AI company, and DoeDesk's own calls to the
-  detection service, the reading service, the worker and DoeDesk Cloud. A host named in
-  `NO_PROXY`, and an address on this computer, is reached directly. DoeDesk never goes around
-  your proxy: if it asks for a name and password DoeDesk was not given (put them in the proxy
-  address, as in `http://name:password@proxy:3128`), or refuses, the request is not sent, and
-  Recent requests and the chat say what the proxy answered.
-- The names of files and folders are checked too, wherever they are written: in your messages,
-  in what a tool prints, in a command. A person's name joined to other words by underscores,
-  hyphens or capital letters, as in `Sara_AlDossari_bank_letter.txt`, is found and replaced, and
-  the name is put back exactly as it was on your computer. So is the part of a company's name
-  or of a record number that DoeDesk already masks: `quote_helvetia.txt`, or
-  `amendment_mnt_8042.txt` for agreement MNT-2025-8042.
-- The AI tool's own instructions are not changed: its system prompt, its tool descriptions and
-  its cache settings arrive as the AI company wrote them. In that text DoeDesk replaces a value it
-  already knows only inside a folder path, such as your account name in `/Users/you/project`. So
-  a name in an MCP server's own instructions, in the description of a skill or subagent you
-  wrote, or in a custom output style is sent as written. Your messages, your instruction files
-  (`CLAUDE.md`, `AGENTS.md`), attachments and everything a tool returns are checked in full.
-- Images and PDFs are not sent to the model. Their text is read out, masked, and sent as text. If
-  a file cannot be read it is withheld and the model is told so.
-- Usage reports that agent programs send to their vendors are passed on. They hold timings,
-  counts and the names of tools, not your messages or files; every value DoeDesk already knows
-  is replaced by its stand-in in them, and they are not checked for new values. Claude Code's
-  reports can be switched off in **Settings → Privacy → Advanced**.
+- If a message or a file cannot be checked, for example because the detection service is
+  unreachable, it is not given to your AI. The chat says what happened and what to do, and you
+  send your message again. Nothing is ever sent unchecked instead.
+- If your computer is set to use a proxy (`HTTPS_PROXY`, `NO_PROXY`), DoeDesk's own calls to the
+  detection service, the reading service, the worker and DoeDesk Cloud go through it. A host
+  named in `NO_PROXY`, and an address on this computer, is reached directly.
+- The names of files and folders are checked too, wherever they are written: in your messages
+  and in the copy. A person's name joined to other words by underscores, hyphens or capital
+  letters, as in `Sara_AlDossari_bank_letter.txt`, is found and replaced, and the name is put
+  back exactly as it was on your computer. So is the part of a company's name or of a record
+  number that DoeDesk already masks: `quote_helvetia.txt`, or `amendment_mnt_8042.txt` for
+  agreement MNT-2025-8042.
+- Usage reports that AI tools send to their vendors are theirs, and DoeDesk does not touch
+  them. They hold timings, counts and the names of tools. Claude Code's reports can be switched
+  off in **Settings → Privacy → Advanced**.
 
-**Settings → Privacy** shows whether masking is on, the recent requests with how many values were
-masked in each, and the folder's sealed files. What few people change is under **Advanced**: who
-reads sealed files, the other-hosts rule, masking per AI company, how images are sent, and the
+**Settings → Privacy** shows whether masking is on and the folder's sealed files. What few
+people change is under **Advanced**: who reads sealed files, masking per AI company, and the
 vault.
 
 ### When a word is masked that should not be
@@ -62,14 +47,11 @@ still turns back into the word if the AI writes it. What was already sent cannot
 so do this only for words that are not personal. **Mask again**, under **No longer masked**,
 undoes it. Values of sealed files cannot be released.
 
-### Web pages and search results
+### Web search
 
-When an agent searches the web or fetches a public web page, the names on that page are not the
-confidential part of your work, and replacing them makes research hard. So those results are not
-searched for new names: only values DoeDesk already knows, such as a name you typed, are replaced
-in them. This applies to `https` pages on public host names only. A page on your own network, a
-page fetched with a sign-in, and the results of every other tool are checked in full. To have web
-results checked in full as well, switch on **Settings → Privacy → Web pages and searches**.
+In a Masked or Redacted chat your AI can search the web through its AI company, which runs the
+search on what the model asks. It cannot fetch a page itself, and the commands it runs have no
+network. What it asks for was written from de-identified content, so it holds stand-ins.
 
 ### The built-in browser
 
@@ -126,12 +108,10 @@ the control is tinted, and so is the shield beside it.
 
 ## Working on a de-identified copy
 
-DoeDesk can protect a Claude or Codex chat in a second way, without changing anything on the
-network: your AI works in a de-identified copy of your files, and the AI company's own program
-runs there untouched. The person who runs your DoeDesk server chooses this for the whole
-computer (`DOEDESK_PRIVACY_ENGINE=copy`, on a Mac). You can tell from a turn's **Privacy in
-this turn**, which then says **Your AI worked on a de-identified copy**. Everything else on this
-page describes the first way, which is the default.
+Every Masked and Redacted chat works this way: your AI works in a de-identified copy of your
+files, and the AI company's own program runs there untouched. A turn's **Privacy in this turn**
+says **Your AI worked on a de-identified copy**. An Unmasked chat has no copy: your AI works in
+your real folder, as it would without DoeDesk.
 
 What your AI can read:
 
@@ -141,11 +121,18 @@ What your AI can read:
   a while the first time.
 - It cannot look through the rest of your folder, and is not told what else is there. When it
   needs a file you did not add, it asks you for it.
-- A file you reviewed in the De-identification Studio goes in as you reviewed it, with your
-  choice for each value. In a redacted chat every value is removed instead.
+- A file you opened in the De-identification Studio goes in as you decided there: your choice
+  for each value, and every word you marked yourself, whether or not you confirmed the review.
+  In a redacted chat every value you chose to hide is removed instead of replaced.
 - A file that cannot be de-identified is not given to your AI: a kind of file DoeDesk does not
-  read, one that is too large, one with a part that could not be checked. **Privacy in this
-  turn** lists them under **Not given to your AI**, with the reason.
+  read, one that is too large or opens only with a password, one with a part that could not be
+  checked. A folder is copied up to 20,000 files and 2 GB; the rest is left out. **Privacy in
+  this turn** lists them under **Not given to your AI**, with the reason.
+- A file you change between turns is de-identified again before the next turn. What you chose
+  in the De-identification Studio is kept wherever the value still stands in the file,
+  including a word you hid by hand.
+- A fork of a chat gets a copy of its own, with the files the chat had been given. Two chats on
+  the same folder each have their own copy, and neither sees what the other was given.
 - Sealed files are never in the copy. Your AI asks about them as before.
 
 What is different while it works:
@@ -160,12 +147,46 @@ What is different while it works:
   created, renamed and deleted is carried to your folder, with your real values in it. The
   turn's diff and undo work on your folder as they do in any chat.
 
-Changes that could not be carried over safely wait for you, and your file is left as it was:
-you changed the same file meanwhile; your AI edited inside a Word, Excel or PowerPoint file, a
-PDF or a picture; it wrote a removed value in a new place; it removed most of the files it was
-given. **Privacy in this turn** lists them under **Changes waiting for you**, each with its
-reason. **Use the AI's version** is offered where that loses nothing of yours you did not
-decide to lose; **Discard the AI's version** puts your own file back in its copy.
+In the **Supervised** permission mode nothing reaches your folder until you approve it. When the
+turn ends, each change your AI made is listed under **Changes waiting for you**, with your file
+as it is and as it would be, in your own values. Approve them all or one by one, or discard the
+ones you do not want. That is the one time you are asked: what your AI does inside the copy,
+commands and edits alike, needs no approval in any mode, because it cannot reach your files. In the other modes the changes are carried over when the turn
+ends.
+
+Your file is never written over without a word. A change waits for you, and your file is left
+as it was, when:
+
+- you changed, moved or deleted the file after your AI got its copy (saving it in Word while
+  your AI worked counts, and so does another chat that changed it first);
+- your folder already has a file with the name your AI gave a new one;
+- the file is open in Word, Excel or PowerPoint, is read-only, or its drive cannot be reached;
+- your AI edited a PDF or a picture, where real values cannot be put back;
+- your AI rewrote a part of a Word, Excel or PowerPoint file from which values had been removed
+  and not replaced by stand-ins, as in a Redacted chat, or changed a picture that had been
+  partly covered;
+- it removed most of the files it was given.
+
+Each waiting change says which of these it is and offers what fits: **Use the AI's version**,
+**Discard the AI's version**, which puts your own file back in its copy, or **Save as a new
+file**, which keeps both: your file stays as it is and the AI's version is written beside it as
+`name (AI version)`. A change you leave waiting keeps waiting through later turns, and your AI
+keeps working on its own version meanwhile. Deleting the chat discards what is still waiting.
+The privacy mode cannot be changed while changes wait: settle them first.
+
+An edit of a Word, Excel or PowerPoint file is carried over whenever its copy differed from
+your file by stand-ins alone, which is the usual case in a Masked chat. Everything your AI did
+not touch, such as styles, comments, tracked changes, charts and pictures, is your own file's,
+unchanged.
+
+A change you apply after its turn has ended is added to that turn: the turn's diff shows it,
+and undoing the turn takes it back.
+
+The copies are on this computer, in `/Users/Shared/DoeDesk` on a Mac, `C:\ProgramData\DoeDesk`
+on Windows and `/var/tmp/doedesk-…` on Linux, one folder for each chat. A copy takes about as
+much disk as the files you added to its chat. It is removed when you delete the chat. If you
+delete the folder yourself, the copy is made again at the chat's next turn, and your own files
+are not touched.
 
 The three modes are three folders. Masked is a copy with stand-ins that are put back, Redacted
 a copy with `[REDACTED]` and nothing to put back, Unmasked your real folder with no confinement,
@@ -179,9 +200,9 @@ computer, which is part of the path of your home folder, the email address you s
 AI tool with, and that the work happens in a folder called `/Users/Shared/DoeDesk/…`. DoeDesk
 does not hide these.
 
-Not yet done on the copy: titles, commit messages, pull-request text and voice clean-up written
-by Claude or Codex still go through the proxy described above, which replaces values in the
-request.
+A chat's title is written from your message as your AI was given it, with stand-ins, and shown
+to you with the real values. Commit messages, pull-request text, branch names and voice clean-up
+are sent as written: DoeDesk does not treat them as client data.
 
 ## Seeing it in a chat
 
@@ -605,40 +626,26 @@ Region**, beside the worker, or in the question DoeDesk asks before sealing a fi
 - DoeDesk Cloud keeps your region, when you last changed it and the history of changes. They
   are in **Download my data** and are deleted with the account.
 
-### Other hosts
+## Which AI tools are covered
 
-Commands an agent runs can reach the internet, as they do without DoeDesk. Sealing a file
-does not change that: a sealed value is never put into a command, so an agent has none to send.
+A chat can be Masked or Redacted with every AI tool DoeDesk can keep in a copy on your
+computer. Claude Code and Codex are, on macOS and Linux. For other tools it depends on the tool
+and the operating system.
 
-If you want a tighter rule, **Settings → Privacy → Advanced → Other hosts** limits agents to the
-hosts you list, or to AI hosts only. When that rule refuses a host, the chat says which one and
-lets you allow it until DoeDesk is closed, or always. The rule covers programs that use the system
-proxy settings; a program that opens its own connection is not stopped by it.
-
-## Which agents are covered
-
-The gateway rewrites the request formats used by Claude, Codex and ChatGPT, Gemini-based agents,
-and agents that speak the OpenAI chat format (OpenCode, Pi and others). Cursor's agent uses a
-format the gateway cannot rewrite, so its model traffic is blocked while masking is on.
-
-Only Claude and Codex have been measured end to end. For any other agent the shield beside the
-message box reads **Masking not confirmed** until a turn of that chat shows a rewritten request:
-an agent that sends to a host or in a format the gateway does not know is sent as written.
+A tool that cannot be kept in a copy here is never used without telling you. Your message is
+not sent, the chat says so, and you choose: use a tool that can be kept in a copy, or send this
+chat Unmasked.
 
 ## Limits
 
-- Detection is not perfect. A name the service misses is sent as written, unless the same name
-  was caught earlier in the conversation. Check **Settings → Privacy** when the material matters.
+- Detection is not perfect. A name the service misses is given to your AI as written, unless
+  the same name was caught earlier or you marked it in the De-identification Studio. Check **Settings → Privacy** when the material matters.
 - Details that are not identifiers on their own, such as a plot number, a district or a date, are
   not masked, and together they can point to a person.
-- An agent can print a file in a form that is not plain text. Characters printed apart, as a
-  character dump or a command that spaces out each letter shows them, are read put back together
-  and masked. Other forms, such as hexadecimal or base64, are sent as they are.
 - In a Word, PowerPoint or Excel file, a name that only a detector could recognize is hidden
   where the detector finds it. The initials on a comment, and names that appear only in the
   names of styles or in settings DoeDesk does not read as text, can stay in the copy. Look
   through **Also in this file** when the material matters.
-- The model's own reasoning is shown with stand-ins, not real values.
 - Sealing limits what a sealed file's answers reveal; it does not make them reveal nothing. An
   agent that asks many yes-or-no questions about one file learns a little with each, up to the
   file's limit. The agent is told to ask no more than the work needs.
@@ -652,11 +659,8 @@ an agent that sends to a host or in a format the gateway does not know is sent a
 - Questions that need a reading of the whole file, such as "which of these proposals is the
   strongest", are answered less well from typed answers than by a model that reads the file.
 - Turning masking off sends everything as written. DoeDesk says so in **Settings → Privacy**.
-- A chat's mode decides what DoeDesk does to its requests. It does not change what the AI tool
-  itself is told: a tool run through DoeDesk is still started with the switches of a masked
-  session and still told what stand-ins are. Where chats work on a de-identified copy this is
-  different: the mode is the folder your AI works in, and an unmasked chat's tool is started as
-  it would be without DoeDesk.
-- On a de-identified copy, a picture one of DoeDesk's own tools would show your AI is held back
-  from it, and the built-in terminal is not part of any copy: a program you start there
+- What still tells the AI company about you, not about your clients: your computer's account
+  name, the email you signed in to the AI tool with, and the path of the copy.
+- A picture one of DoeDesk's own tools would show your AI is held back from it in a Masked or
+  Redacted chat, and the built-in terminal is not part of any copy: a program you start there
   yourself works in your real folder.

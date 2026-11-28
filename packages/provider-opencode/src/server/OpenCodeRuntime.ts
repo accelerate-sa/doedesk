@@ -1,3 +1,5 @@
+import { workingCopyAt } from "@t3tools/provider-core/server/workingCopy";
+import { confinedSpawn } from "@t3tools/provider-core/server/confinement";
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import * as NodeURL from "node:url";
 
@@ -336,6 +338,8 @@ export class OpenCodeRuntime extends Context.Service<
       readonly directory: string;
       readonly serverPassword?: string;
       readonly environment?: NodeJS.ProcessEnv;
+      /** The chat's model: one hosted by another company adds that host to a confined server. */
+      readonly model?: string;
       readonly port?: number;
       readonly hostname?: string;
       readonly timeoutMs?: number;
@@ -347,6 +351,8 @@ export class OpenCodeRuntime extends Context.Service<
       readonly serverUrl?: string | null;
       readonly serverPassword?: string;
       readonly environment?: NodeJS.ProcessEnv;
+      /** The chat's model: one hosted by another company adds that host to a confined server. */
+      readonly model?: string;
       readonly port?: number;
       readonly hostname?: string;
       readonly timeoutMs?: number;
@@ -615,14 +621,6 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
         input.environment,
       );
     const args = ["serve", `--hostname=${hostname}`, `--port=${port}`];
-    const launch = yield* agentScope.wrap({
-      command: input.binaryPath,
-      args,
-      name: "opencode",
-      env: input.environment,
-      shared: true,
-    });
-    const spawnCommand = yield* resolveCommand(launch.command, launch.args, input.environment);
     // A server T3 starts always has a password; without a configured one it is generated and
     // kept in memory.
     const serverPassword =
@@ -631,6 +629,47 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
         ...(input.serverPassword !== undefined ? { serverPassword: input.serverPassword } : {}),
         ...(input.environment !== undefined ? { environment: input.environment } : {}),
       }) || Base64Url.encode(yield* random.randomBytes(32));
+    const serverEnvironment = {
+      ...input.environment,
+      OPENCODE_SERVER_PASSWORD: serverPassword,
+      // The value is set explicitly (rather than relying on inheritance) because
+      // `extendEnv` is false whenever `input.environment` is provided.
+      OPENCODE_CONFIG_CONTENT: resolveOpenCodeConfigContent(input.environment),
+    };
+    // In a chat's de-identified copy the server starts confined to it, or does not start.
+    const confined = yield* confinedSpawn(input.directory, {
+      driver: "opencode",
+      command: input.binaryPath,
+      args,
+      env:
+        input.environment === undefined
+          ? { ...process.env, ...serverEnvironment }
+          : serverEnvironment,
+      model: input.model,
+      listenPorts: [port],
+    }).pipe(
+      Effect.provideService(Scope.Scope, runtimeScope),
+      Effect.mapError(
+        (cause) =>
+          new OpenCodeRuntimeError({
+            operation: "startOpenCodeServerProcess",
+            detail: cause.message,
+            cause,
+          }),
+      ),
+    );
+    const launch = yield* agentScope.wrap({
+      command: confined?.command ?? input.binaryPath,
+      args: confined?.args ?? args,
+      name: "opencode",
+      env: confined?.env ?? input.environment,
+      shared: true,
+    });
+    const spawnCommand = yield* resolveCommand(
+      launch.command,
+      launch.args,
+      confined?.env ?? input.environment,
+    );
 
     // Scopes close in reverse order. Forking this before the group kill is
     // registered forgets the ledger entry only once the group is stopped.
@@ -640,14 +679,9 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
         ChildProcess.make(spawnCommand.command, spawnCommand.args, {
           detached: hostPlatform !== "win32",
           shell: spawnCommand.shell,
-          env: {
-            ...input.environment,
-            OPENCODE_SERVER_PASSWORD: serverPassword,
-            // The value is set explicitly (rather than relying on inheritance) because
-            // `extendEnv` is false whenever `input.environment` is provided.
-            OPENCODE_CONFIG_CONTENT: resolveOpenCodeConfigContent(input.environment),
-          },
-          extendEnv: input.environment === undefined,
+          ...(confined === undefined ? {} : { cwd: confined.cwd }),
+          env: confined?.env ?? serverEnvironment,
+          extendEnv: confined === undefined && input.environment === undefined,
         }),
       )
       .pipe(
@@ -830,6 +864,16 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
   ) => {
     const serverUrl = input.serverUrl?.trim();
     if (serverUrl) {
+      // A server the person runs themselves is not in the app's sandbox: it reads their folder.
+      if (workingCopyAt(input.directory) !== undefined) {
+        return Effect.fail(
+          new OpenCodeRuntimeError({
+            operation: "connectToOpenCodeServer",
+            detail:
+              "An OpenCode server you run yourself cannot be kept inside a de-identified copy. Remove the server address from OpenCode's settings, or run this chat Unmasked.",
+          }),
+        );
+      }
       const serverPassword = resolveOpenCodeServerPassword({
         external: true,
         ...(input.serverPassword !== undefined ? { serverPassword: input.serverPassword } : {}),
@@ -857,6 +901,7 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
       directory: input.directory,
       ...(input.serverPassword !== undefined ? { serverPassword: input.serverPassword } : {}),
       ...(input.environment !== undefined ? { environment: input.environment } : {}),
+      ...(input.model !== undefined ? { model: input.model } : {}),
       ...(input.port !== undefined ? { port: input.port } : {}),
       ...(input.hostname !== undefined ? { hostname: input.hostname } : {}),
       ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),

@@ -1,3 +1,5 @@
+import { ConfinementRefusedError } from "@t3tools/provider-core/server/confinement";
+import { workingCopyAt } from "@t3tools/provider-core/server/workingCopy";
 import * as Path from "effect/Path";
 import * as Option from "effect/Option";
 import * as NodeURL from "node:url";
@@ -68,10 +70,6 @@ import * as OpenCodeRuntime from "../OpenCodeRuntime.ts";
 import { readableProviderErrorMessage } from "../providerErrorMessage.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
-import {
-  providerRequestsMasked,
-  sealedValuesInUse,
-} from "@t3tools/provider-core/server/instanceEnvironment";
 import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { HTML_RENDER_TOOL_NAME } from "@t3tools/shared/htmlRender";
@@ -4506,8 +4504,6 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           harness: "OpenCode",
           model: turnInput.modelSelection.model,
           runtimePolicy: turnInput.runtimePolicy,
-          privacyMasking: providerRequestsMasked(OPENCODE_PROVIDER),
-          sealedValues: sealedValuesInUse(),
         }),
         t3OrchestrationSystemPrompt(mcpAvailable, mcpSession?.capabilities?.has("device") === true),
         mcpAvailable
@@ -5659,6 +5655,14 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     // spawned server is not idle-stopped under a long tool call.
     openSession: Effect.fn("OpenCode2Adapter.borrowAndOpenSession")(
       function* (input) {
+        // One OpenCode service serves every chat, so it cannot be kept inside one chat's copy.
+        if (workingCopyAt(input.runtimePolicy.cwd) !== undefined) {
+          return yield* new ConfinementRefusedError({
+            driver,
+            detail:
+              "This version of OpenCode runs one shared service for every chat and cannot be kept inside a de-identified copy. Run this chat Unmasked, or use another agent.",
+          });
+        }
         const scope = yield* Scope.make();
         yield* Effect.addFinalizer((exit) => Scope.close(scope, exit));
         const connection = yield* borrow.pipe(Effect.provideService(Scope.Scope, scope));

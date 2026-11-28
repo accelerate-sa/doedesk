@@ -14,13 +14,7 @@ import type {
 import { useNavigate } from "@tanstack/react-router";
 import { formatCommaList } from "@t3tools/client-runtime/list-format";
 import { useGT, useMessages } from "gt-react";
-import {
-  FileLock2Icon,
-  ShieldAlertIcon,
-  ShieldCheckIcon,
-  ShieldOffIcon,
-  ShieldQuestionIcon,
-} from "lucide-react";
+import { FileLock2Icon, ShieldAlertIcon, ShieldCheckIcon, ShieldOffIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { fileNameInText } from "~/lib/fileNameText";
@@ -53,7 +47,6 @@ const HEADLINE_ICONS = {
   nothingFound: ShieldCheckIcon,
   notSent: ShieldAlertIcon,
   unmasked: ShieldOffIcon,
-  unseen: ShieldQuestionIcon,
 } as const;
 
 /** The badge under a turn: an outcome in a word or two, with the count where there is one. */
@@ -76,10 +69,6 @@ const badgeText = (
     case "unmasked":
       // The chat's own word for it, so the turn and the control beside the message box agree.
       return resolve(CHAT_MODE_LABELS.unmasked);
-    case "unseen":
-      return gt("Unconfirmed", {
-        $context: "badge under a reply: its de-identification could not be confirmed",
-      });
   }
 };
 
@@ -105,8 +94,6 @@ const headlineText = (headline: TurnPrivacyHeadline, gt: Translate): string => {
       );
     case "unmasked":
       return gt("Sent as written, without de-identification");
-    case "unseen":
-      return gt("DoeDesk could not confirm this turn was de-identified");
   }
 };
 
@@ -272,9 +259,6 @@ function ReplacedSection({
             </Note>
           ) : null}
           <Note>{gt("Includes earlier messages, which are sent again with each turn.")}</Note>
-          {record.attribution === "time" ? (
-            <Note>{gt("May include values from other chats running at the same time.")}</Note>
-          ) : null}
           {listed === null ? (
             <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
               {record.replaced.map((entry) => (
@@ -371,30 +355,11 @@ function SentSections({
   readonly record: Extract<PrivacyTurnRecord, { state: "masked" }>;
 }) {
   const gt = useGT();
-  const files = [
-    record.redacted > 0
-      ? gt("{count, plural, one {{count} image redacted} other {{count} images redacted}}", {
-          count: record.redacted,
-        })
-      : null,
-    record.read > 0
-      ? gt(
-          "{count, plural, one {{count} image or file sent as de-identified text} other {{count} images or files sent as de-identified text}}",
-          { count: record.read },
-        )
-      : null,
-  ].filter((row) => row !== null);
   const notSent = [
     record.withheld > 0
       ? gt(
           "{count, plural, one {{count} image or file withheld} other {{count} images or files withheld}}",
           { count: record.withheld },
-        )
-      : null,
-    record.sealed > 0
-      ? gt(
-          "{count, plural, one {{count} excerpt of a sealed file withheld} other {{count} excerpts of sealed files withheld}}",
-          { count: record.sealed },
         )
       : null,
     record.refused > 0
@@ -405,11 +370,6 @@ function SentSections({
   ].filter((row) => row !== null);
   return (
     <>
-      {files.length === 0 ? null : (
-        <Section title={gt("Images and files")}>
-          <Rows rows={files} />
-        </Section>
-      )}
       {notSent.length === 0 ? null : (
         <Section title={gt("Not sent", { $context: "heading: what DoeDesk held back in a turn" })}>
           <Rows rows={notSent} />

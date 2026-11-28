@@ -4,9 +4,10 @@ import type {
   PrivacyStatus,
   PrivacyTurnRecord,
   RunId,
+  ServerProviderConfinement,
 } from "@t3tools/contracts";
 
-/** A run and what the privacy gateway did for it. */
+/** A run and what was done for its privacy. */
 export interface ThreadRunPrivacy {
   readonly runId: RunId;
   readonly privacy: PrivacyTurnRecord;
@@ -25,20 +26,6 @@ export const threadRunPrivacy = (
     .flatMap((run) => (run.privacy === undefined ? [] : [{ runId: run.id, privacy: run.privacy }]));
 };
 
-/**
- * Drivers whose requests were measured going through the gateway rewritten, and the one whose
- * model hosts the gateway refuses. See docs/operations/provider-connections.md. Every other
- * driver counts as masked only once a turn of the chat shows a rewritten request.
- */
-const MEASURED_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
-const BLOCKED_DRIVERS: ReadonlySet<string> = new Set(["cursor"]);
-/**
- * Drivers whose every model request names its chat, so the gateway can send one chat redacted or
- * as written and still mask the next (`sessionsNamedIn` in the privacy gateway). A request of any
- * other driver names no chat and is masked whatever the chat's mode says.
- */
-const CHAT_NAMING_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
-
 /** What can be said about one chat's protection, from what is known and nothing more. */
 export type ChatMaskingState =
   /**
@@ -49,13 +36,13 @@ export type ChatMaskingState =
   /** `chat`: the person chose to send this chat as written. */
   | { readonly kind: "notMasked"; readonly reason: "off" | "direct" | "chat" }
   /**
-   * `unmeasured`: this AI tool was never checked with the gateway and no turn here shows a
-   * rewritten request. `unseen`: the last finished turn went by without one.
+   * Nothing is handed to the AI. `notConfinable`: this AI tool cannot be kept inside a
+   * de-identified copy on the computer the chat runs on, so a Masked or Redacted message is not
+   * sent: the person picks a tool that can, or sends this chat Unmasked.
    */
-  | { readonly kind: "unconfirmed"; readonly reason: "unmeasured" | "unseen" }
   | {
       readonly kind: "notSending";
-      readonly reason: "notSetUp" | "terms" | "stopped" | "blocked";
+      readonly reason: "notSetUp" | "terms" | "stopped" | "notConfinable";
     };
 
 export interface ChatMaskingInput {
@@ -69,11 +56,12 @@ export interface ChatMaskingInput {
   readonly sealed: number;
   /** The chat's own mode, or for a chat not sent yet the one it would start in. Unset: masked. */
   readonly mode?: ChatPrivacyMode | undefined;
+  /**
+   * The server's answer for the chat's provider (`ServerProvider.confinement`): whether its
+   * program can be kept inside a de-identified copy there. Unset: not known here, and not said.
+   */
+  readonly confinement?: ServerProviderConfinement | undefined;
 }
-
-/** The mode the gateway carries out for this chat's driver: one it cannot tell apart is masked. */
-const carriedOutMode = (input: Pick<ChatMaskingInput, "driver" | "mode">): ChatPrivacyMode =>
-  CHAT_NAMING_DRIVERS.has(input.driver) ? (input.mode ?? "masked") : "masked";
 
 /**
  * The state of one chat. With no status (a chat on another computer), only the chat's own last
@@ -85,11 +73,10 @@ export const chatMaskingState = (input: ChatMaskingInput): ChatMaskingState | nu
   if (status === null) {
     // The person's choice for the chat is known everywhere, and outranks an older turn.
     if (input.mode === "unmasked") return { kind: "notMasked", reason: "chat" };
-    if (last?.state === "masked" && last.rewritten > 0) {
+    if (last?.state === "masked") {
       return { kind: "masked", sealed: 0, redacted: last.removed === true };
     }
     if (last?.state === "unmasked") return { kind: "notMasked", reason: last.reason };
-    if (last?.state === "unseen") return { kind: "unconfirmed", reason: "unseen" };
     return null;
   }
   if (status.mode === "off") return { kind: "notMasked", reason: "off" };
@@ -99,22 +86,20 @@ export const chatMaskingState = (input: ChatMaskingInput): ChatMaskingState | nu
   if (status.mode === "unconfigured") return { kind: "notSending", reason: "notSetUp" };
   if (!status.active) return { kind: "notSending", reason: "stopped" };
   if (status.acceptance?.blocked === true) return { kind: "notSending", reason: "terms" };
-  if (BLOCKED_DRIVERS.has(input.driver)) return { kind: "notSending", reason: "blocked" };
-  const mode = carriedOutMode(input);
+  const mode = input.mode ?? "masked";
   if (mode === "unmasked") return { kind: "notMasked", reason: "chat" };
-  const masked = { kind: "masked", sealed: input.sealed, redacted: mode === "redacted" } as const;
-  // The chat's own last turn outranks what was measured for the tool in general.
-  if (last?.state === "masked" && last.rewritten > 0) return masked;
-  if (last?.state === "unseen") return { kind: "unconfirmed", reason: "unseen" };
-  return MEASURED_DRIVERS.has(input.driver)
-    ? masked
-    : { kind: "unconfirmed", reason: "unmeasured" };
+  // The server decides which tools it can confine; a client only shows it.
+  if (input.confinement?.confinable === false) {
+    return { kind: "notSending", reason: "notConfinable" };
+  }
+  return { kind: "masked", sealed: input.sealed, redacted: mode === "redacted" };
 };
 
 /**
  * What the control beside the message box can do. `choose`: the person picks. `fixed`: a setting
  * outside the chat sends it as written. `readOnly`: it runs on another computer. `unavailable`:
- * nothing is sent, or this AI tool's chats cannot be told apart; the chat's status says why.
+ * nothing is sent; the chat's status says why. Every AI tool's chat can be sent Unmasked; one
+ * whose tool cannot be confined here is refused when sent Masked or Redacted, and says so.
  */
 export type ChatModeControl =
   | { readonly kind: "choose"; readonly mode: ChatPrivacyMode }
@@ -135,12 +120,7 @@ export const chatModeControl = (
   if (status.directProviders?.includes(input.driver) === true) {
     return { kind: "fixed", mode: "unmasked", reason: "direct" };
   }
-  if (
-    status.mode === "unconfigured" ||
-    !status.active ||
-    status.acceptance?.blocked === true ||
-    !CHAT_NAMING_DRIVERS.has(input.driver)
-  ) {
+  if (status.mode === "unconfigured" || !status.active || status.acceptance?.blocked === true) {
     return { kind: "unavailable" };
   }
   return { kind: "choose", mode: input.mode ?? "masked" };
@@ -153,10 +133,9 @@ export type TurnPrivacyHeadline =
   | { readonly kind: "redacted"; readonly count: number }
   | { readonly kind: "nothingFound" }
   | { readonly kind: "notSent"; readonly count: number }
-  | { readonly kind: "unmasked" }
-  | { readonly kind: "unseen" };
+  | { readonly kind: "unmasked" };
 
-/** Distinct values the gateway replaced in what was sent during the turn. */
+/** Distinct values replaced in what the AI was given during the turn. */
 export const replacedValueCount = (record: PrivacyTurnRecord): number =>
   record.state === "masked" ? record.replaced.reduce((total, kind) => total + kind.count, 0) : 0;
 
@@ -178,10 +157,9 @@ export const markedRunIds = (turns: ReadonlyArray<ThreadRunPrivacy>): ReadonlyAr
 
 export const turnPrivacyHeadline = (record: PrivacyTurnRecord): TurnPrivacyHeadline => {
   if (record.state === "unmasked") return { kind: "unmasked" };
-  if (record.state === "unseen") return { kind: "unseen" };
   const count = replacedValueCount(record);
   if (count > 0) return { kind: wasRedacted(record) ? "redacted" : "replaced", count };
-  // Nothing went out rewritten: what there is to say is that requests were held back.
-  if (record.rewritten === 0) return { kind: "notSent", count: record.refused };
+  // A message that could not be checked was not handed over.
+  if (record.refused > 0) return { kind: "notSent", count: record.refused };
   return { kind: "nothingFound" };
 };

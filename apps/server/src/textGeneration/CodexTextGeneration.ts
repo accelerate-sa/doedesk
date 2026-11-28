@@ -13,6 +13,7 @@ import {
   type ServerProviderModel,
   TextGenerationError,
 } from "@t3tools/contracts";
+import { codexEmptyFolderArguments } from "@t3tools/privacy-gateway";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 
 import { resolveAttachmentPath } from "../attachmentStore.ts";
@@ -24,6 +25,7 @@ import {
   resolveCodexLaunchArgs,
 } from "../provider/codexLaunchArgs.ts";
 import { codexAppServerEnvironment } from "../provider/CodexProvider.ts";
+import { codexProgramFolders } from "../orchestration-v2/Adapters/codexCopyThread.ts";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import {
   normalizeCliError,
@@ -239,6 +241,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     modelSelection,
     attachments,
     investigate,
+    appMasked,
   }: TextGenerationOperations.Request<S>): Effect.fn.Return<
     S["Type"],
     TextGenerationError,
@@ -255,6 +258,19 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     );
 
     const runCodexCommand = Effect.fn("runCodexJson.runCodexCommand")(function* () {
+      // Codex has a shell whatever it is asked for. Where the app masked the prompt, the run
+      // starts in an empty folder under the copy's profile, so no command reads a real file.
+      const emptyFolder = appMasked
+        ? yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-codex-text-" }).pipe(
+            Effect.flatMap((folder) =>
+              fileSystem.realPath(folder).pipe(Effect.orElseSucceed(() => folder)),
+            ),
+            Effect.mapError((cause) =>
+              normalizeCliError("codex", operation, cause, "Failed to create an empty folder"),
+            ),
+          )
+        : undefined;
+      const runCwd = emptyFolder ?? cwd;
       const resolved = resolveRuntime
         ? yield* resolveRuntime.pipe(
             Effect.mapError(
@@ -306,7 +322,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       };
       const enabledMcpServers = yield* listEnabledMcpServers({
         binary,
-        cwd,
+        cwd: runCwd,
         env,
         launchArgs: codexMcpListLaunchArgs(launchArgs),
       });
@@ -328,8 +344,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           ...codexMcpServerOffFlags(enabledMcpServers),
           "--ephemeral",
           "--skip-git-repo-check",
-          "-s",
-          "read-only",
+          ...(emptyFolder === undefined
+            ? ["-s", "read-only"]
+            : codexEmptyFolderArguments({ temp: emptyFolder }, codexProgramFolders(binary, env))),
           "--model",
           model,
           "--config",
@@ -351,7 +368,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       );
       const command = ChildProcess.make(spawnCommand.command, spawnCommand.args, {
         env,
-        cwd,
+        cwd: runCwd,
         shell: spawnCommand.shell,
         stdin: {
           stream: Stream.encodeText(Stream.make(prompt)),

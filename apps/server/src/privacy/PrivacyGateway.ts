@@ -1,5 +1,8 @@
 import {
   type AskAnswer,
+  makeMaskingCore,
+  maskForCopy,
+  MaskingRefusedError,
   type PrivacyAccountInput,
   type PrivacyAccountResult,
   type PrivacyAskInput,
@@ -34,13 +37,15 @@ import {
   type PrivacyProviders,
   type PrivacyTurnRecord,
 } from "@t3tools/contracts";
-import { setGatewayRefusalSource } from "@t3tools/provider-core/server/failure";
 import {
-  setChatsRunInCopies,
+  providerConfinement,
+  type ProviderConfinementReason,
+} from "@t3tools/provider-core/server/confinement";
+import {
   setProviderEnvironmentOverlay,
   setSealedFolderLookup,
-  setSealedValuesInUse,
 } from "@t3tools/provider-core/server/instanceEnvironment";
+import type { AppTextMasking } from "@t3tools/provider-core/server/textGeneration";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -52,7 +57,6 @@ import * as Stream from "effect/Stream";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "../provider/ProviderInstanceRegistryMutator.ts";
-import { type ChatModes, makeChatModes } from "./chatModes.ts";
 import {
   agentWorkspaceRoots,
   sealChanged,
@@ -62,8 +66,19 @@ import {
 } from "./agentWorkspaces.ts";
 
 /**
- * The privacy gateway for this server: masks personal data in the requests an agent of a masked
- * provider sends to a model, and restores it in what comes back.
+ * How a chat of a provider is carried: in a de-identified copy its program is confined to; in
+ * the person's own folder as written (masking off, for everything or for this provider); or not
+ * at all, because the program cannot be kept in a copy here (`reason` is the seam's own).
+ */
+export type ChatMasking =
+  | { readonly kind: "copy" }
+  | { readonly kind: "off" }
+  | { readonly kind: "unconfinable"; readonly reason: ProviderConfinementReason };
+
+/**
+ * Privacy for this server: detection, the vault, sealed files, and what the app masks before it
+ * hands anything to an AI tool. It changes nothing on the network. (The name is from when a
+ * gateway stood in the tools' path.)
  */
 export class PrivacyGateway extends Context.Service<
   PrivacyGateway,
@@ -76,28 +91,22 @@ export class PrivacyGateway extends Context.Service<
     readonly saveProfile: (input: PrivacyProfileInput) => Effect.Effect<void>;
     readonly setPreference: (input: PrivacyPreferenceInput) => Effect.Effect<void>;
     /**
-     * Emits when some provider's processes need a restart to be routed as the settings now say:
-     * the function tells, by driver kind, which providers those are.
+     * Emits when some provider's processes need a restart to be started as the settings now
+     * say: the function tells, by driver kind, which providers those are.
      */
     readonly routingChanges: Stream.Stream<(provider: string) => boolean>;
-    /**
-     * Which chat a model request belongs to and that chat's mode, as the gateway asks it for
-     * every request. Kept in step with the threads by `ChatPrivacyModes`.
-     */
-    readonly chatModes: Effect.Effect<ChatModes>;
     /** A short-lived signed token proving the signed-in account to another DoeDesk service. */
     readonly accountToken: (audience: string) => Effect.Effect<string | null>;
-    readonly activity: Effect.Effect<ReturnType<PrivacyController["activity"]>>;
-    /**
-     * What the gateway did for a turn that just ended, to keep on the turn. `sessions` are the
-     * names the provider's program gives the chat. Undefined when the gateway has nothing to say.
-     */
+    /** What was done for a turn that just ended, to keep on the turn. Undefined: nothing to say. */
     readonly recordTurn: (input: TurnInput) => Effect.Effect<PrivacyTurnRecord | undefined>;
+    /** How a chat of this provider is carried now. */
+    readonly maskingFor: (driver: string) => Effect.Effect<ChatMasking>;
     /**
-     * True for a provider whose masked and redacted chats run in a de-identified copy. Such a
-     * provider's processes are given nothing of the gateway. See `privacyEngineFromEnvironment`.
+     * How the app masks text it hands an AI tool itself for a chat in this mode, such as the
+     * text a title is written from. Undefined when it goes as written: the chat is unmasked,
+     * or masking is off.
      */
-    readonly carriedByCopy: (driver: string) => Effect.Effect<boolean>;
+    readonly textMasking: (mode: ChatPrivacyMode) => Effect.Effect<AppTextMasking | undefined>;
     /** Counts what the app did for a chat that runs in a copy, under the chat's own name. */
     readonly noteCopyTurn: (
       threadId: string,
@@ -308,13 +317,8 @@ export const turnRecordOf = (
   state: "masked",
   ...(tally.removed ? { removed: true } : {}),
   replaced: standInsByKind(tally.replaced),
-  rewritten: tally.rewritten,
   refused: tally.refused,
-  redacted: tally.redacted,
-  read: tally.read,
   withheld: tally.withheld,
-  sealed: tally.sealed,
-  attribution: tally.attribution,
 });
 
 interface TurnInput {
@@ -322,28 +326,23 @@ interface TurnInput {
   /** The thread the turn ran in: sealed files are asked about in its name. */
   readonly threadId: string;
   readonly driver: string;
-  readonly sessions: ReadonlyArray<string>;
-  /** The run completed, so it sent at least one request to a model. */
-  readonly completed: boolean;
   /** The chat's own mode when the turn ended. Unset: masked. */
   readonly chatMode?: ChatPrivacyMode;
-  /** The chat's provider is one whose masked chats run in a copy. */
-  readonly carriedByCopy?: boolean;
   /** What the turn came to in the chat's de-identified copy, when it ran in one. */
   readonly copy?: { readonly files: number; readonly carried: number; readonly held: number };
 }
 
-/** What to keep on a turn that just ended, or undefined when the gateway has nothing to say. */
+/** What to keep on a turn that just ended, or undefined when there is nothing to say. */
 export const recordTurnWith = (
-  controller: Pick<PrivacyController, "takeTurn" | "takeSealedTurn" | "environmentFor" | "status">,
+  controller: Pick<PrivacyController, "takeTurn" | "takeSealedTurn" | "status">,
   input: TurnInput,
 ): PrivacyTurnRecord | undefined => {
-  const requests = requestsRecordWith(controller, input);
+  const chat = chatRecordWith(controller, input);
   const activity = controller.takeSealedTurn(input.runId, input.threadId);
-  if (activity === undefined) return requests;
+  if (activity === undefined) return chat;
   return {
-    // A turn that asked about sealed files has a record even when it stopped early.
-    ...(requests ?? { state: "unseen" }),
+    // A turn that asked about sealed files has a record even when nothing was handed over.
+    ...(chat ?? { state: "masked", replaced: [], refused: 0, withheld: 0 }),
     sealedFiles: {
       asked: activity.asked.slice(0, MAX_TURN_SEALED_HANDLES).map((document) => document.handle),
       askedCount: activity.asked.length,
@@ -352,48 +351,32 @@ export const recordTurnWith = (
   };
 };
 
-const requestsRecordWith = (
-  controller: Pick<PrivacyController, "takeTurn" | "environmentFor" | "status">,
+const chatRecordWith = (
+  controller: Pick<PrivacyController, "takeTurn" | "status">,
   input: TurnInput,
 ): PrivacyTurnRecord | undefined => {
-  if (input.copy !== undefined) {
-    // The turn ran in a copy: no request was rewritten. What the app replaced before handing
-    // over, and what the copy holds, was counted under the chat's own name.
-    const counted = controller.takeTurn(input.runId, [copySessionName(input.threadId)]);
+  // What the app replaced before handing over, and what the copy holds, was counted under the
+  // chat's own name. A turn that was refused before it started has its refusal there too.
+  const counted = controller.takeTurn(input.runId, copySessionName(input.threadId));
+  if (input.copy !== undefined || counted !== undefined) {
     return {
       ...turnRecordOf(
         counted ?? {
-          rewritten: 0,
           refused: 0,
           replaced: [],
-          redacted: 0,
-          read: 0,
           withheld: 0,
-          sealed: 0,
-          attribution: "session",
-          asWritten: 0,
           removed: input.chatMode === "redacted",
         },
       ),
-      attribution: "session",
-      copy: input.copy,
+      ...(input.copy === undefined ? {} : { copy: input.copy }),
     };
   }
-  // What the gateway saw decides first: a turn that began masked stays a masked turn.
-  const tally = controller.takeTurn(input.runId, input.sessions);
-  // A provider the copy carries is given nothing of the gateway, yet a chat of it that ran
-  // without a copy was not switched to direct: the person chose to send this chat as written.
-  if (tally === undefined && input.chatMode === "unmasked" && input.carriedByCopy === true) {
-    return { state: "unmasked", reason: "chat" };
-  }
-  // One request sent as written makes the turn an unmasked one, whatever else it sent.
-  if (tally !== undefined && tally.asWritten > 0) return { state: "unmasked", reason: "chat" };
-  if (tally !== undefined) return turnRecordOf(tally);
-  if (controller.environmentFor(input.driver) === undefined) {
-    return { state: "unmasked", reason: controller.status().mode === "off" ? "off" : "direct" };
-  }
-  // A turn that stopped early may have sent nothing; one that completed sent something unseen.
-  return input.completed ? { state: "unseen" } : undefined;
+  const status = controller.status();
+  if (status.mode === "off") return { state: "unmasked", reason: "off" };
+  if (status.directProviders.includes(input.driver)) return { state: "unmasked", reason: "direct" };
+  if (input.chatMode === "unmasked") return { state: "unmasked", reason: "chat" };
+  // A masked chat's turn that never reached a copy: it did not start, and sent nothing.
+  return undefined;
 };
 
 type ControllerProviders = ReturnType<PrivacyController["providers"]>;
@@ -462,23 +445,17 @@ export const evaluationOptionsFromEnvironment = (
 ): PrivacyEvaluationOptions | undefined => {
   const path = (name: string) => environment[name]?.trim() || undefined;
   const options = {
-    attachmentsOnly: environment.DOEDESK_EVAL_OCR_ONLY?.trim() === "1",
-    sentBodiesPath: path("DOEDESK_EVAL_SENT_BODIES_FILE"),
     eventsPath: path("DOEDESK_EVAL_EVENTS_FILE"),
     workerPath: path("DOEDESK_EVAL_WORKER_FILE"),
-    otherHostsPath: path("DOEDESK_EVAL_HOSTS_FILE"),
     workerUnchecked: environment.DOEDESK_EVAL_WORKER_UNCHECKED?.trim() === "1",
     workerFreeText: environment.DOEDESK_EVAL_WORKER_FREETEXT?.trim() === "1",
     browserAtSource: environment.DOEDESK_EVAL_BROWSER_AT_SOURCE?.trim() === "1",
   };
-  return options.attachmentsOnly ||
-    options.workerUnchecked ||
+  return options.workerUnchecked ||
     options.workerFreeText ||
     options.browserAtSource ||
-    options.sentBodiesPath !== undefined ||
     options.eventsPath !== undefined ||
-    options.workerPath !== undefined ||
-    options.otherHostsPath !== undefined
+    options.workerPath !== undefined
     ? options
     : undefined;
 };
@@ -486,29 +463,36 @@ export const evaluationOptionsFromEnvironment = (
 /** The name a chat that runs in a copy goes by in the turn ledger: it names no provider conversation. */
 export const copySessionName = (threadId: string): string => `copy:${threadId}`;
 
-/** Providers whose programs the copy's confinement was measured with. See provider-connections.md. */
-const COPY_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
-
 /**
- * Which engine carries the masked chats of Claude Code and Codex: the network gateway, or the
- * de-identified copy (`DOEDESK_PRIVACY_ENGINE=copy`). Read once at startup, like the evaluation
- * switches, so nothing in the app can move a chat from one to the other. The copy's confinement
- * is tested on macOS only, so everywhere else the answer is the gateway.
+ * How the app masks text it hands to an AI tool itself for a chat in this mode: with stand-ins
+ * that are put back in the answer, or with redaction labels that are not. It fails closed, like
+ * a copy: text that cannot be checked is not handed over.
  */
-export const privacyEngineFromEnvironment = (
-  environment: NodeJS.ProcessEnv,
-  platform: string,
-): ((driver: string) => boolean) => {
-  const copy = environment.DOEDESK_PRIVACY_ENGINE?.trim() === "copy" && platform === "darwin";
-  return (driver) => copy && COPY_DRIVERS.has(driver);
-};
+export const appTextMaskingWith = (
+  controller: Pick<PrivacyController, "deidentifyContext">,
+  mode: "masked" | "redacted",
+): AppTextMasking => ({
+  mask: async (text) => {
+    const context = controller.deidentifyContext();
+    if (context === undefined) {
+      throw new MaskingRefusedError("DoeDesk did not send this: masking is not ready.");
+    }
+    return (await maskForCopy(context.pseudonymizer, mode, text)).text;
+  },
+  restore: (value) => {
+    const context = controller.deidentifyContext();
+    return context === undefined
+      ? value
+      : makeMaskingCore({ pseudonymizer: context.pseudonymizer }).restore(value);
+  },
+});
 
 /** For tests of code that only tells the gateway which chat a provider conversation belongs to. */
 export const layerTest = Layer.mock(PrivacyGateway)({
-  chatModes: Effect.sync(makeChatModes),
   // Privacy is off in these tests: the browser tools answer as written.
   browserFor: () => Effect.undefined,
-  carriedByCopy: () => Effect.succeed(false),
+  maskingFor: () => Effect.succeed({ kind: "off" as const }),
+  textMasking: () => Effect.undefined,
 });
 
 /**
@@ -521,20 +505,28 @@ export const sealedAskFreelyFromEnvironment = (environment: NodeJS.ProcessEnv): 
 /** The service over a running controller: what the transport handlers and the tools call. */
 export const serviceOver = (
   controller: PrivacyController,
-  changes: Pick<PrivacyGateway["Service"], "routingChanges" | "sealedChanges"> & {
-    readonly chatModes?: ChatModes;
-    readonly carriedByCopy?: (driver: string) => boolean;
-  },
+  changes: Pick<PrivacyGateway["Service"], "routingChanges" | "sealedChanges">,
 ): PrivacyGateway["Service"] =>
   PrivacyGateway.of({
-    chatModes: Effect.succeed(changes.chatModes ?? makeChatModes()),
-    carriedByCopy: Effect.fn("PrivacyGateway.carriedByCopy")((driver: string) =>
-      Effect.sync(
-        () =>
-          changes.carriedByCopy?.(driver) === true &&
-          // Masking off, or off for this provider, is plain: the agent works in the real folder.
-          controller.status().mode !== "off" &&
-          !controller.status().directProviders.includes(driver),
+    maskingFor: Effect.fn("PrivacyGateway.maskingFor")((driver: string) =>
+      Effect.sync((): ChatMasking => {
+        const status = controller.status();
+        // Masking off, or off for this provider, is plain: the agent works in the real folder.
+        if (status.mode === "off" || status.directProviders.includes(driver)) {
+          return { kind: "off" };
+        }
+        // The one answer to "can this tool be kept in a copy here": the seam every provider asks.
+        const confinement = providerConfinement(driver);
+        return confinement.confinable
+          ? { kind: "copy" }
+          : { kind: "unconfinable", reason: confinement.reason };
+      }),
+    ),
+    textMasking: Effect.fn("PrivacyGateway.textMasking")((mode: ChatPrivacyMode) =>
+      Effect.sync(() =>
+        mode === "unmasked" || controller.status().mode === "off"
+          ? undefined
+          : appTextMaskingWith(controller, mode),
       ),
     ),
     noteCopyTurn: Effect.fn("PrivacyGateway.noteCopyTurn")((threadId, part) =>
@@ -560,14 +552,8 @@ export const serviceOver = (
     accountToken: Effect.fn("PrivacyGateway.accountToken")((audience: string) =>
       Effect.promise(() => controller.accountToken(audience)),
     ),
-    activity: Effect.sync(() => controller.activity()),
     recordTurn: Effect.fn("PrivacyGateway.recordTurn")((input) =>
-      Effect.sync(() =>
-        recordTurnWith(controller, {
-          ...input,
-          carriedByCopy: changes.carriedByCopy?.(input.driver) === true,
-        }),
-      ),
+      Effect.sync(() => recordTurnWith(controller, input)),
     ),
     turnValues: Effect.fn("PrivacyGateway.turnValues")((runId: string) =>
       Effect.sync(() => controller.turnValues(runId)),
@@ -714,9 +700,9 @@ export const serviceOver = (
   });
 
 /**
- * Starts the gateway and returns its service. Run this before any provider is set up: a provider
- * captures its process environment when it is created, and for a masked provider that
- * environment has to route through the gateway already.
+ * Starts privacy and returns its service. Run this before any provider is set up: a provider
+ * captures its process environment when it is created, and the one switch DoeDesk may add to it
+ * (usage reports off) has to be known by then.
  */
 export const make = Effect.fn("PrivacyGateway.make")(function* (stateDirectory: string) {
   const platform = yield* HostProcess.Platform;
@@ -726,12 +712,9 @@ export const make = Effect.fn("PrivacyGateway.make")(function* (stateDirectory: 
     yield* Effect.logWarning("Sealed documents: agents are not told to ask the minimum");
   }
   if (evaluation !== undefined) {
-    yield* Effect.logWarning("Privacy gateway evaluation switches are on", {
-      ocrOnly: evaluation.attachmentsOnly,
-      sentBodiesFile: evaluation.sentBodiesPath ?? null,
+    yield* Effect.logWarning("Privacy evaluation switches are on", {
       eventsFile: evaluation.eventsPath ?? null,
       workerFile: evaluation.workerPath ?? null,
-      hostsFile: evaluation.otherHostsPath ?? null,
       workerUnchecked: evaluation.workerUnchecked,
       workerFreeText: evaluation.workerFreeText,
       browserAtSource: evaluation.browserAtSource,
@@ -740,17 +723,11 @@ export const make = Effect.fn("PrivacyGateway.make")(function* (stateDirectory: 
   // Unbounded: each change names its own providers, so none may be dropped. Changes are rare.
   const routingChanges = yield* PubSub.unbounded<(provider: string) => boolean>();
   const sealedChanges = yield* makeSealedChanges;
-  const chatModes = makeChatModes();
-  const carriedByCopy = privacyEngineFromEnvironment(hostEnvironment, platform);
-  if (carriedByCopy("claudeAgent")) {
-    yield* Effect.logInfo("Claude Code and Codex chats run in a de-identified copy");
-  }
   const controller = yield* Effect.acquireRelease(
     Effect.promise(() =>
       startPrivacyController({
         dataDirectory: `${stateDirectory}/privacy`,
         onRoutingChange: (changed) => PubSub.publishUnsafe(routingChanges, changed),
-        chatModeOf: chatModes.modeOf,
         platform,
         appVersion: packageJson.version,
         evaluation,
@@ -762,10 +739,7 @@ export const make = Effect.fn("PrivacyGateway.make")(function* (stateDirectory: 
     ),
     (running) => Effect.promise(() => running.close()),
   );
-  setProviderEnvironmentOverlay(controller.environmentFor);
-  setChatsRunInCopies(carriedByCopy);
-  setGatewayRefusalSource(controller.refusingNow);
-  setSealedValuesInUse(() => controller.workerOffered());
+  setProviderEnvironmentOverlay(() => controller.environmentFor(undefined));
   setSealedFilesSource((project, cwd) => ({
     ...controller.sealedForAgents(project, cwd),
     askOffered: controller.workerOffered(),
@@ -785,18 +759,15 @@ export const make = Effect.fn("PrivacyGateway.make")(function* (stateDirectory: 
   return serviceOver(controller, {
     routingChanges: Stream.fromPubSub(routingChanges),
     sealedChanges: sealedChanges.stream,
-    chatModes,
-    carriedByCopy,
   });
 });
 
 /**
- * A provider process keeps the environment it was started with. When masking is turned on or off,
- * for everything or for one provider, the instances of the providers whose route changed are
- * rebuilt, which ends their running processes: none keeps talking to its vendor on the old route.
- * The turns of every other provider go on.
+ * A provider process keeps the environment it was started with. When the person turns usage
+ * reports off or on, the instances are rebuilt, which ends their running processes, so the next
+ * one starts with the switch as chosen.
  */
-/** The instances of the providers whose route changed. */
+/** The instances of the providers whose environment changed. */
 const instancesToRestart = <Id>(
   instances: ReadonlyArray<{ readonly instanceId: Id; readonly driverKind: string }>,
   changed: (provider: string) => boolean,

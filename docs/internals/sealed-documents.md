@@ -47,7 +47,7 @@ unseal would read the file.
 **Sealing removes the copies DoeDesk made, and leaves the person's repository alone.** A plain
 folder gets a history of DoeDesk's own for undo (`folder-history`, reached through a `.git`
 pointer in the folder), and every checkpoint in it held the file in plain, readable with
-`git show`. The gateway reports every seal and unseal through one callback (`onSealChange`),
+`git show`. The privacy controller reports every seal and unseal through one callback (`onSealChange`),
 once for each action whatever it was: one file, several, a folder, or a sweep that found a new
 file in a sealed folder, by the watcher, after a tool call or before a turn. For sealed files
 `CheckpointStore.sealChanged` rewrites that history once without the paths, prunes the old
@@ -124,7 +124,7 @@ file's label: the name with the values a detector finds in it replaced by stand-
 (`sealedLabels.ts`), or the handle and the file type when the person chose that or the name
 could not be checked. The reasons, which the code cannot show:
 
-- Leaving the name to the gateway's ordinary masking was not enough. A detector reads words,
+- Leaving the name to ordinary masking was not enough. A detector reads words,
   and a file name joins its words with underscores, hyphens, dots and capital letters:
   `Adel_AlAmri_1293040015_PulmonaryEmbolism.txt` went out with only its ID masked. The label is
   made by detecting over the name as written and over a form with those joins opened, then
@@ -159,14 +159,14 @@ without the file type, or a folder of its path stands, in any case.
 - On the way back the label becomes the name exactly (`FileLabels.spelling`). A stand-in's
   value is "Khalid Al Otaibi"; the file writes `Khalid_Al_Otaibi`. A stand-in with the label's
   text on both sides is written as the file writes it, so a tool is run with the real name and
-  the text comes back to the gateway as the name, which is the label again. A streamed
+  the text comes back as the name, which is the label again. A streamed
   stand-in waits while the text after it can still become the label's.
 - Nothing is sent when a file is sealed or unsealed: the checkpoint store drops its undo copies,
   and the provider learns of it from the next turn's note. `ask_documents` and `fill_sealed`
   answer by handle. `fill_sealed` returns the finished file's name, which the agent chose; a
   name built on a label comes back to it as that label.
 - After an unseal the file is an ordinary file again. Its name is then read like any other
-  file's name in a text, with its joins opened (the gateway's README, "Names of files and
+  file's name in a text, with its joins opened (the privacy package's README, "Names of files and
   paths"), so what goes out is what its label was.
 
 A native resume sends no prompt (Claude, Codex, Cursor and OpenCode resume natively; the

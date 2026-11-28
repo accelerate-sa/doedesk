@@ -61,11 +61,9 @@ import { projectComposerContextForProvider } from "@t3tools/shared/composerConte
 import { THEME_GUIDE } from "@t3tools/shared/themeCss";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { buildCodexAdditionalContext } from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
-import { setProviderEnvironmentOverlay } from "@t3tools/provider-core/server/instanceEnvironment";
 import { setWorkingCopyLookup } from "@t3tools/provider-core/server/workingCopy";
 import {
   buildSealedFilesInstructions,
-  PRIVACY_STAND_IN_INSTRUCTIONS,
   PULL_REQUEST_LINKING_INSTRUCTIONS,
 } from "@t3tools/provider-core/server/runtimeInstructions";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
@@ -778,8 +776,13 @@ const visibleT3Tools = (options: {
  * `browser` say whether the thread holds the `device` and `preview` capabilities, as agent device
  * and browser access decide.
  */
-/** How a case's chat is protected: not at all, by the gateway, or in a copy of this mode. */
+/**
+ * How a case's chat is protected: not at all, or in a de-identified copy of this mode. `true`,
+ * as older cases say it, is a masked copy: there is no other way a chat is masked.
+ */
 type Masking = boolean | "masked" | "redacted";
+const copyModeOf = (masking: Masking): "masked" | "redacted" | undefined =>
+  masking === false ? undefined : masking === true ? "masked" : masking;
 
 /** The folder a case's chat stands in when it runs in a de-identified copy. */
 const COPY_FOLDER = "/Users/Shared/DoeDesk/1a2b3c4d/work";
@@ -805,34 +808,26 @@ const claudeQueryOptions = (
     deviceToolsAvailable: device,
     browserToolsAvailable: browser,
   };
-  if (!masking) return makeClaudeQueryOptions(input);
-  if (masking !== true) {
-    // The adapter finds the copy by the folder it is about to start in, as in the app.
-    setWorkingCopyLookup({
-      byFolder: (cwd) =>
-        cwd === COPY_FOLDER
-          ? {
-              work: COPY_FOLDER,
-              temp: "/Users/Shared/DoeDesk/1a2b3c4d/t",
-              real: "/home/user/app",
-              mode: masking,
-              threadId: "mcp-tool-use-eval",
-            }
-          : undefined,
-      byThread: () => undefined,
-    });
-    try {
-      return makeClaudeQueryOptions({ ...input, cwd: COPY_FOLDER });
-    } finally {
-      setWorkingCopyLookup({ byFolder: () => undefined, byThread: () => undefined });
-    }
-  }
-  // The gateway routes every provider, as it does with masking on and none switched to direct.
-  setProviderEnvironmentOverlay(() => ({}));
+  const mode = copyModeOf(masking);
+  if (mode === undefined) return makeClaudeQueryOptions(input);
+  // The adapter finds the copy by the folder it is about to start in, as in the app.
+  setWorkingCopyLookup({
+    byFolder: (cwd) =>
+      cwd === COPY_FOLDER
+        ? {
+            work: COPY_FOLDER,
+            temp: "/Users/Shared/DoeDesk/1a2b3c4d/t",
+            real: "/home/user/app",
+            mode,
+            threadId: "mcp-tool-use-eval",
+          }
+        : undefined,
+    byThread: () => undefined,
+  });
   try {
-    return makeClaudeQueryOptions(input);
+    return makeClaudeQueryOptions({ ...input, cwd: COPY_FOLDER });
   } finally {
-    setProviderEnvironmentOverlay(undefined);
+    setWorkingCopyLookup({ byFolder: () => undefined, byThread: () => undefined });
   }
 };
 
@@ -1091,16 +1086,14 @@ const buildCodexBase = (
       { browser: options.browserAccess ?? true, device: options.deviceAccess ?? true },
     ),
     // CodexAdapterV2 adds this entry of its own for a masked provider.
-    ...(options.privacyMasking === true
-      ? { t3_code_privacy: { kind: "application" as const, value: PRIVACY_STAND_IN_INSTRUCTIONS } }
-      : options.privacyMasking === "masked" || options.privacyMasking === "redacted"
-        ? {
-            t3_code_privacy: {
-              kind: "application" as const,
-              value: copyNote(options.privacyMasking),
-            },
-          }
-        : {}),
+    ...(options.privacyMasking === undefined || options.privacyMasking === false
+      ? {}
+      : {
+          t3_code_privacy: {
+            kind: "application" as const,
+            value: copyNote(copyModeOf(options.privacyMasking) ?? "masked"),
+          },
+        }),
   };
   input.push(
     ...Object.entries(context).map(([key, entry]) =>

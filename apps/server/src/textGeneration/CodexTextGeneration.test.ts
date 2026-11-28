@@ -58,6 +58,8 @@ interface FakeCodexInput {
   stdinMustNotContain?: string;
   mcpServers?: ReadonlyArray<{ name: string; enabled: boolean }> | number;
   requiredCwd?: string;
+  forbidCwd?: string;
+  forbidEnv?: string;
   requireInstructions?: string;
   requireMcpServersOff?: ReadonlyArray<string>;
   requireOriginator?: string;
@@ -76,6 +78,8 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
     stdinMustNotContain: input.stdinMustNotContain ?? null,
     mcpServers: input.mcpServers ?? [],
     requiredCwd: input.requiredCwd ?? null,
+    forbidCwd: input.forbidCwd ?? null,
+    forbidEnv: input.forbidEnv ?? null,
     requireInstructions: input.requireInstructions ?? null,
     requireMcpServersOff: input.requireMcpServersOff ?? [],
     requireOriginator: input.requireOriginator ?? null,
@@ -171,6 +175,8 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         '  fail("Error: Failed to open last message file: Not a directory (os error 20)", 15);',
         "}",
         'if (check.requiredCwd !== null && process.cwd() !== check.requiredCwd) fail("cannot inspect checkout", 10);',
+        'if (check.forbidCwd !== null && NodeFS.realpathSync(process.cwd()) === NodeFS.realpathSync(check.forbidCwd)) fail("ran in the project folder", 16);',
+        'if (check.forbidEnv !== null && process.env[check.forbidEnv] !== undefined) fail(check.forbidEnv + " was set", 17);',
         'if (check.requireInstructions !== null && !instructions.includes(check.requireInstructions)) fail("missing writer task", 11);',
         "if (check.requireArg !== null && !originalArgs.includes(` ${check.requireArg} `)) {",
         '  fail("missing arg: " + check.requireArg, 8);',
@@ -264,6 +270,51 @@ function withFakeCodexEnv<A, E, R>(
 }
 
 it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
+  it.effect("writes a de-identified title in an empty folder its commands cannot leave", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ title: "Invoice for DOE_PERSON_R43U2" }),
+        stdinMustContain: "DOE_PERSON_R43U2",
+        // Codex has a shell whatever it is asked for: it runs under the copy's profile.
+        requireArg: 'default_permissions="doedesk_copy"',
+        forbidArg: "read-only",
+        forbidCwd: process.cwd(),
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const generated = yield* textGeneration.generateThreadTitle({
+            cwd: process.cwd(),
+            message: "Invoice for DOE_PERSON_R43U2",
+            deidentified: true,
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(generated.title).toBe("Invoice for DOE_PERSON_R43U2");
+        }),
+    ),
+  );
+
+  it.effect("writes a commit message as before: in the folder, as the person wrote it", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ subject: "Add invoice for Layla Haddad", body: "" }),
+        stdinMustContain: "Layla Haddad",
+        requireArg: "read-only",
+        requiredCwd: process.cwd(),
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const generated = yield* textGeneration.generateCommitMessage({
+            cwd: process.cwd(),
+            branch: "main",
+            stagedSummary: "M invoices.csv",
+            stagedPatch: "+Layla Haddad,4200",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(generated.subject).toBe("Add invoice for Layla Haddad");
+        }),
+    ),
+  );
+
   it.effect.each(["exec", "mcp list"] as const)(
     "kills a stalled %s CLI when its request is interrupted",
     (command) =>

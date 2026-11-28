@@ -6,23 +6,13 @@ Re-run the corpus after a change to the reader, the detector or `packages/privac
 
 ## What it does
 
-With masking on, an image in a request is sent as the image itself, with a black box over each
-personal detail and the detail's stand-in written on the box in white. Before this, the model
-never saw the image: it got the text read from it, masked. That behaviour is still there as a
-setting, and it is what happens whenever an image cannot be redacted safely.
-
-Settings, Privacy, "Images and documents":
-
-| Setting                    | What the AI company receives                                                                                          |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Redacted image             | The picture with boxes, and a short text legend. Falls back to masked text                                            |
-| Masked text only (default) | The text read from the image, masked. No pixel. The default until redacted images are measured on a larger unseen set |
-| Do not send                | A note that an image was withheld. Nothing is read                                                                    |
-
-It applies to every request format the gateway rewrites: Anthropic `image` blocks in messages and
-inside tool results, OpenAI `input_image` (messages and tool outputs) and `image_url`, Gemini
-inline data in either spelling and inside a function response. An image given by URL or file id
-is withheld, as before.
+In a Masked or Redacted chat a picture reaches the AI as a file in the chat's de-identified
+copy: the picture itself, with a black box over each personal detail and the detail's stand-in,
+or the redaction label, written on the box in white. That holds for a picture in the person's
+folder and for one attached to a message, which is put in the copy like any file. A picture with
+a part that could not be checked, and that nobody reviewed in the De-identification Studio, is
+not put in the copy; the chat lists it under "Not given to your AI". There is no setting for
+this, and no picture is changed on its way to an AI company.
 
 ## The risk this path has that the text path does not
 

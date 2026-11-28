@@ -23,8 +23,8 @@ export interface KnownValueMatcher {
 const MIN_SURFACE_LENGTH = 3;
 const ATTACHED_PREFIX = "(?:[وف]?[بلك]|[وف])(?=\\p{Script=Arabic})";
 const MIN_PREFIXED_WORD_LENGTH = 4;
-/** Either shape of a stand-in: `DOE_PERSON_FBJD2` now, `[PERSON_FBJD2]` before. */
-const PLACEHOLDER = /DOE_[A-Z]{2,8}_[A-HJ-NP-Z2-9]{5}|\[[A-Z]{2,8}_[A-HJ-NP-Z2-9]{5}\]/g;
+/** A stand-in: `DOE_PERSON_FBJD2`. */
+const PLACEHOLDER = /DOE_[A-Z]{2,8}_[A-HJ-NP-Z2-9]{5}/g;
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

@@ -72,7 +72,7 @@ import { useUsageLimitsPanel } from "./chat/useUsageLimitsPanel";
 import { useWorktreeSetup } from "./chat/useWorktreeSetup";
 import { useChatShortcuts } from "./chat/useChatShortcuts";
 import { ChatBannerLane } from "./chat/ChatBannerLane";
-import { usePrivacyComposerBanners, useRefusedHostCheck } from "./privacy/privacyComposerBanners";
+import { usePrivacyComposerBanners } from "./privacy/privacyComposerBanners";
 import * as Schema from "effect/Schema";
 import {
   AuthOrchestrationOperateScope,
@@ -1701,10 +1701,6 @@ export default function ChatView(props: ChatViewProps) {
   // ChatView's own entries (anchoring, rewind, prompt history); ThreadTimeline
   // renders every row from the live turn items.
   const serverTimelineRows = serverVisibleTurnItems.filter(isCompleteTurnItemRow);
-  useRefusedHostCheck(
-    activeThreadEnvironmentId ?? null,
-    isServerThread ? `${serverTimelineRows.length}:${phase}` : null,
-  );
   const hasStreamedTimelineRows =
     isServerThread && serverTimelineRows.length !== serverVisibleTurnItems.length;
   const serverTimelineEntries = useIncrementalTimelineEntries(activeThreadKey, {

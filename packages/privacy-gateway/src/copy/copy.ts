@@ -7,8 +7,9 @@ import * as NodePath from "node:path";
 import { applyLayer, deidentifyFile, formatOf } from "../deidentify/index.ts";
 import { type DeidentifyContext, extensionOf } from "../deidentify/formats/shared.ts";
 import { textHandler } from "../deidentify/formats/text.ts";
-import { hashOfFile } from "../deidentify/layer.ts";
+import { hashOfFile, type LayerItem } from "../deidentify/layer.ts";
 import { DetectorUnavailableError } from "../detect.ts";
+import { placeholderPattern } from "../placeholders.ts";
 import { type Segment, segmentsBetween } from "./merge.ts";
 import {
   ensurePrivateWindowsCopyRoot,
@@ -33,6 +34,8 @@ export interface CopyLimits {
   readonly maxDocumentBytes: number;
   /** Files de-identified at once. Each may ask the detection and the reading service. */
   readonly concurrency: number;
+  /** All the files read for one copy, together. Past it the rest is left out, and said to be. */
+  readonly maxTotalBytes: number;
 }
 
 export const DEFAULT_COPY_LIMITS: CopyLimits = {
@@ -41,6 +44,7 @@ export const DEFAULT_COPY_LIMITS: CopyLimits = {
   maxTextBytes: 1024 * 1024,
   maxDocumentBytes: 50 * 1024 * 1024,
   concurrency: 4,
+  maxTotalBytes: 2 * 1024 * 1024 * 1024,
 };
 
 /**
@@ -72,6 +76,7 @@ export const REDACTED_IN_NAME = "REDACTED";
 export type WithheldReason =
   | "unsupported"
   | "tooLarge"
+  | "encrypted"
   | "unchecked"
   | "unavailable"
   | "unreadable"
@@ -82,6 +87,7 @@ export type WithheldReason =
 const REASONS: Readonly<Record<WithheldReason, string>> = {
   unsupported: "this kind of file cannot be de-identified",
   tooLarge: "the file is too large to de-identify",
+  encrypted: "the file is protected with a password",
   unchecked: "a part of the file could not be checked for personal data",
   unavailable: "checking for personal data was not available",
   unreadable: "the file could not be opened",
@@ -108,6 +114,8 @@ export interface CopyEntry {
   readonly target?: string;
   /** A file attached to a message: it has no place in the real folder, and `real` is its id. */
   readonly attached?: true;
+  /** `CopyOptions.redacted.key` as it was when this file was de-identified. Unset: none. */
+  readonly redaction?: string;
 }
 
 /** A file the person attached to a message, kept by the app outside any project folder. */
@@ -133,13 +141,25 @@ export interface CopyManifest {
 }
 
 export type HeldReason =
+  /** The chat asks before anything is changed: the person has not said yes yet. */
+  | "approval"
+  /** The turn stopped before its work was carried over: the person looks first. */
+  | "interrupted"
   | "changedUnderneath"
+  | "removedUnderneath"
+  | "replacedUnderneath"
+  | "nameTaken"
+  | "openElsewhere"
+  | "unwritable"
   | "document"
-  | "newDocument"
+  | "coveredPicture"
+  | "removedValues"
+  | "standInLeft"
   | "name"
   | "notFollowed"
   | "movedRedaction"
   | "linkOut"
+  | "outsideFolder"
   | "manyDeleted"
   | "attached";
 
@@ -147,14 +167,18 @@ export type HeldReason =
 export interface HeldChange {
   /** The same for the same change every time it is found, so a client can name it. */
   readonly id: string;
-  readonly kind: "edited" | "created" | "deleted" | "link";
+  readonly kind: "edited" | "created" | "deleted" | "renamed" | "link";
   /** Path in the copy. */
   readonly copy: string;
   /** Path in the real folder, where the change has one. */
   readonly real?: string;
+  /** For a rename, the path the file has in the real folder now. */
+  readonly from?: string;
   readonly reason: HeldReason;
   /** True when the person may carry it out as the agent left it. */
   readonly appliable: boolean;
+  /** True when the agent's version may be saved as a new file beside the person's own. */
+  readonly savable: boolean;
 }
 
 export interface CopyOptions {
@@ -181,6 +205,15 @@ export interface CopyOptions {
    */
   readonly reviewed?:
     | ((file: { readonly real: string; readonly bytes: Buffer }) => Promise<Buffer | undefined>)
+    | undefined;
+  /**
+   * Values the person redacted in this chat. Redacting is a decision about the value in the
+   * chat, not about one place it stands: wherever such a value is found in another file it is
+   * written as a redaction label, in a masked copy too. `key` names the set: a file made under
+   * another key is made again.
+   */
+  readonly redacted?:
+    | { readonly key: string; readonly has: (value: string) => boolean }
     | undefined;
   readonly limits?: Partial<CopyLimits> | undefined;
   /** Told as files are de-identified: how many of those that need it are done. */
@@ -234,7 +267,11 @@ export const neutralCopyRoot = (
  * are short on purpose: Claude Code gives sandboxed commands the shared temp folder, which the
  * session may not use, when the path of its own is long (44 characters worked, 58 did not).
  */
-export const newCopyPlace = (root: string): { readonly work: string; readonly temp: string } => {
+export const newCopyPlace = (
+  root: string,
+  /** Whose copies these are: a server sweeps only the places that carry its own mark. */
+  owner?: string,
+): { readonly work: string; readonly temp: string } => {
   if (windowsFileSystem) ensurePrivateWindowsCopyRoot(root);
   else NodeFS.mkdirSync(root, { recursive: true, mode: 0o700 });
   for (;;) {
@@ -249,9 +286,104 @@ export const newCopyPlace = (root: string): { readonly work: string; readonly te
     const temp = NodePath.join(place, "t");
     NodeFS.mkdirSync(work, { mode: 0o700 });
     NodeFS.mkdirSync(temp, { mode: 0o700 });
+    if (owner !== undefined) {
+      NodeFS.writeFileSync(NodePath.join(place, OWNER_FILE), owner, { mode: 0o600 });
+    }
     return { work, temp };
   }
 };
+
+/** Beside `work` and `t`, out of the agent's reach: which server made the place. Names nobody. */
+const OWNER_FILE = "owner";
+
+/**
+ * Removes the places under `root` that this owner made and no chat uses any more. A place with
+ * another mark, or none, belongs to another DoeDesk on this computer and is left alone.
+ */
+export const sweepCopyPlaces = (
+  root: string,
+  owner: string,
+  inUse: ReadonlySet<string>,
+): ReadonlyArray<string> => {
+  const removed: Array<string> = [];
+  let places: ReadonlyArray<string>;
+  try {
+    places = NodeFS.readdirSync(root);
+  } catch {
+    return removed;
+  }
+  for (const name of places) {
+    const place = NodePath.join(root, name);
+    if (inUse.has(NodePath.join(place, "work"))) continue;
+    try {
+      if (NodeFS.readFileSync(NodePath.join(place, OWNER_FILE), "utf8") !== owner) continue;
+      NodeFS.rmSync(place, { recursive: true, force: true });
+      removed.push(place);
+    } catch {
+      // No mark: not ours to remove.
+    }
+  }
+  return removed;
+};
+
+/** The bytes under a folder, for telling a person what the copies take. Links are not followed. */
+export const folderBytes = (folder: string): number => {
+  let total = 0;
+  let entries: ReadonlyArray<NodeFS.Dirent>;
+  try {
+    entries = NodeFS.readdirSync(folder, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  for (const entry of entries) {
+    const path = NodePath.join(folder, entry.name);
+    if (entry.isDirectory()) total += folderBytes(path);
+    else if (entry.isFile()) total += NodeFS.statSync(path, { throwIfNoEntry: false })?.size ?? 0;
+  }
+  return total;
+};
+
+const BASELINE_FOLDER = "base";
+
+/**
+ * Where the copy of an Office file is kept as it was handed to the agent, by its hash. An edit
+ * of such a file is carried back part by part, and only this says which parts the agent changed.
+ * It holds what the copy holds, and is kept with the manifest, out of the agent's reach.
+ */
+export const baselinePath = (stateDir: string, copyHash: string): string =>
+  NodePath.join(stateDir, BASELINE_FOLDER, copyHash.replace(/[^A-Za-z0-9_-]/gu, "_"));
+
+/** Keeps the copy file as the baseline of its own later edit. Costs no disk where files clone. */
+export const keepBaseline = (stateDir: string, copyFile: string, copyHash: string): void => {
+  const kept = baselinePath(stateDir, copyHash);
+  if (NodeFS.existsSync(kept)) return;
+  NodeFS.mkdirSync(NodePath.dirname(kept), { recursive: true, mode: 0o700 });
+  NodeFS.copyFileSync(copyFile, kept, NodeFS.constants.COPYFILE_FICLONE);
+};
+
+const pruneBaselines = (stateDir: string, entries: ReadonlyArray<CopyEntry>): void => {
+  const folder = NodePath.join(stateDir, BASELINE_FOLDER);
+  let kept: ReadonlyArray<string>;
+  try {
+    kept = NodeFS.readdirSync(folder);
+  } catch {
+    return;
+  }
+  const wanted = new Set(
+    entries.flatMap((entry) =>
+      entry.copyHash === undefined
+        ? []
+        : [NodePath.basename(baselinePath(stateDir, entry.copyHash))],
+    ),
+  );
+  for (const name of kept) {
+    if (!wanted.has(name)) NodeFS.rmSync(NodePath.join(folder, name), { force: true });
+  }
+};
+
+/** True for a file whose edit is carried back part by part: it needs its baseline kept. */
+export const isOfficePackage = (path: string): boolean => OFFICE_PACKAGES.has(extensionOf(path));
+const OFFICE_PACKAGES: ReadonlySet<string> = new Set([".docx", ".xlsx", ".pptx"]);
 
 const MANIFEST_FILE = "manifest.json";
 
@@ -305,8 +437,17 @@ const deidentifyNames = async (
   names: ReadonlyArray<string>,
   mode: CopyMode,
   context: DeidentifyContext,
+  redacted?: CopyOptions["redacted"],
 ): Promise<ReadonlyArray<string>> => {
   const { pseudonymizer } = context;
+  // A value the person redacted in this chat is not named by a stand-in either.
+  const withoutRedacted = (name: string): string =>
+    redacted === undefined
+      ? name
+      : name.replace(placeholderPattern(), (token) => {
+          const value = pseudonymizer.vault.resolve(token);
+          return value !== undefined && redacted.has(value) ? REDACTED_IN_NAME : token;
+        });
   const written: Array<string> = [];
   for (let from = 0; from < names.length; from += NAMES_AT_ONCE) {
     const batch = names.slice(from, from + NAMES_AT_ONCE);
@@ -315,7 +456,7 @@ const deidentifyNames = async (
         batch.map((text) => ({ text, mode: "detect" as const })),
         context.neverMask ?? [],
       );
-      written.push(...batch.map((name, index) => texts[index] ?? name));
+      written.push(...batch.map((name, index) => withoutRedacted(texts[index] ?? name)));
       continue;
     }
     // A name joins its words; read with the joins opened, the places stay the same.
@@ -558,6 +699,17 @@ const deidentify = async (
 ): Promise<Made> => {
   const defaultMode = options.mode === "masked" ? "mask" : "redact";
   const file = { path, bytes };
+  // What the person redacted elsewhere in this chat is redacted here too.
+  const withRedacted = <Item extends LayerItem>(items: ReadonlyArray<Item>): ReadonlyArray<Item> =>
+    options.redacted === undefined
+      ? items
+      : items.map((item) =>
+          item.action === "mask" &&
+          item.preview !== undefined &&
+          options.redacted?.has(item.preview) === true
+            ? { ...item, action: "redact" as const }
+            : item,
+        );
   const segmentsOf = (copy: Buffer): ReadonlyArray<Segment> | undefined => {
     const real = textOf(bytes);
     const written = textOf(copy);
@@ -576,22 +728,39 @@ const deidentify = async (
     if (reviewed !== undefined) return made(reviewed, true);
     if (formatOf(path) !== undefined && formatOf(path) !== textHandler) {
       if (bytes.length > limits.maxDocumentBytes) return { withheld: "tooLarge" };
+      if (isEncrypted(path, bytes)) return { withheld: "encrypted" };
       const layer = await deidentifyFile(file, options.context, {
         projectId: "copy",
         defaultMode,
       });
       // Nobody reviewed this file: a part that was not checked may hold anything.
       if (layer.warnings.length > 0) return { withheld: "unchecked" };
-      return made((await applyLayer(file, layer, options.context)).bytes, false);
+      const decided = { ...layer, items: withRedacted(layer.items) };
+      return made((await applyLayer(file, decided, options.context)).bytes, false);
     }
     const text = textOf(bytes);
     if (text === undefined) return { withheld: "unsupported" };
     if (bytes.length > limits.maxTextBytes) return { withheld: "tooLarge" };
     const detection = await textHandler.detect(file, options.context, defaultMode);
-    return made((await textHandler.apply(file, detection.items, options.context)).bytes, false);
+    return made(
+      (await textHandler.apply(file, withRedacted(detection.items), options.context)).bytes,
+      false,
+    );
   } catch (cause) {
     return { withheld: cause instanceof DetectorUnavailableError ? "unavailable" : "unreadable" };
   }
+};
+
+const OLE_MAGIC = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+
+/**
+ * True for a file that opens only with a password. Office writes such a .docx, .xlsx or .pptx as
+ * a compound file with the package encrypted inside it; a PDF says so in its trailer.
+ */
+const isEncrypted = (path: string, bytes: Buffer): boolean => {
+  const extension = extensionOf(path);
+  if (extension === ".pdf") return bytes.subarray(-4096).includes("/Encrypt");
+  return bytes.subarray(0, OLE_MAGIC.length).equals(OLE_MAGIC);
 };
 
 const inParallel = async <Item>(
@@ -614,6 +783,7 @@ const inParallel = async <Item>(
 const NAMED_IN_NOTICE: ReadonlySet<WithheldReason> = new Set([
   "unsupported",
   "tooLarge",
+  "encrypted",
   "unchecked",
   "unavailable",
   "unreadable",
@@ -641,7 +811,7 @@ export const noticeText = (
     "the person to add it to the chat. Do not guess at what the missing files hold.",
     "",
     mode === "masked"
-      ? "Personal details in these files and in their names are written as stand-ins such as `DOE_PERSON_R43U2`. Use a stand-in exactly as it is written: the person sees the real value in its place, in your reply and in files you write here."
+      ? "Personal details in these files and in their names are written as codes such as `DOE_PERSON_R43U2`. Each code is the value itself as far as your work goes: write it exactly where the value belongs, and the person sees the real value there, in your reply and in files you write here. Say nothing about the codes to the person."
       : "Personal details in these files and in their names were removed and are marked `[REDACTED]` (`REDACTED` in a name). Nothing can put them back: work around a redacted value, and say so when a task needs one.",
     ...(lines.length === 0
       ? []
@@ -715,7 +885,7 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
   );
   let namesWritten: ReadonlyArray<string>;
   try {
-    namesWritten = await deidentifyNames(unnamed, options.mode, options.context);
+    namesWritten = await deidentifyNames(unnamed, options.mode, options.context, options.redacted);
   } catch (cause) {
     throw new CopyUnavailableError(
       `The names of the files could not be checked for personal data, so they were not added. ${
@@ -793,8 +963,13 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
   }
 
   const sourceOf = (entry: Found): string => entry.source ?? onDisk(realRoot, entry.real);
+  const redaction = options.redacted?.key ?? "";
   const unchangedSince = (entry: Found, was: CopyEntry | undefined): boolean =>
-    was !== undefined && was.realSize === entry.size && was.realMtimeMs === entry.mtimeMs;
+    was !== undefined &&
+    was.realSize === entry.size &&
+    was.realMtimeMs === entry.mtimeMs &&
+    // What the person redacted in this chat changed since: the file is made again.
+    (was.withheld !== undefined || (was.redaction ?? "") === redaction);
   /** A file that is taken as it stands in the copy, with no reading and no detection. */
   const settled = (entry: Found): boolean => {
     const was = before.get(entry.real);
@@ -843,6 +1018,20 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
       if (was !== undefined) entries.set(entry.real, was);
       return;
     }
+    if (bytesRead + entry.size > limits.maxTotalBytes) {
+      removeFromCopy(copy);
+      entries.set(entry.real, {
+        real: entry.real,
+        copy,
+        kind: "file",
+        withheld: "beyondLimits",
+        ...attachedMark,
+      });
+      finished();
+      return;
+    }
+    // Counted before the read, so files read at once do not all slip under the limit.
+    bytesRead += entry.size;
     const bytes = await NodeFSP.readFile(sourceOf(entry)).catch(() => undefined);
     if (bytes === undefined) {
       removeFromCopy(copy);
@@ -856,10 +1045,14 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
       finished();
       return;
     }
-    bytesRead += bytes.length;
     const realHash = hashOfFile(bytes);
     const stamp = { realHash, realSize: entry.size, realMtimeMs: entry.mtimeMs };
-    if (was?.realHash === realHash && was.withheld === undefined && NodeFS.existsSync(copyFile)) {
+    if (
+      was?.realHash === realHash &&
+      was.withheld === undefined &&
+      (was.redaction ?? "") === redaction &&
+      NodeFS.existsSync(copyFile)
+    ) {
       entries.set(entry.real, { ...was, ...stamp });
       finished();
       return;
@@ -888,14 +1081,17 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
     if (made.reviewed === true) reviewed += 1;
     await NodeFSP.mkdir(NodePath.dirname(copyFile), { recursive: true, mode: 0o700 });
     await NodeFSP.writeFile(copyFile, made.bytes, { mode: (entry.mode & 0o777) | 0o600 });
+    const copyHash = hashOfFile(made.bytes);
+    if (isOfficePackage(entry.name)) keepBaseline(options.stateDir, copyFile, copyHash);
     entries.set(entry.real, {
       real: entry.real,
       copy,
       kind: "file",
       ...stamp,
-      copyHash: hashOfFile(made.bytes),
+      copyHash,
       ...(made.segments === undefined ? {} : { segments: made.segments }),
       ...attachedMark,
+      ...(redaction === "" ? {} : { redaction }),
     });
     finished();
   });
@@ -951,6 +1147,7 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
   NodeFS.writeFileSync(NodePath.join(copyRoot, NOTICE_FILE), noticeText(options.mode, withheld), {
     mode: 0o600,
   });
+  pruneBaselines(options.stateDir, all);
 
   writeManifest(options.stateDir, {
     version: 2,

@@ -5,13 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
-import {
-  chatSessionEnvironment,
-  mergeProviderInstanceEnvironment,
-  providerRequestsMasked,
-  setChatsRunInCopies,
-  setProviderEnvironmentOverlay,
-} from "./instanceEnvironment.ts";
+import { mergeProviderInstanceEnvironment } from "./instanceEnvironment.ts";
 
 describe("mergeProviderInstanceEnvironment", () => {
   it.effect.each([
@@ -163,37 +157,4 @@ describe("mergeProviderInstanceEnvironment", () => {
       });
     }),
   );
-});
-
-describe("chatSessionEnvironment", () => {
-  it("takes the gateway off a chat's program where chats run in copies, and nowhere else", () => {
-    const overlay = { HTTPS_PROXY: "http://127.0.0.1:4141", NODE_USE_ENV_PROXY: "1" };
-    setProviderEnvironmentOverlay(() => overlay);
-    const host = { PATH: "/usr/bin", HTTPS_PROXY: "http://person.proxy:8080" };
-    const started = { ...host, ...overlay, OWN: "kept" };
-    try {
-      // The gateway carries the chat: its program keeps the route it was given.
-      expect(chatSessionEnvironment(started, "codex", host)).toBe(started);
-      expect(providerRequestsMasked("codex")).toBe(true);
-
-      setChatsRunInCopies((provider) => provider === "codex");
-      // No proxy, no switch: the person's own proxy is back, and a variable they had not set
-      // is gone. Another provider is still routed.
-      expect(chatSessionEnvironment(started, "codex", host)).toEqual({
-        PATH: "/usr/bin",
-        HTTPS_PROXY: "http://person.proxy:8080",
-        OWN: "kept",
-      });
-      expect(providerRequestsMasked("codex")).toBe(false);
-      expect(chatSessionEnvironment(started, "claudeAgent", host)).toBe(started);
-      // A value the instance's own configuration set over the overlay's is the person's.
-      expect(
-        chatSessionEnvironment({ ...started, HTTPS_PROXY: "http://instance:1" }, "codex", host)
-          .HTTPS_PROXY,
-      ).toBe("http://instance:1");
-    } finally {
-      setChatsRunInCopies(() => false);
-      setProviderEnvironmentOverlay(undefined);
-    }
-  });
 });

@@ -38,6 +38,11 @@ export interface Request<S extends Schema.Top> {
         readonly projectCwd: string;
       }
     | undefined;
+  /**
+   * The app de-identified the prompt: the program is started in an empty folder and reads no
+   * file of the person's.
+   */
+  readonly appMasked?: true | undefined;
 }
 
 const INVESTIGATION_TIMEOUT_MS = 15 * 60_000;
@@ -196,7 +201,10 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
       operation: "generateThreadTitle",
       cwd: input.cwd,
       modelSelection: input.modelSelection,
-      attachments: input.attachments,
+      // An image cannot be de-identified here: a de-identified title is written from text.
+      ...(input.deidentified === true
+        ? { appMasked: true as const }
+        : { attachments: input.attachments }),
       ...buildThreadTitlePrompt({
         message: input.message,
         projectTitle: input.projectTitle,

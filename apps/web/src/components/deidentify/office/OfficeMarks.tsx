@@ -15,8 +15,7 @@ import { cutAtLtrRuns, groupByLtrRun, ltrRunsIn, type TextRange } from "~/lib/lt
 import { cn } from "~/lib/utils";
 import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 
-import { ActionControl, StandIn } from "../DeidentifyControls";
-import { itemLabel } from "../deidentifyLabels";
+import { ActionControl, keepBarInside, markName, StandIn } from "../DeidentifyControls";
 import { spansIn, type TextSpan } from "../deidentifyModel";
 import { textStyleCss } from "./officeStyle";
 
@@ -234,7 +233,7 @@ const paperTone = (action: DeidentifyAction): string =>
   action === "mask"
     ? "bg-paper-mark/45 underline decoration-paper-mark-line decoration-2 underline-offset-2"
     : action === "redact"
-      ? "bg-black text-white"
+      ? "bg-black text-transparent hover:text-white focus-visible:text-white"
       : "underline decoration-dashed decoration-paper-faint underline-offset-2";
 
 const PAPER_STAND_IN = "border-paper-mark-line/60 bg-paper-stand-in text-paper-stand-in-ink";
@@ -314,13 +313,14 @@ export function OfficeText({
     pieces.push(
       marks.interactive ? (
         <mark
-          aria-label={itemLabel(item, m)}
+          aria-label={markName(item, m)}
           aria-pressed={chosen}
           className={cn(
             "cursor-pointer rounded-xs text-inherit data-[selected=true]:ring-2 data-[selected=true]:ring-paper-focus data-[selected=true]:ring-inset",
             paperTone(item.action),
           )}
           data-action={item.action}
+          data-covered={item.action === "redact" ? "" : undefined}
           data-item-id={item.id}
           data-offset={from}
           data-selected={chosen}
@@ -341,7 +341,12 @@ export function OfficeText({
           {text.slice(from, to)}
         </mark>
       ) : (
-        <mark className={cn("text-inherit", paperTone(item.action))} key={from}>
+        <mark
+          className={cn("text-inherit", paperTone(item.action))}
+          data-covered={item.action === "redact" ? "" : undefined}
+          key={from}
+          {...(item.action === "redact" ? { "aria-label": markName(item, m), role: "img" } : {})}
+        >
           {text.slice(from, to)}
         </mark>
       ),
@@ -557,9 +562,12 @@ export function OfficeMarkSurface({
             className="absolute z-10 rounded-lg border bg-popover p-1 font-sans shadow-md"
             data-testid="deidentify-span-actions"
             dir="ltr"
+            key={`${chosen.id}:${chosen.left}:${chosen.top}`}
+            ref={keepBarInside}
             style={{ left: chosen.left, top: chosen.top }}
           >
             <ActionControl
+              worded
               action={selected.action}
               onAction={(action) => onAction(selected.id, action)}
               {...(selected.source === "manual"
@@ -581,10 +589,13 @@ export function OfficeMarkSurface({
             className="absolute z-10 flex items-center gap-1 rounded-lg border bg-popover p-1 font-sans shadow-md"
             data-testid="deidentify-selection-actions"
             dir="ltr"
+            key={`${picked.left}:${picked.top}`}
             onMouseUp={(event) => event.stopPropagation()}
+            ref={keepBarInside}
             style={{ left: picked.left, top: picked.top }}
           >
             <ActionControl
+              worded
               action={null}
               actions={SELECTION_ACTIONS}
               onAction={(action) => mark(action, false)}

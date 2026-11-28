@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { PrivacyStatus } from "@t3tools/contracts";
-import { isolateLeftToRight } from "@t3tools/shared/textDirection";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
@@ -14,7 +13,6 @@ import {
   resolveProviderWords,
   stopMaskingWarning,
 } from "~/doedesk/providerConnections";
-import { useDeveloperMode } from "~/doedesk/product";
 import { setPrivacyPreference, usePrivacyStatus } from "~/privacy/privacyClient";
 import { useThreadShells } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
@@ -204,7 +202,6 @@ function ProviderRow({
 /** Settings, Privacy: de-identification for one AI company at a time, and Claude Code's usage reports. */
 export function ProviderMaskingSection({ status }: { readonly status: PrivacyStatus }) {
   const gt = useGT();
-  const developerMode = useDeveloperMode();
   // A provider that is not installed, or is signed out, sends nothing: it gets no row.
   const providers = maskedProviders(useAtomValue(primaryServerProvidersAtom)).filter(
     (provider) => provider.setUp,
@@ -212,9 +209,6 @@ export function ProviderMaskingSection({ status }: { readonly status: PrivacySta
   if (status.mode === "off" || status.directProviders === undefined) return null;
   const direct = status.directProviders;
   const reportsOn = status.usageReports !== false;
-  const switches = Object.entries(status.sessionSwitches ?? {})
-    .map(([name, value]) => `${name}=${value}`)
-    .join(", ");
   return (
     <SettingsSection id="privacy-providers" title={gt("AI companies")}>
       {providers.map((provider) => (
@@ -238,17 +232,7 @@ export function ProviderMaskingSection({ status }: { readonly status: PrivacySta
             }
           />
         }
-      >
-        <p className="px-4 pb-3 text-xs text-muted-foreground">
-          {developerMode
-            ? gt("De-identified chats set only these Claude Code switches: {switches}.", {
-                switches: isolateLeftToRight(switches),
-              })
-            : gt(
-                "De-identified chats also turn off Claude Code's error reports, feedback, published artifacts and claude.ai connectors.",
-              )}
-        </p>
-      </SettingsRow>
+      />
     </SettingsSection>
   );
 }

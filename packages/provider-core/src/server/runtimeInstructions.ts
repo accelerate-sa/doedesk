@@ -15,24 +15,6 @@ Link each PR you create, take over, or push to: link_pull_request, or link_pull_
 If available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read.
 </pull_request_linking>`;
 
-const privacyStandIns = (restoredIn: string) => `<doedesk_privacy>
-Stand-ins like \`DOE_PERSON_…\` and \`DOE_ID_…\` are deliberate: DoeDesk replaces private data before requests leave this machine and restores real values locally ${restoredIn} Use stand-ins verbatim; nothing needs decoding. The person reads your reply with the real values in place, so never call a stand-in a placeholder or offer to add the real value. Never re-read a file in another form (\`od\`, \`xxd\`, hex, base64, or separated characters) to see past a stand-in: doing so can send the user's private data to the AI provider. Files on disk hold the real values. When a question turns on a property of masked values (an ID number that starts with 1 is a Saudi citizen's and with 2 a resident's iqama; whether two rows hold the same number), do not answer that it cannot be told: run a command that prints only a count or a yes or no per row, never the values.
-</doedesk_privacy>`;
-
-/** For an agent whose requests the privacy gateway masks. Session-invariant while masking lasts. */
-export const PRIVACY_STAND_IN_INSTRUCTIONS = privacyStandIns(
-  "in your commands, written files, and replies.",
-);
-
-// A sealed value is never restored in a tool call (docs/internals/sealed-documents.md).
-const PRIVACY_STAND_IN_INSTRUCTIONS_WITH_SEALED = privacyStandIns(
-  "in your commands, written files, and replies; sealed-file values only in your replies and files finished with `fill_sealed`.",
-);
-
-/** The note for a masked agent. `sealedValues`: stand-ins for a sealed file's values can reach it. */
-export const privacyStandInInstructions = (sealedValues: boolean): string =>
-  sealedValues ? PRIVACY_STAND_IN_INSTRUCTIONS_WITH_SEALED : PRIVACY_STAND_IN_INSTRUCTIONS;
-
 /** Files named for one sealed folder, or outside any, before the note gives a count instead. */
 const SEALED_FILES_LISTED = 30;
 /** Files named in one note, whatever the folders. */
@@ -132,10 +114,6 @@ export function buildRuntimeInstructions(runtime: {
   readonly pullRequestLinking?: boolean;
   /** Adds the folder list of a multi-folder thread. */
   readonly runtimePolicy?: Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace"> | undefined;
-  /** The privacy gateway masks this agent's requests: say what its stand-ins are. */
-  readonly privacyMasking?: boolean;
-  /** A worker reads sealed files here, so some stand-ins are never restored in a command. */
-  readonly sealedValues?: boolean;
   /** The agent works in a de-identified copy: what the app tells it about that folder. */
   readonly workingCopyNote?: string | undefined;
 }): string {
@@ -159,9 +137,6 @@ export function buildRuntimeInstructions(runtime: {
   return [
     linked + feedback,
     ...(workspace === "" ? [] : [workspace]),
-    ...(runtime.privacyMasking === true
-      ? [privacyStandInInstructions(runtime.sealedValues === true)]
-      : []),
     ...(runtime.workingCopyNote === undefined || runtime.workingCopyNote === ""
       ? []
       : [runtime.workingCopyNote]),

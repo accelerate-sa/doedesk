@@ -140,28 +140,6 @@ export const layer = HttpApiBuilder.group(
         }),
       )
       .handle(
-        "activity",
-        Effect.fn("environment.privacy.activity")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
-          yield* requireEnvironmentScope(AuthOrchestrationReadScope);
-          const records = yield* privacy.activity;
-          return {
-            entries: records.map((record) => ({
-              at: record.at,
-              host: record.host,
-              outcome: record.outcome,
-              masked: record.masked ?? 0,
-              withheld: record.withheld ?? 0,
-              reason: record.reason ?? null,
-              ...(record.notice === undefined ? {} : { notice: record.notice }),
-              ...(record.outcome === "refused" && record.method !== undefined
-                ? { request: `${record.method} ${(record.path.split("?")[0] ?? "").slice(0, 120)}` }
-                : {}),
-            })),
-          };
-        }),
-      )
-      .handle(
         "vault",
         Effect.fn("environment.privacy.vault")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);

@@ -255,6 +255,25 @@ export const ServerProviderUpdateState = Schema.Struct({
 });
 export type ServerProviderUpdateState = typeof ServerProviderUpdateState.Type;
 
+export const ServerProviderConfinementReason = Schema.Literals([
+  "noDescription",
+  "notProven",
+  "operatingSystem",
+  "sandboxMissing",
+  "signInUnreachable",
+]);
+export type ServerProviderConfinementReason = typeof ServerProviderConfinementReason.Type;
+
+/**
+ * The server's answer for one provider: Masked and Redacted chats are offered only when
+ * `confinable` is true. `reason` says why not, for the sentence the chat shows.
+ */
+export const ServerProviderConfinement = Schema.Struct({
+  confinable: Schema.Boolean,
+  reason: Schema.optionalKey(ServerProviderConfinementReason),
+});
+export type ServerProviderConfinement = typeof ServerProviderConfinement.Type;
+
 export const ServerProvider = Schema.Struct({
   // Only instanceId is stable enough for provider routing.
   instanceId: ProviderInstanceId,
@@ -270,6 +289,9 @@ export const ServerProvider = Schema.Struct({
   supportedRuntimeModes: Schema.optional(ForwardCompatibleArray(RuntimeMode)),
   supportsConversationRollback: Schema.optional(Schema.Boolean),
   supportsTextGeneration: Schema.optional(Schema.Boolean),
+  // Whether this provider's program can be kept inside a chat's de-identified copy on this
+  // computer. Absent from a server that predates it: treat as not confinable.
+  confinement: Schema.optionalKey(ServerProviderConfinement),
   setup: Schema.optional(
     Schema.Struct({
       canAuthenticate: Schema.Boolean,

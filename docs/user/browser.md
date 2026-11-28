@@ -34,7 +34,7 @@ Agents can open tabs, navigate, click, type, inspect accessibility snapshots, an
 
 The Browser panel always shows you the real page. What an agent is given from that page is de-identified first, on the computer the chat runs on, in the chat's own [mode](./privacy.md#choosing-how-a-chat-is-sent):
 
-- **Masked**: names, emails, phone numbers and other personal values reach the agent as stand-ins such as `[PERSON_FBJD2]`. That covers the page's text and elements, its title and address, what a script returns, console and network entries, the list of tabs, and the browser's own error messages. When the agent types or selects a stand-in, or opens an address that holds one, the real value goes into the page.
+- **Masked**: names, emails, phone numbers and other personal values reach the agent as stand-ins such as `DOE_PERSON_FBJD2`. That covers the page's text and elements, its title and address, what a script returns, console and network entries, the list of tabs, and the browser's own error messages. When the agent types or selects a stand-in, or opens an address that holds one, the real value goes into the page.
 - **Redacted**: the same values reach the agent as `[REDACTED]`. The agent can still read everything else, click, scroll and fill in values that are not personal. It cannot type, select or report a value that was removed. It is told so, and should tell you which step needs you.
 - **Unmasked**: the tools answer as written.
 

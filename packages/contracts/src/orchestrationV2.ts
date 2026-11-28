@@ -1749,10 +1749,33 @@ const OrchestrationV2ProviderFailureMessage = TrimmedNonEmptyString.check(
 const OrchestrationV2ProviderFailureCode = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
 
 /**
- * The `code` of a failure that is DoeDesk's own refusal to send a request, not the provider's
- * error: its `message` is DoeDesk's reason, and a client heads it so.
+ * The `code` of a failure that is DoeDesk's own refusal to hand a message to an AI tool, not the
+ * tool's error: its `message` is DoeDesk's reason, and a client heads it so.
  */
 export const PROVIDER_FAILURE_NOT_SENT_CODE = "doedesk_not_sent";
+
+/**
+ * The `code` of the refusal for a tool that cannot be kept inside a de-identified copy on this
+ * computer: a client offers a tool that can, or sending this chat Unmasked.
+ */
+const PROVIDER_FAILURE_NOT_CONFINABLE_CODE = "doedesk_tool_not_confinable";
+
+/**
+ * The code with the server's reason after it (`ServerProviderConfinementReason`), as the
+ * refusal carries it: `doedesk_tool_not_confinable:operatingSystem`.
+ */
+export const providerNotConfinableCode = (reason: string | undefined): string =>
+  reason === undefined
+    ? PROVIDER_FAILURE_NOT_CONFINABLE_CODE
+    : `${PROVIDER_FAILURE_NOT_CONFINABLE_CODE}:${reason}`;
+
+/** The reason a not-confinable refusal carries, `""` when it gives none, or undefined for any other failure. */
+export const providerNotConfinableReason = (code: string | null | undefined): string | undefined =>
+  code === PROVIDER_FAILURE_NOT_CONFINABLE_CODE
+    ? ""
+    : code?.startsWith(`${PROVIDER_FAILURE_NOT_CONFINABLE_CODE}:`) === true
+      ? code.slice(PROVIDER_FAILURE_NOT_CONFINABLE_CODE.length + 1)
+      : undefined;
 
 export const GoogleAccountVerificationUrl = TrimmedNonEmptyString.check(
   Schema.isMaxLength(4_096),
@@ -2097,6 +2120,8 @@ export const OrchestrationV2TurnItem = Schema.Union([
     toProviderInstanceId: ProviderInstanceId,
     fromModelSelections: Schema.optional(Schema.Array(ModelSelection)),
     toModel: Schema.optional(Schema.String),
+    /** Set when the chat's privacy mode changed: the agent starts over in another folder. */
+    reason: Schema.optional(Schema.Literal("privacy_mode")),
     strategy: Schema.Literals([
       "delta_since_target_last_seen",
       "fork_delta_summary",
@@ -3006,6 +3031,8 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     toProviderInstanceId: ProviderInstanceId,
     fromModelSelections: Schema.optional(Schema.Array(ModelSelection)),
     toModel: Schema.optional(Schema.String),
+    /** Set when the chat's privacy mode changed: the agent starts over in another folder. */
+    reason: Schema.optional(Schema.Literal("privacy_mode")),
     strategy: Schema.Literals([
       "delta_since_target_last_seen",
       "fork_delta_summary",

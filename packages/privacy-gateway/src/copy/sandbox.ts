@@ -1,0 +1,479 @@
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+
+import { assertConfinable, type CopyPlace, CopyPlaceError } from "./confinement.ts";
+
+/**
+ * Confinement for a program with no sandbox of its own to set: the app starts it inside one it
+ * writes itself. The program reads the copy, its program files and a home made for it, and
+ * reaches its vendor through `startTunnel`. A program is added by describing it (`ConfinedTool`).
+ */
+
+/** What one program needs. Everything not named here is refused. */
+export interface ConfinedTool {
+  readonly name: string;
+  /**
+   * Hosts the program itself has to reach: its vendor's. A name also allows its subdomains. A
+   * command the program runs can reach the same hosts and nothing else, since the operating
+   * system cannot tell the two apart.
+   */
+  readonly hosts: ReadonlyArray<string>;
+  /** Variables that point the program at its files, given the home made for it. */
+  readonly environment?: (home: string) => Readonly<Record<string, string>>;
+  /**
+   * macOS services beyond the base list, by Mach name. The Keychain is one
+   * (`com.apple.SecurityServer`), and opens it to every command the program runs as well.
+   */
+  readonly services?: ReadonlyArray<string>;
+  /** The program is one file that needs nothing beside it: only that file is opened. */
+  readonly standalone?: boolean;
+  /** The program opens ports of its own on this computer, for its own parts to talk over. */
+  readonly listens?: boolean;
+  /**
+   * Variables the program is given by the app that it keeps: its key, its switches. A name
+   * ending in `*` keeps every variable that starts so. Nothing else of the app's is passed on.
+   */
+  readonly keeps?: ReadonlyArray<string>;
+  /**
+   * Variables that name a folder of the program's own settings and sign-in, kept by the app
+   * outside the person's home. Each folder is copied into the home made for the program and the
+   * variable is pointed at the copy.
+   */
+  readonly carries?: ReadonlyArray<string>;
+  /**
+   * Options whose value is a file the app wrote for the program, outside the copy: each file is
+   * copied into the home made for the program and the option is pointed at the copy.
+   */
+  readonly fileOptions?: ReadonlyArray<string>;
+  /** The same for an option whose value is a folder of the program's own, as `carries` is. */
+  readonly folderOptions?: ReadonlyArray<string>;
+  /**
+   * Where the program keeps its sign-in under the person's home folder, as files. Each is copied
+   * to the same place in the home made for it. A program whose sign-in is in the Keychain has
+   * none to copy, and is not confined until it is given one in a file.
+   */
+  readonly signIn?: ReadonlyArray<string>;
+}
+
+export interface Confinement {
+  readonly place: CopyPlace;
+  /**
+   * A home folder of the program's own, at a path that names nobody. The person's home folder is
+   * closed whole: their other chats, skills, rules and MCP settings are in no copy.
+   */
+  readonly home: string;
+  /** Folders the program is installed in. See `programFoldersOf`. */
+  readonly programFolders: ReadonlyArray<string>;
+  /**
+   * A program that is one file is opened as that file alone: the folder it lies in (a `bin` of
+   * the person's own) may hold other things.
+   */
+  readonly programFiles?: ReadonlyArray<string>;
+  /** Where the tunnel listens: the only way to the network. See `startTunnel`. */
+  readonly tunnel: { readonly port: number } | { readonly socket: string };
+  /** Other ports on this computer the program may call: the app's own MCP server. */
+  readonly localPorts?: ReadonlyArray<number>;
+  /** Variables of the program's own that the app gives it. See `ConfinedTool.keeps`. */
+  readonly environment?: Readonly<Record<string, string>>;
+  /** Ports the program opens that the app calls, as OpenCode's server. */
+  readonly listenPorts?: ReadonlyArray<number>;
+}
+
+/** This operating system cannot confine a program to the standard. Written for the person. */
+export class SandboxUnavailableError extends Error {
+  override readonly name = "SandboxUnavailableError";
+}
+
+/** What this confinement does not cover, each a stated limit and none a silent one. */
+export const SANDBOX_UNCOVERED_ROUTES: ReadonlyArray<{
+  readonly route: string;
+  readonly why: string;
+}> = [
+  {
+    route: "Windows",
+    why: "No sandbox is built for Windows. The app starts no Masked or Redacted chat with such an agent there.",
+  },
+  {
+    route: "the vendor's hosts, from a command",
+    why: "The operating system cannot tell the program from a command it runs, so a command reaches the hosts the program does and no other. What it could send there is de-identified.",
+  },
+  {
+    route: "the program's own sign-in, from a command",
+    why: "The sign-in lies in the home made for the program, which a command can read. It can leave only for the vendor that issued it.",
+  },
+  {
+    route: "the account name and this computer's name",
+    why: "A command can ask the system for both. They name the subscriber to the company that sold the subscription, not a client.",
+  },
+  {
+    route: "MCP servers the person set up, and their skills and rules",
+    why: "They are not in the home made for the program, so the program does not load them. An MCP server it is given runs inside the sandbox with it.",
+  },
+];
+
+export interface ConfinedCommand {
+  readonly command: string;
+  readonly args: ReadonlyArray<string>;
+  /** The whole environment of the program. The app's own is not passed on: it holds keys. */
+  readonly environment: Readonly<Record<string, string>>;
+  readonly cwd: string;
+}
+
+const real = (path: string): string => {
+  try {
+    return NodeFS.realpathSync(path);
+  } catch {
+    return NodePath.resolve(path);
+  }
+};
+
+const isUnder = (root: string, path: string): boolean => {
+  const relative = NodePath.relative(root, path);
+  return relative === "" || (!relative.startsWith("..") && !NodePath.isAbsolute(relative));
+};
+
+/**
+ * Where a program is installed: the folder of its executable as it is named and as it resolves,
+ * and the package it belongs to when it is a script of one. A folder that would open the home
+ * folder is refused by `confinedCommand`.
+ */
+export const programFoldersOf = (executable: string): ReadonlyArray<string> => {
+  const resolvedPath = real(executable);
+  const folders = new Set([NodePath.dirname(NodePath.resolve(executable))]);
+  let folder = NodePath.dirname(resolvedPath);
+  folders.add(folder);
+  // Only inside an installed package: a `package.json` in the home folder is no program's.
+  const packaged = resolvedPath.includes(`${NodePath.sep}node_modules${NodePath.sep}`);
+  for (let depth = 0; depth < (packaged ? 4 : 0); depth += 1) {
+    if (NodeFS.existsSync(NodePath.join(folder, "package.json"))) {
+      folders.add(folder);
+      break;
+    }
+    folder = NodePath.dirname(folder);
+  }
+  // The packages it was installed with lie beside it (measured: Pi loads `jiti` from there).
+  const marker = `${NodePath.sep}node_modules${NodePath.sep}`;
+  if (packaged)
+    folders.add(resolvedPath.slice(0, resolvedPath.indexOf(marker) + marker.length - 1));
+  return [...folders].map(real);
+};
+
+/** A home folder for one program under the app's neutral root, the user's alone. */
+export const toolHome = (root: string, tool: ConfinedTool): string => {
+  const home = NodePath.join(root, "homes", tool.name);
+  NodeFS.mkdirSync(home, { recursive: true, mode: 0o700 });
+  return home;
+};
+
+/**
+ * System folders a confined program reads on macOS. `/Library`, `/opt` and `/Applications` are
+ * programs and their support files; a person's folder there is refused by `assertConfinable`.
+ */
+const MAC_SYSTEM: ReadonlyArray<string> = [
+  "/usr",
+  "/bin",
+  "/sbin",
+  "/System",
+  "/Library",
+  "/opt",
+  "/Applications",
+  "/private/etc",
+  "/private/var/db/timezone",
+  "/private/var/db/dyld",
+  "/private/var/select",
+];
+
+/** Inside the system folders, and no program: the data of services such as a database. */
+const MAC_SYSTEM_CLOSED: ReadonlyArray<string> = [
+  "/opt/homebrew/var",
+  "/usr/local/var",
+  "/Library/Keychains",
+];
+
+/**
+ * Services every program needs to start: user lookup, logging, certificate checks. None reads a
+ * file for its caller, shows a window, or reaches the clipboard, Finder or Spotlight.
+ */
+const MAC_SERVICES: ReadonlyArray<string> = [
+  "com.apple.system.opendirectoryd.libinfo",
+  "com.apple.system.notification_center",
+  "com.apple.system.logger",
+  "com.apple.logd",
+  "com.apple.diagnosticd",
+  "com.apple.trustd.agent",
+  "com.apple.bsd.dirhelper",
+];
+
+const DEVICES: ReadonlyArray<string> = ["/dev/null", "/dev/zero", "/dev/random", "/dev/urandom"];
+
+const quoted = (text: string): string => `"${text.replace(/[\\"]/gu, "\\$&")}"`;
+const subpaths = (paths: ReadonlyArray<string>): string =>
+  paths.map((path) => `(subpath ${quoted(path)})`).join(" ");
+const literals = (paths: ReadonlyArray<string>): string =>
+  paths.map((path) => `(literal ${quoted(path)})`).join(" ");
+
+/** Every folder above the given ones: a program has to pass through them, not list them. */
+const ancestorsOf = (paths: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const above = new Set<string>();
+  for (const path of paths) {
+    for (let at = NodePath.dirname(path); !above.has(at); at = NodePath.dirname(at)) {
+      above.add(at);
+      if (at === NodePath.dirname(at)) break;
+    }
+  }
+  return [...above];
+};
+
+/**
+ * The Seatbelt profile. It starts from nothing allowed, so what is missing from it is refused:
+ * the home folder, `/Users`, `/Volumes`, the shared temp folders, the terminal the app was
+ * started from, every service not listed, and every host and port but the tunnel's.
+ */
+export const seatbeltProfile = (tool: ConfinedTool, confinement: Confinement): string => {
+  if (!("port" in confinement.tunnel)) {
+    throw new SandboxUnavailableError("On macOS the tunnel listens on a port.");
+  }
+  const { place, home } = confinement;
+  const written = [place.work, place.temp, home].map(real);
+  const read = [...MAC_SYSTEM, ...written, ...confinement.programFolders.map(real)];
+  const files = (confinement.programFiles ?? []).flatMap((file) => [
+    ...new Set([NodePath.resolve(file), real(file)]),
+  ]);
+  const ports = [confinement.tunnel.port, ...(confinement.localPorts ?? [])];
+  return [
+    "(version 1)",
+    "(deny default)",
+    "(allow process-fork)",
+    "(allow process-exec)",
+    "(allow signal (target same-sandbox))",
+    "(allow process-info* (target same-sandbox))",
+    "(allow sysctl-read)",
+    "(allow ipc-posix-sem)",
+    `(allow file-read* (literal "/") ${subpaths(read)})`,
+    ...(files.length === 0 ? [] : [`(allow file-read* ${literals(files)})`]),
+    `(allow file-read-metadata ${literals(ancestorsOf([...read, ...files]))})`,
+    `(deny file-read* ${subpaths(MAC_SYSTEM_CLOSED)})`,
+    `(allow file-write* ${subpaths(written)})`,
+    `(allow file-read* file-write-data file-ioctl ${literals(DEVICES)} (subpath "/dev/fd"))`,
+    // A terminal the program opens itself. Not `/dev/tty`: typing into the app's own terminal
+    // would run a command outside the sandbox.
+    "(allow pseudo-tty)",
+    '(allow file-read* file-write* file-ioctl (literal "/dev/ptmx"))',
+    '(allow file-read* file-write* file-ioctl (require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))',
+    `(allow mach-lookup ${[...MAC_SERVICES, ...(tool.services ?? [])]
+      .map((name) => `(global-name ${quoted(name)})`)
+      .join(" ")})`,
+    `(allow network-outbound ${ports.map((port) => `(remote tcp "localhost:${port}")`).join(" ")})`,
+    ...(tool.listens === true
+      ? ['(allow network-bind network-inbound (local tcp "localhost:*"))']
+      : (confinement.listenPorts ?? []).length > 0
+        ? [
+            `(allow network-bind network-inbound ${(confinement.listenPorts ?? [])
+              .map((port) => `(local tcp "localhost:${port}")`)
+              .join(" ")})`,
+          ]
+        : []),
+  ].join("\n");
+};
+
+const FORWARDER = NodeURL.fileURLToPath(new URL("./sandboxForwarder.mjs", import.meta.url));
+/** Where the tunnel is heard inside the Linux sandbox, which has a network of its own. */
+const LINUX_TUNNEL_PORT = 3128;
+const LINUX_SOCKETS = "/run/doedesk";
+
+/** The socket a port of this computer is carried over, in the folder the tunnel's socket lies in. */
+export const portSocket = (
+  confinement: Confinement,
+  direction: "in" | "out",
+  port: number,
+): string =>
+  NodePath.join(
+    "socket" in confinement.tunnel ? NodePath.dirname(confinement.tunnel.socket) : "",
+    `${direction}-${port}`,
+  );
+
+/** System folders a confined program reads on Linux. */
+const LINUX_SYSTEM: ReadonlyArray<string> = [
+  "/usr",
+  "/bin",
+  "/sbin",
+  "/lib",
+  "/lib32",
+  "/lib64",
+  "/etc",
+  "/opt",
+];
+
+/**
+ * Arguments for bubblewrap: a file system that holds only what is bound here, and a network that
+ * is its own loopback. `sandboxForwarder.mjs` carries the tunnel, the app's servers (`localPorts`)
+ * and the program's own (`listenPorts`) over sockets in one folder shared with the app.
+ */
+export const bubblewrapArguments = (
+  confinement: Confinement,
+  /** A Node.js to run the forwarder with, readable inside. */
+  node: string,
+): ReadonlyArray<string> => {
+  if (!("socket" in confinement.tunnel)) {
+    throw new SandboxUnavailableError("On Linux the tunnel listens on a socket.");
+  }
+  const { place, home } = confinement;
+  const system = LINUX_SYSTEM.filter((path) => NodeFS.existsSync(path));
+  const programs = [
+    ...new Set([
+      ...confinement.programFolders.map(real),
+      ...programFoldersOf(node),
+      NodePath.dirname(FORWARDER),
+    ]),
+  ].filter((folder) => !system.some((root) => isUnder(root, folder)));
+  const files = (confinement.programFiles ?? [])
+    .flatMap((file) => [...new Set([NodePath.resolve(file), real(file)])])
+    .filter(
+      (file) => ![...system, ...programs].some((root) => isUnder(root, NodePath.dirname(file))),
+    );
+  const sockets = NodePath.dirname(confinement.tunnel.socket);
+  const carried = {
+    tunnel: {
+      socket: NodePath.join(LINUX_SOCKETS, NodePath.basename(confinement.tunnel.socket)),
+      port: LINUX_TUNNEL_PORT,
+    },
+    in: (confinement.localPorts ?? []).map((port) => ({
+      port,
+      socket: NodePath.join(LINUX_SOCKETS, `in-${port}`),
+    })),
+    out: (confinement.listenPorts ?? []).map((port) => ({
+      port,
+      socket: NodePath.join(LINUX_SOCKETS, `out-${port}`),
+    })),
+  };
+  return [
+    "--unshare-all",
+    "--die-with-parent",
+    // No controlling terminal: typing into the app's own would run a command outside.
+    "--new-session",
+    ...system.flatMap((path) => ["--ro-bind", path, path]),
+    "--proc",
+    "/proc",
+    "--dev",
+    "/dev",
+    "--tmpfs",
+    "/tmp",
+    "--tmpfs",
+    "/run",
+    ...programs.flatMap((folder) => ["--ro-bind", folder, folder]),
+    ...files.flatMap((file) => ["--ro-bind", file, file]),
+    ...[place.work, place.temp, home].flatMap((folder) => ["--bind", real(folder), real(folder)]),
+    "--bind",
+    sockets,
+    LINUX_SOCKETS,
+    "--chdir",
+    real(place.work),
+    "--",
+    node,
+    FORWARDER,
+    JSON.stringify(carried),
+  ];
+};
+
+const SYSTEM_PATH = [
+  "/opt/homebrew/bin",
+  "/usr/local/bin",
+  "/usr/bin",
+  "/bin",
+  "/usr/sbin",
+  "/sbin",
+];
+
+const assertPlaced = (confinement: Confinement, personHome: string): void => {
+  const { place } = confinement;
+  assertConfinable(place, personHome);
+  const closed = [real(place.real), real(personHome)];
+  const opened = [...confinement.programFolders, confinement.home, place.work, place.temp].map(
+    real,
+  );
+  // Opening a folder opens everything in it: none may hold the person's folder or home folder.
+  if (opened.some((folder) => closed.some((path) => isUnder(folder, path)))) {
+    throw new CopyPlaceError(
+      "The agent's own programs are installed in a folder that holds the person's files.",
+    );
+  }
+  for (const folder of [confinement.home, place.work, place.temp].map(real)) {
+    if (isUnder(real(personHome), folder)) {
+      throw new CopyPlaceError("The copy and the agent's home lie in the person's home folder.");
+    }
+  }
+};
+
+/**
+ * The command that starts a program confined. Throws where this operating system has no sandbox
+ * that meets the standard: the caller says "not supported here" and starts nothing.
+ */
+export const confinedCommand = (
+  tool: ConfinedTool,
+  confinement: Confinement,
+  program: { readonly command: string; readonly args: ReadonlyArray<string> },
+  host: {
+    readonly platform: string;
+    readonly home?: string;
+    /** Linux: the bubblewrap program and a Node.js for the forwarder. */
+    readonly bubblewrap?: string;
+    readonly node?: string;
+  },
+): ConfinedCommand => {
+  assertPlaced(confinement, host.home ?? NodeOS.homedir());
+  const proxy = `http://127.0.0.1:${
+    "port" in confinement.tunnel ? confinement.tunnel.port : LINUX_TUNNEL_PORT
+  }`;
+  // As they resolve: a program that walks its home from `/var` would meet a link it may not read.
+  const home = real(confinement.home);
+  const environment = {
+    HOME: home,
+    TMPDIR: real(confinement.place.temp),
+    PATH: [
+      ...new Set([
+        ...confinement.programFolders,
+        ...confinement.programFolders.map((folder) => NodePath.join(folder, "bin")),
+        ...SYSTEM_PATH,
+      ]),
+    ].join(":"),
+    LANG: "en_US.UTF-8",
+    TERM: "dumb",
+    // Every usual spelling: a program that reads none of them reaches nothing at all.
+    HTTPS_PROXY: proxy,
+    https_proxy: proxy,
+    HTTP_PROXY: proxy,
+    http_proxy: proxy,
+    ALL_PROXY: proxy,
+    all_proxy: proxy,
+    NODE_USE_ENV_PROXY: "1",
+    ...confinement.environment,
+    ...tool.environment?.(home),
+  };
+  const cwd = real(confinement.place.work);
+  if (host.platform === "darwin") {
+    return {
+      command: "/usr/bin/sandbox-exec",
+      args: ["-p", seatbeltProfile(tool, confinement), program.command, ...program.args],
+      environment,
+      cwd,
+    };
+  }
+  if (host.platform === "linux") {
+    if (host.bubblewrap === undefined || host.node === undefined) {
+      throw new SandboxUnavailableError(
+        "Masked and Redacted chats with this agent need bubblewrap on Linux. Install the bubblewrap package and try again.",
+      );
+    }
+    return {
+      command: host.bubblewrap,
+      args: [...bubblewrapArguments(confinement, host.node), program.command, ...program.args],
+      environment,
+      cwd,
+    };
+  }
+  throw new SandboxUnavailableError(
+    "Masked and Redacted chats with this agent are not supported on Windows yet. Use Claude or Codex for them, or run this chat Unmasked.",
+  );
+};

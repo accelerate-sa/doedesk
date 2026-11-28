@@ -7,6 +7,7 @@ import {
   BROWSER_NOTES,
   type BrowserChatMode,
   type BrowserDeidentifier,
+  REDACTED_LABEL,
   siteOf,
 } from "@t3tools/privacy-gateway";
 import * as Effect from "effect/Effect";
@@ -51,7 +52,10 @@ export const guardOf = Effect.fn("PreviewToolkit.guardOf")(function* (
 });
 
 /** Text a tool input may hold a stand-in or a redaction label in. */
-const mayHoldStandIn = (input: unknown): boolean => JSON.stringify(input ?? null).includes("[");
+const mayHoldStandIn = (input: unknown): boolean => {
+  const text = JSON.stringify(input ?? null);
+  return text.includes("DOE_") || text.includes(REDACTED_LABEL);
+};
 
 /**
  * The input as the browser gets it: stand-ins turned back into values where the restore rule

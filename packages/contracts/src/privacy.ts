@@ -46,13 +46,6 @@ export const PrivacyAcceptanceStatus = Schema.Struct({
 export type PrivacyAcceptanceStatus = typeof PrivacyAcceptanceStatus.Type;
 
 /**
- * How an image in a request is sent. `redacted`: the image itself with a labelled black box over
- * each value. `text`: only the text read from it, masked. `withheld`: a note in its place.
- */
-export const PrivacyImageHandling = Schema.Literals(["redacted", "text", "withheld"]);
-export type PrivacyImageHandling = typeof PrivacyImageHandling.Type;
-
-/**
  * The model that reads sealed documents. `cloud`: the one DoeDesk Cloud hosts, at the upstream for
  * the account's region. `custom`: the person's own server, which is any address that speaks Chat
  * Completions or Responses. `off`: none.
@@ -95,14 +88,6 @@ export const PrivacyWorkerStatus = Schema.Struct({
 export type PrivacyWorkerStatus = typeof PrivacyWorkerStatus.Type;
 
 /**
- * Which hosts other than model hosts agents may reach. The gateway restores masked values in what
- * a model writes, so a command the model runs can carry them to any host it can reach. Sealed
- * values are never restored in a command, so sealing a document does not change this rule.
- */
-export const PrivacyEgressPolicy = Schema.Literals(["open", "allowlist", "closed"]);
-export type PrivacyEgressPolicy = typeof PrivacyEgressPolicy.Type;
-
-/**
  * The three services masking is made of, each chosen on its own and none needing an account:
  * reading documents, detecting personal data, and the model that reads sealed files.
  */
@@ -131,17 +116,6 @@ export const PrivacyStatus = Schema.Struct({
   ),
   /** The worker that reads sealed documents. Optional so a client can read an older server's answer. */
   worker: Schema.optionalKey(PrivacyWorkerStatus),
-  /** The rule the person chose for hosts that are not AI hosts. */
-  egress: Schema.optionalKey(
-    Schema.Struct({
-      policy: PrivacyEgressPolicy,
-      hosts: Schema.Array(Schema.String),
-      /** Hosts the rule refused since the app started and that are still refused, newest first. */
-      refused: Schema.optionalKey(
-        Schema.Array(Schema.Struct({ host: Schema.String, at: Schema.String })),
-      ),
-    }),
-  ),
   /** Sealed documents held on this device, over all projects. */
   sealedDocuments: Schema.optionalKey(Schema.Number),
   /**
@@ -155,12 +129,7 @@ export const PrivacyStatus = Schema.Struct({
   ),
   /** Whether the worker also checks every text for references and names the first check missed. */
   secondPass: Schema.optionalKey(Schema.Boolean),
-  /**
-   * Whether public web pages an agent fetches, and web search results, are checked for new
-   * personal data. False: only values already known are replaced in them.
-   */
-  webResultsChecked: Schema.optionalKey(Schema.Boolean),
-  /** The gateway is running and agent traffic is routed through it. */
+  /** Masking is set up and on: a Masked or Redacted chat runs in a de-identified copy. */
   active: Schema.Boolean,
   /** The signed-in account's email, or its phone number with the middle hidden. */
   accountLabel: Schema.NullOr(Schema.String),
@@ -168,14 +137,11 @@ export const PrivacyStatus = Schema.Struct({
   endpoint: Schema.NullOr(Schema.String),
   /** Real values currently held in the vault on this device. */
   vaultSize: Schema.Number,
-  /** Why the gateway is not running, when it should be. */
+  /** Why masking is not running, when it should be. */
   problem: Schema.NullOr(Schema.String),
   /** The onboarding questions were answered or skipped. */
   profileAnswered: Schema.Boolean,
-  /**
-   * Provider driver kinds the user chose to use without the gateway. Their requests are not
-   * masked. Optional so that a client can still read an older server's answer.
-   */
+  /** Provider driver kinds the person uses without masking: their chats are sent as written. */
   directProviders: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Provider driver kinds whose notice about masking the user has read. */
   noticesRead: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -191,14 +157,10 @@ export const PrivacyStatus = Schema.Struct({
   sealConfirmed: Schema.optionalKey(
     Schema.Struct({ readers: Schema.Array(Schema.String), neutralLabel: Schema.Boolean }),
   ),
-  /** Whether Claude Code's usage reports are left on for masked sessions. */
+  /** Whether Claude Code's usage reports are left on. */
   usageReports: Schema.optionalKey(Schema.Boolean),
-  /** How images are sent. Optional so that a client can still read an older server's answer. */
-  imageHandling: Schema.optionalKey(PrivacyImageHandling),
   /** Whether agents are offered the tool that reads a file as masked text. */
   readingTool: Schema.optionalKey(Schema.Boolean),
-  /** The vendor switches DoeDesk sets for a masked session, exactly as set. */
-  sessionSwitches: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   /** The signed-in account's identifier at DoeDesk Cloud. */
   accountId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** The signed-in account's region. Null when signed out, or DoeDesk Cloud has not yet said. */
@@ -268,7 +230,7 @@ export const PrivacyPreferenceRequest = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("providerRoute"),
     provider: Schema.String.check(Schema.isMaxLength(64)),
-    /** True: this provider is used without the gateway, and so without masking. */
+    /** True: this provider is used without masking. */
     direct: Schema.Boolean,
   }),
   Schema.Struct({
@@ -285,23 +247,8 @@ export const PrivacyPreferenceRequest = Schema.Union([
     neutralLabel: Schema.Boolean,
   }),
   Schema.Struct({ kind: Schema.Literal("usageReports"), send: Schema.Boolean }),
-  Schema.Struct({ kind: Schema.Literal("imageHandling"), handling: PrivacyImageHandling }),
   Schema.Struct({ kind: Schema.Literal("readingTool"), offered: Schema.Boolean }),
   Schema.Struct({ kind: Schema.Literal("secondPass"), on: Schema.Boolean }),
-  Schema.Struct({ kind: Schema.Literal("webResults"), check: Schema.Boolean }),
-  Schema.Struct({
-    kind: Schema.Literal("egress"),
-    policy: PrivacyEgressPolicy,
-    hosts: Schema.Array(Schema.String.check(Schema.isMaxLength(253))).check(
-      Schema.isMaxLength(200),
-    ),
-  }),
-  /** Lets one refused host through: until the app closes, or for good by adding it to the list. */
-  Schema.Struct({
-    kind: Schema.Literal("allowHost"),
-    host: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(253)),
-    lasting: Schema.Boolean,
-  }),
 ]);
 export type PrivacyPreferenceRequest = typeof PrivacyPreferenceRequest.Type;
 
@@ -503,33 +450,6 @@ export const PrivacyProfileRequest = Schema.Struct({
   workplace: Schema.NullOr(PrivacyProfileWorkplace),
 });
 export type PrivacyProfileRequest = typeof PrivacyProfileRequest.Type;
-
-export const PrivacyActivityEntry = Schema.Struct({
-  at: Schema.String,
-  host: Schema.String,
-  outcome: Schema.Literals(["masked", "passed", "refused", "blocked"]),
-  /** Values replaced with placeholders in this request. */
-  masked: Schema.Number,
-  /** Images and files removed because they could not be checked. */
-  withheld: Schema.Number,
-  reason: Schema.NullOr(Schema.String),
-  /**
-   * Names an entry the client words itself, in its own language; `reason` says the same in
-   * English for a client that does not know the name. Absent from an older server.
-   */
-  notice: Schema.optionalKey(Schema.String),
-  /**
-   * For a request that was not sent: its method and its path without the query, so the person
-   * can see which one it was. Absent from an older server and for a request that was sent.
-   */
-  request: Schema.optionalKey(Schema.String),
-});
-export type PrivacyActivityEntry = typeof PrivacyActivityEntry.Type;
-
-export const PrivacyActivity = Schema.Struct({
-  entries: Schema.Array(PrivacyActivityEntry),
-});
-export type PrivacyActivity = typeof PrivacyActivity.Type;
 
 export const PrivacyVaultEntry = Schema.Struct({
   /** What the model sees, such as `DOE_PERSON_FBJD2`. */
@@ -1127,41 +1047,28 @@ const TurnSealedFiles = {
 };
 
 /**
- * What the privacy gateway did to the requests of one turn, kept on the turn. Counts only: no
- * value and no stand-in. Each number counts something the gateway did, never what it missed.
+ * What was done for one turn, kept on the turn. Counts only: no value and no stand-in. Each
+ * number counts something that was done, never what was missed.
  */
 export const PrivacyTurnRecord = Schema.Union([
+  /** The chat was Masked or Redacted: its agent worked in a de-identified copy. */
   Schema.Struct({
     state: Schema.Literal("masked"),
     ...TurnSealedFiles,
-    /** Distinct values replaced with stand-ins in what was sent, by kind, most first. */
+    /** Distinct values replaced in what the agent was given, by kind, most first. */
     replaced: Schema.Array(Schema.Struct({ kind: Schema.String, count: Schema.Number })),
-    /** Requests whose content was rewritten before they were sent. */
-    rewritten: Schema.Number,
-    /** Requests that were not sent, because they could not be checked. */
+    /** Messages not handed to the agent, because they could not be checked. */
     refused: Schema.Number,
-    /** Images sent with their values covered: the most in one request of the turn. */
-    redacted: Schema.Number,
-    /** Images and files sent as the text read from them: the most in one request. */
-    read: Schema.Number,
-    /** Images and files left out: the most in one request. */
+    /** Files the person added that could not be put in the copy. */
     withheld: Schema.Number,
-    /** Texts left out because they held wording of a sealed document: the most in one request. */
-    sealed: Schema.Number,
     /**
-     * `session`: the requests named this chat. `time`: they named no chat, so the counts cover
-     * every such request since the last turn counted this way, whichever chat sent it.
-     */
-    attribution: Schema.Literals(["session", "time"]),
-    /**
-     * The chat was in redacted mode: each value counted in `replaced` was sent as a redaction
-     * label, not as a stand-in, and nothing was put back in the reply.
+     * The chat was in redacted mode: each value counted in `replaced` was written as a
+     * redaction label, not as a stand-in, and nothing was put back in the reply.
      */
     removed: Schema.optionalKey(Schema.Boolean),
     /**
-     * The chat ran in a de-identified copy: no request was rewritten, the agent worked on files
-     * that were de-identified before it saw them. `files`: files in the copy during the turn.
-     * `carried`: changes carried to the person's folder after it. `held`: changes that were not.
+     * `files`: files in the copy during the turn. `carried`: changes carried to the person's
+     * folder after it. `held`: changes that were not. Absent for a turn that did not start.
      */
     copy: Schema.optionalKey(
       Schema.Struct({ files: Schema.Number, carried: Schema.Number, held: Schema.Number }),
@@ -1176,11 +1083,6 @@ export const PrivacyTurnRecord = Schema.Union([
     reason: Schema.Literals(["off", "direct", "chat"]),
     ...TurnSealedFiles,
   }),
-  /**
-   * The provider was started behind the gateway and the turn completed, but the gateway rewrote
-   * no request it can tie to this chat. Whatever the turn sent, the gateway did not mask it.
-   */
-  Schema.Struct({ state: Schema.Literal("unseen"), ...TurnSealedFiles }),
 ]);
 export type PrivacyTurnRecord = typeof PrivacyTurnRecord.Type;
 

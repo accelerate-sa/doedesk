@@ -249,9 +249,9 @@ import { closeNonPrivateNetworkConnections, loopbackUrlHostForAddress } from "./
 import * as OrchestrationHttp from "./orchestration-v2/http.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as PrivacyGateway from "./privacy/PrivacyGateway.ts";
-import * as ChatPrivacyModes from "./privacy/ChatPrivacyModes.ts";
 import * as PrivacyTurnRecorder from "./privacy/PrivacyTurnRecorder.ts";
 import * as WorkingCopies from "./privacy/WorkingCopies.ts";
+import * as ToolConfinement from "./privacy/ToolConfinement.ts";
 import * as WorkingCopyCleanup from "./privacy/WorkingCopyCleanup.ts";
 import * as Deidentification from "./privacy/DeidentificationService.ts";
 import * as PrivacyHttp from "./privacy/http.ts";
@@ -803,9 +803,11 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(IdAllocator.layer),
   ),
   Layer.effectDiscard(
-    ChatPrivacyModes.make.pipe(Effect.flatMap((service) => service.start())),
-  ).pipe(Layer.provide(ProjectionStoreV2.layer)),
-  Layer.effectDiscard(WorkingCopyCleanup.make.pipe(Effect.flatMap((service) => service.start()))),
+    WorkingCopyCleanup.make.pipe(Effect.flatMap((service) => service.start())),
+  ).pipe(
+    Layer.provide(RuntimeLayer.layerCheckpointCapture),
+    Layer.provide(ProjectionStoreV2.layer),
+  ),
 ).pipe(
   Layer.provideMerge(layerOrchestrationApplication),
   // One hub and one de-identification service for turns, claims, and HTTP routes, and with it
@@ -1023,6 +1025,7 @@ const layerMakeServer = Layer.unwrap(
     // Before anything opens the database: one server per T3 home.
     const ownership = yield* ServerOwnership.acquireServerOwnership(config.serverRuntimeStatePath);
     // Before any provider is set up, so every agent process is born routed through the gateway.
+    yield* ToolConfinement.start;
     const privacyGateway = yield* PrivacyGateway.make(config.stateDir);
     const activation = yield* Deferred.make<void>();
     const awaitActivation = Deferred.await(activation);
