@@ -5,6 +5,8 @@ import * as NodePath from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vite-plus/test";
 
+import { combineDetectors, patternDetector } from "../detect.ts";
+import { Pseudonymizer } from "../pseudonymizer.ts";
 import {
   codePixels,
   darkShare,
@@ -15,6 +17,7 @@ import {
   shows,
   stampOn,
 } from "../redaction/testkit.ts";
+import { Vault } from "../vault.ts";
 import { isWellFormed, readTextPart } from "./formats/ooxml.ts";
 import {
   addLayerItem,
@@ -545,6 +548,32 @@ describe("Word documents", () => {
     );
   });
 
+  it("marks in a picture the name the file's own properties give, with no detector told of it", async () => {
+    const picture = await embeddedPicture();
+    const bytes = await docxOf(paragraph("Minutes of the meeting."), {
+      "docProps/core.xml":
+        '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" ' +
+        `xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator>${NAME}</dc:creator></cp:coreProperties>`,
+      "word/media/image1.png": picture.bytes,
+    });
+    const file = { path: "minutes.docx", bytes };
+    const context = contextWith([], plantedReader(WIDTH, picture.words));
+    const layer = await deidentifyFile(file, context, { projectId: "p1" });
+    expect(
+      layer.items.map((item) => [
+        "part" in item.target ? item.target.part : "",
+        item.kind,
+        item.preview,
+      ]),
+    ).toEqual([
+      ["docProps/core.xml", "PERSON", NAME],
+      ["word/media/image1.png", "PERSON", NAME],
+      ["word/media/image1.png", "URL", LINK],
+    ]);
+    const parts = await partsOf((await applyLayer(file, layer, context)).bytes);
+    await expectPictureScrubbed(parts.get("word/media/image1.png") as Buffer, picture);
+  });
+
   it("redacts text and pictures alike with nothing written to the vault", async () => {
     const { file, picture } = await build();
     const context = contextWith([NAME], plantedReader(WIDTH, picture.words));
@@ -851,6 +880,68 @@ describe("PDFs", () => {
         .map((entry) => entry.value)
         .toSorted(),
     ).toEqual([NAME, IBAN, LINK].toSorted());
+  });
+
+  it("marks a name found once wherever it stands: further down the page, and on the page before", async () => {
+    const opening = [
+      ...line(80, ["Contract", "of", "Sami", "Alharbi", "ends", "in", "March"]),
+      ...line(140, ["Sami", "Alharbi", "agreed"]),
+    ];
+    // Lower on its page than anything on the other: the one reader tells the pages apart by ink.
+    const closing = line(420, ["Signed", "Sami", "Alharbi", "today"]);
+    const builder = new PagePdfBuilder();
+    await builder.addPage(paintPage(WIDTH, HEIGHT, closing), WIDTH, HEIGHT);
+    await builder.addPage(paintPage(WIDTH, HEIGHT, opening), WIDTH, HEIGHT);
+    const file = { path: "letters/contract.pdf", bytes: builder.finish() };
+    const reader = plantedReader(WIDTH, [...opening, ...closing]);
+    // A detector that knows the name only where the contract introduces it.
+    const introduced = `Contract of ${NAME}`;
+    const context = {
+      ...contextWith([], reader),
+      pseudonymizer: new Pseudonymizer(
+        new Vault(),
+        combineDetectors([
+          patternDetector,
+          {
+            detect: (texts) =>
+              Promise.resolve(
+                texts.map((text) => {
+                  const at = text.indexOf(introduced);
+                  const start = at + introduced.length - NAME.length;
+                  return at === -1
+                    ? []
+                    : [{ start, end: start + NAME.length, kind: "PERSON" as const }];
+                }),
+              ),
+          },
+        ]),
+      ),
+    };
+    const layer = await deidentifyFile(file, context, { projectId: "p1" });
+    expect(
+      layer.items.map((item) => [
+        item.target.type === "region" ? item.target.page : -1,
+        item.kind,
+        item.preview,
+      ]),
+    ).toEqual([
+      [0, "PERSON", NAME],
+      [1, "PERSON", NAME],
+      [1, "PERSON", NAME],
+    ]);
+    // The first page was marked again once the second was read, without a second reading.
+    expect(reader.calls()).toBe(2);
+    const [pageOne, pageTwo] = await pagesOf((await applyLayer(file, layer, context)).bytes);
+    for (const [page, words] of [
+      [pageOne, closing],
+      [pageTwo, opening],
+    ] as const) {
+      for (const word of words) {
+        expect(await shows(page ?? Buffer.alloc(0), WIDTH, word), word.text).toBe(
+          ["Sami", "Alharbi"].includes(word.text) ? "hidden" : "shown",
+        );
+      }
+    }
   });
 
   it("leaves none of a page's own text, links or form answers in the copy", async () => {

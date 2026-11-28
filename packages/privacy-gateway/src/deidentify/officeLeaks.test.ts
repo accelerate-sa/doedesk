@@ -393,6 +393,46 @@ describe("nothing a file carries as text reaches its copy unsearched", () => {
     );
   });
 
+  it.each([
+    ["decks/board-update.pptx", boardDeckPptx],
+    ["reports/board-report.docx", boardReportDocx],
+    ["payroll/march.xlsx", payrollXlsx],
+  ] as const)(
+    "%s: who the file says wrote it is marked wherever the name stands, with no detector told of it",
+    async (path, build) => {
+      const file = { path, bytes: await build() };
+      // The properties name the signer, the analyst and the company; this detector knows no one.
+      const known = [FIXTURE_PEOPLE.signer, FIXTURE_PEOPLE.analyst, FIXTURE_PEOPLE.company];
+      const unaided = contextWith([]);
+      const layer = await deidentifyFile(file, unaided, { projectId: "p" });
+      const marked = (preview: string) =>
+        layer.items.filter((item) => item.preview === preview && item.kind !== "URL");
+      for (const name of known) {
+        expect(marked(name).length, name).toBeGreaterThan(1);
+        expect(new Set(marked(name).map((item) => item.kind)).size, name).toBe(1);
+      }
+      const written = await exportDeidentified(file, layer, unaided);
+      expect(await leftIn(written.bytes, known)).toEqual([]);
+    },
+  );
+
+  it("marks a deck author's name in the footer and in the chart's legend", async () => {
+    const file = { path: "board.pptx", bytes: await boardDeckPptx() };
+    const layer = await deidentifyFile(file, contextWith([]), { projectId: "p" });
+    const { signer } = FIXTURE_PEOPLE;
+    expect(itemOf(layer, /^docProps\/core\.xml$/u, signer).kind).toBe("PERSON");
+    // One item where the master's footer says it, and one in the chart, as for a found name.
+    expect(itemOf(layer, /^ppt\/slideMasters\/slideMaster1\.xml$/u, signer).kind).toBe("PERSON");
+    expect(
+      layer.items.filter(
+        (item) =>
+          item.target.type === "xml" &&
+          /^ppt\/charts\/chart1\.xml$/u.test(item.target.part) &&
+          item.preview === signer,
+      ),
+    ).toHaveLength(1);
+  });
+
   it("lists a deck's comments and who made them", async () => {
     const P = 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
     const bytes = await pptxOf([[["Plain"]]], [], {

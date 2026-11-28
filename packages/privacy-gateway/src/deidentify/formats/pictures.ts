@@ -1,11 +1,16 @@
 import type { EntityKind } from "../../placeholders.ts";
-import { type DeidentificationMode, REDACTED_LABEL } from "../../pseudonymizer.ts";
+import {
+  type DeidentificationMode,
+  otherOccurrences,
+  REDACTED_LABEL,
+} from "../../pseudonymizer.ts";
 import { type DetectedCode, detectCodes } from "../../redaction/barcodes.ts";
 import type { Point } from "../../redaction/geometry.ts";
 import { decodeImage, padRaster, type Raster } from "../../redaction/raster.ts";
 import {
   DEFAULT_REDACTION_POLICY,
   type ImageRedactor,
+  type KnownValue,
   makeImageRedactor,
   paintRegions,
   type RedactionPolicy,
@@ -33,7 +38,22 @@ export interface PictureFinding {
 export interface PictureAnalysis {
   readonly findings: ReadonlyArray<PictureFinding>;
   readonly warnings: ReadonlyArray<string>;
+  /** The picture's words with what was found taken out, when it was read. */
+  readonly rest?: string | undefined;
 }
+
+/** The values read in a picture's writing: what the rest of its file should be searched for. */
+export const valuesIn = (analysis: PictureAnalysis): ReadonlyArray<KnownValue> =>
+  analysis.findings.flatMap((finding) =>
+    finding.origin === "value" && finding.preview !== undefined
+      ? [{ kind: finding.kind, surface: finding.preview }]
+      : [],
+  );
+
+/** True when one of the values still stands in what was left of a picture's words. */
+export const stillShows = (analysis: PictureAnalysis, values: ReadonlyArray<KnownValue>): boolean =>
+  analysis.rest !== undefined &&
+  otherOccurrences(analysis.rest.replace(/\s+/gu, " "), values, []).length > 0;
 
 /**
  * A copy for a person to review is as large as the file it came from, and the reader is asked
@@ -112,9 +132,11 @@ const redactorOf = (context: DeidentifyContext): ImageRedactor | undefined => {
 export const analysePicture = async (
   bytes: Buffer,
   context: DeidentifyContext,
+  /** Values found elsewhere in the picture's file: marked here too, wherever they stand. */
+  known: ReadonlyArray<KnownValue> = [],
 ): Promise<PictureAnalysis> => {
   const policy = policyOf(context);
-  const result = await redactorOf(context)?.redact(bytes, context.neverMask ?? [], "redact");
+  const result = await redactorOf(context)?.redact(bytes, context.neverMask ?? [], "redact", known);
   if (result?.kind === "redacted") {
     return {
       findings: result.regions.map((region): PictureFinding => ({
@@ -132,6 +154,7 @@ export const analysePicture = async (
         hide: region.covered,
       })),
       warnings: [],
+      rest: result.maskedText,
     };
   }
   // Not read: its codes are still decoded here, and the rest is hidden until a person looks.

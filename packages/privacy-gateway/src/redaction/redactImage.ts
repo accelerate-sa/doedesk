@@ -2,7 +2,12 @@ import * as NodeCrypto from "node:crypto";
 
 import { patternDetector } from "../detect.ts";
 import { type EntityKind, placeholderPattern } from "../placeholders.ts";
-import { type DeidentificationMode, type Pseudonymizer, REDACTED_LABEL } from "../pseudonymizer.ts";
+import {
+  type DeidentificationMode,
+  otherOccurrences,
+  type Pseudonymizer,
+  REDACTED_LABEL,
+} from "../pseudonymizer.ts";
 import { normalizeForVault } from "../vault.ts";
 import { type CodeInspection, type DetectedCode, detectCodes } from "./barcodes.ts";
 import {
@@ -230,7 +235,15 @@ export interface ImageRedactor {
     bytes: Buffer,
     neverMask?: ReadonlyArray<string>,
     mode?: DeidentificationMode,
+    /** Values of the file the picture is part of: covered wherever they stand in it. */
+    known?: ReadonlyArray<KnownValue>,
   ) => Promise<RedactionResult>;
+}
+
+/** A value found elsewhere in the same file: another page, the text around a picture. */
+export interface KnownValue {
+  readonly kind: EntityKind;
+  readonly surface: string;
 }
 
 export interface ImageRedactorOptions {
@@ -322,6 +335,7 @@ class Redaction {
   readonly #policy: RedactionPolicy;
   readonly #neverMask: ReadonlyArray<string>;
   readonly #mode: DeidentificationMode;
+  readonly #known: ReadonlyArray<KnownValue>;
   reads = 0;
   /** The text of the first reading: the image's own text, before any box. */
   firstText: string | undefined;
@@ -331,11 +345,13 @@ class Redaction {
     policy: RedactionPolicy,
     neverMask: ReadonlyArray<string>,
     mode: DeidentificationMode,
+    known: ReadonlyArray<KnownValue> = [],
   ) {
     this.#options = options;
     this.#policy = policy;
     this.#neverMask = neverMask;
     this.#mode = mode;
+    this.#known = known;
   }
 
   /**
@@ -437,6 +453,12 @@ class Redaction {
       const [inRows = []] = await pseudonymizer.find([rows.text], this.#neverMask, patternDetector);
       consider(rows, inRows, true);
     }
+    // A value is hidden everywhere or it is not hidden: what was found once on the page, and
+    // what the rest of its file holds, wherever else it stands here.
+    const values = [...this.#known, ...candidates];
+    texts.forEach((mapped, index) =>
+      consider(mapped, otherOccurrences(mapped.text, values, located[index] ?? []), index > 1),
+    );
     const formats = await patternDetector.detect(candidates.map((candidate) => candidate.surface));
     const wellFormed = candidates.map((candidate, index) =>
       (formats[index] ?? []).some(
@@ -858,6 +880,8 @@ export const paintRegions = (
 
 interface Kept {
   readonly page: PageWords;
+  /** The picture's text as the reader gave it. */
+  readonly text: string | undefined;
   /** Where the page's decoded codes are, in the pixels the reader saw. */
   readonly codes: ReadonlyArray<ReadonlyArray<Point>>;
   readonly signature: string;
@@ -905,12 +929,12 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
 
   const run = async (
     bytes: Buffer,
-    neverMask: ReadonlyArray<string>,
-    mode: DeidentificationMode,
+    work: Redaction,
+    /** The picture's first reading, when it was read before: it is not read again. */
+    read?: Pick<Kept, "page" | "text">,
   ): Promise<{ readonly kept?: Kept; readonly result: RedactionResult }> => {
-    const work = new Redaction(options, policy, neverMask, mode);
     try {
-      return await attempt(bytes, work);
+      return await attempt(bytes, work, read);
     } catch (cause) {
       // Whatever went wrong, the image is not sent. If it was read first, its text is passed on.
       return { result: { kind: "withheld", reason: reasonOf(cause), readText: work.firstText } };
@@ -920,6 +944,7 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
   const attempt = async (
     bytes: Buffer,
     work: Redaction,
+    read?: Pick<Kept, "page" | "text">,
   ): Promise<{ readonly kept?: Kept; readonly result: RedactionResult }> => {
     const started = performance.now();
     const decoded = await decodeImage(bytes);
@@ -938,11 +963,14 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
       Math.max(policy.minReadEdge, Math.round(original.width * readScale)),
       Math.max(policy.minReadEdge, Math.round(original.height * readScale)),
     );
-    const page = await work.read(
-      await encodeRaster(readRaster, 8_000_000),
-      readRaster.width,
-      readRaster.height,
-    );
+    work.firstText ??= read?.text;
+    const page =
+      read?.page ??
+      (await work.read(
+        await encodeRaster(readRaster, 8_000_000),
+        readRaster.width,
+        readRaster.height,
+      ));
 
     // The picture the model gets. Positions found in the first are scaled into the second.
     const outScale = Math.min(
@@ -1167,7 +1195,10 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
             milliseconds: Math.round(performance.now() - started),
           },
         };
-        return { kept: { page, codes: codesAsRead, signature, result }, result };
+        return {
+          kept: { page, text: work.firstText, codes: codesAsRead, signature, result },
+          result,
+        };
       }
       if (fresh > 0 && round >= policy.maxRounds) {
         return {
@@ -1210,16 +1241,16 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
   const MAX_KEPT = 100;
 
   return {
-    redact: async (bytes, neverMask = [], mode = "mask") => {
+    redact: async (bytes, neverMask = [], mode = "mask", known = []) => {
       const key = `${NodeCrypto.createHash("sha256").update(bytes).digest("base64")}:${mode}:${neverMask.join("\u0000")}`;
       const running = pending.get(key);
       if (running !== undefined) return running;
       const promise = (async (): Promise<RedactionResult> => {
         try {
           const before = kept.get(key);
+          const work = new Redaction(options, policy, neverMask, mode, known);
           if (before !== undefined) {
             // A value learned since the last turn may be in this picture, unrecognised then.
-            const work = new Redaction(options, policy, neverMask, mode);
             const marks = await work.marks(
               before.page,
               () => true,
@@ -1228,7 +1259,7 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
             unmarkCodes(before.page, marks, before.codes);
             if (signatureOf(marks) === before.signature) return before.result;
           }
-          const fresh = await run(bytes, neverMask, mode);
+          const fresh = await run(bytes, work, before);
           // A picture that was withheld is tried again next time: the cause may have passed.
           kept.delete(key);
           if (fresh.kept !== undefined) kept.set(key, fresh.kept);
