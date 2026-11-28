@@ -174,6 +174,9 @@ export function PreSendDeidentificationHost({
         onOpenChange={(open) => {
           if (!open) controller.folderReview?.onClose();
         }}
+        // Having looked at a file, the person is back at the question they came from; the list
+        // stays one press away, behind Review.
+        onStudioClosed={() => controller.folderReview?.onClose()}
         open={controller.folderReview !== null}
         projectId={controller.folderReview?.projectId ?? null}
       />

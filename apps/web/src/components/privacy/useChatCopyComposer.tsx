@@ -35,6 +35,7 @@ import {
   FileClockIcon,
   FileQuestionIcon,
   FilesIcon,
+  FolderOpenIcon,
   ShieldAlertIcon,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -360,20 +361,37 @@ export function useChatCopyComposer(input: {
   }));
 
   const given = (files === null ? 0 : filesGivenCount(files)) + pending.length;
+  // The whole folder reads as the whole folder: before the first message its files are not
+  // counted yet, and after it the count is the folder's own.
+  const whole = files?.rows.find((row) => row.kind === "wholeFolder");
+  const wholeCounted = whole !== undefined && whole.state !== "chosen";
+  // Every other row lies inside the folder, so the folder's own count is the count.
+  const wholeCount = (whole?.files ?? 0) + (files?.attached ?? 0);
   const filesControl = deidentified ? (
     <ComposerControl
-      aria-label={gt(
-        "{count, plural, =0 {What your AI can see in this chat: no files} one {What your AI can see in this chat: {count} file} other {What your AI can see in this chat: {count} files}}",
-        { count: given },
-      )}
+      aria-label={
+        whole === undefined
+          ? gt(
+              "{count, plural, =0 {What your AI can see in this chat: no files} one {What your AI can see in this chat: {count} file} other {What your AI can see in this chat: {count} files}}",
+              { count: given },
+            )
+          : wholeCounted
+            ? gt(
+                "{count, plural, one {What your AI can see in this chat: the whole folder, {count} file} other {What your AI can see in this chat: the whole folder, {count} files}}",
+                { count: wholeCount },
+              )
+            : gt("What your AI can see in this chat: the whole folder")
+      }
       title={gt("Files your AI can see in this chat")}
-      data-chat-files-control={given}
+      data-chat-files-control={whole === undefined ? given : wholeCounted ? wholeCount : "folder"}
       onClick={openFiles}
     >
-      <ComposerControlIcon icon={FilesIcon} />
-      {given > 0 ? (
+      <ComposerControlIcon icon={whole === undefined ? FilesIcon : FolderOpenIcon} />
+      {whole !== undefined && !wholeCounted ? (
+        <span data-composer-control-label>{gt("All", { $context: "all files" })}</span>
+      ) : (whole === undefined ? given : wholeCount) > 0 ? (
         <span data-composer-control-label className="tabular-nums">
-          {given}
+          {whole === undefined ? given : wholeCount}
         </span>
       ) : null}
     </ComposerControl>

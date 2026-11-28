@@ -265,15 +265,18 @@ const renderChat = (
     ),
   );
 
-/** The app in Arabic, with the catalog as it is shipped. */
+/** The app in Arabic, with the catalog as it is shipped; English again when the test is over. */
 const inArabic = async () => {
   initializeI18n(() => {});
   const translations = await getTranslationsSnapshot("ar");
-  return (ui: ReactNode): ReactNode => (
-    <GTProvider locale="ar" translations={translations}>
-      {ui}
-    </GTProvider>
-  );
+  return {
+    wrap: (ui: ReactNode): ReactNode => (
+      <GTProvider locale="ar" translations={translations}>
+        {ui}
+      </GTProvider>
+    ),
+    [Symbol.dispose]: () => initializeI18n(() => {}),
+  };
 };
 
 /** What the shipped Arabic catalog says for an English sentence; the English where it has none. */
@@ -402,9 +405,21 @@ describe("the files the AI can see in a chat", () => {
     );
     await using _screen = await renderChat();
     await press(page.getByRole("button", { name: /What your AI can see in this chat/ }));
+    // The control reads as the whole folder with the folder's own count: the file listed beside
+    // it lies inside the folder and is not counted twice.
+    await expect
+      .element(
+        page.getByRole("button", {
+          name: "What your AI can see in this chat: the whole folder, 200 files",
+          includeHidden: true,
+        }),
+      )
+      .toBeInTheDocument();
     await expect
       .element(page.getByText("The whole folder · 200 files · 12 of 200 reviewed by you"))
       .toBeVisible();
+    // Nothing more can be added that way, so the button is not offered.
+    expect(page.getByRole("button", { name: "Add the whole folder" }).query()).toBeNull();
     await expect.element(page.getByText("Reviewed by you", { exact: true })).toBeVisible();
     // The whole folder is taken back as it was given: one item, not its files one by one.
     await press(page.getByRole("button", { name: "Remove Al-Harbi from this chat" }));
@@ -530,15 +545,20 @@ describe("a first message that gives the AI no file", () => {
     expect(screen.container.querySelector("[data-chat]")?.getAttribute("data-newly-given")).toBe(
       ".",
     );
-    await press(screen.getByRole("button", { name: /What your AI can see in this chat/ }));
-    await expect
-      .element(
-        page.getByText(
-          "The whole folder · Checked for personal details when you send your message",
-        ),
-      )
-      .toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Add the whole folder" })).toBeDisabled();
+    // Before the first message its files are not counted: the control says the whole folder.
+    const control = screen.getByRole("button", {
+      name: "What your AI can see in this chat: the whole folder",
+    });
+    await expect.element(control).toHaveTextContent("All");
+    await press(control);
+    const note = page.getByText(
+      "The whole folder · Checked for personal details when you send your message",
+    );
+    await expect.element(note).toBeVisible();
+    // The sentence is read whole: it wraps inside the dialog and is not cut off.
+    expect(note.element().scrollWidth).toBeLessThanOrEqual(note.element().clientWidth + 1);
+    expect(getComputedStyle(note.element()).textOverflow).not.toBe("ellipsis");
+    expect(page.getByRole("button", { name: "Add the whole folder" }).query()).toBeNull();
 
     // Taken back before the first message, the chat is empty-handed again and says so again.
     serverAnswers(draft([]));
@@ -694,6 +714,14 @@ describe("changes that wait for the person", () => {
           (button) => button.dataset.heldAction,
         );
       expect(actionsOf(rows[0])).toEqual(["apply", "discard", "saveAsNew"]);
+      // What can be done sits right under the file's name, above the reason, however long.
+      const action = rows[0]?.querySelector("[data-held-action]");
+      const reason = rows[0]?.querySelector("[data-held-reason]");
+      expect(
+        action &&
+          reason &&
+          action.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
       expect(actionsOf(rows[2])).toEqual(["discard", "saveAsNew"]);
       expect(actionsOf(rows[3])).toEqual(["apply", "discard"]);
       await expect.element(screen.getByRole("button", { name: "Keep my version" })).toBeVisible();
@@ -903,7 +931,8 @@ describe("changes that wait for the person", () => {
       }),
     );
     using _direction = pageDirection("rtl");
-    await using screen = await renderChat({}, { wrap: await inArabic() });
+    using arabicApp = await inArabic();
+    await using screen = await renderChat({}, { wrap: arabicApp.wrap });
     const english =
       "The file's name holds a stand-in or a removed value that cannot be turned back, so it was not put in your folder.";
     // The catalog's Arabic for this reason is shown, not the English it stands for.

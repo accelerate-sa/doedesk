@@ -1607,6 +1607,14 @@ html[data-theme-token-probe] *::after {
   pointer-events: none;
 }
 
+/* The folder's review list is drawn over the window's end edge. While it is open the message
+   box keeps clear of it, so it is never left half covered. */
+@media (min-width: 64rem) {
+  body:has([data-review-files-drawer]) [data-chat-composer-overlay="true"] {
+    padding-inline-end: min(92vw, 28rem);
+  }
+}
+
 [data-slot="popover-positioner"]:has([data-theme-editor-panel]),
 [data-slot="tooltip-positioner"]:has([data-theme-editor-panel]) {
   z-index: 120;

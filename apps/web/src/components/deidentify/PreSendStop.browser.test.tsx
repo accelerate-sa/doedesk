@@ -408,7 +408,13 @@ describe("the stop before a message gives the AI new files", () => {
     // Review opens the folder's own list of files.
     await press(page.getByRole("button", { name: "Review" }));
     await expect.element(page.getByRole("heading", { name: "Review files" })).toBeVisible();
-    await press(page.getByRole("button", { name: "Close" }));
+    // A file opened from the list and closed brings the person straight back to the question,
+    // with the count moved on: no second step to leave the list.
+    await vi.waitFor(() => expect(document.querySelector("[data-path]")).not.toBeNull());
+    document.querySelector<HTMLElement>("[data-path]")?.click();
+    await press(page.getByRole("button", { name: "Mark reviewed" }));
+    await expect.element(page.getByText("13 of 300 reviewed by you")).toBeVisible();
+    expect(page.getByRole("heading", { name: "Review files" }).query()).toBeNull();
     await press(page.getByRole("button", { name: "Send", exact: true }));
     expect(onSent).toHaveBeenCalledOnce();
   });

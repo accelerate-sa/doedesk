@@ -146,39 +146,40 @@ function HeldRow({
           </span>
         )}
       </div>
-      <p className="text-muted-foreground text-sm">{heldReasonSentence(change, resolve)}</p>
-      {change.kind === "link" ? null : (
-        <div className="flex flex-col gap-1.5">
-          <div className="-ms-2">
-            <Button
-              size="xs"
-              variant="ghost"
-              aria-expanded={shown}
-              data-held-show
-              onClick={() => setShown(!shown)}
-            >
-              {shown ? <ChevronDownIcon /> : <ChevronRightIcon className="rtl:rotate-180" />}
-              {shown ? gt("Hide the change") : gt("Show the change")}
-            </Button>
-          </div>
-          {shown ? <ChangePreview threadRef={threadRef} id={change.id} /> : null}
-        </div>
-      )}
-      {canSettle ? (
-        <div className="flex flex-wrap gap-2">
-          {change.actions.map((action) => (
-            <Button
-              key={action}
-              size="xs"
-              variant={action === "apply" ? "outline" : "ghost"}
-              disabled={busy}
-              data-held-action={action}
-              onClick={() => onSettle(action)}
-            >
-              {heldActionLabel(action, change, resolve)}
-            </Button>
-          ))}
-        </div>
+      {/* What can be done comes right under the name, so a long reason never pushes it down. */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {canSettle
+          ? change.actions.map((action) => (
+              <Button
+                key={action}
+                size="xs"
+                variant={action === "apply" ? "outline" : "ghost"}
+                disabled={busy}
+                data-held-action={action}
+                onClick={() => onSettle(action)}
+              >
+                {heldActionLabel(action, change, resolve)}
+              </Button>
+            ))
+          : null}
+        {change.kind === "link" ? null : (
+          <Button
+            size="xs"
+            variant="ghost"
+            aria-expanded={shown}
+            data-held-show
+            onClick={() => setShown(!shown)}
+          >
+            {shown ? <ChevronDownIcon /> : <ChevronRightIcon className="rtl:rotate-180" />}
+            {shown ? gt("Hide the change") : gt("Show the change")}
+          </Button>
+        )}
+      </div>
+      <p className="text-muted-foreground text-xs leading-relaxed" data-held-reason>
+        {heldReasonSentence(change, resolve)}
+      </p>
+      {shown && change.kind !== "link" ? (
+        <ChangePreview threadRef={threadRef} id={change.id} />
       ) : null}
     </li>
   );

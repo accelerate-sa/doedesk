@@ -115,7 +115,15 @@ function FileRow({ file, onOpen }: { file: DeidentifyWorkspaceFile; onOpen: () =
   );
 }
 
-function DrawerBody({ client, projectId }: { client: DeidentifyClient; projectId: string }) {
+function DrawerBody({
+  client,
+  projectId,
+  onStudioClosed,
+}: {
+  client: DeidentifyClient;
+  projectId: string;
+  onStudioClosed: (() => void) | undefined;
+}) {
   const gt = useGT();
   const m = useMessages();
   const stopLabelId = useId();
@@ -279,6 +287,7 @@ function DrawerBody({ client, projectId }: { client: DeidentifyClient; projectId
           if (open) return;
           setSession(null);
           void refresh();
+          onStudioClosed?.();
         }}
         onReviewed={() => void refresh()}
         open={openPath !== undefined}
@@ -312,17 +321,25 @@ export function WorkspaceDeidentifyDrawer({
   projectId,
   open,
   onOpenChange,
+  onStudioClosed,
 }: {
   readonly client?: DeidentifyClient;
   readonly projectId: string | null;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  /** Told when the person closes a file they opened from the list. */
+  readonly onStudioClosed?: () => void;
 }) {
   return (
     <Sheet onOpenChange={onOpenChange} open={open}>
-      <SheetPopup className="w-[min(92vw,28rem)] max-w-none" side="right">
+      <SheetPopup className="w-[min(92vw,28rem)] max-w-none" side="right" data-review-files-drawer>
         {open && projectId !== null ? (
-          <DrawerBody client={client} key={projectId} projectId={projectId} />
+          <DrawerBody
+            client={client}
+            key={projectId}
+            onStudioClosed={onStudioClosed}
+            projectId={projectId}
+          />
         ) : null}
       </SheetPopup>
     </Sheet>
