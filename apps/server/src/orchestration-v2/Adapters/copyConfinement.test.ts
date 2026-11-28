@@ -143,6 +143,36 @@ describe("a Codex conversation in a de-identified copy", () => {
   );
 });
 
+describe("the sign-in of a tool that runs in a copy", () => {
+  it("stays where the person's own tool keeps it, so a renewed sign-in is not lost", () => {
+    const confined = confineClaudeQuery({
+      options: {
+        cwd: copy.work,
+        env: { HOME: "/Users/someone", CLAUDE_CONFIG_DIR: "/Users/someone/.claude" },
+      },
+      mcpServers: undefined,
+      copy,
+      core,
+      platform: "darwin",
+      ownMcpServer: "t3-code",
+    });
+    // Only the program's commands are confined. The program itself keeps its own home and its
+    // own settings folder: what it renews there is what the next chat finds.
+    assert.strictEqual(confined.options.env.HOME, "/Users/someone");
+    assert.strictEqual(confined.options.env.CLAUDE_CONFIG_DIR, "/Users/someone/.claude");
+    const codex = codexCopyThreadConfig({
+      copy,
+      programFolders: ["/opt/homebrew/bin"],
+      personMcpServers: [],
+      ownMcpServers: new Set(),
+    });
+    assert.isEmpty(
+      Object.keys(codex).filter((key) => /home|auth|credential/iu.test(key)),
+      "Codex is given no home or sign-in of the copy's own",
+    );
+  });
+});
+
 describe("approvals in a de-identified copy", () => {
   const modes = ["approval-required", "auto-accept-edits", "auto", "full-access"] as const;
   const inCopyOnly = <A>(run: () => A): A => {
