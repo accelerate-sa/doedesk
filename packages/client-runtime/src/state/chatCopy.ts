@@ -137,7 +137,6 @@ const NOT_CONFINABLE_REFUSAL_TEXT = msg(
 const COPY_REFUSALS: Readonly<Record<string, string>> = {
   // The tool cannot be de-identified there: the state the chat also shows before sending.
   toolNotConfinable: NOT_CONFINABLE_REFUSAL_TEXT,
-  windowsSandboxUnavailable: NOT_CONFINABLE_REFUSAL_TEXT,
   inactive: msg(
     "This chat is Unmasked: your AI works in your own folder, so there is no list of files to change.",
   ),
