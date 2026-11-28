@@ -183,6 +183,14 @@ export const PrivacyStatus = Schema.Struct({
   lastChatMode: Schema.optionalKey(ChatPrivacyMode),
   /** The person has read what sending a chat as written means. Asked once, not per chat. */
   unmaskedWarningRead: Schema.optionalKey(Schema.Boolean),
+  /**
+   * What the person settled when they confirmed sealing: the readers of sealed files they were
+   * told about, each as the client keys it, and whether file names go out as neutral labels.
+   * Sealing with a reader in `readers` needs no confirmation again.
+   */
+  sealConfirmed: Schema.optionalKey(
+    Schema.Struct({ readers: Schema.Array(Schema.String), neutralLabel: Schema.Boolean }),
+  ),
   /** Whether Claude Code's usage reports are left on for masked sessions. */
   usageReports: Schema.optionalKey(Schema.Boolean),
   /** How images are sent. Optional so that a client can still read an older server's answer. */
@@ -270,6 +278,12 @@ export const PrivacyPreferenceRequest = Schema.Union([
   /** The mode the person just chose for a chat, kept as the one their next new chat starts in. */
   Schema.Struct({ kind: Schema.Literal("chatMode"), mode: ChatPrivacyMode }),
   Schema.Struct({ kind: Schema.Literal("unmaskedWarningRead") }),
+  /** The person confirmed sealing after being told who reads sealed files (`reader`). */
+  Schema.Struct({
+    kind: Schema.Literal("sealConfirmed"),
+    reader: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
+    neutralLabel: Schema.Boolean,
+  }),
   Schema.Struct({ kind: Schema.Literal("usageReports"), send: Schema.Boolean }),
   Schema.Struct({ kind: Schema.Literal("imageHandling"), handling: PrivacyImageHandling }),
   Schema.Struct({ kind: Schema.Literal("readingTool"), offered: Schema.Boolean }),

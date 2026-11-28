@@ -1,16 +1,21 @@
 import { formatCommaList } from "@t3tools/client-runtime/list-format";
 import type { PrivacyStatus } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { useId, useState } from "react";
+import { ChevronRightIcon } from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
 
+import { providerWords, resolveProviderWords } from "~/doedesk/providerConnections";
 import {
   changeSealedDocuments,
   configurePrivacyWorker,
+  setPrivacyPreference,
   usePrivacyStatus,
 } from "~/privacy/privacyClient";
 import {
   closeSealPrompt,
-  fileToBase64,
+  performSeal,
+  type SealAi,
+  sealCaveats,
   type SealFilesRequest,
   type SealFolderRequest,
   type SealLabels,
@@ -18,8 +23,10 @@ import {
   type SealRequest,
   type UnsealFolderRequest,
   type UnsealRequest,
+  unsealedToast,
   useSealPrompt,
 } from "~/privacy/sealPrompt";
+import { providerClients } from "../settings/providerDriverMeta";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -33,9 +40,9 @@ import { fileNameInText, pathInText } from "~/lib/fileNameText";
 
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { toastManager } from "../ui/toast";
 import { AccountRegionNotice, AccountRegionSelect, useAccountRegionChange } from "./AccountRegion";
-import { unreadReason } from "./SealedFiles";
 import { readByReadingServiceFirst } from "./sealedFiles.logic";
 import {
   accountRegionLabel,
@@ -43,16 +50,19 @@ import {
   HOSTED_WORKER_NOT_INCLUDED,
   hostedWorkerNotInRegion,
   MANAGED_WORKER_FOOTER,
+  readFirstSentence,
   sealReader,
-  sealReaderLines,
+  sealReaderKey,
+  whereSealedFilesAreRead,
 } from "./sealReader";
 import { type WorkerForm, workerRequest } from "./SealedWorker.logic";
 import { EMPTY_WORKER_FORM, WorkerServerFields } from "./WorkerServerFields";
 
 /**
  * The one place a person seals or unseals a file, several or a folder, whichever screen they
- * asked from: says who will read the files and in which region, asks who should when nobody is
- * connected to read them, and reports the outcome.
+ * asked from. The first seal with a reader says in a few lines what sealing does and where the
+ * file is read; later ones come here only for what sealing would leave readable, for several
+ * files or a folder, or when nobody is connected to read them.
  */
 export function SealPromptHost() {
   const gt = useGT();
@@ -62,95 +72,45 @@ export function SealPromptHost() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [server, setServer] = useState<WorkerForm>(EMPTY_WORKER_FORM);
-  // The person's choice of what the AI company is told the files are called, for this prompt.
-  const [neutral, setNeutral] = useState(false);
-  const neutralLabel = neutral ? { neutralLabel: true } : {};
   const status = privacy.kind === "ready" ? privacy.status : null;
+  // What the AI company is told the files are called. Null: as the person chose the last time.
+  const [neutralChoice, setNeutralChoice] = useState<boolean | null>(null);
+  const neutral = neutralChoice ?? status?.sealConfirmed?.neutralLabel ?? false;
+  const neutralLabel = neutral ? { neutralLabel: true } : {};
   const reader = sealReader(status);
-  // The account's region, before a file is read there, in every confirmation of DoeDesk Cloud's worker.
+  // The account's region, where DoeDesk Cloud's worker reads: a wrong guess can be put right here.
   const region =
     status !== null && reader?.kind === "hosted" ? <SealRegion status={status} /> : undefined;
   const close = () => {
     setProblem(null);
-    setNeutral(false);
+    setNeutralChoice(null);
     closeSealPrompt();
   };
 
-  const seal = (request: SealRequest) => {
+  /**
+   * Kept on this computer once the person confirms a dialog that named the reader: sealing with
+   * that reader asks nothing again, and the file-name choice is the default from then on.
+   */
+  const recordConfirmed = async () => {
+    if (reader === null) return;
+    const key = sealReaderKey(reader);
+    const known = status?.sealConfirmed;
+    if (known?.readers.includes(key) === true && known.neutralLabel === neutral) return;
+    // Not recorded means asked again, which is the safe way to fail.
+    await setPrivacyPreference({ kind: "sealConfirmed", reader: key, neutralLabel: neutral }).catch(
+      () => undefined,
+    );
+  };
+
+  const seal = (request: SealRequest, namedReader: boolean) => {
     setBusy(true);
     setProblem(null);
-    const sent =
-      request.path !== undefined
-        ? changeSealedDocuments({
-            action: "addPath",
-            projectId: request.projectId,
-            path: request.path,
-            move: true,
-            ...neutralLabel,
-          })
-        : request.file === undefined
-          ? Promise.reject(new Error("nothing to seal"))
-          : fileToBase64(request.file).then((data) =>
-              changeSealedDocuments({
-                action: "add",
-                projectId: request.projectId,
-                name: request.name,
-                data,
-                ...neutralLabel,
-              }),
-            );
-    void sent
-      .then((result) => {
-        if (!result.ok || result.handle === null) {
-          setProblem(result.message ?? gt("The file could not be sealed."));
-          return;
-        }
-        request.onSealed?.(result.handle);
-        const unread = result.listing.documents.find(
-          (document) => document.handle === result.handle,
-        )?.unread;
-        // An attached file is a copy. The server says whether it sealed the folder's own file.
-        const movedOut = request.path !== undefined || (result.copy?.original ?? null) !== null;
-        const staysReadable =
-          !movedOut &&
-          result.copy !== undefined &&
-          (result.copy.readable.length > 0 || !result.copy.complete);
-        toastManager.add(
-          staysReadable
-            ? {
-                type: "warning",
-                title: gt("Only the attached copy of {name} is sealed", {
-                  name: fileNameInText(request.name),
-                }),
-                description: gt(
-                  "The file in the folder stays readable by your AI. To seal it there, open the file list and choose Seal… on the file.",
-                ),
-              }
-            : unread !== undefined
-              ? {
-                  type: "warning",
-                  title: gt("{name} is sealed, but cannot be asked about yet", {
-                    name: fileNameInText(request.name),
-                  }),
-                  description: `${unreadReason(unread, gt)} ${gt(
-                    "It moved out of the folder, so your AI cannot open it.",
-                  )}`,
-                }
-              : {
-                  type: "success",
-                  title: gt("{name} is sealed", { name: fileNameInText(request.name) }),
-                  description: movedOut
-                    ? gt(
-                        "It moved out of the folder. Your AI can ask about it, but cannot open it.",
-                      )
-                    : gt(
-                        "It was removed from your message. Your AI can ask about it, but cannot open it.",
-                      ),
-                },
-        );
-        close();
+    void (namedReader ? recordConfirmed() : Promise.resolve())
+      .then(() => performSeal(request, neutral))
+      .then((failure) => {
+        if (failure === null) close();
+        else setProblem(failure);
       })
-      .catch(() => setProblem(gt("The file could not be sealed.")))
       .finally(() => setBusy(false));
   };
 
@@ -163,67 +123,76 @@ export function SealPromptHost() {
       handle: request.handle,
     })
       .then((result) => {
-        const unsealed = result.unsealed;
-        if (!result.ok || unsealed === undefined) {
+        if (!result.ok || result.unsealed === undefined) {
           setProblem(result.message ?? gt("The file could not be unsealed."));
           return;
         }
-        const name = fileNameInText(unsealed.name);
-        toastManager.add(
-          unsealed.path === null
-            ? {
-                type: "success",
-                title: gt("{name} is no longer sealed", { name }),
-                description: gt(
-                  "DoeDesk no longer keeps a copy. The file on your computer is unchanged.",
-                ),
-              }
-            : unsealed.renamed
-              ? {
-                  type: "warning",
-                  title: gt("{name} is no longer sealed", { name }),
-                  description: gt(
-                    "Another file named {name} is in the folder now, so the unsealed file was saved as {restoredName}.",
-                    {
-                      name,
-                      restoredName: fileNameInText(
-                        unsealed.path.split(/[\\/]/).at(-1) ?? unsealed.path,
-                      ),
-                    },
-                  ),
-                }
-              : { type: "success", title: gt("{name} is back in the folder", { name }) },
-        );
+        toastManager.add(unsealedToast(result.unsealed));
         close();
       })
       .catch(() => setProblem(gt("The file could not be unsealed.")))
       .finally(() => setBusy(false));
   };
 
-  /** What is said of a file that came as a copy: what is sealed, and what stays in the folder. */
+  /** The chat's model and the company behind it, as the sentences name them. */
+  const aiWords = (
+    ai: SealAi | undefined,
+  ): { readonly model: string; readonly company: string } => {
+    if (ai === undefined) return { model: gt("your AI"), company: gt("your AI company") };
+    const words = resolveProviderWords(
+      providerWords(ai.driver, providerClients.get(ai.driver)?.label ?? ai.driver),
+      resolve,
+    );
+    return { model: ai.model ?? words.name, company: words.company };
+  };
+
+  /** What sealing is and does, in three lines. */
+  const explained = (
+    subject: "file" | "files" | "folder",
+    ai: SealAi | undefined,
+  ): ReadonlyArray<string> => {
+    const { model, company } = aiWords(ai);
+    if (subject === "file") {
+      return [
+        gt("Sealing keeps {model} from opening this file.", { model }),
+        gt(
+          "When it needs something from it, {model} asks a separate model that reads the file instead.",
+          { model },
+        ),
+        gt(
+          "The file itself never reaches {company}, only its name and short answers such as a yes or no.",
+          { company },
+        ),
+      ];
+    }
+    return [
+      subject === "files"
+        ? gt("Sealing keeps {model} from opening these files.", { model })
+        : gt(
+            "Sealing keeps {model} from opening the files in this folder, and any file that appears in it later.",
+            { model },
+          ),
+      gt(
+        "When it needs something from one of them, {model} asks a separate model that reads that file instead.",
+        { model },
+      ),
+      gt(
+        "The files themselves never reach {company}, only their names and short answers such as a yes or no.",
+        { company },
+      ),
+    ];
+  };
+
+  /** What is said of an attached copy whose sealing leaves a file in the folder readable. */
   const copyLines = (copy: SealCopy): ReadonlyArray<string> => {
     if (copy === "pending") return [gt("Looking for this file in the folder…")];
     const there = gt("To seal a file there, open the file list and choose Seal… on the file.");
-    if (copy === "unknown" || (copy.original === null && copy.readable.length === 0)) {
-      return copy !== "unknown" && copy.complete
-        ? [
-            gt(
-              "The file is removed from your message. The copy on your computer stays where it is.",
-            ),
-          ]
-        : [
-            gt(
-              "Only the copy attached to your message is sealed. DoeDesk could not look through the whole folder, so if this file is also there, it stays readable by your AI.",
-            ),
-            there,
-          ];
-    }
-    if (copy.original !== null) {
+    if (copy === "unknown" || copy.readable.length === 0) {
       return [
         gt(
-          "This file is in the folder, at {path}, and that is the file that is sealed: it moves out of the folder so your AI cannot open it. Unseal puts it back.",
-          { path: pathInText(copy.original) },
+          "Only the copy attached to your message is sealed. DoeDesk could not look through the whole folder, so if this file is also there, it stays readable by your AI.",
         ),
+        there,
       ];
     }
     const shown = copy.readable.slice(0, 3).map(pathInText);
@@ -247,12 +216,15 @@ export function SealPromptHost() {
   const sealFiles = (request: SealFilesRequest) => {
     setBusy(true);
     setProblem(null);
-    void changeSealedDocuments({
-      action: "addPaths",
-      projectId: request.projectId,
-      paths: request.paths,
-      ...neutralLabel,
-    })
+    void recordConfirmed()
+      .then(() =>
+        changeSealedDocuments({
+          action: "addPaths",
+          projectId: request.projectId,
+          paths: request.paths,
+          ...neutralLabel,
+        }),
+      )
       .then((result) => {
         const batch = result.batch;
         if (!result.ok || batch === undefined || batch.sealed === 0) {
@@ -301,12 +273,15 @@ export function SealPromptHost() {
   const sealFolder = (request: SealFolderRequest) => {
     setBusy(true);
     setProblem(null);
-    void changeSealedDocuments({
-      action: "sealFolder",
-      projectId: request.projectId,
-      path: request.path,
-      ...neutralLabel,
-    })
+    void recordConfirmed()
+      .then(() =>
+        changeSealedDocuments({
+          action: "sealFolder",
+          projectId: request.projectId,
+          path: request.path,
+          ...neutralLabel,
+        }),
+      )
       .then((result) => {
         const batch = result.batch;
         if (!result.ok || batch === undefined) {
@@ -557,22 +532,21 @@ export function SealPromptHost() {
         prompt.kind === "sealFolder"
           ? () => sealFolder(prompt.request)
           : () => sealFiles(prompt.request);
+      const subject = folder ? "folder" : "files";
+      // Several files of which none can be read are sealed and sent to nobody.
+      const read = folder || inspected.files > 0;
+      const first = read
+        ? readFirstSentence(
+            status,
+            { kind: subject, count: inspected.files },
+            inspected.readFirst,
+            resolve,
+          )
+        : null;
       return {
         title,
         lines: [
-          ...(sealReaderLines(
-            status,
-            { kind: folder ? "folder" : "files", count: inspected.files },
-            inspected.readFirst,
-            resolve,
-          ) ?? []),
-          folder
-            ? gt(
-                "The files move out of the folder so your AI cannot open them, and a file that appears in it later is sealed too, whoever put it there. Unseal folder puts every file back.",
-              )
-            : gt(
-                "The files move out of the folder so your AI cannot open them. Unseal puts each one back.",
-              ),
+          ...explained(subject, prompt.request.ai),
           ...(inspected.unsupported > 0
             ? [
                 gt(
@@ -596,18 +570,18 @@ export function SealPromptHost() {
                 ),
               ]
             : []),
+          ...(read ? [whereSealedFilesAreRead(reader, resolve)] : []),
         ],
         form: (
-          <>
-            {region}
-            <SealLabelChoice
-              subject={folder ? "folder" : "files"}
-              count={inspected.files + inspected.unsupported}
-              labels={prompt.labels}
-              neutral={neutral}
-              onNeutralChange={setNeutral}
-            />
-          </>
+          <SealDetails
+            readFirst={first}
+            region={read ? region : undefined}
+            subject={subject}
+            count={inspected.files + inspected.unsupported}
+            labels={prompt.labels}
+            neutral={neutral}
+            onNeutralChange={setNeutralChoice}
+          />
         ),
         action: (
           <Button disabled={busy} onClick={confirm}>
@@ -619,21 +593,13 @@ export function SealPromptHost() {
       };
     }
     const { request } = prompt;
+    const caveats = sealCaveats(prompt);
+    // A file DoeDesk cannot read is sealed and sent to nobody, so nothing is said of a reader.
+    const read = !prompt.unreadable;
     return {
       title: gt("Seal {name}?", { name: fileNameInText(request.name) }),
       lines: [
-        // A file DoeDesk cannot read is sealed and sent to nobody, so nothing is said of a reader.
-        ...(prompt.unreadable
-          ? []
-          : (sealReaderLines(
-              status,
-              { kind: "file" },
-              readByReadingServiceFirst(request.name) ? 1 : 0,
-              resolve,
-            ) ?? [])),
-        ...(request.path !== undefined
-          ? [gt("The file moves out of the folder so your AI cannot open it. Unseal puts it back.")]
-          : copyLines(prompt.copy ?? "unknown")),
+        ...(read && prompt.explain ? explained("file", request.ai) : []),
         ...(prompt.unreadable
           ? [
               gt(
@@ -641,37 +607,49 @@ export function SealPromptHost() {
               ),
             ]
           : []),
-        ...(prompt.inGit
+        ...(prompt.copy !== undefined && (prompt.copy === "pending" || caveats.copy)
+          ? copyLines(prompt.copy)
+          : []),
+        ...(caveats.inGit
           ? [
               gt(
                 "Git still holds earlier versions of this file, and your AI can read those. Git will also show the file as deleted until you unseal it.",
               ),
             ]
           : []),
-        ...(prompt.seenByChats
+        ...(caveats.seenByChats
           ? [
               gt(
                 "Chats in this folder ran while your AI could open this file. Anything they read from it was already sent to your AI company, and sealing cannot take that back.",
               ),
             ]
           : []),
+        ...(read ? [whereSealedFilesAreRead(reader, resolve)] : []),
       ],
       form: (
-        <>
-          {prompt.unreadable ? null : region}
-          <SealLabelChoice
-            subject="file"
-            count={1}
-            labels={prompt.labels}
-            neutral={neutral}
-            onNeutralChange={setNeutral}
-          />
-        </>
+        <SealDetails
+          readFirst={
+            read
+              ? readFirstSentence(
+                  status,
+                  { kind: "file" },
+                  readByReadingServiceFirst(request.name) ? 1 : 0,
+                  resolve,
+                )
+              : null
+          }
+          region={read ? region : undefined}
+          subject="file"
+          count={1}
+          labels={prompt.labels}
+          neutral={neutral}
+          onNeutralChange={setNeutralChoice}
+        />
       ),
       action: (
         // Not before the folder was looked through: the words above say what will be sealed.
-        <Button disabled={busy || prompt.copy === "pending"} onClick={() => seal(request)}>
-          {gt("Seal", { $context: "button that confirms sealing a file" })}
+        <Button disabled={busy || prompt.copy === "pending"} onClick={() => seal(request, read)}>
+          {busy ? gt("Sealing…") : gt("Seal", { $context: "button that confirms sealing a file" })}
         </Button>
       ),
     };
@@ -717,6 +695,40 @@ export function SealPromptHost() {
 
 /** The file type a name ends with, as a neutral label keeps it. */
 const typeOf = (name: string): string => /\.[A-Za-z0-9]{1,8}$/u.exec(name)?.[0].toLowerCase() ?? "";
+
+/**
+ * What few people read or change before sealing, folded away under the few lines that say what
+ * sealing does: who reads a PDF or an image first, the account's region, and the names the AI
+ * company will receive. Nothing when there is none of these to show.
+ */
+function SealDetails({
+  readFirst,
+  region,
+  ...choice
+}: Parameters<typeof SealLabelChoice>[0] & {
+  readonly readFirst: string | null;
+  readonly region: ReactNode;
+}) {
+  const gt = useGT();
+  const { labels, subject } = choice;
+  const named = labels !== null && (labels.length > 0 || subject === "folder");
+  if (readFirst === null && region === undefined && !named) return null;
+  return (
+    <Collapsible className="text-start">
+      <CollapsibleTrigger className="flex items-center gap-1 text-muted-foreground text-sm hover:text-foreground data-panel-open:[&_svg]:rotate-90 rtl:[&_svg]:-scale-x-100">
+        <ChevronRightIcon className="size-3.5 transition-transform" aria-hidden />
+        {gt("Details")}
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <div className="grid gap-3 pt-2">
+          {readFirst === null ? null : <p className="text-sm text-muted-foreground">{readFirst}</p>}
+          {region}
+          <SealLabelChoice {...choice} />
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
 
 /**
  * What the AI company will be told the files are called, shown before the person confirms, with

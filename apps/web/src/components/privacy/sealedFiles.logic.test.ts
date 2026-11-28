@@ -18,10 +18,12 @@ import {
   accountRegionExplained,
   answerRouteLabel,
   managedWorkerNote,
+  readFirstSentence,
+  sealConfirmedWith,
   sealedReaderSentences,
   sealReader,
-  sealReaderLines,
-  whoReadsSealedFiles,
+  sealReaderKey,
+  whereSealedFilesAreRead,
 } from "./sealReader";
 
 const worker = (change: Partial<NonNullable<PrivacyStatus["worker"]>>) =>
@@ -173,76 +175,78 @@ describe("who the confirmation says will read the files", () => {
     mode: "cloud" as const,
   });
 
-  it("names the person's own server, and states how many files it will read", () => {
+  it("names the person's own server, and who reads a PDF or an image first", () => {
     const reader = sealReader(ownServer);
     expect(reader).toEqual({ kind: "ownServer", host: "localhost:11434" });
     expect(sealReader(worker({}))).toBeNull();
     expect(sealReader(null)).toBeNull();
     if (reader === null) return;
-    // The confirmation states the count and the host, whichever of the three it is for.
-    expect(whoReadsSealedFiles(reader, { kind: "files", count: 12 })).toMatch(
-      /localhost:11434 .* 12 files/,
-    );
-    expect(whoReadsSealedFiles(reader, { kind: "folder", count: 40 })).toMatch(
-      /localhost:11434 .* 40 files/,
+    expect(whereSealedFilesAreRead(reader)).toBe(
+      "Sealed files are read by your own server at localhost:11434.",
     );
     // Their own reading service reads a PDF first; DoeDesk Cloud does when they are signed in for masking.
-    expect(sealReaderLines({ ...ownServer, mode: "selfHosted" }, { kind: "file" }, 1)).toEqual([
-      expect.stringMatching(/your own server at localhost:11434/),
-      expect.stringMatching(/your reading service reads its text first/),
-    ]);
-    expect(sealReaderLines({ ...ownServer, mode: "cloud" }, { kind: "file" }, 1)?.[1]).toMatch(
+    expect(readFirstSentence({ ...ownServer, mode: "selfHosted" }, { kind: "file" }, 1)).toMatch(
+      /your reading service reads its text first/,
+    );
+    expect(readFirstSentence({ ...ownServer, mode: "cloud" }, { kind: "file" }, 1)).toMatch(
       /DoeDesk Cloud reads its text first/,
     );
-    expect(sealReaderLines(worker({}), { kind: "file" }, 0)).toBeNull();
+    expect(readFirstSentence(ownServer, { kind: "file" }, 0)).toBeNull();
+    // One readable file among several is not "1 of them".
+    expect(readFirstSentence(hosted("eu"), { kind: "files", count: 1 }, 1)).toMatch(
+      /^That one file is a PDF or an image/,
+    );
+    expect(readFirstSentence(hosted("eu"), { kind: "folder", count: 5 }, 1)).toMatch(
+      /^One of them is a PDF or an image/,
+    );
+    expect(readFirstSentence(hosted("eu"), { kind: "files", count: 12 }, 3)).toMatch(
+      /^3 of them are PDFs or images, so DoeDesk Cloud reads their text first/,
+    );
   });
 
-  it("is DoeDesk Cloud's worker in the account's region for a signed-in account, for one file, several and a folder", () => {
+  it("is DoeDesk Cloud's worker in the account's region for a signed-in account", () => {
     expect(sealReader(hosted("eu"))).toEqual({ kind: "hosted", region: "eu", operator: null });
     // The relay's address is never taken for the person's own server.
     expect(sealReaderHost(hosted("eu"))).toBeNull();
-    const [who, first, ...rest] = sealReaderLines(hosted("sa"), { kind: "file" }, 1) ?? [];
-    expect(who).toMatch(
-      /DoeDesk Cloud \(in Saudi Arabia\) receives the file's text and, without storing it, sends it to the worker model at deep\.sa, in Saudi Arabia according to deep\.sa\./,
+    const where = (status: PrivacyStatus) => {
+      const reader = sealReader(status);
+      return reader === null ? null : whereSealedFilesAreRead(reader);
+    };
+    expect(where(hosted("sa"))).toBe(
+      "Sealed files are read through DoeDesk Cloud in Saudi Arabia by deep.sa, in Saudi Arabia according to deep.sa.",
     );
-    expect(first).toMatch(/DoeDesk Cloud reads its text first in Saudi Arabia/);
-    expect(rest).toEqual([]);
-    expect(sealReaderLines(hosted("eu"), { kind: "file" }, 0)).toEqual([
-      expect.stringMatching(
-        /and, without storing it, sends it to the worker model for the European Union region\./,
-      ),
-    ]);
-    // Several files and a folder say the same of DoeDesk Cloud, with their count.
-    expect(sealReaderLines(hosted("eu"), { kind: "files", count: 12 }, 3)).toEqual([
-      expect.stringMatching(
-        /one of these 12 files, DoeDesk Cloud \(in Saudi Arabia\) receives that file's text and, without storing it, sends it to the worker model for the European Union region\./,
-      ),
-      expect.stringMatching(
-        /3 of them are PDFs or images, so DoeDesk Cloud reads their text first/,
-      ),
-    ]);
-    expect(sealReaderLines(hosted("global"), { kind: "folder", count: 40 }, 0)).toEqual([
-      expect.stringMatching(
-        /one of the 40 files in this folder, or about a file added later, DoeDesk Cloud \(in Saudi Arabia\) receives that file's text and, without storing it, sends it to OpenRouter's global endpoint/,
-      ),
-    ]);
-    // One readable file among several chosen is not "this file", and one file is not "1 of them".
-    expect(sealReaderLines(hosted("eu"), { kind: "files", count: 1 }, 1)).toEqual([
-      expect.stringMatching(
-        /^Each time your AI asks about the one file here that DoeDesk can read, .* receives its text/,
-      ),
-      expect.stringMatching(/^That one file is a PDF or an image/),
-    ]);
-    expect(sealReaderLines(hosted("eu"), { kind: "folder", count: 1 }, 1)?.[1]).toMatch(
-      /^That one file is a PDF or an image/,
-    );
-    expect(sealReaderLines(hosted("eu"), { kind: "folder", count: 5 }, 1)?.[1]).toMatch(
-      /^One of them is a PDF or an image/,
-    );
+    expect(where(hosted("global"))).toMatch(/by OpenRouter's global endpoint\.$/);
     // A region DoeDesk Cloud has not named yet is not guessed.
-    expect(sealReaderLines(hosted(null), { kind: "file" }, 0)?.[0]).toMatch(
-      /without storing it, sends it to the worker model for your account's region\./,
-    );
+    expect(where(hosted(null))).toMatch(/by the worker model for your account's region\.$/);
+  });
+
+  it("asks again before sealing when the reader is another kind, host, region or operator", () => {
+    const confirmedWith = (status: PrivacyStatus) => {
+      const reader = sealReader(status);
+      return reader === null ? [] : [sealReaderKey(reader)];
+    };
+    const moved = {
+      ...hosted("sa"),
+      hostedWorker: { host: "Another Host", location: "Saudi Arabia, according to Another Host" },
+    };
+    const readers = [
+      ownServer,
+      worker({ kind: "custom", address: "https://api.example.com/v1" }),
+      hosted("sa"),
+      hosted("global"),
+      hosted(null),
+      moved,
+    ];
+    for (const confirmed of readers) {
+      const sealConfirmed = { readers: confirmedWith(confirmed), neutralLabel: false };
+      expect(readers.filter((now) => sealConfirmedWith({ ...now, sealConfirmed }))).toEqual([
+        confirmed,
+      ]);
+    }
+    // Nobody connected is nobody confirmed, whatever was recorded.
+    expect(sealConfirmedWith(worker({}))).toBe(false);
+    expect(sealConfirmedWith(ownServer)).toBe(false);
+    expect(sealConfirmedWith(null)).toBe(false);
   });
 
   it("says what DoeDesk Cloud reports when the region's operator is not the one its sentences name", () => {
@@ -256,18 +260,13 @@ describe("who the confirmation says will read the files", () => {
       region: "sa",
       operator: { host: "Another Host", location: "Saudi Arabia, according to Another Host" },
     });
-    for (const sentence of [
-      sealReaderLines(moved, { kind: "file" }, 0)?.[0],
-      sealReaderLines(moved, { kind: "files", count: 2 }, 0)?.[0],
-      sealedReaderSentences(moved)[0],
-      accountRegionExplained(moved, "sa"),
-    ]) {
+    for (const sentence of [sealedReaderSentences(moved)[0], accountRegionExplained(moved, "sa")]) {
       expect(sentence).toContain("Another Host (Saudi Arabia, according to Another Host)");
       expect(sentence).not.toContain("deep.sa");
     }
     // The operator the sentences were written for is said in the app's own words.
     const same = { ...moved, hostedWorker: { host: "deep.sa", location: "anything" } };
-    expect(sealReaderLines(same, { kind: "file" }, 0)?.[0]).toMatch(/the worker model at deep\.sa/);
+    expect(sealedReaderSentences(same)[0]).toMatch(/by deep\.sa, in Saudi Arabia/);
   });
 
   it("says beside a chat who reads, that a region that is down is not replaced, and busy as a state", () => {
@@ -298,7 +297,6 @@ describe("who the confirmation says will read the files", () => {
     // in another region, and it is said as a state, not as a fault.
     const none = { ...hosted("eu", false), hostedWorkerEntitled: true, hostedWorkerOffered: false };
     expect(sealReader(none)).toBeNull();
-    expect(sealReaderLines(none, { kind: "file" }, 0)).toBeNull();
     expect(sealedReaderSentences(none)).toEqual([
       "DoeDesk Cloud's worker is not available in your region yet. Your sealed files stay sealed and encrypted on this computer, and nothing is sent to another region. Connect your own server to ask about them.",
     ]);

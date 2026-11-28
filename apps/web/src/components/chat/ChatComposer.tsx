@@ -233,9 +233,10 @@ import { PreSendDeidentificationHost } from "../deidentify/PreSendDeidentificati
 import { usePreSendDeidentification } from "../deidentify/usePreSendDeidentification";
 import { useFolderSealing } from "../privacy/useFolderSealing";
 import { fileNameOf } from "../privacy/sealedFiles.logic";
-import { replaceMentionedPath } from "./composerMentionedPaths";
+import { mentionedPathSource, replaceMentionedPath } from "./composerMentionedPaths";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { attachedFilePathInFolder, requestSeal } from "~/privacy/sealPrompt";
+import { sealAiOf } from "../privacy/sealAi";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
@@ -3058,9 +3059,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const insertComposerTextAtEndStable = useStableCallback(insertComposerTextAtEnd);
 
+  const sealAi = sealAiOf(selectedProvider, selectedProviderModels, selectedModel);
+  /** The message with the first mention of a sealed file's handle taken out, or put back as `to`. */
+  const withoutHandle = (handle: string, to = "") =>
+    promptRef.current.replace(new RegExp(`(^|\\s)${handle}(?:\\s|$)`), (_all, before) =>
+      to === "" ? before : `${before}${to}`,
+    );
   const sealAttachment = (
     attached: { readonly name: string; readonly file: File },
     removeFromDraft: () => void,
+    putBackInDraft: () => void,
   ) => {
     if (activeProjectId === null) return;
     // A file attached from inside the folder is sealed where it lies, or it stays readable there.
@@ -3068,7 +3076,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     requestSeal({
       projectId: activeProjectId,
       name: attached.name,
+      ai: sealAi,
       ...(path === undefined ? { file: attached.file } : { path }),
+      onUndone: (handle) => {
+        setPrompt(withoutHandle(handle));
+        putBackInDraft();
+      },
       onSealed: (handle) => {
         removeFromDraft();
         // The draft has let go of the file's chip, which names it; the ref follows a render later.
@@ -3081,21 +3094,32 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const sealComposerFile = useStableCallback((file: ComposerFileAttachment) => {
     if (file.file === null) return;
-    sealAttachment({ name: file.name, file: file.file }, () =>
-      removeComposerFileFromDraft(file.id),
+    sealAttachment(
+      { name: file.name, file: file.file },
+      () => removeComposerFileFromDraft(file.id),
+      () => addComposerFilesToDraft([file]),
     );
   });
   const sealComposerImage = useStableCallback((image: ComposerImageAttachment) =>
-    sealAttachment(image, () => removeComposerImage(image.id)),
+    sealAttachment(
+      image,
+      () => removeComposerImage(image.id),
+      // Removing it let go of its preview, so the thumbnail gets a new one.
+      () => addComposerImage({ ...image, previewUrl: URL.createObjectURL(image.file) }),
+    ),
   );
   const sealMentionedFile = useStableCallback((path: string) => {
     if (activeProjectId === null || gitCwd === null) return;
+    const mentionSource = mentionedPathSource(promptRef.current, path);
     requestSeal({
       projectId: activeProjectId,
       name: fileNameOf(path),
       path: resolvePathLinkTarget(path, gitCwd),
+      ai: sealAi,
       // The mention names a path that is gone once sealed; the handle is what the AI asks by.
       onSealed: (handle) => setPrompt(replaceMentionedPath(promptRef.current, path, handle)),
+      onUndone: (handle) =>
+        setPrompt(withoutHandle(handle, mentionSource === null ? "" : `${mentionSource} `)),
     });
   });
 

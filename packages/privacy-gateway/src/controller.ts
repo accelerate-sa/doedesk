@@ -208,6 +208,11 @@ interface StoredConfig {
   readonly lastChatMode?: ChatPrivacyMode;
   /** The version of the unmasked-chat warning the person has read. */
   readonly unmaskedWarningRead?: number;
+  /** Readers of sealed files the person confirmed sealing with, and their file-name choice. */
+  readonly sealConfirmed?: {
+    readonly readers: ReadonlyArray<string>;
+    readonly neutralLabel: boolean;
+  };
   /** False when the user turned Claude Code's usage reports off. Sent by default. */
   readonly usageReports?: boolean;
   /** How images are sent. Unset: redacted. */
@@ -269,6 +274,7 @@ export const PROVIDER_NOTICE_VERSION = 1;
 
 /** Raised when what the unmasked-chat warning says changes, so that it is shown again. */
 const UNMASKED_WARNING_VERSION = 1;
+const MAX_SEAL_READERS_CONFIRMED = 16;
 
 /** The worker as the settings screen shows it. The key is never part of it. */
 export interface PrivacyWorkerStatus {
@@ -406,6 +412,11 @@ export interface PrivacyControllerStatus {
   readonly lastChatMode: ChatPrivacyMode;
   /** The person has read the current warning about sending a chat as written. */
   readonly unmaskedWarningRead: boolean;
+  /** Readers of sealed files the person confirmed sealing with, and their file-name choice. */
+  readonly sealConfirmed: {
+    readonly readers: ReadonlyArray<string>;
+    readonly neutralLabel: boolean;
+  };
   /** Whether Claude Code's usage reports are left on. */
   readonly usageReports: boolean;
   /** How images are sent: redacted, as masked text, or not at all. */
@@ -456,6 +467,7 @@ export type PrivacyPreferenceInput =
   | { readonly kind: "noticeRead"; readonly provider: string }
   | { readonly kind: "chatMode"; readonly mode: ChatPrivacyMode }
   | { readonly kind: "unmaskedWarningRead" }
+  | { readonly kind: "sealConfirmed"; readonly reader: string; readonly neutralLabel: boolean }
   | { readonly kind: "usageReports"; readonly send: boolean }
   | { readonly kind: "imageHandling"; readonly handling: ImageHandling }
   | { readonly kind: "readingTool"; readonly offered: boolean }
@@ -1406,6 +1418,7 @@ export const startPrivacyController = async (
     ...(config.unmaskedWarningRead === undefined
       ? {}
       : { unmaskedWarningRead: config.unmaskedWarningRead }),
+    ...(config.sealConfirmed === undefined ? {} : { sealConfirmed: config.sealConfirmed }),
     ...(config.usageReports === undefined ? {} : { usageReports: config.usageReports }),
     ...(config.imageHandling === undefined ? {} : { imageHandling: config.imageHandling }),
     ...(config.readingTool === undefined ? {} : { readingTool: config.readingTool }),
@@ -2656,6 +2669,7 @@ export const startPrivacyController = async (
           ? config.lastChatMode
           : "masked",
       unmaskedWarningRead: (config.unmaskedWarningRead ?? 0) >= UNMASKED_WARNING_VERSION,
+      sealConfirmed: config.sealConfirmed ?? { readers: [], neutralLabel: false },
       usageReports: config.usageReports !== false,
       imageHandling: config.imageHandling ?? DEFAULT_IMAGE_HANDLING,
       readingTool: config.readingTool !== false,
@@ -2699,6 +2713,20 @@ export const startPrivacyController = async (
         case "unmaskedWarningRead":
           apply({ ...config, unmaskedWarningRead: UNMASKED_WARNING_VERSION });
           return;
+        case "sealConfirmed": {
+          const others = (config.sealConfirmed?.readers ?? []).filter(
+            (reader) => reader !== input.reader,
+          );
+          apply({
+            ...config,
+            sealConfirmed: {
+              // Newest last. A person changes reader a handful of times, not this often.
+              readers: [...others, input.reader].slice(-MAX_SEAL_READERS_CONFIRMED),
+              neutralLabel: input.neutralLabel,
+            },
+          });
+          return;
+        }
         case "imageHandling":
           apply({ ...config, imageHandling: input.handling });
           break;

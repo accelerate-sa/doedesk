@@ -64,6 +64,8 @@ import {
 } from "./SnapShotAttachmentDetails";
 import { prepareVideoFirstFrame } from "../../lib/videoFirstFrame";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Spinner } from "../ui/spinner";
+import { useSealWorking } from "~/privacy/sealPrompt";
 
 function ComposerAttachmentUploadProgress({
   id,
@@ -338,6 +340,7 @@ export function ComposerAttachmentMediaRow({
                   {onSealImage !== undefined && sealableImage(ready.name) ? (
                     <SealAttachmentButton
                       name={ready.name}
+                      file={ready.file}
                       onSeal={() => onSealImage(ready)}
                       overlay
                     />
@@ -407,6 +410,7 @@ export function ComposerAttachmentMediaRow({
                 source?.kind === "snap-shot" ? (
                   <SealAttachmentButton
                     name={ready.name}
+                    file={ready.file}
                     onSeal={() => onSealImage(ready)}
                     overlay
                   />
@@ -624,6 +628,7 @@ export function ComposerAttachmentFileList({
               {onSealFile !== undefined && file.file !== null ? (
                 <SealAttachmentButton
                   name={file.name}
+                  file={file.file}
                   suggestion={suggestions.get(file.id) ?? null}
                   onSeal={() => onSealFile(file)}
                 />
@@ -672,21 +677,26 @@ const NO_FILES: ReadonlyArray<ComposerFileAttachment> = [];
  */
 function SealAttachmentButton({
   name,
+  file,
   suggestion = null,
   onSeal,
   overlay = false,
 }: {
   readonly name: string;
+  /** The attached file, so the button waits while it is sealed with no dialog. */
+  readonly file: File | null;
   readonly suggestion?: SealSuggestion | null;
   readonly onSeal: () => void;
   /** On top of a thumbnail. */
   readonly overlay?: boolean;
 }) {
   const gt = useGT();
+  const working = useSealWorking({ file });
   return (
     <SharedTooltipTrigger
       render={
         <Button
+          disabled={working}
           data-seal-action={suggestion === null ? "offered" : "suggested"}
           variant={overlay ? "overlay" : suggestion === null ? "ghost" : "warning-outline"}
           size={suggestion === null ? "icon-xs" : "xs"}
@@ -696,7 +706,7 @@ function SealAttachmentButton({
       }
       label={sealTooltip(suggestion, gt)}
     >
-      <FileLock2Icon />
+      {working ? <Spinner /> : <FileLock2Icon />}
       {suggestion === null
         ? null
         : gt("Seal", { $context: "button on an attached file: seal it instead of sending it" })}

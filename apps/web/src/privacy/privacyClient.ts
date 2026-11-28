@@ -145,6 +145,14 @@ export const refreshPrivacyStatus = (): void => {
   bump(statusReadsAtom);
 };
 
+/** The status as last read, outside React. Null while it is loading or could not be read. */
+export const privacyStatusNow = (): PrivacyStatus | null => {
+  const changed = appAtomRegistry.get(changedStatusAtom);
+  if (changed !== null) return changed;
+  const fetched = appAtomRegistry.get(fetchedStatusAtom);
+  return AsyncResult.isSuccess(fetched) ? fetched.value : null;
+};
+
 export function usePrivacyStatus(): PrivacyStatusState {
   const fetched = useAtomValue(fetchedStatusAtom);
   const changed = useAtomValue(changedStatusAtom);

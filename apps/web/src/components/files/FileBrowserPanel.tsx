@@ -49,6 +49,7 @@ import {
   requestSealFiles,
   requestSealFolder,
   requestUnsealFolder,
+  type SealAi,
 } from "~/privacy/sealPrompt";
 import { joinHostPath } from "./filePath";
 import { createFileTreeDragMentionController } from "./fileTreeDragMention";
@@ -73,6 +74,8 @@ interface FileBrowserPanelProps {
   cwd: string;
   /** The folder's project, when its files can be sealed from this list. */
   projectId?: string | undefined;
+  /** The chat's model, which a seal confirmation names. */
+  sealAi?: SealAi | undefined;
   projectName: string;
   selectedPath: string | null;
   selectedPathRevealId: number;
@@ -190,6 +193,7 @@ export default function FileBrowserPanel({
   environmentId,
   cwd,
   projectId,
+  sealAi,
   projectName,
   selectedPath,
   selectedPathRevealId,
@@ -327,11 +331,16 @@ export default function FileBrowserPanel({
           return;
         }
         if (clicked === "seal" && projectId !== undefined) {
-          requestSeal({ projectId, name: fileNameOf(relativePath), path: hostPath(item.path) });
+          requestSeal({
+            projectId,
+            name: fileNameOf(relativePath),
+            path: hostPath(item.path),
+            ai: sealAi,
+          });
           return;
         }
         if (clicked === "seal-selected" && projectId !== undefined) {
-          requestSealFiles({ projectId, paths: selectedFiles.map(hostPath) });
+          requestSealFiles({ projectId, paths: selectedFiles.map(hostPath), ai: sealAi });
           return;
         }
         if (clicked === "seal-folder" && projectId !== undefined) {
@@ -339,6 +348,7 @@ export default function FileBrowserPanel({
             projectId,
             name: fileNameOf(relativePath),
             path: hostPath(item.path),
+            ai: sealAi,
           });
           return;
         }
@@ -915,7 +925,11 @@ export default function FileBrowserPanel({
             variant="outline"
             size="xs"
             onClick={() =>
-              requestSealFiles({ projectId, paths: selectedFileList.split("\n").map(hostPath) })
+              requestSealFiles({
+                projectId,
+                paths: selectedFileList.split("\n").map(hostPath),
+                ai: sealAi,
+              })
             }
           >
             {gt("{count, plural, one {Seal {count} file} other {Seal {count} files}}", {
