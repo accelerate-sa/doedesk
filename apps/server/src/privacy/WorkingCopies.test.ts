@@ -122,6 +122,35 @@ describe("WorkingCopies", () => {
     ),
   );
 
+  it.effect("adds a file whose mention ends a sentence", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put }) {
+        put("customers.csv", "id,total\n1,4200\n");
+        put("notes.md", "Call back on Monday.\n");
+        put("v1.2.", "a name that ends in a full stop\n");
+        const copy = yield* place("masked");
+        const prepared = yield* copies.prepareTurn({
+          threadId: THREAD,
+          text: "Compare @customers.csv and @notes.md. Then (see @v1.2.) stop, not @missing.md.",
+          attachments: [],
+        });
+
+        // The full stop stays the sentence's; a name that really ends in one is taken whole.
+        assert.strictEqual(
+          prepared.text,
+          "Compare `customers.csv` and `notes.md`. Then (see `v1.2.`) stop, not @missing.md.",
+        );
+        for (const name of ["customers.csv", "notes.md", "v1.2."]) {
+          assert.isTrue(NodeFS.existsSync(NodePath.join(copy?.work ?? "", name)), name);
+        }
+        assert.deepStrictEqual(
+          (yield* copies.status(THREAD)).items.map((item) => item.path),
+          ["customers.csv", "notes.md", "v1.2."],
+        );
+      }),
+    ),
+  );
+
   it.effect("hands the agent a masked message, and only the files the message names", () =>
     withService(
       Effect.fn(function* ({ copies, place, put, vault, noted }) {

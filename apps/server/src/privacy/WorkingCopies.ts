@@ -199,6 +199,29 @@ const insideFolder = (real: string, path: string): string | undefined => {
   return posix(relative);
 };
 
+const SENTENCE_PUNCTUATION = /[.,;:!?)\]}'"]$/u;
+
+/**
+ * The file or folder a mention names, as a path inside the person's folder, and where the
+ * mention ends in the text. A typed mention runs to the next space, so one that ends a sentence
+ * carries its punctuation ("@notes.md."): when no such file exists, the punctuation is the
+ * sentence's. A quoted mention and one picked from the menu say exactly where they end.
+ */
+const mentionedPath = (
+  real: string,
+  token: { readonly value: string; readonly source: string; readonly end: number },
+): { readonly inside: string; readonly end: number } | undefined => {
+  const typed = token.source.startsWith("@") && !token.source.startsWith('@"');
+  for (let value = token.value; value !== ""; value = value.slice(0, -1)) {
+    const inside = insideFolder(real, value);
+    if (inside !== undefined && inside !== "" && NodeFS.existsSync(NodePath.join(real, inside))) {
+      return { inside, end: token.end - (token.value.length - value.length) };
+    }
+    if (!typed || !SENTENCE_PUNCTUATION.test(value)) return undefined;
+  }
+  return undefined;
+};
+
 /** The stand-ins the copy's text files hold, each once: what was replaced in what the agent sees. */
 const standInsOf = (manifest: CopyManifest | undefined, known: (token: string) => boolean) => {
   const found = new Set<string>();
@@ -446,12 +469,8 @@ const make = Effect.gen(function* () {
         // What the message names is added, like a file picked from the list.
         const mentions = collectComposerInlineTokens(`${input.text} `).flatMap((token) => {
           if (token.type !== "mention") return [];
-          const inside = insideFolder(before.real, token.value);
-          return inside !== undefined &&
-            inside !== "" &&
-            NodeFS.existsSync(NodePath.join(before.real, inside))
-            ? [{ ...token, inside }]
-            : [];
+          const named = mentionedPath(before.real, token);
+          return named === undefined ? [] : [{ ...token, ...named }];
         });
         const attached = input.attachments.flatMap((attachment): ReadonlyArray<AttachedFile> => {
           const path = resolveAttachmentPath({
