@@ -22,6 +22,10 @@ vp i
 vp run dev
 ```
 
+If `vp node -v` reports a different Node version, your shell may prefer system Node.
+Run tests with `vp env exec --node <version from package.json engines.node> vp test run …`.
+The server tests use the pinned Node's SQLite API.
+
 Open the pairing URL printed by the dev runner (the bare origin does not authenticate a new browser). Prefer a container? See [Dev container](./01_devcontainer.md).
 
 ## Forge mirror (optional)
