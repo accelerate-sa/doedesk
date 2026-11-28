@@ -22,10 +22,129 @@ const FIXED: ReadonlyMap<string, string> = new Map([
     "The agent runtime exited and stopped background work",
     msg("The agent runtime exited and stopped background work"),
   ],
+  // Why a message was not sent to the AI: the de-identified copy, as `WorkingCopyError` says it.
+  [
+    "This chat works in your own folder, so there is no de-identified copy to change.",
+    msg("This chat works in your own folder, so there is no de-identified copy to change."),
+  ],
+  [
+    "This folder lies outside your home folder, where your AI cannot be kept from the real files. Move it under your home folder to work on it with de-identification, or switch this chat to Unmasked.",
+    msg(
+      "This folder lies outside your home folder, where your AI cannot be kept from the real files. Move it under your home folder to work on it with de-identification, or switch this chat to Unmasked.",
+    ),
+  ],
+  [
+    "DoeDesk privacy is not set up yet, so files cannot be checked for personal data. Open Settings, then Privacy.",
+    msg(
+      "DoeDesk privacy is not set up yet, so files cannot be checked for personal data. Open Settings, then Privacy.",
+    ),
+  ],
+  [
+    "The files could not be checked for personal data, so nothing was given to your AI. Try again in a moment.",
+    msg(
+      "The files could not be checked for personal data, so nothing was given to your AI. Try again in a moment.",
+    ),
+  ],
+  [
+    "Your AI is working in this chat's copy right now. Try again when its turn has ended.",
+    msg("Your AI is working in this chat's copy right now. Try again when its turn has ended."),
+  ],
+  [
+    "Changes your AI made in this chat are still waiting for you. Apply or discard them first: changing the privacy mode starts a new copy, and they would be lost.",
+    msg(
+      "Changes your AI made in this chat are still waiting for you. Apply or discard them first: changing the privacy mode starts a new copy, and they would be lost.",
+    ),
+  ],
+  [
+    "Changes your AI made in this chat are still waiting for you. Apply or discard them first: moving this chat to another folder starts a new copy, and they would be lost.",
+    msg(
+      "Changes your AI made in this chat are still waiting for you. Apply or discard them first: moving this chat to another folder starts a new copy, and they would be lost.",
+    ),
+  ],
+  ["This change is not waiting any more.", msg("This change is not waiting any more.")],
+  [
+    "The de-identified copy could not be prepared.",
+    msg("The de-identified copy could not be prepared."),
+  ],
+  [
+    "DoeDesk cannot keep an AI tool to a de-identified copy of your files on this operating system yet, so your message was not sent. Choose an AI tool that can, or switch this chat to Unmasked.",
+    msg(
+      "DoeDesk cannot keep an AI tool to a de-identified copy of your files on this operating system yet, so your message was not sent. Choose an AI tool that can, or switch this chat to Unmasked.",
+    ),
+  ],
+  [
+    "The program that keeps an AI tool to a de-identified copy of your files is missing on this computer, so your message was not sent. Choose an AI tool that can, or switch this chat to Unmasked.",
+    msg(
+      "The program that keeps an AI tool to a de-identified copy of your files is missing on this computer, so your message was not sent. Choose an AI tool that can, or switch this chat to Unmasked.",
+    ),
+  ],
+  [
+    "This AI tool keeps its sign-in where it could not reach it from a de-identified copy of your files, so your message was not sent. Choose an AI tool that can, or switch this chat to Unmasked.",
+    msg(
+      "This AI tool keeps its sign-in where it could not reach it from a de-identified copy of your files, so your message was not sent. Choose an AI tool that can, or switch this chat to Unmasked.",
+    ),
+  ],
+  [
+    "This AI tool cannot be kept to a de-identified copy of your files on this computer, so your message was not sent. Choose an AI tool that can, or switch this chat to Unmasked.",
+    msg(
+      "This AI tool cannot be kept to a de-identified copy of your files on this computer, so your message was not sent. Choose an AI tool that can, or switch this chat to Unmasked.",
+    ),
+  ],
+  // What to do about a file that could not be given: the second half of that refusal.
+  [
+    "Checking for personal data is not available right now. Try again in a moment.",
+    msg("Checking for personal data is not available right now. Try again in a moment."),
+  ],
+  [
+    "It could not be opened. Check that it is still there and can be opened, then send again.",
+    msg("It could not be opened. Check that it is still there and can be opened, then send again."),
+  ],
+  [
+    "It is too large to check for personal data. Send a smaller file, or send your message without it.",
+    msg(
+      "It is too large to check for personal data. Send a smaller file, or send your message without it.",
+    ),
+  ],
+  [
+    "A part of it could not be checked for personal data. Review it in the Studio, or send your message without it.",
+    msg(
+      "A part of it could not be checked for personal data. Review it in the Studio, or send your message without it.",
+    ),
+  ],
+  [
+    "This kind of file cannot be checked for personal data. Save it as a PDF, Word, Excel, PowerPoint, text or picture file, or send your message without it.",
+    msg(
+      "This kind of file cannot be checked for personal data. Save it as a PDF, Word, Excel, PowerPoint, text or picture file, or send your message without it.",
+    ),
+  ],
+  // The titles kept with a refused turn, and a folder that requires the person's review.
+  [
+    "This AI tool cannot be used with masking here",
+    msg("This AI tool cannot be used with masking here"),
+  ],
+  [
+    "The de-identified copy could not be prepared",
+    msg("The de-identified copy could not be prepared"),
+  ],
+  [
+    "Folder files need review before AI reads them",
+    msg("Folder files need review before AI reads them"),
+  ],
+  [
+    "DoeDesk could not check this folder's de-identification review status, so the turn was not started. Open Review files in the header and try again.",
+    msg(
+      "DoeDesk could not check this folder's de-identification review status, so the turn was not started. Open Review files in the header and try again.",
+    ),
+  ],
 ]);
 
 const STATUS_NOT_CHECKED = /^(.+) provider status has not been checked in this session yet\.$/u;
 const WORKER_ANSWERED = /^The worker answered (\d{3}): ([\s\S]*)$/u;
+// `"lease.pdf", "notes.docx" could not be given …. <what to do>`: the names, then the next step.
+const FILE_NOT_GIVEN =
+  /^([\s\S]+) could not be given to your AI, so your message was not sent\. ([\s\S]+)$/u;
+const FILES_NOT_REVIEWED =
+  /^(\d+) files? in this folder ha(?:s|ve) not been reviewed yet \(([\s\S]*)\)\. Open Review files in the header to review them, or choose another answer than "Always require my review" there\.$/u;
 
 /**
  * A sentence the server wrote, in the app's language when it is one of the fixed sentences a
@@ -46,6 +165,27 @@ export function serverSentence(text: string, resolve: MFunctionType = mFallback)
   if (worker !== null) {
     return resolve(
       msg("The worker answered {status}: {detail}", { status: worker[1]!, detail: worker[2]! }),
+    );
+  }
+  const notGiven = FILE_NOT_GIVEN.exec(text.trim());
+  if (notGiven !== null) {
+    const names = notGiven[1]!;
+    const opening =
+      names === "A file"
+        ? resolve(msg("A file could not be given to your AI, so your message was not sent."))
+        : resolve(
+            msg("{names} could not be given to your AI, so your message was not sent.", { names }),
+          );
+    const next = FIXED.get(notGiven[2]!);
+    return `${opening} ${next === undefined ? notGiven[2]! : resolve(next)}`;
+  }
+  const notReviewed = FILES_NOT_REVIEWED.exec(text.trim());
+  if (notReviewed !== null) {
+    return resolve(
+      msg(
+        '{count, plural, one {{count} file in this folder has not been reviewed yet ({sample}). Open Review files in the header to review them, or choose another answer than "Always require my review" there.} other {{count} files in this folder have not been reviewed yet ({sample}). Open Review files in the header to review them, or choose another answer than "Always require my review" there.}}',
+        { count: Number(notReviewed[1]), sample: notReviewed[2]! },
+      ),
     );
   }
   return text;

@@ -675,9 +675,6 @@ export const notConfinableSentence = (
   );
 };
 
-/** The same, where the tool's name is not at hand: under a message the server refused. */
-export const NOT_CONFINABLE_REFUSAL = NOT_CONFINABLE_REFUSAL_TEXT;
-
 /** The tools this computer can de-identify, for "choose another AI tool". */
 export const confinableProviders = (
   providers: ReadonlyArray<ServerProvider>,

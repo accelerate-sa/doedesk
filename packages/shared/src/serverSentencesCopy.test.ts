@@ -1,3 +1,10 @@
+import {
+  ServerProviderConfinementReason,
+  ThreadId,
+  WorkingCopyError,
+  WorkingCopyRefusalReason,
+  WorkingCopyWithheldReason,
+} from "@t3tools/contracts";
 import type { MFunctionType } from "gt-i18n/types";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -21,6 +28,65 @@ describe("sentences the server writes in English", () => {
     }
     const other = "The provider refused the request: quota exceeded.";
     expect(serverSentence(other, translated)).toBe(other);
+  });
+
+  it("hands over every reason a message was not sent, as the contract writes it", () => {
+    const threadId = ThreadId.make("thread-1");
+    const files = (reason: (typeof WorkingCopyWithheldReason.literals)[number]) => [
+      { name: "lease.pdf", reason },
+      { name: "notes.docx", reason },
+    ];
+    // Built from the server's own class, so a sentence reworded there fails here.
+    const sentences = [
+      ...WorkingCopyRefusalReason.literals.map(
+        (reason) => new WorkingCopyError({ threadId, reason }).message,
+      ),
+      ...ServerProviderConfinementReason.literals.map(
+        (confinement) =>
+          new WorkingCopyError({ threadId, reason: "toolNotConfinable", confinement }).message,
+      ),
+      ...WorkingCopyWithheldReason.literals.map(
+        (reason) =>
+          new WorkingCopyError({ threadId, reason: "fileNotAdded", files: files(reason) }).message,
+      ),
+    ];
+    for (const sentence of sentences) {
+      expect(serverSentence(sentence, translated)).toMatch(/^<t>( <t>)?$/u);
+      expect(serverSentence(sentence)).toBe(sentence);
+    }
+    // The files' names stay as they are; only the words around them are said in the language.
+    const named = new WorkingCopyError({
+      threadId,
+      reason: "fileNotAdded",
+      files: files("tooLarge"),
+    }).message;
+    const seen: Array<unknown> = [];
+    serverSentence(named, ((message: unknown) => {
+      seen.push(message);
+      return "";
+    }) as MFunctionType);
+    expect(JSON.stringify(seen)).toContain("lease.pdf");
+    // A next step this version does not know is left as the server wrote it.
+    expect(
+      serverSentence(
+        "A file could not be given to your AI, so your message was not sent. Ask your administrator.",
+        translated,
+      ),
+    ).toBe("<t> Ask your administrator.");
+  });
+
+  it("hands over a folder's demand for review, with its count and its files' names", () => {
+    const required = (count: number, sample: string) =>
+      `${count} file${count === 1 ? "" : "s"} in this folder ${count === 1 ? "has" : "have"} not been reviewed yet (${sample}). Open Review files in the header to review them, or choose another answer than "Always require my review" there.`;
+    for (const sentence of [
+      "Folder files need review before AI reads them",
+      "DoeDesk could not check this folder's de-identification review status, so the turn was not started. Open Review files in the header and try again.",
+      required(1, "lease.docx"),
+      required(5, "lease.docx, annex.docx, notes.txt, …"),
+    ]) {
+      expect(serverSentence(sentence, translated)).toBe("<t>");
+      expect(serverSentence(sentence)).toBe(sentence);
+    }
   });
 
   it("names the sealed-file tools for a person under any spelling a provider gives", () => {

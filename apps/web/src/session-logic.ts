@@ -3,7 +3,6 @@ import { msg } from "gt-react";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import {
   isNotConfinableFailure,
-  NOT_CONFINABLE_REFUSAL,
 } from "@t3tools/client-runtime/state/chat-copy";
 import {
   type AssetResource,
@@ -323,15 +322,15 @@ export function providerErrorPresentation(
   if (item.failure.code === PROVIDER_FAILURE_NOT_SENT_CODE) {
     return {
       label: resolve(msg("DoeDesk did not send this request")),
-      detail: item.failure.message,
+      // The server's reason, in the person's language where this version knows the sentence.
+      detail: serverSentence(item.failure.message, resolve),
     };
   }
   // The chat's AI tool cannot be de-identified on that computer: the message never left.
   if (isNotConfinableFailure(item.failure.code)) {
     return {
       label: resolve(msg("DoeDesk did not send this message")),
-      // Worded here, as the notice by the message box words it, and in the person's language.
-      detail: resolve(NOT_CONFINABLE_REFUSAL),
+      detail: serverSentence(item.failure.message, resolve),
     };
   }
   if (item.retry === undefined) {
@@ -339,8 +338,8 @@ export function providerErrorPresentation(
       label:
         item.failure.class === "usage_limit"
           ? resolve(msg("Usage limit reached"))
-          : item.title?.trim() || resolve(msg("Provider error")),
-      detail: item.failure.message,
+          : serverSentence(item.title?.trim() ?? "", resolve) || resolve(msg("Provider error")),
+      detail: serverSentence(item.failure.message, resolve),
     };
   }
   const progress =
@@ -385,7 +384,7 @@ export function providerErrorPresentation(
       : "";
   return {
     label,
-    detail: `${item.failure.message}${retryDelay}`,
+    detail: `${serverSentence(item.failure.message, resolve)}${retryDelay}`,
   };
 }
 

@@ -4,11 +4,16 @@ import type { ChatPrivacyMode, PrivacyStatus, WorkingCopyStatus } from "@t3tools
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult, type Atom } from "effect/reactivity";
-import { useState } from "react";
+import { getTranslationsSnapshot, GTProvider } from "gt-react";
+import { type ReactNode, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { type Locator, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+
+import arabicCatalog from "~/i18n/translations/ar.json";
+import englishCatalog from "~/i18n/translations/en.json";
+import { initializeI18n } from "~/i18n/initializeI18n";
 
 import { clearAddedSinceSend, markSettledSeen } from "~/privacy/chatCopy";
 import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
@@ -246,14 +251,37 @@ const pageDirection = (dir: "ltr" | "rtl"): Disposable => {
   };
 };
 
-const renderChat = (props: ChatProps = {}, frame: { width?: number } = {}) =>
+const renderChat = (
+  props: ChatProps = {},
+  frame: { width?: number; wrap?: (ui: ReactNode) => ReactNode } = {},
+) =>
   render(
-    <AppAtomRegistryProvider>
-      <div style={{ width: `${frame.width ?? 640}px` }}>
-        <Chat {...props} />
-      </div>
-    </AppAtomRegistryProvider>,
+    (frame.wrap ?? ((ui) => ui))(
+      <AppAtomRegistryProvider>
+        <div style={{ width: `${frame.width ?? 640}px` }}>
+          <Chat {...props} />
+        </div>
+      </AppAtomRegistryProvider>,
+    ),
   );
+
+/** The app in Arabic, with the catalog as it is shipped. */
+const inArabic = async () => {
+  initializeI18n(() => {});
+  const translations = await getTranslationsSnapshot("ar");
+  return (ui: ReactNode): ReactNode => (
+    <GTProvider locale="ar" translations={translations}>
+      {ui}
+    </GTProvider>
+  );
+};
+
+/** What the shipped Arabic catalog says for an English sentence; the English where it has none. */
+const arabicFor = (english: string): string => {
+  const key = Object.entries(englishCatalog).find(([, value]) => value === english)?.[0];
+  const arabic = key === undefined ? undefined : (arabicCatalog as Record<string, unknown>)[key];
+  return typeof arabic === "string" ? arabic : english;
+};
 
 // A real pointer click waits for animation frames, which a test browser in the background
 // does not paint; the element's own click reaches the same handlers.
@@ -862,6 +890,35 @@ describe("changes that wait for the person", () => {
     // Waved away, it does not come back.
     await press(screen.getByRole("button", { name: "Dismiss" }));
     await expect.element(screen.getByText(/was discarded/)).not.toBeInTheDocument();
+  });
+
+  it("says a waiting change's reason from its code, in the language of the app", async () => {
+    setServer(
+      copyStatus({
+        held: [
+          held({ id: "wait-name", path: "notes/claim.md", reason: "name", appliable: false }),
+          // A reason a later server may send, which this version has no sentence for.
+          held({ id: "wait-new", path: "notes/other.md", reason: "notYetKnown" as never }),
+        ],
+      }),
+    );
+    using _direction = pageDirection("rtl");
+    await using screen = await renderChat({}, { wrap: await inArabic() });
+    const english =
+      "The file's name holds a stand-in or a removed value that cannot be turned back, so it was not put in your folder.";
+    // The catalog's Arabic for this reason is shown, not the English it stands for.
+    const arabic = arabicFor(english);
+    expect(arabic).not.toBe(english);
+    await expect.element(screen.getByText(arabic)).toBeVisible();
+    expect(screen.container.textContent).not.toContain(english);
+    // The unknown code is still said in a sentence: the general one, as the catalog has it.
+    await expect
+      .element(
+        screen.getByText(
+          arabicFor("This change was not made to your files. You decide what happens to it."),
+        ),
+      )
+      .toBeVisible();
   });
 
   it("says why a change could not be settled, and leaves it waiting", async () => {

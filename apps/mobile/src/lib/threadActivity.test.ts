@@ -51,6 +51,64 @@ it.each(["info", "warning", "error", undefined] as const)(
   },
 );
 
+it("says a refused turn's reason in the app's language, and leaves one it does not know", () => {
+  const inLanguage = ((message: unknown) =>
+    typeof message === "string" ? "<translated>" : message) as NonNullable<
+    NonNullable<Parameters<typeof buildThreadFeed>[1]>["resolve"]
+  >;
+  const refused = (
+    id: string,
+    failure: { code: string | null; message: string },
+    title: string | null = null,
+  ): OrchestrationV2TurnItem => ({
+    ...base(id, "2026-08-29T00:00:00.000Z", 1),
+    type: "error",
+    status: "failed",
+    title,
+    failure: { class: "provider_error", retryable: false, ...failure },
+  });
+  const shown = (item: OrchestrationV2TurnItem) => {
+    const activity = buildThreadFeed([projected(item, 0)], { resolve: inLanguage }).flatMap(
+      (entry) => (entry.type === "activity-group" ? entry.activities : []),
+    )[0];
+    return [activity?.summary, activity?.detail];
+  };
+  // The server's sentence travels in English; the phone says it from its catalog.
+  expect(
+    shown(
+      refused("moved", {
+        code: "doedesk_not_sent",
+        message:
+          "Changes your AI made in this chat are still waiting for you. Apply or discard them first: moving this chat to another folder starts a new copy, and they would be lost.",
+      }),
+    ),
+  ).toEqual(["<translated>", "<translated>"]);
+  expect(
+    shown(
+      refused(
+        "review",
+        {
+          code: null,
+          message:
+            '1 file in this folder has not been reviewed yet (lease.docx). Open Review files in the header to review them, or choose another answer than "Always require my review" there.',
+        },
+        "Folder files need review before AI reads them",
+      ),
+    ),
+  ).toEqual(["<translated>", "<translated>"]);
+  // A reason from a later server, and a provider's own error, stay as they were written.
+  expect(
+    shown(
+      refused("later", { code: "doedesk_not_sent", message: "A reason a later server gives." }),
+    )[1],
+  ).toBe("A reason a later server gives.");
+  expect(
+    shown(
+      refused("provider", { code: null, message: "The provider said no." }, "Provider said no"),
+    ),
+  ).toEqual(["Provider said no", "The provider said no."]);
+});
+
 it("shows a captured MCP app for a failed deferred write", () => {
   const mcpApp = {
     attachmentId: "deferred-app-html",

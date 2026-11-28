@@ -59,6 +59,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { toolActivityFaviconUrl } from "@t3tools/shared/favicon";
+import { serverSentence } from "@t3tools/shared/serverSentencesCopy";
 import { isJavaScriptReplTool } from "@t3tools/shared/toolActivity";
 import { useMarkdownCodeHighlight } from "./markdownCodeHighlightState";
 import { highlightCommand, type HighlightedLines, withTokenStarts } from "../../lib/highlights";
@@ -948,7 +949,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
             ? label
             : gt("{summary}: {message}", {
                 summary: row.summary,
-                message: failureItem.failure.message,
+                message: serverSentence(failureItem.failure.message, messages),
               })
         }
         accessibilityHint={gt("Long press to copy.")}
@@ -991,7 +992,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
           </View>
           {!warning ? (
             <Text selectable className="ml-7 text-sm text-foreground">
-              {failureItem.failure.message}
+              {serverSentence(failureItem.failure.message, messages)}
             </Text>
           ) : null}
           {failureItem.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE &&
