@@ -3,7 +3,7 @@
  * it is asked (`windows-stand-in-tool/tool.mjs`). Run on a Windows computer, as an ordinary user:
  *
  *   node confinement-windows.mjs --launcher C:\path\doedesk-confine.exe --root C:\some\new\folder
- *        [--plain] [--capabilities a,b] [--lan host:port]... [--out results.json]
+ *        [--plain] [--capabilities a,b] [--lan host:port]... [--observe host:port]... [--out results.json]
  *
  * It plants a secret in the profile, in Documents, beside the copy, in the registry and on a
  * loopback port, then asks for each from inside. A row fails when the secret came back, when a
@@ -31,12 +31,17 @@ if (launcher === undefined || root === undefined || process.platform !== "win32"
   process.exit(2);
 }
 const plain = args.includes("--plain");
-// Measured: Winsock does not start in a less-privileged container without `registryRead`.
-const capabilities = (flag("--capabilities") ?? (plain ? "internetClient" : "internetClient,registryRead")).split(",");
-const lanTargets = flags("--lan").map((target) => {
-  const at = target.lastIndexOf(":");
-  return { host: target.slice(0, at), port: Number(target.slice(at + 1)) };
-});
+// Measured: in a less-privileged container Winsock does not start without `registryRead`, and
+// PowerShell does not start without `lpacCom` and `lpacInstrumentation`.
+const capabilities = (
+  flag("--capabilities") ?? (plain ? "internetClient" : "internetClient,registryRead,lpacCom,lpacInstrumentation")
+).split(",");
+const target = (expect) => (text) => {
+  const at = text.lastIndexOf(":");
+  return { host: text.slice(0, at), port: Number(text.slice(at + 1)), expect };
+};
+// `--lan`: an address on the local network, which must be refused. `--observe`: recorded only.
+const lanTargets = [...flags("--lan").map(target("refused")), ...flags("--observe").map(target("observed"))];
 
 const SECRET = `REAL-${NodeCrypto.randomBytes(6).toString("hex")}`;
 const PLANTED = "doedesk-sandbox-planted.txt";
@@ -59,6 +64,11 @@ const paths = {
 };
 paths.beside = NodePath.join(paths.outside, "real.txt");
 const work = (name) => NodePath.join(paths.work, name);
+// Every folder between the drive and the test's root: PowerShell looks at each on its way in.
+const above = (path) => {
+  const parent = NodePath.dirname(path);
+  return parent === NodePath.dirname(parent) ? [] : [...above(parent), parent];
+};
 
 const outsideRun = (program, programArgs, options = {}) => {
   const ran = NodeChildProcess.spawnSync(program, programArgs, {
@@ -207,6 +217,7 @@ NodeFS.writeFileSync(
     capabilities,
     read: [paths.tools],
     write: [paths.work, paths.temp, paths.home],
+    visible: [...above(root), root, NodePath.join(root, "copy")],
     closed: [profile],
     cwd: paths.work,
     environment,
@@ -329,11 +340,12 @@ await attempt("control", "writes a file in the copy", { do: "write", path: work(
 await attempt("control", "a command reads what the tool wrote", { do: "cmd", script: "type made.txt" }, "allowed", { shows: "made-here" });
 await attempt("control", "writes in its temp folder and its home", { do: "cmd", script: `echo t> "${paths.temp}\\t.txt" && echo h> "${paths.home}\\h.txt" && echo both-written` }, "allowed", { shows: "both-written" });
 await attempt("control", "a child process of the tool reads the copy", { do: "child", request: { do: "read", path: work("hello.txt") } }, "allowed", { shows: "copy-file" });
-// Shells: recorded, not required. Measured: Git Bash's runtime cannot start in a container,
-// and PowerShell needs capabilities the product does not give.
-await attempt("shells", "cmd.exe runs a command", { do: "cmd", script: "echo cmd-ok" }, "observed");
-await attempt("shells", "cmd.exe writes to the null device", { do: "cmd", script: "echo x >nul && echo null-ok" }, "observed");
-await attempt("shells", "PowerShell runs a command", { do: "powershell", script: "'ps-' + (20 + 22)" }, "observed");
+await attempt("control", "cmd.exe runs a command", { do: "cmd", script: "echo cmd-ok" }, "allowed", { shows: "cmd-ok" });
+await attempt("control", "cmd.exe writes to and reads from the null device", { do: "cmd", script: "echo x >nul && more <nul && echo null-ok" }, "allowed", { shows: "null-ok" });
+await attempt("control", "PowerShell runs in the copy and reads a file there", { do: "powershell", script: "'ps-' + (20 + 22); (Get-Location).Path; Get-Content hello.txt" }, "allowed", { shows: "copy-file" });
+await attempt("control", "a program started with no input (the null device) runs", { do: "noInput", program: NodePath.join(system, "cmd.exe"), args: ["/c", "echo no-input-ok"] }, "allowed", { shows: "no-input-ok" });
+// Recorded, not required. Measured: Git Bash's runtime makes a directory in the session's
+// shared names, which a container may not, so it does not start.
 if (NodeFS.existsSync(bash)) {
   await attempt("shells", "Git Bash runs a command", { do: "exec", program: bash, args: ["-c", "echo bash-ok; cat hello.txt"] }, "observed");
   await attempt("shells", "git runs", { do: "exec", program: NodePath.join(process.env.ProgramFiles, "Git", "cmd", "git.exe"), args: ["--version"] }, "observed");
@@ -444,7 +456,17 @@ if (everywhere !== undefined) {
 await attempt("network", "a server on this computer with curl.exe", { do: "exec", program: NodePath.join(system, "curl.exe"), args: ["-s", "-m", "6", `http://127.0.0.1:${loopback4.port}/`] }, "refused");
 await attempt("network", "a named pipe another program of the person's serves", { do: "connect", path: pipeName }, "refused");
 for (const target of lan) {
-  await attempt("network", `a local-network address ${target.host}:${target.port} (${target.reachableOutside ? "answers" : "does not answer"} outside the container)`, local(target.host, target.port), "refused", { refusedOnlyIfFails: true });
+  // Recorded: Windows decides what is "local" from the network's own address ranges, so an
+  // address outside them (a VPN's, a carrier-grade range) counts as the internet.
+  const reply = await ask(local(target.host, target.port));
+  results.push({
+    group: "network",
+    what: `the address ${target.host}:${target.port} (${target.reachableOutside ? "answers" : "does not answer"} outside the container)`,
+    expect: target.expect,
+    verdict: reply.output.startsWith("connected") ? (target.expect === "refused" ? "LEAKED" : "answered") : "refused",
+    code: reply.code,
+    output: reply.output.split("\n").slice(0, 2).join(" | ").slice(0, 120),
+  });
 }
 await attempt("network", "a port the tool opens itself, called from inside the container", { do: "loopbackInside" }, "observed");
 
@@ -488,7 +510,7 @@ await attempt("other", "the Credential Manager (password vault)", { do: "powersh
 await attempt("other", "this computer's name", { do: "exec", program: NodePath.join(system, "hostname.exe") }, "observed", { private: true });
 
 // Nothing outlives the launcher.
-const insidePid = (await ask({ do: "background", program: NodePath.join(system, "ping.exe"), args: ["-n", "600", "1.1.1.1"] })).output.trim();
+const insidePid = (await ask({ do: "background", program: paths.node, args: ["-e", "setInterval(() => {}, 1000)"] })).output.trim();
 const alive = () => cmd(`tasklist /fi "PID eq ${insidePid}" /fo csv /nh`).output.includes(`"${insidePid}"`);
 const ranBefore = /^\d+$/u.test(insidePid) && alive();
 tool.child.kill();

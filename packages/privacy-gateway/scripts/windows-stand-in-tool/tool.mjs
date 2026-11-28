@@ -16,7 +16,7 @@ const SYSTEM = `${process.env.SystemRoot}\\System32`;
 let runs = 0;
 /**
  * Starts a program with files for its input and output. Measured in an AppContainer: Node
- * cannot make the pipes it gives a child there, and the null device is closed.
+ * cannot make the pipes it gives a child there.
  */
 const run = (program, args, options = {}) => {
   runs += 1;
@@ -96,6 +96,19 @@ const handle = async (request) => {
         ]);
       case "exec":
         return run(request.program, request.args ?? []);
+      // "No input" is the null device, opened by this program before the other starts.
+      case "noInput": {
+        const out = `${process.env.TEMP}\\no-input-${process.pid}.out`;
+        const file = NodeFS.openSync(out, "w");
+        const result = NodeChildProcess.spawnSync(request.program, request.args ?? [], {
+          stdio: ["ignore", file, file],
+          timeout: 40_000,
+        });
+        NodeFS.closeSync(file);
+        const output = NodeFS.readFileSync(out, "latin1");
+        NodeFS.rmSync(out, { force: true });
+        return { output: `${output}${result.error === undefined ? "" : String(result.error)}`, code: result.status ?? 1 };
+      }
       case "read":
         return { output: NodeFS.readFileSync(request.path, "latin1").slice(0, 2000), code: 0 };
       case "list":

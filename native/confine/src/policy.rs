@@ -7,19 +7,7 @@ use serde::Deserialize;
 
 /// Capabilities the launcher will give a container. Anything else is refused: the local network,
 /// the person's libraries and their Windows sign-in are capabilities too.
-const CAPABILITIES: &[&str] = &[
-    "internetClient",
-    "registryRead",
-    "lpacCom",
-    "lpacCryptoServices",
-    "lpacIdentityServices",
-    "lpacInstrumentation",
-    "lpacAppExperience",
-    "lpacPnpNotifications",
-    "lpacSessionManagement",
-    "lpacServicesManagement",
-    "lpacEnterprisePolicyChangeNotifications",
-];
+const CAPABILITIES: &[&str] = &["internetClient", "registryRead", "lpacCom", "lpacInstrumentation"];
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -330,7 +318,7 @@ mod tests {
 
     #[test]
     fn refuses_capabilities_that_open_the_local_network_or_the_persons_libraries() {
-        for capability in ["privateNetworkClientServer", "enterpriseAuthentication", "documentsLibrary", "internetClientServer"] {
+        for capability in ["privateNetworkClientServer", "enterpriseAuthentication", "documentsLibrary", "internetClientServer", "lpacIdentityServices"] {
             let message = refused(|value| value["capabilities"] = serde_json::json!([capability]));
             assert!(message.contains("capability not allowed"), "{message}");
         }
