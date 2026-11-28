@@ -86,6 +86,7 @@ import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 
 import * as PortScanner from "../../preview/PortScanner.ts";
+import * as PrivacyGateway from "../../privacy/PrivacyGateway.ts";
 import { attachmentRelativePath } from "../../attachmentStore.ts";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
 import * as ServerConfig from "../../config.ts";
@@ -3193,6 +3194,7 @@ describe("ClaudeAdapterV2 native fork", () => {
       const realRunner = yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner.pipe(
         Effect.provide(
           ClaudeAdapterV2.layerQueryRunner.pipe(
+            Layer.provide(PrivacyGateway.layerTest),
             Layer.provide(PortScanner.layerTest),
             Layer.provide(
               Layer.succeed(ProviderEventLoggers.ProviderEventLoggers, {
@@ -3473,7 +3475,12 @@ describe("ClaudeAdapterV2 MCP credential channel", () => {
         },
       });
     }).pipe(
-      Effect.provide(ClaudeAdapterV2.layerQueryRunner.pipe(Layer.provide(PortScanner.layerTest))),
+      Effect.provide(
+        ClaudeAdapterV2.layerQueryRunner.pipe(
+          Layer.provide(PrivacyGateway.layerTest),
+          Layer.provide(PortScanner.layerTest),
+        ),
+      ),
       Effect.provideService(ProviderEventLoggers.ProviderEventLoggers, {
         ...ProviderEventLoggers.NoOpProviderEventLoggers,
         native,
