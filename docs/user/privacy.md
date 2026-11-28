@@ -33,6 +33,12 @@ is real.
   the name is put back exactly as it was on your computer. So is the part of a company's name
   or of a record number that DoeDesk already masks: `quote_helvetia.txt`, or
   `amendment_mnt_8042.txt` for agreement MNT-2025-8042.
+- The AI tool's own instructions are not changed: its system prompt, its tool descriptions and
+  its cache settings arrive as the AI company wrote them. In that text DoeDesk replaces a value it
+  already knows only inside a folder path, such as your account name in `/Users/you/project`. So
+  a name in an MCP server's own instructions, in the description of a skill or subagent you
+  wrote, or in a custom output style is sent as written. Your messages, your instruction files
+  (`CLAUDE.md`, `AGENTS.md`), attachments and everything a tool returns are checked in full.
 - Images and PDFs are not sent to the model. Their text is read out, masked, and sent as text. If
   a file cannot be read it is withheld and the model is told so.
 - Usage reports that agent programs send to their vendors are passed on. They hold timings,
