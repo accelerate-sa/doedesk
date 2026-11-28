@@ -772,6 +772,21 @@ const covers = (folder: string, path: string): boolean =>
   folder === "" || folder === path || path.startsWith(`${folder}/`);
 
 /**
+ * The paths a sent chat already holds, a folder standing for all inside it and the empty path
+ * for the whole folder. A chat not yet sent holds nothing: what is chosen for it is all new.
+ */
+export const givenPathsOf = (
+  status: Pick<WorkingCopyStatus, "items" | "draft"> | null,
+): ReadonlyArray<string> =>
+  status === null || status.draft === true
+    ? []
+    : status.items.flatMap((item) => (item.kind === "missing" ? [] : [folderPath(item.path)]));
+
+/** Whether a file lies in what the chat holds. */
+export const isGivenPath = (given: ReadonlyArray<string>, path: string): boolean =>
+  given.some((folder) => covers(folder, path));
+
+/**
  * What sending this message would newly give the AI from the person's folder: what was chosen
  * for a chat not yet sent, what was added to the chat since its last message, and what the
  * message names that the chat does not hold already. Files given before do not come back.

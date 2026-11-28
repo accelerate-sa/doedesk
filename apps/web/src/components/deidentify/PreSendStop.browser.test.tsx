@@ -14,7 +14,7 @@ import { type Locator, page, userEvent } from "vite-plus/test/browser";
 import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 import { rememberDeidentifyPolicy } from "~/privacy/deidentifyPolicy";
 
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { PreSendDeidentificationHost } from "./PreSendDeidentificationHost";
 import { type PreSendAttachment, usePreSendDeidentification } from "./usePreSendDeidentification";
 import { WorkspaceDeidentifyDrawer } from "./WorkspaceDeidentifyDrawer";
@@ -157,6 +157,7 @@ interface ChatProps {
   readonly projectId?: string | null;
   readonly attachments?: ReadonlyArray<PreSendAttachment>;
   readonly items?: ReadonlyArray<NewlyGiven>;
+  readonly givenBefore?: ReadonlyArray<string>;
   readonly mode?: ChatPrivacyMode;
   readonly deidentified?: boolean;
   readonly onSent: () => void;
@@ -169,6 +170,7 @@ function Chat(props: ChatProps) {
     environmentId,
     projectId: props.projectId === undefined ? "project-1" : props.projectId,
     attachments: props.attachments ?? [],
+    ...(props.givenBefore === undefined ? {} : { givenBefore: props.givenBefore }),
   });
   const send = () => {
     const goes = controller.guardSend(send, props.mode ?? "masked", {
@@ -409,6 +411,49 @@ describe("the stop before a message gives the AI new files", () => {
     await press(page.getByRole("button", { name: "Close" }));
     await press(page.getByRole("button", { name: "Send", exact: true }));
     expect(onSent).toHaveBeenCalledOnce();
+  });
+
+  it("stops once more for a file the chat holds that changed since its review", async () => {
+    here.offered = true;
+    const { client, state } = fakeServer({
+      "contracts/lease.docx": { status: "stale", found: 2 },
+      "contracts/annex.docx": { status: "reviewed", found: 1 },
+      "other/letter.docx": { status: "stale", found: 4 },
+    });
+    await policyKnown("project-changed");
+    const onSent = vi.fn();
+    await using _screen = await render(
+      <Chat
+        client={client}
+        projectId="project-changed"
+        givenBefore={["contracts"]}
+        onSent={onSent}
+      />,
+    );
+    // The folder is read when the chat opens, so the message does not wait for it.
+    await vi.waitFor(() => expect(state.listings).toBeGreaterThan(0));
+    await act(async () => {});
+    sendMessage();
+    await expect
+      .element(page.getByRole("heading", { name: "Review before sending" }))
+      .toBeVisible();
+    expect(onSent).not.toHaveBeenCalled();
+    // Only the changed file of what the chat holds: not the reviewed one, not one never given.
+    // It is checked again as it stands now, and waits for a look.
+    await vi.waitFor(() =>
+      expect(
+        [...document.querySelectorAll<HTMLElement>("[data-review-stop] li")].map((row) => [
+          row.dataset.status,
+          row.textContent?.includes("lease"),
+        ]),
+      ).toEqual([["ready", true]]),
+    );
+    expect(state.scans).toEqual([["contracts/lease.docx"]]);
+    await press(page.getByRole("button", { name: "Send", exact: true }));
+    expect(onSent).toHaveBeenCalledOnce();
+    // Said once: the next message goes, though the file still waits for its review.
+    sendMessage();
+    expect(onSent).toHaveBeenCalledTimes(2);
   });
 
   it("sums up more single files than fit a short list", async () => {

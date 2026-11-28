@@ -131,7 +131,8 @@ What your AI can read:
   shows you what will be given and how many personal details were found in each file. **Review**
   takes you through the files in the De-identification Studio; **Send** sends with what was
   found automatically. A whole folder is summed up in a line, with how many of its files you
-  have reviewed already. Files the chat already has do not bring the stop back.
+  have reviewed already. Files the chat already has do not bring the stop back, except a file
+  you reviewed that has changed since: it is shown once more.
 - You choose what happens for each folder, in **Review files**, under **Before a message gives
   your AI new files**: **Ask me each time** is how every folder starts; **Always require my
   review** leaves no sending without it, and a turn then does not start while a file in the

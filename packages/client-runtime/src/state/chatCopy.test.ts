@@ -7,6 +7,8 @@ import {
   chatFilesOf,
   confinableProviders,
   filesGivenCount,
+  givenPathsOf,
+  isGivenPath,
   confinementInChat,
   confinementRefusalOf,
   firstMessageIsEmptyHanded,
@@ -487,6 +489,22 @@ describe("the stop before new files are given", () => {
     expect(newlyGivenOf({ status: given, prompt: "go on", addedSinceSend: ["contracts"] })).toEqual(
       [{ path: "contracts", kind: "folder" }],
     );
+  });
+
+  it("knows what a sent chat holds, a folder standing for everything inside it", () => {
+    const holds = givenPathsOf(given);
+    expect(holds).toEqual(["contracts", "notes/claim.md"]);
+    expect(isGivenPath(holds, "contracts/lease.docx")).toBe(true);
+    expect(isGivenPath(holds, "notes/claim.md")).toBe(true);
+    expect(isGivenPath(holds, "letters/final.txt")).toBe(false);
+    // The whole folder holds every file; a chat not yet sent holds nothing.
+    expect(
+      isGivenPath(
+        givenPathsOf(status({ items: [{ path: "", kind: "folder", files: 3, withheld: 0 }] })),
+        "any/file.txt",
+      ),
+    ).toBe(true);
+    expect(givenPathsOf(status({ draft: true, items: given.items }))).toEqual([]);
   });
 
   it("gives everything chosen for a chat that has not been sent, and the whole folder as one", () => {

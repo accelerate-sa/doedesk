@@ -155,9 +155,14 @@ import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInpu
 import { ChatPrivacyStatus } from "../privacy/ChatPrivacyStatus";
 import { useChatPrivacyMode } from "~/privacy/chatPrivacyMode";
 import { controlledMode } from "@t3tools/client-runtime/state/thread-privacy";
-import { confinementInChat, toolConfinementOf } from "@t3tools/client-runtime/state/chat-copy";
+import {
+  confinementInChat,
+  givenPathsOf,
+  toolConfinementOf,
+} from "@t3tools/client-runtime/state/chat-copy";
 import { useThreadConfinementRefusal } from "~/state/entities";
 import { useChatCopyComposer } from "../privacy/useChatCopyComposer";
+import { useChatCopyStatus } from "~/privacy/chatCopy";
 import { ChatWorksOnCopyContext } from "~/privacy/chatWorksOnCopy";
 import { ComposerSpeechButton, ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
@@ -766,9 +771,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const sealing = useFolderSealing(environmentId, activeProjectId);
   const sealedFileNames = useSealedFileNames(activeProjectId, prompt);
   const uploadsByImageId = useAttachmentUploadStore((state) => state.uploadsByImageId);
+  // The chat's files as its server lists them; the same answer the files control reads below.
+  const givenBefore = givenPathsOf(useChatCopyStatus(routeThreadRef));
   const preSendDeidentification = usePreSendDeidentification({
     environmentId,
     projectId: activeProjectId,
+    givenBefore,
     attachments: [
       ...composerImages.map((image) => {
         const upload = uploadsByImageId[image.id];

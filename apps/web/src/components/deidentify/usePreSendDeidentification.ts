@@ -1,4 +1,5 @@
 import {
+  isGivenPath,
   type NewlyGiven,
   REVIEW_STOP_MAX_ROWS,
   reviewStopOf,
@@ -129,6 +130,8 @@ interface Held {
 
 const SCANNING: Checked = { ref: null, status: "scanning", itemCount: 0 };
 
+const NONE_GIVEN: ReadonlyArray<string> = [];
+
 const WORKSPACE_ID = "workspace:";
 
 const under = (folder: string, path: string): boolean =>
@@ -196,12 +199,15 @@ export function usePreSendDeidentification({
   environmentId,
   projectId,
   attachments,
+  givenBefore = NONE_GIVEN,
 }: {
   readonly client?: DeidentifyClient;
   /** Where the message will run. Files are checked on this computer, so only its own chats are. */
   readonly environmentId: EnvironmentId | null;
   readonly projectId: string | null | undefined;
   readonly attachments: ReadonlyArray<PreSendAttachment>;
+  /** What the chat already holds: a file of it that changed since its review stops once more. */
+  readonly givenBefore?: ReadonlyArray<string>;
 }): PreSendController {
   const here = useDeidentificationHere(environmentId);
   // A chat with no folder has attachments to check, and no folder's files or policy to read.
@@ -220,6 +226,11 @@ export function usePreSendDeidentification({
   const started = useRef(new Set<string>());
   const passing = useRef(false);
   const listingRun = useRef(0);
+  // Files the chat holds whose review no longer covers them: they changed since. Read ahead of
+  // sending, so a message never waits for the folder to be listed.
+  const [changedGiven, setChangedGiven] = useState<ReadonlyArray<string>>([]);
+  // The changed files the person was already stopped for: said once, not with every message.
+  const [shownChanged, setShownChanged] = useState<ReadonlyArray<string>>([]);
 
   const supported = here ? attachments.filter((attachment) => canDeidentify(attachment.name)) : [];
   const check = async (
@@ -279,6 +290,31 @@ export function usePreSendDeidentification({
     // Runs again whenever the attachments do: a file already started is passed over.
   }, [supported, check]);
 
+  const stopKind = reviewStopOf(policy);
+  const watchesGiven = enabled && stopKind !== "off" && givenBefore.length > 0;
+  const givenKey = givenBefore.join("\n");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server which given files changed since their review, when the chat opens and when the person comes back to the window
+  useEffect(() => {
+    if (!watchesGiven || projectId === null || projectId === undefined) return;
+    let live = true;
+    const read = () =>
+      void client.workspace(projectId).then((result) => {
+        if (!live || !result.ok) return;
+        const given = givenKey.split("\n");
+        setChangedGiven(
+          result.files
+            .filter((file) => file.status === "stale" && isGivenPath(given, file.path))
+            .map((file) => file.path),
+        );
+      });
+    read();
+    window.addEventListener("focus", read);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", read);
+    };
+  }, [client, watchesGiven, projectId, givenKey]);
+
   /**
    * Counts the folder's files for a held message. Single files that were never checked are
    * checked now, so each says what was found in it; a folder is only counted, never waited for.
@@ -329,7 +365,6 @@ export function usePreSendDeidentification({
   });
   const entryById = new Map(entries.map((entry) => [entry.id, entry]));
   const unreviewed = entries.filter((entry) => entry.status !== "reviewed");
-  const stopKind = reviewStopOf(policy);
 
   const guardSend = (
     send: () => void,
@@ -344,8 +379,16 @@ export function usePreSendDeidentification({
     if (chatMode === "unmasked" || given?.deidentified === false) return true;
     // A chat on another computer: nothing of its files can be shown or opened from here.
     if (!here || stopKind === "off") return true;
-    const items = given?.items ?? [];
+    const fresh = given?.items ?? [];
+    // A file the chat holds that changed since its review is given anew, once.
+    const changed = watchesGiven
+      ? changedGiven.filter(
+          (path) => !shownChanged.includes(path) && !fresh.some((item) => item.path === path),
+        )
+      : [];
+    const items = [...fresh, ...changed.map((path): NewlyGiven => ({ path, kind: "file" }))];
     if (unreviewed.length === 0 && items.length === 0) return true;
+    if (changed.length > 0) setShownChanged([...shownChanged, ...changed]);
     setHeld({ send, kind: stopKind, items });
     setListing(null);
     setListed(false);
