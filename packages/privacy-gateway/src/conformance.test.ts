@@ -17,6 +17,7 @@ import {
   readCopyAttachment,
 } from "./copy/confinement.ts";
 import { NOTICE_FILE, syncCopy } from "./copy/copy.ts";
+import { SANDBOX_UNCOVERED_ROUTES } from "./copy/sandbox.ts";
 import {
   confineStandIn,
   makeArena,
@@ -939,5 +940,6 @@ describe("conformance: which front ends may carry a session", () => {
     expect(CLAUDE_UNCOVERED_ROUTES.length).toBeGreaterThan(0);
     expect(CODEX_UNCOVERED_ROUTES.length).toBeGreaterThan(0);
     expect(COPY_UNCOVERED_ROUTES.length).toBeGreaterThan(0);
+    expect(SANDBOX_UNCOVERED_ROUTES.length).toBeGreaterThan(0);
   });
 });

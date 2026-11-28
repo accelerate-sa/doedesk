@@ -51,6 +51,33 @@ export class SandboxUnavailableError extends Error {
   override readonly name = "SandboxUnavailableError";
 }
 
+/** What this confinement does not cover, each a stated limit and none a silent one. */
+export const SANDBOX_UNCOVERED_ROUTES: ReadonlyArray<{
+  readonly route: string;
+  readonly why: string;
+}> = [
+  {
+    route: "Windows",
+    why: "No sandbox is built for Windows. The app starts no Masked or Redacted chat with such an agent there.",
+  },
+  {
+    route: "the vendor's hosts, from a command",
+    why: "The operating system cannot tell the program from a command it runs, so a command reaches the hosts the program does and no other. What it could send there is de-identified.",
+  },
+  {
+    route: "the program's own sign-in, from a command",
+    why: "The sign-in lies in the home made for the program, which a command can read. It can leave only for the vendor that issued it.",
+  },
+  {
+    route: "the account name and this computer's name",
+    why: "A command can ask the system for both. They name the subscriber to the company that sold the subscription, not a client.",
+  },
+  {
+    route: "MCP servers the person set up, and their skills and rules",
+    why: "They are not in the home made for the program, so the program does not load them. An MCP server it is given runs inside the sandbox with it.",
+  },
+];
+
 export interface ConfinedCommand {
   readonly command: string;
   readonly args: ReadonlyArray<string>;

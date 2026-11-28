@@ -36,11 +36,15 @@ export const startTunnel = async (options: TunnelOptions): Promise<Tunnel> => {
   const connected: Array<string> = [];
   const refused: Array<string> = [];
   const open = new Set<NodeNet.Socket>();
-  const server = NodeHttp.createServer((_request, response) => {
+  const server = NodeHttp.createServer((request, response) => {
     // Plain HTTP would pass through here in the clear, and is no part of a vendor's API.
+    refused.push(request.url ?? "");
     response.writeHead(405).end();
   });
+  server.on("clientError", (_cause, socket) => socket.destroy());
   server.on("connect", (request, client: NodeNet.Socket, head: Buffer) => {
+    // A program that drops a refused connection must not take the tunnel down with it.
+    client.on("error", () => client.destroy());
     const target = request.url ?? "";
     const at = target.lastIndexOf(":");
     const host = target.slice(0, at);

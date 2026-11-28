@@ -69,6 +69,17 @@ export {
   readCopyAttachment,
 } from "./copy/confinement.ts";
 export type { CopyPlace } from "./copy/confinement.ts";
+export {
+  confinedCommand,
+  programFoldersOf,
+  SANDBOX_UNCOVERED_ROUTES,
+  SandboxUnavailableError,
+  toolHome,
+} from "./copy/sandbox.ts";
+export type { ConfinedCommand, ConfinedTool, Confinement } from "./copy/sandbox.ts";
+export { CONFINED_TOOLS } from "./copy/tools.ts";
+export { startTunnel } from "./copy/tunnel.ts";
+export type { Tunnel } from "./copy/tunnel.ts";
 export { CopyUnavailableError, neutralCopyRoot, newCopyPlace, syncCopy } from "./copy/copy.ts";
 export type { CopyMode, CopyOptions, SyncReport } from "./copy/copy.ts";
 export { CopyMissingError, writeBack } from "./copy/writeBack.ts";

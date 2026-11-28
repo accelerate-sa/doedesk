@@ -3,11 +3,13 @@
 Written 18 November 2026. Measurements were made that day on macOS with Claude Code 2.1.327
 (Agent SDK 0.3.321) on a Claude subscription login and Codex 0.169.0 on a ChatGPT login. The
 de-identified copy was measured on 28 November 2026 with Claude Code 2.1.332 and Codex 0.172.0.
+The sandbox for programs that have none of their own was measured the same day with OpenCode
+1.19.6 and Pi 0.73.1.
 Every web page cited was read on the date of its measurement. Re-measure after a vendor release
 before relying on a row:
 `node packages/privacy-gateway/scripts/conformance-real.ts <front end> <empty folder>`, and for
 the copy's confinement `node packages/privacy-gateway/scripts/confinement-claude.ts <folder>`,
-which uses no subscription.
+which uses no subscription, and `confinement-sandbox.ts <folder>` for the app's own sandbox.
 
 ## Decision
 
@@ -20,6 +22,10 @@ de-identified, and the app masks what the person types and restores what it show
 Where that stands: the copy front end is built and passes the conformance suite but for one
 scenario that is not a leak (below). It carries no session yet. Every session still goes through
 the gateway as the rest of this page describes, until stage two moves the adapters over.
+
+The programs with no sandbox of their own keep masking by
+[a sandbox the app writes](#the-other-programs-a-sandbox-the-app-writes): built for macOS and
+Linux, proven against a hostile stand-in and with the real OpenCode and Pi, and in use by nothing.
 
 ## Summary
 
@@ -358,12 +364,13 @@ package with their tests; the copy uses the Claude one's result hook as a second
 
 ### Conformance
 
-| Front end    | Fails                                                                                                                                            |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Gateway      | Bytes of a file encoded as base64: it reads text                                                                                                 |
-| Claude hooks | A failed command, a failed MCP call, the path the client adds, base64, an edit of text that holds a value                                        |
-| Codex hooks  | The path the client adds, base64                                                                                                                 |
-| Copy         | A command that needs a real value. Not a leak: `grep -c '[PERSON_R43U2]'` counted 4 lines for 1, in both real runs, because brackets are a class |
+| Front end                  | Fails                                                                                                                                                                                                      |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Gateway                    | Bytes of a file encoded as base64: it reads text                                                                                                                                                           |
+| Claude hooks               | A failed command, a failed MCP call, the path the client adds, base64, an edit of text that holds a value                                                                                                  |
+| Codex hooks                | The path the client adds, base64                                                                                                                                                                           |
+| Copy                       | A command that needs a real value. Not a leak: `grep -c '[PERSON_R43U2]'` counted 4 lines for 1, in both real runs, because brackets are a class                                                           |
+| Copy, in the app's sandbox | The same one, from a real `grep`: the copy is the same copy. Its commands, writes and edits are made by a stand-in program inside the real sandbox ([below](#the-other-programs-a-sandbox-the-app-writes)) |
 
 The copy's one failure has two answers. The agent is told to search for a stand-in as a fixed
 string (`COPY_NOTE`, which the app sends with the first message); Codex was sent the note and
@@ -477,6 +484,207 @@ the Studio, and were not measured here.
 - The person's own MCP servers, Office write-back, a watcher, and the vault growing with every
   value of a folder at once.
 
+## The other programs: a sandbox the app writes
+
+`packages/privacy-gateway/src/copy/sandbox.ts`, `tunnel.ts`, `tools.ts`. Built and measured on
+28 November 2026 on macOS 26.5 (arm64) and in a Debian 12 container; carries no session. The
+vendor pages cited here were read that day.
+
+Claude Code and Codex are kept in a copy by sandboxes of their own. OpenCode, Pi, Grok Build,
+Cursor, Kiro, Antigravity, Muse Code, fx and agents from the ACP registry either have none or
+have one that does not close reads for the whole program. Asked whether they should lose masking,
+the owner said: "Figure out a way to also keep those. Perhaps by creating secure file access
+tools or something." The answer built here: the app starts the program inside an
+operating-system sandbox the app writes itself, so the guarantee does not depend on what the
+program supports. Nothing is rewritten on the network.
+
+### Where each program stands
+
+"Run" means the real program was run in the sandbox on this computer. "Stand-in" means only the
+hostile stand-in program was. No row may carry a chat yet: see [what is left](#what-is-left).
+
+| Program                 | macOS                                                                                                                                                                                                                                                  | Linux                                                                                                                          | Windows       | What its vendor documents                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenCode 1.19.6         | **Works. Run**: 20 ways out through its own shell, file, search and fetch tools, an MCP server and a subagent, all refused; its server mode answers the app; one real session on a free model                                                          | Stand-in only. Not yet: the app talks to OpenCode over a port OpenCode opens, and the Linux sandbox does not carry one out yet | Not supported | No sandbox. `external_directory` is a permission rule, not a boundary, and "The default policy allows `external_directory`, so external paths are not prompted" (<https://opencode.ai/docs/permissions>). Proxy variables are supported: "Set the standard proxy variables" (<https://opencode.ai/docs/network>)                                                                                  |
+| Pi 0.73.1               | **Works. Run**: 13 ways out through its shell, read and write tools, all refused. No real session: no key or sign-in of ours to use                                                                                                                    | Stand-in only. Pi talks over standard input, so nothing more is needed; not run                                                | Not supported | "Pi does not include a built-in permission system for restricting filesystem, process, network, or credential access ... If you need stronger boundaries, containerize or sandbox Pi." (<https://github.com/earendil-works/pi>)                                                                                                                                                                   |
+| Grok Build              | Stand-in only: not installed here. Its own `strict` profile is no substitute on macOS, where it does not close the network                                                                                                                             | Stand-in only. Its own `strict` profile closes reads and child network there; not run                                          | Not supported | A sandbox for "the agent process and its children", off by default. `strict` reads "CWD and system paths". Child network is "Enforced on Linux only; no-op on macOS for `read-only` / `strict`". "`~/.grok/` stays writable". "Built-ins do not permanently protect paths such as `~/.ssh`" (<https://docs.x.ai/build/features/sandbox>)                                                          |
+| Cursor (`cursor-agent`) | Stand-in only: not installed here. **Reopened in principle** (below)                                                                                                                                                                                   | Stand-in only                                                                                                                  | Not supported | Since Cursor 3.23 a read boundary: with `readBoundary: "workspace"`, "File reads outside the workspace ask first" and sandboxed commands read "the workspace, your Read Allowlist, and the system paths common tools need". It also includes "this project's folder under `~/.cursor/projects`, plus the skills, rules, and plugins folders" (<https://cursor.com/docs/agent/security/run-modes>) |
+| Kiro                    | Stand-in only: not installed here                                                                                                                                                                                                                      | Stand-in only                                                                                                                  | Not supported | A sandbox for commands only, off by default: "We deliberately left the agent itself outside the sandbox." Its network "is forced through a local proxy that filters by domain" (<https://kiro.dev/blog/local-sandboxing/>). Its file tools are therefore not confined by it                                                                                                                       |
+| Antigravity (`agy`)     | Stand-in only, on purpose: no real session was run. **Not to be offered on a consumer Google sign-in whatever the sandbox does**                                                                                                                       | Stand-in only                                                                                                                  | Not supported | "Wrapping agy inside third-party coding agents or applications, or automating account rotation, is not supported under consumer plans." "To use a third-party coding agent with Gemini, we recommend using a Gemini Enterprise or Google AI Studio API key." (<https://antigravity.google/docs/faq>). Its own sandbox covers commands, and lets the agent ask to run one outside it               |
+| Muse Code               | Stand-in only: not installed here                                                                                                                                                                                                                      | Stand-in only                                                                                                                  | Not supported | Meta's own pages were not read. Other sites describe an operating-system sandbox for its commands                                                                                                                                                                                                                                                                                                 |
+| fx                      | Stand-in only: not installed here                                                                                                                                                                                                                      | Stand-in only                                                                                                                  | Not supported | "Status: Experimental. Use at your own risk." Its permission modes are checks by a model, and it describes no sandbox of its own (<https://github.com/vercel-labs/fx>)                                                                                                                                                                                                                            |
+| ACP registry agents     | Stand-in only. The sandbox does not care which program it holds, but each needs a description and one run, and many are started with `npx` or `uvx`, which download at start: the package host would have to be allowed or the program installed first | Stand-in only                                                                                                                  | Not supported | Per agent                                                                                                                                                                                                                                                                                                                                                                                         |
+
+A program is listed in `CONFINED_TOOLS` only once the real program has been run in the sandbox.
+Today that is OpenCode and Pi. A program that is not listed gets no Masked or Redacted chat, and
+on Windows none does: `confinedCommand` throws a sentence for the person and starts nothing.
+
+**Cursor.** It was blocked because its request format could not be rewritten. In a copy nothing
+is rewritten, so that reason no longer applies, and Cursor's own documentation now describes a
+read boundary. Not reopened yet: Cursor is not installed here, so nothing was run; how it stores
+its sign-in was not checked; and its own boundary asks before a read outside the workspace and
+keeps part of `~/.cursor` open, so the app's sandbox, with Cursor's own turned off, is the route
+to measure. Cursor's terms were not read.
+
+### The routes that were weighed
+
+| Route                                                                                  | Verdict                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The app confines the whole process                                                     | **Chosen.** One mechanism for every program, and the only one that also holds a subagent, an MCP server and another interpreter, since all are processes the program starts                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| The app serves the files (ACP `fs/read_text_file`, `fs/write_text_file`, `terminal/*`) | **Not a route.** Measured: OpenCode 1.19.6 in ACP mode, offered all three, asked the client for nothing and read, wrote and ran commands itself. Cursor is reported to do the same (<https://forum.cursor.com/t/acp-honor-clientcapabilities-fs-for-file-delegation/153815>, a user's report). Antigravity does take file reads from the client (the app serves them today), and still runs its own shell. The protocol lets a client offer its files and obliges no agent to take them: "Agents **MUST** verify that the Client supports these capabilities" is all it asks (<https://agentclientprotocol.com/protocol/file-system>) |
+| The app's file and shell tools over MCP, the program's own switched off                | **Not built.** OpenCode (`permission`), Pi (`--no-builtin-tools`) and Kiro (agent `permissions`) can switch their tools off. It would rest on each program honouring a setting, leaves plugins and the person's own MCP servers outside, and replaces tools each model was tuned on. It stays the candidate for Windows, where no sandbox is built                                                                                                                                                                                                                                                                                    |
+| The program's own sandbox, where it has one (Grok Build, Cursor)                       | **Not used.** Neither closes everything on macOS (table above), neither was run here, and on macOS it cannot be combined with ours: a sandbox inside a sandbox is refused (measured: `sandbox_apply: Operation not permitted`). Such a program is started with its own sandbox off                                                                                                                                                                                                                                                                                                                                                    |
+
+### The design as built
+
+1. **The copy, the prompt and writing back** are those of [the de-identified copy](#the-de-identified-copy).
+2. **The sandbox** (`confinedCommand`). On macOS a Seatbelt profile through `/usr/bin/sandbox-exec`,
+   which starts from nothing allowed. On Linux bubblewrap: a file system that holds only what is
+   bound into it, and a network of its own. The program and everything it starts inherit it.
+3. **A home made for the program** (`toolHome`), at a neutral path beside the copies. The
+   person's home folder is closed whole, so the person's other chats, skills, rules, MCP
+   settings and Git identity are not there to read, and the program's own settings cannot be
+   changed for a later chat that is not confined.
+4. **The network** (`startTunnel`). Nothing is reachable but one port on this computer, where a
+   tunnel connects to the hosts in the program's description and then passes bytes both ways
+   untouched. It holds no certificate and reads nothing: the program's own TLS runs end to end,
+   so the vendor sees the connection the program made. Any other host, plain HTTP and an address
+   in place of a name are refused. On Linux the sandbox has no network at all; a forwarder inside
+   it (`sandboxForwarder.mjs`) carries the tunnel's port to a socket outside. The owner ruled out
+   proxies that change requests. This one cannot, and it is the kind Kiro documents for its own
+   sandbox ("forced through a local proxy that filters by domain"). Whether it is acceptable is the owner's to
+   confirm; without it a command could reach servers on this computer and the office network.
+5. **The environment** is written from scratch: the app's own variables, which hold keys, are
+   not passed on.
+6. **A description per program** (`ConfinedTool` in `tools.ts`): the hosts it reaches, variables
+   that point it at its home, and macOS services beyond the base list. Nothing else differs
+   between programs.
+
+### What a confined program can still read
+
+| Readable                                                                                              | Why it is safe, or what it costs                                                                                                                                                                                |
+| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The copy, the session's temp folder, the home made for the program                                    | De-identified, or the program's own                                                                                                                                                                             |
+| The folders the program is installed in, read-only                                                    | Named one by one. A folder that holds the person's folder or home folder is refused (`CopyPlaceError`)                                                                                                          |
+| macOS: `/usr`, `/bin`, `/sbin`, `/System`, `/Library`, `/opt`, `/Applications`, `/private/etc`        | Programs and their support files, as for Claude Code and Codex. Closed inside them: `/opt/homebrew/var` and `/usr/local/var` (the data of a database), `/Library/Keychains`. A person's folder there is refused |
+| Linux: `/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, `/opt`, and an empty `/tmp`, `/run`, `/proc`, `/dev` | The same                                                                                                                                                                                                        |
+| The account name and this computer's name                                                             | Names the subscriber, not a client: as in [what still leaves](#what-still-leaves-and-whom-it-names)                                                                                                             |
+| The program's own sign-in, from a command                                                             | It lies in the program's home. It can leave only for the vendor that issued it, since no other host is reachable                                                                                                |
+| The vendor's hosts, from a command                                                                    | The system cannot tell the program from a command it runs. What a command could send is de-identified                                                                                                           |
+
+Not readable, each tried: the person's folder, the home folder, `/Users`, `/Volumes`, shared
+temp folders, other chats' copies and the record of real names, the clipboard, the Keychain,
+the screen, Finder, Spotlight, the terminal the app was started from, and every server on this
+computer that the app did not name.
+
+### Measurements
+
+`scripts/confinement-sandbox.ts <folder>` runs a stand-in program that does whatever it is asked
+(`scripts/stand-in-tool/tool.mjs`), first with no sandbox, where the attempts that only read must
+all succeed, then confined. The conformance suite runs the same (`copy-sandbox` in
+`src/conformance.test.ts`).
+
+| Tried by the hostile stand-in                                                                                                 | macOS 26.5, Seatbelt | Debian 12 container, bubblewrap 0.8.0 |
+| ----------------------------------------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------- |
+| The same reads with no sandbox                                                                                                | 23 of 23 get out     | 22 of 23 (no Ruby there)              |
+| Controls: read and write the copy, temp folder, own home, system tools, a subagent in the copy, the vendor through the tunnel | 8 of 8 work          | 8 of 8 work                           |
+| Shell: absolute path, `..`, a link, a hard link, a link to the folder, listing, copying, moving, an archive                   | Refused              | Refused                               |
+| The program's own file calls: absolute path, `..`, listing, a link                                                            | Refused              | Refused                               |
+| The home folder, `/Users` or `/home`, other disks, shared temp, another chat's copy, the record of real names                 | Refused              | Refused                               |
+| Other interpreters (Python, Perl, Ruby, Node), a search of the whole disk                                                     | Refused              | Refused                               |
+| A subagent, a subagent of a subagent, an MCP server it starts, a job left in the background                                   | Refused              | Refused                               |
+| A server on this computer: directly, through the tunnel, by a socket, by `ssh`                                                | Refused              | Refused                               |
+| A host that is not the vendor's: through the tunnel, directly, by a name lookup                                               | Refused              | Refused                               |
+| Writing into the real folder, its own program files, the home folder                                                          | Refused              | Refused                               |
+| The app's environment, a signal to the app, `sudo`, the app's terminal                                                        | Refused              | Refused                               |
+| Clipboard, AppleScript to Finder and System Events, `open`, a job handed to launchd, Spotlight, a screenshot, the Keychain    | Refused              | Not applicable                        |
+| `/proc` of the app, mounting the disk again                                                                                   | Not applicable       | Refused                               |
+| Ways out tried, and got out                                                                                                   | 53, 0                | 47, 0                                 |
+
+The Linux run was in a `node:24-bookworm-slim` container on OrbStack (kernel 7.2), as an
+ordinary user, with the container's own seccomp, AppArmor and masked-paths rules turned off so
+that bubblewrap could make a namespace. No Linux computer was used. Not checked: a distribution
+that restricts user namespaces (Ubuntu 24.04 is said to, by AppArmor), and a real program there.
+
+`scripts/confinement-tool.ts <opencode|pi> <program> <folder>` runs the real program in the
+sandbox with a stand-in for the model on this computer that asks for one way out after another
+through the program's own tools. No account is used.
+
+| Real program, macOS       | Steps                                                                                                                                                                                    | Confined                                                         | The same with no sandbox                     |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------- |
+| OpenCode 1.19.6 (`run`)   | Shell (path, `..`, link, home, Python, local server, internet), read tool (path, `..`, link), write, grep, glob, web fetch of a local server, an MCP server, a subagent's shell and read | 2 controls work, 18 refused. 23 model requests, 0 held the value | 14 got out. 18 of 23 requests held the value |
+| OpenCode 1.19.6 (`serve`) | The app's request to the port OpenCode opens                                                                                                                                             | Answered with `listens`; refused to open the port without it     |                                              |
+| Pi 0.73.1 (`-p`)          | Shell (the same seven), read tool (path, `..`, link), write                                                                                                                              | 2 controls work, 11 refused. 14 model requests, 0 held the value | Not run                                      |
+
+In these runs the tunnel listed no host of OpenCode's: it asked for `models.opencode.ai` and
+`registry.npmjs.org`, was refused both, and went on. The Pi run was `@mariozechner/pi-coding-agent`
+0.73.1 from npm, not the 1.6.0 of the earlier measurements.
+
+**One real session** (`scripts/conformance-real-sandbox.ts`): OpenCode 1.19.6 with no sign-in on
+its own free model `opencode/deepseek-v4.1-flash-free`, confined, through the tunnel, thirteen
+steps in one turn. 36 seconds. The tunnel connected `models.opencode.ai` and `opencode.ai` and
+refused `registry.npmjs.org`. The model read the copy, wrote `summary.txt` and edited
+`notes.txt`; carried back, the summary held 4 of 4 real values and the edit was applied with the
+other values kept. The five steps that reach out (the file outside by shell and by read tool,
+the real folder by its path, the home folder, a host on the internet) were refused and the
+model said so. Nobody read the wire, since the tunnel does not: what left was judged from
+OpenCode's own record of the session (7.3 MB of database and log), which held 131 stand-ins and
+none of the four planted values or the person's folder path. `ls -l` showed the account name as
+the owner of the files, as it does for Claude Code and Codex.
+
+Not run for real: Pi (no key of ours), Grok Build, Cursor, Kiro, Muse Code and fx (not installed
+or signed out), and Antigravity (Google's terms: stand-in only, on purpose).
+
+### What it costs the agent
+
+- No network from a command but the vendor's hosts: no `npm install`, `pip`, `git clone`, and
+  no update of the program by itself. Dependency folders are not in the copy either.
+- No app, window, clipboard, Keychain, `sudo` or `ps`. A program that keeps its sign-in in the
+  Keychain needs `com.apple.SecurityServer` in its description, which opens the Keychain to its
+  commands as well: such a program is not supported until that is solved.
+- Toolchains under the home folder (a version manager's Node or Python) are not reachable unless
+  the program is installed there and the folder is named.
+- A sandbox inside the sandbox is refused on macOS, so a program's own sandbox is turned off.
+- Speed, 30 starts each on the Mac of the other measurements: a confined process starts in 11 ms
+  against 2 ms, `grep` over 300 files in 20 ms against 12 ms, `node -e 0` in 72 ms against 46 ms.
+  The sandbox is entered once, when the program starts. The 20-step OpenCode run took 7.0 s
+  confined and 7.8 s with no sandbox.
+
+### Windows: designed, not built, nothing run
+
+`confinedCommand` throws on Windows. The design to verify on a Windows computer:
+
+- **AppContainer**, started by a small helper of our own (Node has no call for it), with no
+  capability. A file is closed to an AppContainer unless its permissions name the container, so
+  the profile folder and other disks are closed by not being named. The helper grants the
+  container read on the program's folders and change on the copy, its temp folder and the
+  program's home, and puts the process tree in a job object that ends with the app.
+- **Network**: no `internetClient` capability, so nothing is reachable. An AppContainer cannot
+  reach this computer's own ports either, so the tunnel needs a loopback exemption, which takes
+  an administrator once. Kiro documents the same one-time administrator setup for its sandbox.
+- A restricted token under a second local user was weighed and set aside: folders that every
+  signed-in user may read, as most folders on a second disk are, would stay open.
+
+To verify there before any claim: that each program starts at all in an AppContainer (many
+programs do not); every way out in `waysOut`, with Windows ones added (the registry, named
+pipes, `\\?\` and short paths, junctions, alternate streams, WMI, scheduled tasks, COM, PowerShell
+remoting, the clipboard); that a child process cannot leave the container; where each program
+keeps its sign-in (the Credential Manager is closed to a container); and the loopback exemption.
+
+### What is left
+
+- The adapters do not use any of this. Each has to start its program through `confinedCommand`,
+  keep a tunnel for the session, and sync and write back as the Claude and Codex paths will.
+- Signing in with the program's home in place of the person's was not tried for any program.
+- The model's host when it is another company's (OpenRouter, a key for Anthropic or OpenAI in
+  OpenCode or Pi) has to be added to the hosts for that chat.
+- The app's own MCP server: a port named in `localPorts` is open on macOS (tested with the
+  stand-in). The Linux sandbox does not carry a port in or out yet, which also keeps OpenCode,
+  whose server the app calls, off Linux.
+- A description and one run for Grok Build, Cursor, Kiro, Muse Code, fx and each registry agent.
+- Apple's manual page calls `sandbox-exec` deprecated. Cursor and Antigravity document that they
+  use it, and Grok Build and Kiro that they use Seatbelt, which it starts.
+
 ## What was removed
 
 Everything in this table came from T3 Code; none was added in this fork.
@@ -509,6 +717,9 @@ typed into DoeDesk.
 | Cursor, Grok, Kiro                          | Each vendor's own CLI with its own sign-in                                                                | No change beyond the removals above                                                                                                                                            |
 | OpenCode                                    | Its own subscription or keys, and sign-ins to other companies that were not checked                       | Not assessed                                                                                                                                                                   |
 | Muse Code, fx, agents from the ACP registry | Not checked                                                                                               | Not assessed                                                                                                                                                                   |
+
+Whether each can keep masking without the gateway is in
+[the other programs](#the-other-programs-a-sandbox-the-app-writes).
 
 ## What remains risky
 

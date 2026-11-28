@@ -38,6 +38,18 @@ document above; three things are easy to get wrong:
 a stand-in for the model on this computer: no subscription is used. Run it after a Claude Code
 release. `scripts/copy-bench.ts <folder>` measures what a copy costs to make and to keep.
 
+A program with no sandbox of its own to set (OpenCode, Pi and the rest) is confined by one the
+app writes: `confinedCommand` in `src/copy/sandbox.ts`, Seatbelt on macOS and bubblewrap on Linux,
+with `startTunnel` as its only way to the network. Two things are easy to get wrong there:
+
+- **A program is added by describing it**, in `src/copy/tools.ts`, and only after
+  `scripts/confinement-tool.ts` has run the real program in the sandbox. No per-program code.
+- **The home folder is never opened.** The program gets a home of its own (`toolHome`). A sign-in
+  or a setting it needs is brought into that home, not read from the person's.
+
+`scripts/confinement-sandbox.ts <folder>` runs a hostile stand-in against the sandbox of this
+operating system; run it on Linux and after a macOS release.
+
 `scripts/routes-seen.ts <folder> -- <command>` runs any program behind the gateway and lists
 every host, method and path it called with what the gateway did. A body with no rule stays on
 this computer and is written to `<folder>/bodies.ndjson`: read it there before giving its path
