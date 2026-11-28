@@ -5,6 +5,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
 import { findEsmImportsOfExternalPackages } from "./cli-executable-imports.ts";
@@ -18,6 +19,7 @@ import {
 
 // Native bindings live in optionalDependencies; checking dependencies alone misses them.
 const PackageManifest = Schema.Struct({
+  types: Schema.optional(Schema.String),
   dependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   optionalDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   peerDependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
@@ -66,7 +68,7 @@ it.layer(NodeServices.layer)("external package dependency closure", (it) => {
     const isPresent = (candidate: string) =>
       fileSystem.exists(candidate).pipe(Effect.orElseSucceed(() => false));
 
-    const installed = new Map<string, PackageManifest>();
+    const installed = new Map<string, { manifest: PackageManifest; modulesDir: string }>();
     if (!(yield* isPresent(storeDir))) return installed;
 
     for (const entry of yield* fileSystem.readDirectory(storeDir)) {
@@ -82,9 +84,16 @@ it.layer(NodeServices.layer)("external package dependency closure", (it) => {
 
         for (const name of names) {
           if (installed.has(name)) continue;
-          const manifestPath = path.join(modulesDir, name, "package.json");
+          const packageDir = path.join(modulesDir, name);
+          const manifestPath = path.join(packageDir, "package.json");
           if (!(yield* isPresent(manifestPath))) continue;
-          installed.set(name, decodeManifest(yield* fileSystem.readFileString(manifestPath)));
+          installed.set(name, {
+            manifest: decodeManifest(yield* fileSystem.readFileString(manifestPath)),
+            modulesDir: path.resolve(
+              yield* fileSystem.realPath(packageDir),
+              name.startsWith("@") ? "../.." : "..",
+            ),
+          });
         }
       }
     }
@@ -95,7 +104,44 @@ it.layer(NodeServices.layer)("external package dependency closure", (it) => {
 
   it.effect("keeps every runtime dependency of an external package external too", () =>
     Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       const installed = yield* readInstalledPackages;
+      // Declarations referenced by published types need not be bundled with executable code.
+      // Inspect this parent's resolved version, and allow only declarations and package metadata.
+      const declarationsOnly = Effect.fnUntraced(
+        function* (modulesDir: string, name: string) {
+          const dir = path.join(modulesDir, name);
+          const json = yield* fileSystem.readFileString(path.join(dir, "package.json"));
+          const { types } = decodeManifest(json);
+          if (
+            !types ||
+            !/\.d\.[cm]?ts$/.test(types) ||
+            !(yield* fileSystem.exists(path.join(dir, types)))
+          ) {
+            return false;
+          }
+          const scan = (folder: string): Effect.Effect<boolean, PlatformError.PlatformError> =>
+            Effect.gen(function* () {
+              for (const entry of yield* fileSystem.readDirectory(folder)) {
+                const child = path.join(folder, entry);
+                const info = yield* fileSystem.stat(child);
+                if (info.type === "Directory") {
+                  if (!(yield* scan(child))) return false;
+                } else if (
+                  info.type !== "File" ||
+                  !/^(?:.+\.d\.[cm]?ts(?:\.map)?|package\.json|readme\.md|licen[cs]e(?:-[\w-]+)?(?:\.md)?)$/i.test(
+                    entry,
+                  )
+                )
+                  return false;
+              }
+              return true;
+            });
+          return yield* scan(dir);
+        },
+        Effect.orElseSucceed(() => false),
+      );
       const violations: string[] = [];
       const seen = new Set<string>();
       const queue = [...installed.keys()].filter(isRuntimeExternal);
@@ -104,8 +150,9 @@ it.layer(NodeServices.layer)("external package dependency closure", (it) => {
         if (seen.has(name)) continue;
         seen.add(name);
 
-        const manifest = installed.get(name);
-        if (!manifest) continue;
+        const owner = installed.get(name);
+        if (!owner) continue;
+        const { manifest, modulesDir } = owner;
 
         const declared = {
           ...manifest.dependencies,
@@ -114,6 +161,7 @@ it.layer(NodeServices.layer)("external package dependency closure", (it) => {
         };
         for (const dependency of Object.keys(declared)) {
           if (!isRuntimeExternal(dependency)) {
+            if (yield* declarationsOnly(modulesDir, dependency)) continue;
             violations.push(`${name} -> ${dependency}`);
           }
           if (!seen.has(dependency)) queue.push(dependency);
@@ -148,14 +196,14 @@ it.layer(NodeServices.layer)("external package dependency closure", (it) => {
       for (const name of queue) {
         if (staged.has(name)) continue;
         staged.add(name);
-        const manifest = installed.get(name);
+        const manifest = installed.get(name)?.manifest;
         queue.push(
           ...Object.keys({ ...manifest?.dependencies, ...manifest?.optionalDependencies }),
         );
       }
 
       const missing = [...staged].flatMap((name) => {
-        const manifest = installed.get(name);
+        const manifest = installed.get(name)?.manifest;
         return Object.keys(manifest?.peerDependencies ?? {})
           .filter((peer) => !manifest?.peerDependenciesMeta?.[peer]?.optional && !staged.has(peer))
           .map((peer) => `${name} -> ${peer}`);
