@@ -19,6 +19,8 @@ export const world = (
     /** The folder of another world: a second chat on the same real folder. */
     readonly root?: string;
     readonly reader?: LayoutReader;
+    /** Values the person redacted in this chat: removed, in a masked copy too. */
+    readonly redacted?: ReadonlyArray<string>;
   } = {},
 ) => {
   const root =
@@ -31,7 +33,18 @@ export const world = (
   NodeFS.mkdirSync(real, { recursive: true });
   const context = contextWith(names, extra.reader);
   // The whole folder is what the person added, unless a test adds less.
-  const options = { realRoot: real, copyRoot: copy, stateDir, mode, context, selection: [""] };
+  const removed = extra.redacted;
+  const options = {
+    realRoot: real,
+    copyRoot: copy,
+    stateDir,
+    mode,
+    context,
+    selection: [""],
+    ...(removed === undefined
+      ? {}
+      : { redacted: { key: removed.join("|"), has: (value: string) => removed.includes(value) } }),
+  };
   const back = { realRoot: real, copyRoot: copy, stateDir, vault: context.pseudonymizer.vault };
   const put = (path: string, content: string | Buffer) => {
     NodeFS.mkdirSync(NodePath.dirname(NodePath.join(real, path)), { recursive: true });

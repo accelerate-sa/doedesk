@@ -7,11 +7,20 @@ import { REDACTED_LABEL } from "../pseudonymizer.ts";
 import type { Vault } from "../vault.ts";
 import { isOfficePackage } from "./copy.ts";
 import { holdsStandIn } from "./merge.ts";
+import {
+  type BlockKind,
+  type BlockMerge,
+  type BlockMergeOptions,
+  mergeBlocks,
+  mergeStrings,
+  stringsOf,
+} from "./officeBlocks.ts";
 
 /**
  * Office files on their way back. An edited one is put together from the person's file, the copy
- * as handed over and the copy as the agent left it: a part the agent did not change is the
- * person's own, byte for byte; one it changed is taken only if the copy lost nothing but stand-ins.
+ * as handed over and the copy as the agent left it. What the agent did not change is the
+ * person's own, byte for byte: a part, and inside a part a paragraph or a cell (`officeBlocks`).
+ * What it changed is taken only where the copy had lost nothing but stand-ins.
  */
 
 let library: Promise<typeof JSZip> | undefined;
@@ -75,7 +84,12 @@ export type OfficeMergeRefusal =
 export type OfficeMerge =
   /** `unchanged`: the agent's file holds what the copy held, written another way. */
   | { readonly ok: true; readonly bytes: Buffer; readonly unchanged: boolean }
-  | { readonly ok: false; readonly reason: OfficeMergeRefusal };
+  | {
+      readonly ok: false;
+      readonly reason: OfficeMergeRefusal;
+      /** The person's own text at the place that could not be carried: a paragraph, a cell. */
+      readonly where?: string;
+    };
 
 /** How far a file inside a file inside a file is followed. */
 const DEPTH = 3;
@@ -86,6 +100,16 @@ const normal = (text: string): string => text.replace(/\s+/gu, " ").trim().toLow
 
 /** A workbook's cells point into its table of strings: its sheets and that table go together. */
 const WORKBOOK_GROUP = /^xl\/(?:worksheets\/.+|sharedStrings\.xml)$/u;
+const STRINGS = "xl/sharedStrings.xml";
+const SHEET = /^xl\/worksheets\/[^/]+\.xml$/u;
+
+/** The parts that are merged block by block, and what a block of each is. */
+const BLOCKS: ReadonlyArray<readonly [RegExp, BlockKind]> = [
+  [/^word\/(?:document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml$/u, "word"],
+  [/^ppt\/(?:slides|notesSlides|slideLayouts|slideMasters)\/[^/]+\.xml$/u, "slide"],
+];
+const blockKindOf = (name: string): BlockKind | undefined =>
+  BLOCKS.find(([pattern]) => pattern.test(name))?.[1];
 
 /** The order formulas were worked out in. Excel writes it again, and refuses one that is wrong. */
 const CALC_CHAIN = "xl/calcChain.xml";
@@ -214,17 +238,82 @@ export const mergeOfficeEdit = async (input: {
     return turnedBack(ofBaseline ?? "") === normal(ofReal ?? "");
   };
 
+  const blockOptions: BlockMergeOptions = {
+    restoreMarkup: (xml) => (input.restoreStandIns ? unmaskXml(xml, vault) : xml),
+    restoreText: (text) => (input.restoreStandIns ? vault.unmask(text) : text),
+    restoreStandIns: input.restoreStandIns,
+  };
+  const sidesOf = (name: string) => {
+    const part = parts.get(name);
+    return part?.baseline === undefined || part.real === undefined
+      ? undefined
+      : {
+          real: part.real.toString("utf8"),
+          baseline: part.baseline.toString("utf8"),
+          edited: part.edited.toString("utf8"),
+        };
+  };
+  /**
+   * A changed workbook cell by cell: its sheets, and the table of strings their cells point
+   * into. Undefined when that cannot be done for certain: the workbook is then judged whole.
+   */
+  const workbookByCell = (): ReadonlyMap<string, BlockMerge> | undefined => {
+    const merged = new Map<string, BlockMerge>();
+    const table = sidesOf(STRINGS);
+    // A table on one side only, or under another name, is not one this follows.
+    if (table === undefined && [real, baseline, edited].some((zip) => zip.file(STRINGS) !== null)) {
+      return undefined;
+    }
+    if (table !== undefined) {
+      const strings = mergeStrings(table, blockOptions);
+      if (strings.ok === "unsure") return undefined;
+      merged.set(STRINGS, strings);
+    }
+    const strings =
+      table === undefined
+        ? { real: [], baseline: [] }
+        : { real: stringsOf(table.real), baseline: stringsOf(table.baseline) };
+    for (const name of names) {
+      const sides = SHEET.test(name) ? sidesOf(name) : undefined;
+      if (sides === undefined) continue;
+      const sheet = mergeBlocks("sheet", sides, { ...blockOptions, strings });
+      if (sheet.ok === "unsure") return undefined;
+      merged.set(name, sheet);
+    }
+    return merged;
+  };
+  const byCell = groupChanged ? workbookByCell() : undefined;
+
   // A part the agent took out is its change too.
   let touched = namesOf(baseline).some((name) => !parts.has(name));
   for (const name of names) {
     const part = parts.get(name);
     if (part === undefined) continue;
-    const agents = changed(name) || (inGroup(name) && groupChanged);
-    touched ||= agents;
+    const agents = changed(name) || (inGroup(name) && groupChanged && byCell === undefined);
     if (!agents) {
       if (part.real !== undefined && !part.real.equals(part.edited)) edited.file(name, part.real);
       continue;
     }
+    const sides = blockKindOf(name) === undefined ? undefined : sidesOf(name);
+    const blocks =
+      byCell?.get(name) ??
+      (sides === undefined
+        ? undefined
+        : mergeBlocks(blockKindOf(name) ?? "word", sides, blockOptions));
+    if (blocks !== undefined && blocks.ok === false) {
+      return {
+        ok: false,
+        reason: blocks.reason,
+        ...(blocks.where === undefined ? {} : { where: blocks.where }),
+      };
+    }
+    if (blocks !== undefined && blocks.ok === true) {
+      touched ||= blocks.changed;
+      if (blocks.xml !== part.edited.toString("utf8")) edited.file(name, blocks.xml);
+      continue;
+    }
+    // Not followed block by block, or not for certain: the part is judged whole.
+    touched = true;
     if (XML_PART.test(name)) {
       const xml = part.edited.toString("utf8");
       const faithful = await restorable(name);
@@ -273,6 +362,8 @@ export const mergeOfficeEdit = async (input: {
     const ofReal = await bytesOf(real, name);
     if (ofReal !== undefined && relations.includes(base)) edited.file(name, ofReal);
   }
+  // A changed sheet may hold formulas the chain does not list, or list cells that hold none.
+  if (groupChanged) edited.remove(CALC_CHAIN);
   if (real.file(CALC_CHAIN) !== null && edited.file(CALC_CHAIN) === null) {
     for (const [name, pattern] of CALC_CHAIN_REFERENCES) {
       const xml = await edited.file(name)?.async("string");

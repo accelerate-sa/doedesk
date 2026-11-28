@@ -38,7 +38,7 @@ type Kept = { readonly left: number; readonly right: number; readonly length: nu
  * The runs two token lists share, in order (Myers). Undefined when they differ in more places
  * than is worth following: the caller then treats the whole middle as rewritten.
  */
-const commonRuns = (
+export const commonRuns = (
   left: ReadonlyArray<string>,
   right: ReadonlyArray<string>,
 ): ReadonlyArray<Kept> | undefined => {

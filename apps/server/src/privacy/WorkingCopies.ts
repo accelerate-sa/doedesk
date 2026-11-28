@@ -1089,6 +1089,7 @@ const make = Effect.gen(function* () {
           reason: change.reason,
           appliable: change.appliable,
           savable: change.savable,
+          ...(change.where === undefined ? {} : { where: change.where }),
         }),
       ),
       approval: copy !== undefined && state?.approval === true,
