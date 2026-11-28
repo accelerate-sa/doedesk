@@ -8,6 +8,9 @@
 //! policy names and nothing else, inside a job that ends with the launcher. Whatever cannot be
 //! set up is a refusal: the launcher prints why and exits 125 without starting the program.
 
+// Off Windows only the policy and the argument handling run: the rest is built for its tests.
+#![cfg_attr(not(windows), allow(dead_code))]
+
 mod cmdline;
 mod mcp;
 #[cfg(windows)]
