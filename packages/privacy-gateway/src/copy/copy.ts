@@ -181,6 +181,11 @@ export interface HeldChange {
   readonly appliable: boolean;
   /** True when the agent's version may be saved as a new file beside the person's own. */
   readonly savable: boolean;
+  /**
+   * The person's own text at the place that could not be carried, where one place is the
+   * reason: the paragraph or the cell that had a value removed. It holds their real values.
+   */
+  readonly where?: string;
 }
 
 export interface CopyOptions {
