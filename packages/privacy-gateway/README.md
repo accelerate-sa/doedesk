@@ -47,9 +47,13 @@ measurements are in the operations document above; these are easy to get wrong:
   person changed.
 - **An Office edit needs the copy as it was handed over.** `syncCopy` keeps it under `base/`
   in the state folder (a clone where the disk clones). `mergeOfficeEdit` takes a part the agent
-  did not change from the person's file, and a part it changed only when the copy of that part
-  differed by stand-ins alone. A workbook's sheets and its table of strings are one part for
-  this: cells point into the table by number.
+  did not change from the person's file, and merges a changed one paragraph by paragraph or
+  cell by cell (`officeBlocks.ts`). A block that matches the copy's goes back as the person's
+  own, so the comparison may be loose; a block the agent wrote goes back as written, so the
+  check that its predecessor lost nothing may not be. When blocks cannot be lined up for
+  certain the answer is `unsure` and the part is judged whole: never widen that into a guess.
+  A workbook's cells point into its table of strings by number, so the table is merged place
+  by place and never reordered.
 - **Sweeping.** `/Users/Shared/DoeDesk` is shared by every DoeDesk on the computer. A place
   carries the mark of the server that made it, and `sweepCopyPlaces` removes no other's.
 - **Another program.** A third CLI needs a builder of its own beside `claudeCopySession` and
@@ -108,7 +112,19 @@ run time. Things that are easy to get wrong there:
   does not. `registryRead` is also why parts of `HKCU` can be read; a deny entry does not
   close them.
 - **Rust programs do not start**: `std::fs::canonicalize` asks the mount manager, which is
-  closed to a container (Codex 0.172.0: `failed to canonicalize CODEX_HOME … os error 5`).
+  closed to a container, and only an administrator could open it. Codex 0.172.0 stops at once,
+  in a plain container and a less-privileged one alike, with
+  `Error finding codex home: failed to canonicalize CODEX_HOME "C:\…\home\.codex": Access is denied. (os error 5)`.
+  Codex stays refused on Windows (`operatingSystem`) until Codex itself changes.
+- **Parts of the person's registry stay readable** (their environment variables, names of
+  recently opened files, paths typed into Explorer, file-dialog history): Windows opens those
+  keys to every packaged app and to `registryRead`. Tried on 2026-11-29, each without effect: a
+  deny entry for the container, for the identity all DoeDesk containers hold, for `registryRead`
+  and for ALL RESTRICTED APPLICATION PACKAGES, on the key and inherited; and a "no read from
+  below" label at medium. A label at high closes the key, but an ordinary account cannot set
+  one, and it would close the key to the person's own programs. A child process cannot be given
+  another `HKCU`. What is left is taking Windows' own allow entries off those keys, which changes
+  them for every packaged app on the account: a decision, not a fix.
 
 A program is offered on Windows only when it is in `WINDOWS_CONTAINER_TOOLS`, after a real chat
 of it ran through the server there. `scripts/confinement-windows.mjs` is the hostile run; run

@@ -146,13 +146,28 @@ Masked and Redacted chat: [In the app](#in-the-app).
    An edited Office file is merged from three files: the person's, the copy as it was handed
    over (kept under `base/` in the chat's state folder) and the copy as the agent left it. A
    part the agent did not change is the person's own, byte for byte, so painted pictures,
-   blanked strings and scrubbed properties never reach the real file. A part the agent changed
-   is taken with its stand-ins restored, and only when the product's own readers find the copy
-   of that part equal to the person's once stand-ins are restored; a part that had values
-   removed, as every part with a name in it has in a redacted chat, is refused, and so is a
-   changed picture that had been painted. A workbook's sheets and its table of strings are one
-   part for this. Not merged finer than a part: an edit of a part in a redacted chat is held
-   even when it is far from any removed value.
+   blanked strings and scrubbed properties never reach the real file. A changed part of a Word
+   file (body, headers, footers, notes, comments), a slide or a sheet is merged block by block
+   (`officeBlocks.ts`): the blocks are paragraphs, with a table cell's among them, and a
+   sheet's cells. The copy is the person's part with words replaced in place, so the two have
+   the same blocks in the same order; the copy's and the agent's are lined up by the blocks
+   they share. A block the agent left as it was handed over is the person's own, with whatever
+   the copy removed from it. A block it wrote is taken with stand-ins restored when the block
+   it replaces had nothing removed; one it added is added and one it took out is taken out. A
+   block written over one that had a value removed is refused (`removedValues`, with the
+   person's own text of that block as `where`), and so is the mark of a removed value in a
+   block that had none (`movedRedaction`). A workbook's table of strings is merged place by
+   place, since cells point into it by number, and its calculation chain is dropped.
+
+   The block merge answers `unsure`, and the part is then judged whole as before (taken when
+   the whole part lost nothing but stand-ins, refused otherwise), when: the person's part and
+   the copy's do not have the same blocks; the copy's and the agent's differ in more places
+   than the diff follows; two blocks read the same in the copy, differ in the person's file,
+   and the agent kept fewer of them; a changed cell points at a string the copy had blanked;
+   the agent's table of strings is shorter or writes over a blanked string; or the result
+   would not be well formed. A part of any other kind (styles, charts, properties) is judged
+   whole. In a redacted chat every block that held a personal value has it removed, so only
+   edits of blocks with no personal value carry.
 
    Each file is written under a temporary name beside its place and moved there, after the move
    is written to `journal.jsonl`; `recoverWriteBack` finishes the record after a stop. A turn
@@ -414,7 +429,8 @@ rollout file under `sessions`: what each program was handed and what it sent on.
    only when its file is byte for byte the project folder's; otherwise detection alone.
 3. Plan mode in a copy keeps Claude Code's own rule, which asks before a write: a person in Plan
    mode with `approval-required` can still be asked there and again at write-back.
-4. Edits inside PDFs and pictures are held. An Office edit is merged part by part, not finer.
+4. Edits inside PDFs and pictures are held. An Office edit is merged by paragraph and by cell;
+   a chart's own part and the other parts are still judged whole.
 5. Pictures a tool of the app's own returns are held back from the agent in a copy chat.
 6. A watcher for changes made while a turn runs. None was needed: a real file that changes
    during a turn is found when the turn's work is carried back, and held.

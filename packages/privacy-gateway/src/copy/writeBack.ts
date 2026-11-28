@@ -376,6 +376,7 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
       readonly from?: string | undefined;
       readonly appliable?: boolean;
       readonly savable?: boolean;
+      readonly where?: string | undefined;
     },
   ): void => {
     held.push({
@@ -387,6 +388,7 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
       savable: detail.savable === true,
       ...(detail.real === undefined ? {} : { real: detail.real }),
       ...(detail.from === undefined ? {} : { from: detail.from }),
+      ...(detail.where === undefined ? {} : { where: detail.where }),
     });
   };
   /** Holds a change, unless the person said to carry this one out: then `false`, and it goes on. */
@@ -595,7 +597,11 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
             restoreStandIns: masked,
           });
           if (!merged.ok) {
-            record("edited", file.copy, merged.reason, { real, savable: true });
+            record("edited", file.copy, merged.reason, {
+              real,
+              savable: true,
+              where: merged.where,
+            });
             continue;
           }
           if (merged.unchanged) {

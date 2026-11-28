@@ -78,6 +78,12 @@ export const WorkingCopyHeldChange = Schema.Struct({
   appliable: Schema.Boolean,
   /** True when the agent's version may be saved as a new file beside the person's own. */
   savable: Schema.Boolean,
+  /**
+   * The person's own text at the one place that could not be carried, when one place is the
+   * reason: the paragraph, or the cell with its address, that had a value removed. Shown under
+   * the reason's sentence. It holds real values, like the preview.
+   */
+  where: Schema.optional(Schema.String),
 });
 export type WorkingCopyHeldChange = typeof WorkingCopyHeldChange.Type;
 
