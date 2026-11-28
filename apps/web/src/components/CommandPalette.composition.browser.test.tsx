@@ -18,6 +18,7 @@ const scopes = vi.hoisted(() => ({
 const setup = (deniedScope?: string, sourceControl?: unknown) => {
   scopes.denied = deniedScope;
   scopes.sourceControl = sourceControl;
+  scopes.lookupRepository.mockReset();
 };
 const githubAvailable = {
   versionControlSystems: [],
@@ -39,11 +40,16 @@ const githubAvailable = {
   ],
 };
 
-vi.mock("@effect/atom-react", async (original) => ({
-  ...(await original<typeof import("@effect/atom-react")>()),
-  useAtomValue: (atom: unknown) =>
-    atom === primaryServerKeybindingsAtom ? DEFAULT_RESOLVED_KEYBINDINGS : [],
-}));
+vi.mock("@effect/atom-react", async (original) => {
+  const real = await original<typeof import("@effect/atom-react")>();
+  return {
+    ...real,
+    useAtomValue: (atom: Parameters<typeof real.useAtomValue>[0]) => {
+      const value = real.useAtomValue(atom);
+      return atom === primaryServerKeybindingsAtom ? DEFAULT_RESOLVED_KEYBINDINGS : value;
+    },
+  };
+});
 vi.mock("../hooks/useTheme", () => ({
   useRenderedAppearance: () => "light",
   useTheme: () => ({ theme: "t3-chat", resolvedTheme: "light", appearanceMode: "light" }),
@@ -228,6 +234,7 @@ it.each([
   { flow: "Git URL", value: "https://github.com/pingdotgg/t3code.git", submit: "Continue (Enter)" },
   { flow: "New folder", value: "demo-tab-order", submit: /^Create \(/ },
 ])("moves focus from the $flow input to its enabled submit button on Tab", async (step) => {
+  setup();
   await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
   await act(() => openCommandPalette({ open: "add-project" }));
   await page.getByText(step.flow, { exact: true }).click();
@@ -260,7 +267,7 @@ it("keeps the source list visible after a dismissed repository lookup succeeds",
     sshUrl: "git@github.com:example/slow.git",
   });
   const lookup = Promise.withResolvers<typeof repository>();
-  scopes.lookupRepository.mockReset().mockReturnValue(lookup.promise);
+  scopes.lookupRepository.mockReturnValue(lookup.promise);
   await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
   await act(() => openCommandPalette({ open: "add-project" }));
   await page.getByRole("option", { name: /^GitHub repository/ }).click();

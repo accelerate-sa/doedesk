@@ -86,7 +86,7 @@ const setup = Effect.fn("setup")(function* (
   return { fileSystem, at, directory, made, runtime: Layer.effectContext(made) };
 });
 
-it.effect(
+it.live(
   "every file in the folder defines workflows, and a saved file is verified before it runs",
   () =>
     Effect.gen(function* () {
@@ -251,7 +251,6 @@ it.effect(
       }).pipe(
         Effect.provide(runtime),
         Effect.scoped,
-        Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))),
       );
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
