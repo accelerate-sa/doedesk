@@ -106,6 +106,10 @@ export const carryInCopies = (runtime: Runtime, copies: Copies): Runtime => {
       threadId: input.threadId,
       text: input.message.text.slice(lead),
       attachments: input.message.attachments,
+      // A message an agent sent is no way to add a file: only what its own chat was given.
+      ...(input.message.createdBy === "user" || input.message.senderThreadId === undefined
+        ? {}
+        : { fromThreadId: input.message.senderThreadId }),
     });
     const appContext =
       input.appContext === undefined

@@ -151,6 +151,34 @@ describe("WorkingCopies", () => {
           removed: false,
         });
 
+        // A tool of the app's own runs with the values and answers with stand-ins.
+        assert.deepStrictEqual(copies.forTool(THREAD, { prompt: `Call ${person}` }), {
+          prompt: `Call ${NAME}`,
+        });
+        assert.deepStrictEqual(
+          yield* copies.maskDeep(THREAD, { rows: [`${NAME} called`], id: "t-1" }),
+          { rows: [`${person} called`], id: "t-1" },
+        );
+        // A chat this one's agent starts is given the same files, and nothing it names itself.
+        const helper = ThreadId.make("thread-helper");
+        const helperCopy = yield* copies.placeFor({
+          threadId: helper,
+          projectId: PROJECT,
+          real: copy?.real ?? "",
+          mode: "masked",
+          driver: "codex",
+        });
+        yield* copies.prepareTurn({
+          threadId: helper,
+          text: "Read the notes.",
+          attachments: [],
+          fromThreadId: THREAD,
+        });
+        assert.isTrue(
+          NodeFS.existsSync(NodePath.join(helperCopy?.work ?? "", "cases", person, "notes.txt")),
+        );
+        assert.isFalse(NodeFS.existsSync(NodePath.join(helperCopy?.work ?? "", "cases", "other")));
+
         const status = yield* copies.status(THREAD);
         assert.deepStrictEqual(status.items, [
           { path: `cases/${NAME}/notes.txt`, kind: "file", files: 1, withheld: 0 },

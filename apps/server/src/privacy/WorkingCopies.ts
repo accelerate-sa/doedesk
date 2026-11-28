@@ -23,6 +23,7 @@ import {
   type DeidentifyContext,
   heldChanges,
   makeCopyDisplay,
+  makeMaskingCore,
   maskForCopy,
   MaskingRefusedError,
   neutralCopyRoot,
@@ -30,6 +31,7 @@ import {
   NOTICE_FILE,
   noticeText,
   readManifest,
+  REDACTED_LABEL,
   removeCopy,
   resolveHeld,
   syncCopy,
@@ -121,12 +123,27 @@ export class WorkingCopies extends Context.Service<
       readonly threadId: ThreadId;
       readonly text: string;
       readonly attachments: ReadonlyArray<ChatAttachment>;
+      /**
+       * The chat whose agent sent the message, for a chat an agent started. Its helper is given
+       * the files the person added to it, and no others: an agent cannot add a file by itself.
+       */
+      readonly fromThreadId?: string | undefined;
     }) => Effect.Effect<{ readonly text: string; readonly inCopy: boolean }, WorkingCopyError>;
     /** Any other text of the person's on its way to the agent, masked for the chat's mode. */
     readonly maskText: (
       threadId: ThreadId,
       text: string,
     ) => Effect.Effect<string, WorkingCopyError>;
+    /**
+     * What a tool of the app's own is run with: the agent wrote stand-ins, the tool runs on this
+     * computer with the values. A sealed value's stand-in stays, as the sealed tools work by it.
+     */
+    readonly forTool: <T>(threadId: string, value: T) => T;
+    /**
+     * What a tool of the app's own returned, as the agent is given it: every string checked and
+     * masked for the chat's mode. A chat with no copy gets the value back unchanged.
+     */
+    readonly maskDeep: <T>(threadId: ThreadId, value: T) => Effect.Effect<T, WorkingCopyError>;
     /** Turns what the agent reported into what the person reads. Undefined for a chat with no copy. */
     readonly display: (threadId: string) => CopyDisplay | undefined;
     /**
@@ -193,6 +210,22 @@ const standInsOf = (manifest: CopyManifest | undefined, known: (token: string) =
     }
   }
   return [...found];
+};
+
+/** Every stand-in the vault can turn back, written as a redaction label, in every string. */
+const redactDeep = <T>(value: T, redacted: (token: string) => boolean): T => {
+  if (typeof value === "string") {
+    return value.replace(/DOE_[A-Z]+_[A-HJ-NP-Z2-9]{5}/gu, (token) =>
+      redacted(token) ? REDACTED_LABEL : token,
+    ) as T;
+  }
+  if (Array.isArray(value)) return value.map((child) => redactDeep(child, redacted)) as T;
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, child]) => [key, redactDeep(child, redacted)]),
+    ) as T;
+  }
+  return value;
 };
 
 /** Chats kept from before the server started. A copy whose folder is gone is made again. */
@@ -427,9 +460,17 @@ const make = Effect.gen(function* () {
           });
           return path === null ? [] : [{ id: attachment.id, name: attachment.name, path }];
         });
+        const inherited =
+          input.fromThreadId === undefined ? [] : (states.get(input.fromThreadId)?.selection ?? []);
         const state = keep({
           ...before,
-          selection: [...new Set([...before.selection, ...mentions.map((token) => token.inside)])],
+          selection: [
+            ...new Set([
+              ...before.selection,
+              ...inherited,
+              ...mentions.map((token) => token.inside),
+            ]),
+          ],
           attached: [
             ...before.attached.filter((file) => !attached.some((added) => added.id === file.id)),
             ...attached,
@@ -513,6 +554,27 @@ const make = Effect.gen(function* () {
       return masked.text;
     },
   );
+
+  const maskDeep = Effect.fn("WorkingCopies.maskDeep")(function* <T>(threadId: ThreadId, value: T) {
+    const copy = copyOf(states.get(threadId));
+    if (copy === undefined) return value;
+    const context = yield* sources.context;
+    if (context === undefined) return yield* fail(threadId, "notReady");
+    const { vault } = context.pseudonymizer;
+    const masked = yield* Effect.tryPromise({
+      try: () =>
+        makeMaskingCore({ pseudonymizer: context.pseudonymizer }).maskNew(value, {
+          frontEnd: "De-identified copy",
+          what: "tool result",
+        }),
+      catch: (cause) => fail(threadId, "unavailable", cause),
+    });
+    if (copy.mode === "masked") return masked;
+    return redactDeep(
+      masked,
+      (token) => vault.resolve(token) !== undefined && !vault.isSealed(token),
+    );
+  });
 
   // The vault is the gateway's own and outlives any one context, so the last one seen serves.
   let lastContext: DeidentifyContext | undefined;
@@ -733,6 +795,12 @@ const make = Effect.gen(function* () {
       return yield* prepareTurn(input);
     }),
     maskText,
+    forTool: (threadId, value) => {
+      const copy = copyOf(states.get(threadId));
+      if (copy === undefined || copy.mode !== "masked" || lastContext === undefined) return value;
+      return makeMaskingCore({ pseudonymizer: lastContext.pseudonymizer }).restore(value);
+    },
+    maskDeep,
     display,
     finishTurn,
     status: Effect.fn("WorkingCopies.status")((threadId) => Effect.sync(() => statusOf(threadId))),
