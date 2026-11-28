@@ -5,7 +5,6 @@ import type {
   PrivacyLocale,
   PrivacyAccountRequest,
   PrivacyAccountResult,
-  PrivacyActivityEntry,
   PrivacyClearAnswer,
   PrivacyConfigureRequest,
   PrivacyConfigureResult,
@@ -295,27 +294,6 @@ export function useConsentLocale(): readonly [
     (locale) => appAtomRegistry.set(consentLocaleAtom, locale),
     arabicApp || arabicSystem,
   ];
-}
-
-const activityReadsAtom = counter("privacy:activity-reads");
-const activityAtom = Atom.make((get) => {
-  get(activityReadsAtom);
-  return Effect.promise(() =>
-    runPrimaryHttp(
-      PrimaryEnvironmentHttpClient.pipe(
-        Effect.flatMap((client) => client.privacy.activity({ headers: {} })),
-      ),
-    ),
-  );
-}).pipe(Atom.withLabel("privacy:activity"));
-
-export const refreshPrivacyActivity = (): void => bump(activityReadsAtom);
-
-/** Recent requests through the gateway. Null while loading; empty when it cannot be read. */
-export function usePrivacyActivity(): ReadonlyArray<PrivacyActivityEntry> | null {
-  const result = useAtomValue(activityAtom);
-  if (AsyncResult.isSuccess(result)) return result.value.entries;
-  return AsyncResult.isFailure(result) ? [] : null;
 }
 
 const redactionReadsAtom = counter("privacy:redaction-reads");

@@ -1,9 +1,11 @@
 import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@t3tools/contracts";
+import { COPY_PERMISSION_NOTE } from "@t3tools/client-runtime/state/chat-copy";
 import { createModelSelection } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, memo, use, useId, useRef, useState } from "react";
 
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
+import { ChatWorksOnCopyContext } from "~/privacy/chatWorksOnCopy";
 import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ComposerControl, ComposerControlIcon } from "./ComposerControl";
@@ -124,6 +126,7 @@ export function ComposerPermissionsSection(props: {
   const descriptionId = useId();
   // Mounted only while a picker is open, so this asks the server again each time one opens.
   useProviderRuntimeModeLimits(use(RuntimeModeLimitsTargetContext), "picker");
+  const worksOnCopy = use(ChatWorksOnCopyContext);
   return (
     <div data-composer-permissions className="grid w-72 gap-1.5 px-2 py-1.5">
       <div className="font-medium text-muted-foreground text-xs">
@@ -193,6 +196,14 @@ export function ComposerPermissionsSection(props: {
           {shown.disabledReason ?? shown.description}
         </span>
       </div>
+      {worksOnCopy ? (
+        <p
+          data-copy-permission-note
+          className="border-border/60 border-t pt-1.5 text-muted-foreground text-xs leading-4"
+        >
+          {messages(COPY_PERMISSION_NOTE)}
+        </p>
+      ) : null}
     </div>
   );
 }

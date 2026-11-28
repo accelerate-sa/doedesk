@@ -16,6 +16,7 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import * as DateTime from "effect/DateTime";
 import { WorkLogRow } from "./WorkLog";
 import {
+  handoffKeepsModel,
   resolveHandoffEndpoints,
   type HandoffEndpoints,
   type HandoffTimelineRun,
@@ -93,6 +94,16 @@ export function V2LifecycleRow(props: {
         detail={item.message}
         icon={CircleStopIcon}
         wrapDetail
+      />
+    );
+  }
+  if (item.type === "handoff" && item.reason === "privacy_mode") {
+    // The same model goes on in another folder: naming it twice would say nothing.
+    return (
+      <TimelineSystemDivider
+        label={gt("Privacy mode changed: context carried over")}
+        icon={ArrowRightLeftIcon}
+        tone={item.status === "failed" ? "danger" : "neutral"}
       />
     );
   }
@@ -684,6 +695,16 @@ export function HandoffRow(props: {
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(props.environmentId));
   const derived = deriveProviderInstanceEntries(props.providers);
   const entries = settings ? applyProviderInstanceSettings(derived, settings, null) : derived;
+  // The same model on both sides: one quiet line, not its name twice.
+  if (handoffKeepsModel(props.endpoints)) {
+    return (
+      <TimelineSystemDivider
+        label={props.pending ? gt("Context handoff pending") : gt("Context carried over")}
+        icon={ArrowRightLeftIcon}
+        tone={props.failed ? "danger" : "neutral"}
+      />
+    );
+  }
   return (
     <TimelineSystemDivider
       label={props.pending ? gt("Context handoff pending") : gt("Context handoff")}

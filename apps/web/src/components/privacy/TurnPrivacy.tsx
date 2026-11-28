@@ -14,13 +14,7 @@ import type {
 import { useNavigate } from "@tanstack/react-router";
 import { formatCommaList } from "@t3tools/client-runtime/list-format";
 import { useGT, useMessages } from "gt-react";
-import {
-  FileLock2Icon,
-  ShieldAlertIcon,
-  ShieldCheckIcon,
-  ShieldOffIcon,
-  ShieldQuestionIcon,
-} from "lucide-react";
+import { FileLock2Icon, ShieldCheckIcon, ShieldOffIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { fileNameInText } from "~/lib/fileNameText";
@@ -51,9 +45,7 @@ const HEADLINE_ICONS = {
   replaced: ShieldCheckIcon,
   redacted: ShieldCheckIcon,
   nothingFound: ShieldCheckIcon,
-  notSent: ShieldAlertIcon,
   unmasked: ShieldOffIcon,
-  unseen: ShieldQuestionIcon,
 } as const;
 
 /** The badge under a turn: an outcome in a word or two, with the count where there is one. */
@@ -71,15 +63,9 @@ const badgeText = (
       return gt("Checked", {
         $context: "badge under a reply: it was checked and held no personal details",
       });
-    case "notSent":
-      return gt("Held · {count}", { count: headline.count });
     case "unmasked":
       // The chat's own word for it, so the turn and the control beside the message box agree.
       return resolve(CHAT_MODE_LABELS.unmasked);
-    case "unseen":
-      return gt("Unconfirmed", {
-        $context: "badge under a reply: its de-identification could not be confirmed",
-      });
   }
 };
 
@@ -88,25 +74,18 @@ const headlineText = (headline: TurnPrivacyHeadline, gt: Translate): string => {
   switch (headline.kind) {
     case "replaced":
       return gt(
-        "{count, plural, one {{count} value de-identified before sending} other {{count} values de-identified before sending}}",
+        "{count, plural, one {{count} value de-identified before your AI saw it} other {{count} values de-identified before your AI saw them}}",
         { count: headline.count },
       );
     case "redacted":
       return gt(
-        "{count, plural, one {{count} value removed before sending} other {{count} values removed before sending}}",
+        "{count, plural, one {{count} value removed before your AI saw it} other {{count} values removed before your AI saw them}}",
         { count: headline.count },
       );
     case "nothingFound":
       return gt("Checked: nothing to de-identify");
-    case "notSent":
-      return gt(
-        "{count, plural, one {{count} request held: DoeDesk could not check it} other {{count} requests held: DoeDesk could not check them}}",
-        { count: headline.count },
-      );
     case "unmasked":
       return gt("Sent as written, without de-identification");
-    case "unseen":
-      return gt("DoeDesk could not confirm this turn was de-identified");
   }
 };
 
@@ -164,6 +143,7 @@ export function TurnPrivacyLine({
   const listing = useSealedDocuments(local && sealedFiles !== undefined ? projectId : null);
   if (record === undefined) return null;
   const headline = turnPrivacyHeadline(record);
+  if (headline === null) return null;
   const Icon = HEADLINE_ICONS[headline.kind];
   const calm = headline.kind === "replaced" || headline.kind === "nothingFound";
   const asked = sealedFiles === undefined ? 0 : sealedFiles.askedCount;
@@ -266,14 +246,8 @@ function ReplacedSection({
         <>
           {record.removed === true ? (
             <Note>
-              {gt(
-                "This chat was redacted: each value was sent as [REDACTED], not as its stand-in.",
-              )}
+              {gt("This chat was redacted: each value was removed, not replaced by a stand-in.")}
             </Note>
-          ) : null}
-          <Note>{gt("Includes earlier messages, which are sent again with each turn.")}</Note>
-          {record.attribution === "time" ? (
-            <Note>{gt("May include values from other chats running at the same time.")}</Note>
           ) : null}
           {listed === null ? (
             <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -351,74 +325,6 @@ function ReplacedSection({
         </>
       )}
     </Section>
-  );
-}
-
-function Rows({ rows }: { readonly rows: ReadonlyArray<string> }) {
-  return (
-    <ul className="list-disc space-y-1 ps-5 text-sm">
-      {rows.map((row) => (
-        <li key={row}>{row}</li>
-      ))}
-    </ul>
-  );
-}
-
-/** What went out changed, what was held back, and what went out as written, as counted. */
-function SentSections({
-  record,
-}: {
-  readonly record: Extract<PrivacyTurnRecord, { state: "masked" }>;
-}) {
-  const gt = useGT();
-  const files = [
-    record.redacted > 0
-      ? gt("{count, plural, one {{count} image redacted} other {{count} images redacted}}", {
-          count: record.redacted,
-        })
-      : null,
-    record.read > 0
-      ? gt(
-          "{count, plural, one {{count} image or file sent as de-identified text} other {{count} images or files sent as de-identified text}}",
-          { count: record.read },
-        )
-      : null,
-  ].filter((row) => row !== null);
-  const notSent = [
-    record.withheld > 0
-      ? gt(
-          "{count, plural, one {{count} image or file withheld} other {{count} images or files withheld}}",
-          { count: record.withheld },
-        )
-      : null,
-    record.sealed > 0
-      ? gt(
-          "{count, plural, one {{count} excerpt of a sealed file withheld} other {{count} excerpts of sealed files withheld}}",
-          { count: record.sealed },
-        )
-      : null,
-    record.refused > 0
-      ? gt("{count, plural, one {{count} request not sent} other {{count} requests not sent}}", {
-          count: record.refused,
-        })
-      : null,
-  ].filter((row) => row !== null);
-  return (
-    <>
-      {files.length === 0 ? null : (
-        <Section title={gt("Images and files")}>
-          <Rows rows={files} />
-        </Section>
-      )}
-      {notSent.length === 0 ? null : (
-        <Section title={gt("Not sent", { $context: "heading: what DoeDesk held back in a turn" })}>
-          <Rows rows={notSent} />
-        </Section>
-      )}
-      <Section title={gt("Sent as written")}>
-        <Note>{gt("Anything DoeDesk did not recognize was sent as written.")}</Note>
-      </Section>
-    </>
   );
 }
 
@@ -584,15 +490,8 @@ function TurnPrivacyInspect({
           {record.state === "masked" ? (
             <>
               <ReplacedSection record={record} runId={runId} local={local} />
-              {record.copy === undefined ? (
-                <SentSections record={record} />
-              ) : (
-                <WorkingCopySection
-                  copy={record.copy}
-                  threadId={threadRef.threadId}
-                  environmentId={environmentId}
-                  local={local}
-                />
+              {record.copy === undefined ? null : (
+                <WorkingCopySection copy={record.copy} threadRef={threadRef} />
               )}
             </>
           ) : record.state === "unmasked" ? (
@@ -600,13 +499,9 @@ function TurnPrivacyInspect({
               <Note>
                 {record.reason === "chat"
                   ? gt("This chat was unmasked, so your messages and files were sent as they are.")
-                  : record.reason === "off"
-                    ? gt(
-                        "De-identification was off, so your messages and files were sent as they are.",
-                      )
-                    : gt(
-                        "De-identification was off for this AI tool, so your messages and files were sent as they are.",
-                      )}
+                  : gt(
+                      "De-identification was off, so your messages and files were sent as they are.",
+                    )}
               </Note>
               {local && record.reason !== "chat" ? (
                 <div className="-ms-2.5">
@@ -623,19 +518,7 @@ function TurnPrivacyInspect({
                 </div>
               ) : null}
             </Section>
-          ) : (
-            <Section
-              title={gt("Unconfirmed", {
-                $context: "heading: a reply whose de-identification could not be confirmed",
-              })}
-            >
-              <Note>
-                {gt(
-                  "DoeDesk could not confirm this turn was de-identified. The AI tool may have sent it as written.",
-                )}
-              </Note>
-            </Section>
-          )}
+          ) : null}
           {sealedFiles !== undefined && sealedFiles.askedCount > 0 ? (
             <SealedFilesSection
               sealedFiles={sealedFiles}

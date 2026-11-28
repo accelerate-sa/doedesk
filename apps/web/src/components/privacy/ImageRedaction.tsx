@@ -1,4 +1,4 @@
-import type { PrivacyImageHandling, PrivacyStatus } from "@t3tools/contracts";
+import type { PrivacyStatus } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 
 import { useClientSettings } from "~/hooks/useSettings";
@@ -15,58 +15,17 @@ import {
 import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
 import { useSearchableSetting } from "../settings/settingsSearch";
 import { Button } from "../ui/button";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
-import { describeRedaction, IMAGE_HANDLING_CHOICES, imageHandlingOf } from "./ImageRedaction.logic";
+import { describeRedaction } from "./ImageRedaction.logic";
 
-/** How images are sent to the AI, and whether agents may read a file as masked text. */
-export function ImageHandlingSection({ status }: { readonly status: PrivacyStatus }) {
+/** Whether agents may ask the app to read a picture or PDF as de-identified text. */
+export function ReadingToolSection({ status }: { readonly status: PrivacyStatus }) {
   const gt = useGT();
-  const resolve = useMessages();
   const searchableSetting = useSearchableSetting();
   const [busy, setBusy] = useState(false);
-  const handling = imageHandlingOf(status);
-  const chosen = IMAGE_HANDLING_CHOICES.find((choice) => choice.value === handling);
   const masking = status.mode !== "off";
-  // Promise chains rather than try/finally, which React Compiler cannot optimize.
-  const change = (preference: Parameters<typeof setPrivacyPreference>[0]) => {
-    setBusy(true);
-    return setPrivacyPreference(preference).finally(() => setBusy(false));
-  };
   return (
     <SettingsSection {...searchableSetting("privacy-images")} title={gt("Images and documents")}>
-      <SettingsRow
-        title={gt("How images are sent")}
-        description={
-          <>
-            {chosen === undefined ? null : resolve(chosen.description)}{" "}
-            {gt(
-              "Faces, signatures, logos and anything that is not writing are not covered. PDFs are always sent as masked text.",
-            )}
-          </>
-        }
-        control={
-          <Select
-            value={handling}
-            disabled={busy || !masking}
-            onValueChange={(value) => {
-              if (value === null || value === handling) return;
-              void change({ kind: "imageHandling", handling: value as PrivacyImageHandling });
-            }}
-          >
-            <SelectTrigger aria-label={gt("How images are sent")} className="w-44" size="sm">
-              <SelectValue>{chosen === undefined ? null : resolve(chosen.label)}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              {IMAGE_HANDLING_CHOICES.map((choice) => (
-                <SelectItem key={choice.value} value={choice.value}>
-                  {resolve(choice.label)}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        }
-      />
       <SettingsRow
         title={gt("Reading tool for agents")}
         description={gt(
@@ -77,7 +36,12 @@ export function ImageHandlingSection({ status }: { readonly status: PrivacyStatu
             aria-label={gt("Reading tool for agents")}
             checked={status.readingTool !== false}
             disabled={busy || !masking}
-            onCheckedChange={(offered) => void change({ kind: "readingTool", offered })}
+            onCheckedChange={(offered) => {
+              setBusy(true);
+              void setPrivacyPreference({ kind: "readingTool", offered }).finally(() =>
+                setBusy(false),
+              );
+            }}
           />
         }
       />

@@ -1,4 +1,8 @@
 import {
+  notConfinableSentence,
+  type ToolConfinement,
+} from "@t3tools/client-runtime/state/chat-copy";
+import {
   type ChatModeControl,
   chatMaskingState,
   type ChatMaskingState,
@@ -18,7 +22,6 @@ import {
   ShieldAlertIcon,
   ShieldCheckIcon,
   ShieldOffIcon,
-  ShieldQuestionIcon,
 } from "lucide-react";
 import { useEffect } from "react";
 
@@ -39,7 +42,6 @@ import { Popover, PopoverClose, PopoverPopup, PopoverTitle, PopoverTrigger } fro
 const ICONS = {
   masked: ShieldCheckIcon,
   notMasked: ShieldOffIcon,
-  unconfirmed: ShieldQuestionIcon,
   notSending: ShieldAlertIcon,
 } as const;
 
@@ -64,10 +66,6 @@ const labelOf = (state: ChatMaskingState, gt: Translate, resolve: Resolve): stri
       return resolve(CHAT_MODE_LABELS[state.redacted ? "redacted" : "masked"]);
     case "notMasked":
       return resolve(CHAT_MODE_LABELS.unmasked);
-    case "unconfirmed":
-      return gt("Unconfirmed", {
-        $context: "status of a chat: its de-identification could not be confirmed",
-      });
     case "notSending":
       return gt("Held", { $context: "status of a chat: its requests are held back, not sent" });
   }
@@ -77,10 +75,12 @@ const labelOf = (state: ChatMaskingState, gt: Translate, resolve: Resolve): stri
 const sentencesOf = (
   state: ChatMaskingState,
   words: Words,
+  confinement: ToolConfinement,
   gt: Translate,
+  resolve: Resolve,
   sent: boolean,
 ): Array<string> => {
-  const { name, tool, company } = words;
+  const { tool, company } = words;
   switch (state.kind) {
     case "masked":
       return [
@@ -90,6 +90,7 @@ const sentencesOf = (
               { company },
             )
           : gt("Personal details are replaced before this chat reaches {company}.", { company }),
+        gt("Your AI works only on the files you give this chat, de-identified."),
         ...(state.sealed > 0
           ? [
               gt(
@@ -115,21 +116,8 @@ const sentencesOf = (
         ];
       }
       return [
-        state.reason === "off"
-          ? gt("De-identification is off. This chat reaches {company} as written.", { company })
-          : gt("De-identification is off for {name}. This chat reaches {company} as written.", {
-              name,
-              company,
-            }),
+        gt("De-identification is off. This chat reaches {company} as written.", { company }),
         gt("That is set in Privacy settings, not in this chat."),
-      ];
-    case "unconfirmed":
-      return [
-        state.reason === "unseen"
-          ? gt("DoeDesk could not confirm the last turn. {tool} may have sent it as written.", {
-              tool,
-            })
-          : gt("DoeDesk is not tested with {tool}. It may send this chat as written.", { tool }),
       ];
     case "notSending":
       switch (state.reason) {
@@ -145,16 +133,36 @@ const sentencesOf = (
               company,
             }),
           ];
-        case "blocked":
+        case "cannotConfine":
           return [
-            gt(
-              "DoeDesk cannot de-identify {tool}, so nothing is sent. To use {name} as written, open Privacy settings.",
-              { tool, name },
+            notConfinableSentence(
+              confinement.kind === "notConfinable"
+                ? confinement
+                : { kind: "notConfinable", reason: "refused" },
+              tool,
+              resolve,
             ),
+            gt("Your message is not sent. Choose another AI tool, or send it Unmasked."),
           ];
       }
   }
 };
+
+type OfferedControl = Extract<ChatModeControl, { kind: "choose" | "fixed" }>;
+
+/** True for a mode the chosen AI tool cannot carry out on this computer. */
+const notSentWith = (control: OfferedControl, mode: ChatPrivacyMode): boolean =>
+  control.kind === "choose" && !control.deidentifies && mode !== "unmasked";
+
+/** What a mode does, or that it is not sent with the chosen AI tool. */
+function useModeDescription(control: OfferedControl): (mode: ChatPrivacyMode) => string {
+  const gt = useGT();
+  const resolve = useMessages();
+  return (mode) =>
+    notSentWith(control, mode)
+      ? gt("Not sent with the AI tool you chose: it cannot be used in a Masked or Redacted chat.")
+      : resolve(CHAT_MODE_DESCRIPTIONS[mode]);
+}
 
 /** The three modes side by side, where the composer has room for them. */
 function ChatModeSegments({
@@ -166,6 +174,7 @@ function ChatModeSegments({
 }) {
   const gt = useGT();
   const resolve = useMessages();
+  const describe = useModeDescription(control);
   return (
     <div
       role="group"
@@ -181,9 +190,13 @@ function ChatModeSegments({
             size="xs"
             aria-pressed={pressed}
             disabled={control.kind === "fixed" && !pressed}
-            title={resolve(CHAT_MODE_DESCRIPTIONS[mode])}
+            title={describe(mode)}
+            data-not-sent={notSentWith(control, mode) ? "true" : undefined}
             onClick={() => onChoose(mode)}
-            className={cn(pressed && mode === "unmasked" && EXPOSED_CLASS)}
+            className={cn(
+              pressed && mode === "unmasked" && EXPOSED_CLASS,
+              notSentWith(control, mode) && "text-muted-foreground line-through",
+            )}
           >
             <span data-composer-control-label>{resolve(CHAT_MODE_LABELS[mode])}</span>
           </ComposerControl>
@@ -203,6 +216,7 @@ function ChatModeOptions({
 }) {
   const gt = useGT();
   const resolve = useMessages();
+  const describe = useModeDescription(control);
   return (
     <div role="radiogroup" aria-label={gt("How this chat is sent")} className="-mx-1 flex flex-col">
       {CHAT_MODES.map((mode) => {
@@ -214,6 +228,7 @@ function ChatModeOptions({
             type="button"
             role="radio"
             aria-checked={checked}
+            data-not-sent={notSentWith(control, mode) ? "true" : undefined}
             disabled={control.kind === "fixed" && !checked}
             onClick={() => onChoose(mode)}
             className="flex cursor-pointer items-start gap-2 rounded-md px-1 py-1.5 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64"
@@ -227,9 +242,7 @@ function ChatModeOptions({
             />
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="font-medium text-sm">{resolve(CHAT_MODE_LABELS[mode])}</span>
-              <span className="text-muted-foreground text-xs">
-                {resolve(CHAT_MODE_DESCRIPTIONS[mode])}
-              </span>
+              <span className="text-muted-foreground text-xs">{describe(mode)}</span>
             </span>
             {checked ? <CheckIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /> : null}
           </button>
@@ -240,8 +253,8 @@ function ChatModeOptions({
 }
 
 /**
- * The state of this chat's protection, beside the composer: de-identified, unprotected,
- * unconfirmed, or held. One word on the pill, the reasons in its popover. It reads what the app
+ * The state of this chat's protection, beside the composer: de-identified, sent as written,
+ * or held. One word on the pill, the reasons in its popover. It reads what the app
  * already holds and asks the server nothing.
  */
 export function ChatPrivacyStatus({
@@ -249,7 +262,9 @@ export function ChatPrivacyStatus({
   threadRef,
   projectId,
   driver,
+  confinement,
   compact,
+  onOpenFiles,
 }: {
   readonly environmentId: EnvironmentId;
   /** Null for a chat that has not been sent yet. */
@@ -257,8 +272,12 @@ export function ChatPrivacyStatus({
   readonly projectId: ProjectId | null;
   /** The driver kind of the provider this chat uses now. */
   readonly driver: ProviderDriverKind;
+  /** Whether the computer the chat runs on can de-identify that provider's tool. */
+  readonly confinement: ToolConfinement;
   /** Icon only, where the composer is narrow. */
   readonly compact: boolean;
+  /** Opens the list of files the AI has in this chat. */
+  readonly onOpenFiles: () => void;
 }) {
   const gt = useGT();
   const resolve = useMessages();
@@ -271,7 +290,12 @@ export function ChatPrivacyStatus({
   const sealed = useSealedDocuments(
     status !== null && (status.sealedDocuments ?? 0) > 0 ? projectId : null,
   );
-  const { mode, control, choose } = useChatPrivacyMode({ environmentId, threadRef, driver });
+  const { mode, control, choose } = useChatPrivacyMode({
+    environmentId,
+    threadRef,
+    driver,
+    confinement,
+  });
   const chooseMode = useStableCallback(choose);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the command palette, outside this tree, which chat's mode its actions change
   useEffect(() => {
@@ -281,7 +305,7 @@ export function ChatPrivacyStatus({
   if (local && status === null) return null;
   const state = chatMaskingState({
     status,
-    driver,
+    confinement,
     turns,
     sealed: sealed?.documents.length ?? 0,
     mode,
@@ -295,7 +319,7 @@ export function ChatPrivacyStatus({
   );
   const label = labelOf(state, gt, resolve);
   // Sent as written: tinted, so it is seen before Send. Held back: nothing leaves, so only the icon.
-  const exposed = state.kind === "notMasked" || state.kind === "unconfirmed";
+  const exposed = state.kind === "notMasked";
   // The segments already name the mode: beside them the chip keeps its words only for a warning.
   const segments = offered !== null && !compact;
   return (
@@ -317,7 +341,7 @@ export function ChatPrivacyStatus({
             }
           />
           {/* Narrow, the chip is the whole control: it says the mode unless that is plain Masked. */}
-          {(segments && state.kind !== "unconfirmed") ||
+          {(segments && state.kind !== "notSending") ||
           (compact && state.kind === "masked" && !state.redacted) ? null : (
             <span data-composer-control-label>{label}</span>
           )}
@@ -327,17 +351,7 @@ export function ChatPrivacyStatus({
             <PopoverTitle>{label}</PopoverTitle>
             {offered === null ? null : <ChatModeOptions control={offered} onChoose={choose} />}
             {[
-              ...sentencesOf(state, words, gt, threadRef !== null),
-              // A tool whose requests name no chat is masked whole: one chat cannot be told apart.
-              ...(control.kind === "unavailable" &&
-              (state.kind === "masked" || state.kind === "unconfirmed")
-                ? [
-                    gt(
-                      "DoeDesk cannot tell one {tool} chat from another, so it cannot redact or unmask a single chat.",
-                      { tool: words.tool },
-                    ),
-                  ]
-                : []),
+              ...sentencesOf(state, words, confinement, gt, resolve, threadRef !== null),
               // Who reads this folder's sealed files, said only where there are some.
               ...(status !== null && state.kind === "masked" && state.sealed > 0
                 ? sealedReaderSentences(status, resolve)
@@ -347,6 +361,13 @@ export function ChatPrivacyStatus({
                 {sentence}
               </p>
             ))}
+            {state.kind === "masked" ? (
+              <div className="-ms-2.5">
+                <PopoverClose render={<Button variant="link" size="sm" />} onClick={onOpenFiles}>
+                  {gt("Files your AI can see")}
+                </PopoverClose>
+              </div>
+            ) : null}
             {local ? (
               <div className="-ms-2.5">
                 <PopoverClose

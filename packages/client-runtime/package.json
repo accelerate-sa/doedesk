@@ -443,6 +443,10 @@
       "types": "./src/state/threadPrivacy.ts",
       "default": "./src/state/threadPrivacy.ts"
     },
+    "./state/chat-copy": {
+      "types": "./src/state/chatCopy.ts",
+      "default": "./src/state/chatCopy.ts"
+    },
     "./state/thread-repositories": {
       "types": "./src/state/threadRepositories.ts",
       "default": "./src/state/threadRepositories.ts"

@@ -2,6 +2,10 @@ import type { ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell
 import { msg } from "gt-react";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import {
+  NOT_CONFINABLE_FAILURE_CODE,
+  NOT_CONFINABLE_REFUSAL,
+} from "@t3tools/client-runtime/state/chat-copy";
+import {
   type AssetResource,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2ThreadProjection,
@@ -320,6 +324,14 @@ export function providerErrorPresentation(
     return {
       label: resolve(msg("DoeDesk did not send this request")),
       detail: item.failure.message,
+    };
+  }
+  // The chat's AI tool cannot be de-identified on that computer: the message never left.
+  if (item.failure.code === NOT_CONFINABLE_FAILURE_CODE) {
+    return {
+      label: resolve(msg("DoeDesk did not send this message")),
+      // Worded here, as the notice by the message box words it, and in the person's language.
+      detail: resolve(NOT_CONFINABLE_REFUSAL),
     };
   }
   if (item.retry === undefined) {

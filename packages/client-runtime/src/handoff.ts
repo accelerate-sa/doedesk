@@ -75,6 +75,23 @@ export function resolveHandoffEndpoints(
   return { from: fromEndpoints, to: { instanceId: item.toProviderInstanceId, model: toModel } };
 }
 
+/**
+ * True when a handoff goes from one model to the same model: the agent started a fresh
+ * conversation with the context carried over, as when a chat's privacy mode changes. Naming the
+ * model on both sides of an arrow would say nothing.
+ */
+export function handoffKeepsModel(endpoints: HandoffEndpoints): boolean {
+  const [from, ...others] = endpoints.from;
+  return (
+    from !== undefined &&
+    others.length === 0 &&
+    from.instanceId === endpoints.to.instanceId &&
+    (from.model === undefined ||
+      endpoints.to.model === undefined ||
+      from.model === endpoints.to.model)
+  );
+}
+
 function latestRunModelBefore(
   runs: ReadonlyArray<HandoffTimelineRun>,
   instanceId: ProviderInstanceId,

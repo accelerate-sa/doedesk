@@ -35,6 +35,7 @@ import type {
   ThreadStructureVisibleTurnItem,
 } from "./models.ts";
 import { EMPTY_ENVIRONMENT_THREAD_STATE, type EnvironmentThreadState } from "./threadState.ts";
+import { type ConfinementRefusal, confinementRefusalOf } from "./chatCopy.ts";
 import { threadRunPrivacy } from "./threadPrivacy.ts";
 import {
   createQuestionHistoryProjector,
@@ -538,6 +539,27 @@ export function createEnvironmentThreadDetailAtoms<E>(
     }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-checkpoint-summaries:${key}`));
   });
 
+  const confinementRefusalAtomFamily = Atom.family((key: string) => {
+    let runs: OrchestrationV2ThreadProjection["runs"] | null = null;
+    let turnItems: OrchestrationV2ThreadProjection["turnItems"] | null = null;
+    let value: ConfinementRefusal | null = null;
+    return Atom.make((get) => {
+      const projection = Option.getOrNull(get(threadStateValueAtomFamily(key)).data);
+      if (projection === null) {
+        runs = null;
+        turnItems = null;
+        value = null;
+      } else if (projection.runs !== runs || projection.turnItems !== turnItems) {
+        runs = projection.runs;
+        turnItems = projection.turnItems;
+        const next = confinementRefusalOf(projection);
+        // Items change through a turn; a refusal is written once and readers keep its identity.
+        if (next?.providerInstanceId !== value?.providerInstanceId) value = next;
+      }
+      return value;
+    }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-confinement-refusal:${key}`));
+  });
+
   const runPrivacyAtomFamily = Atom.family((key: string) => {
     let runs: OrchestrationV2ThreadProjection["runs"] | null = null;
     let value = threadRunPrivacy([]);
@@ -660,6 +682,8 @@ export function createEnvironmentThreadDetailAtoms<E>(
     checkpointSummariesAtom: (ref: ScopedThreadRef) =>
       checkpointSummariesAtomFamily(threadKey(ref)),
     runPrivacyAtom: (ref: ScopedThreadRef) => runPrivacyAtomFamily(threadKey(ref)),
+    /** The server's refusal of the chat's latest turn for a tool it cannot de-identify. */
+    confinementRefusalAtom: (ref: ScopedThreadRef) => confinementRefusalAtomFamily(threadKey(ref)),
     stateAtom: (ref: ScopedThreadRef) => threadStateValueAtomFamily(threadKey(ref)),
     threadAtom: (ref: ScopedThreadRef) => threadAtomFamily(threadKey(ref)),
     quietThreadAtom: (ref: ScopedThreadRef) => quietThreadAtomFamily(threadKey(ref)),

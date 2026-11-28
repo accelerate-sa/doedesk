@@ -2097,6 +2097,8 @@ export const OrchestrationV2TurnItem = Schema.Union([
     toProviderInstanceId: ProviderInstanceId,
     fromModelSelections: Schema.optional(Schema.Array(ModelSelection)),
     toModel: Schema.optional(Schema.String),
+    /** Set when the chat's privacy mode changed: the agent starts over in another folder. */
+    reason: Schema.optional(Schema.Literal("privacy_mode")),
     strategy: Schema.Literals([
       "delta_since_target_last_seen",
       "fork_delta_summary",
@@ -3006,6 +3008,8 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     toProviderInstanceId: ProviderInstanceId,
     fromModelSelections: Schema.optional(Schema.Array(ModelSelection)),
     toModel: Schema.optional(Schema.String),
+    /** Set when the chat's privacy mode changed: the agent starts over in another folder. */
+    reason: Schema.optional(Schema.Literal("privacy_mode")),
     strategy: Schema.Literals([
       "delta_since_target_last_seen",
       "fork_delta_summary",

@@ -1,4 +1,4 @@
-import type { PrivacyEgressPolicy, PrivacyStatus, PrivacyWorkerKind } from "@t3tools/contracts";
+import type { PrivacyStatus, PrivacyWorkerKind } from "@t3tools/contracts";
 import { useClientSettings } from "~/hooks/useSettings";
 import { formatRecordTimestamp } from "~/timestampFormat";
 import { msg, useGT, useLocale, useMessages } from "gt-react";
@@ -16,7 +16,6 @@ import { FileName } from "../FileName";
 import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
 import { useSearchableSetting } from "../settings/settingsSearch";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { AccountRegionNotice, AccountRegionSelect, useAccountRegionChange } from "./AccountRegion";
@@ -33,14 +32,7 @@ import {
   managedWorkerNote,
   servedFromLabel,
 } from "./sealReader";
-import {
-  describeClearAnswer,
-  EGRESS_CHOICES,
-  egressOf,
-  parseHosts,
-  workerDisclosure,
-  workerOf,
-} from "./SealedWorker.logic";
+import { describeClearAnswer, workerDisclosure, workerOf } from "./SealedWorker.logic";
 
 const SECOND_CHECK = msg(
   "The worker also reads each message before it is masked, to catch case numbers, districts and other details that point to a person. Messages reach the worker unmasked, and replies start later.",
@@ -131,85 +123,6 @@ export function WorkerSection({ status }: { readonly status: PrivacyStatus }) {
           }
         />
       ) : null}
-    </SettingsSection>
-  );
-}
-
-/** Which hosts other than AI hosts an agent's tools may reach. */
-export function EgressSection({ status }: { readonly status: PrivacyStatus }) {
-  const gt = useGT();
-  const resolve = useMessages();
-  const searchableSetting = useSearchableSetting();
-  const egress = egressOf(status);
-  const [busy, setBusy] = useState(false);
-  const [hosts, setHosts] = useState(egress.hosts.join(", "));
-  const chosen = EGRESS_CHOICES.find((choice) => choice.value === egress.policy);
-  const masking = status.mode !== "off";
-  const save = (policy: PrivacyEgressPolicy, list: ReadonlyArray<string>) => {
-    setBusy(true);
-    return setPrivacyPreference({ kind: "egress", policy, hosts: [...list] }).finally(() =>
-      setBusy(false),
-    );
-  };
-  return (
-    <SettingsSection {...searchableSetting("privacy-egress")} title={gt("Other hosts")}>
-      <SettingsRow
-        title={gt("Hosts agents' tools may reach")}
-        description={chosen === undefined ? undefined : resolve(chosen.description)}
-        control={
-          <Select
-            value={egress.policy}
-            disabled={busy || !masking}
-            onValueChange={(value) => {
-              if (value === null || value === egress.policy) return;
-              void save(value as PrivacyEgressPolicy, parseHosts(hosts));
-            }}
-          >
-            <SelectTrigger
-              aria-label={gt("Hosts agents' tools may reach")}
-              className="w-44"
-              size="sm"
-            >
-              <SelectValue>{chosen === undefined ? null : resolve(chosen.label)}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              {EGRESS_CHOICES.map((choice) => (
-                <SelectItem key={choice.value} value={choice.value}>
-                  {resolve(choice.label)}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        }
-      />
-      <div className="grid gap-2 px-4 py-3">
-        {egress.policy === "allowlist" ? (
-          <form
-            className="flex items-center gap-2 sm:max-w-lg"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void save(egress.policy, parseHosts(hosts));
-            }}
-          >
-            <Input
-              dir="ltr"
-              // oxlint-disable-next-line t3code/no-untranslated-copy -- example host names
-              placeholder="github.com, registry.npmjs.org"
-              aria-label={gt("Hosts that may be reached")}
-              value={hosts}
-              onChange={(event) => setHosts(event.target.value)}
-            />
-            <Button type="submit" variant="outline" size="sm" disabled={busy}>
-              {gt("Save")}
-            </Button>
-          </form>
-        ) : null}
-        <p className="text-xs text-muted-foreground">
-          {gt(
-            "This covers programs that use the system proxy settings. A program that opens its own connection is not stopped here.",
-          )}
-        </p>
-      </div>
     </SettingsSection>
   );
 }

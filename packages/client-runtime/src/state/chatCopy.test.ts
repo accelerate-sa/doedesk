@@ -1,0 +1,324 @@
+import type { ServerProvider, ThreadId, WorkingCopyStatus } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  appliableIds,
+  chatFileNote,
+  chatFilesOf,
+  confinableProviders,
+  confinementInChat,
+  confinementRefusalOf,
+  firstMessageIsEmptyHanded,
+  heldActionLabel,
+  heldChangesOf,
+  heldReasonSentence,
+  messageGivesFiles,
+  NOT_CONFINABLE_FAILURE_CODE,
+  notConfinableSentence,
+  settledChangesOf,
+  settleRequest,
+  toolConfinementOf,
+} from "./chatCopy.ts";
+
+const THREAD = "thread-1" as ThreadId;
+
+const status = (fields: Partial<WorkingCopyStatus> = {}): WorkingCopyStatus => ({
+  threadId: THREAD,
+  active: true,
+  mode: "masked",
+  items: [],
+  attached: 0,
+  withheld: [],
+  held: [],
+  progress: null,
+  ...fields,
+});
+
+const held = (fields: Record<string, unknown> = {}) =>
+  ({
+    id: "h1",
+    kind: "edited",
+    path: "notes/claim.md",
+    reason: "changedUnderneath",
+    appliable: true,
+    ...fields,
+  }) as WorkingCopyStatus["held"][number];
+
+const provider = (fields: Record<string, unknown> = {}) =>
+  ({
+    instanceId: "p1",
+    driver: "opencode",
+    enabled: true,
+    installed: true,
+    ...fields,
+  }) as never as ServerProvider;
+
+describe("chatFilesOf", () => {
+  it("lists what the person gave the chat, each with where it stands", () => {
+    const files = chatFilesOf(
+      status({
+        items: [
+          { path: "", kind: "folder", files: 40, withheld: 2 },
+          { path: "contracts", kind: "folder", files: 12, withheld: 1 },
+          { path: "notes/claim.md", kind: "file", files: 1, withheld: 0 },
+          { path: "scan.heic", kind: "file", files: 0, withheld: 1 },
+          { path: "gone.docx", kind: "missing", files: 0, withheld: 0 },
+        ],
+        attached: 2,
+        withheld: [
+          { path: "scan.heic", reason: "unsupported" },
+          { path: "contracts/big.pdf", reason: "tooLarge" },
+        ],
+      }),
+    );
+    expect(files.rows.map((row) => [row.path, row.kind, row.state])).toEqual([
+      ["", "wholeFolder", "ready"],
+      ["contracts", "folder", "ready"],
+      ["notes/claim.md", "file", "ready"],
+      ["scan.heic", "file", "leftOut"],
+      ["gone.docx", "file", "missing"],
+    ]);
+    expect(files.rows[3]?.reason).toBe("unsupported");
+    // A file shown as its own row is not listed a second time among those left out.
+    expect(files.leftOut).toEqual([{ path: "contracts/big.pdf", reason: "tooLarge" }]);
+    expect(files.empty).toBe(false);
+    expect(chatFileNote(files.rows[1]!)).toBe("12 files, 1 left out");
+    expect(chatFileNote(files.rows[2]!)).toBeNull();
+    expect(chatFileNote(files.rows[3]!)).toBe(
+      "Left out: this kind of file cannot be de-identified",
+    );
+  });
+
+  it("says a folder is being prepared until its first file is ready", () => {
+    const files = chatFilesOf(
+      status({
+        items: [
+          { path: "archive", kind: "folder", files: 0, withheld: 0 },
+          { path: "done", kind: "folder", files: 3, withheld: 0 },
+        ],
+        progress: { done: 3, total: 900 },
+      }),
+    );
+    expect(files.rows.map((row) => row.state)).toEqual(["preparing", "ready"]);
+    expect(files.progress).toEqual({ done: 3, total: 900 });
+  });
+
+  it("is empty when nothing was added, named or attached", () => {
+    expect(chatFilesOf(status()).empty).toBe(true);
+    expect(chatFilesOf(status({ attached: 1 })).empty).toBe(false);
+  });
+});
+
+describe("heldChangesOf", () => {
+  it("offers what the server always offered when it lists no actions", () => {
+    const [first, second] = heldChangesOf(
+      status({ held: [held(), held({ id: "h2", reason: "document", appliable: false })] }),
+    );
+    expect(first).toMatchObject({ actions: ["apply", "discard"], message: null, preview: null });
+    expect(second?.actions).toEqual(["discard"]);
+    expect(appliableIds([first!, second!])).toEqual(["h1"]);
+  });
+
+  it("reads the sentence, the actions and the preview the server sends", () => {
+    const [change] = heldChangesOf(
+      status({
+        held: [
+          held({
+            reason: "approval",
+            message: "This chat asks you before changes are made.",
+            actions: ["apply", "discard", "saveAsNew", "somethingNew"],
+            preview: {
+              before: "Dear Sara,\nclause 1\nclause 2\nclause 3\nclause 4\nclause 5\nRegards",
+              after:
+                "Dear Sara,\nclause 1\nclause 2\nclause 3 (amended)\nclause 4\nclause 5\nRegards",
+            },
+          }),
+        ],
+      }),
+    );
+    expect(change?.actions).toEqual(["apply", "discard", "saveAsNew"]);
+    expect(heldReasonSentence(change!)).toBe("This chat asks you before changes are made.");
+    // Two lines either side of the change, with the rest left out.
+    expect(change?.preview).toEqual([
+      { kind: "same", text: "clause 1" },
+      { kind: "same", text: "clause 2" },
+      { kind: "removed", text: "clause 3" },
+      { kind: "added", text: "clause 3 (amended)" },
+      { kind: "same", text: "clause 4" },
+      { kind: "same", text: "clause 5" },
+    ]);
+  });
+
+  it("reads a preview sent as a diff or as the new text alone", () => {
+    const preview = (value: unknown) =>
+      heldChangesOf(status({ held: [held({ preview: value })] }))[0]?.preview;
+    expect(
+      preview({ diff: "--- a\n+++ b\n@@ -1,2 +1,2 @@\n kept\n-old\n+new\n@@ -9 +9 @@\n-x\n+y" }),
+    ).toEqual([
+      { kind: "same", text: "kept" },
+      { kind: "removed", text: "old" },
+      { kind: "added", text: "new" },
+      { kind: "gap", text: "" },
+      { kind: "removed", text: "x" },
+      { kind: "added", text: "y" },
+    ]);
+    expect(preview({ before: null, after: "a new file" })).toEqual([
+      { kind: "added", text: "a new file" },
+    ]);
+    expect(preview("only the new text")).toEqual([{ kind: "added", text: "only the new text" }]);
+    expect(preview({ before: "same", after: "same" })).toBeNull();
+    expect(preview(undefined)).toBeNull();
+  });
+
+  it("words a reason itself when the server sends a code alone", () => {
+    const [known, unknown] = heldChangesOf(
+      status({ held: [held(), held({ id: "h2", reason: "somethingNew" })] }),
+    );
+    expect(heldReasonSentence(known!)).toContain(
+      "You changed this file after your AI got its copy",
+    );
+    expect(heldReasonSentence(unknown!)).toBe(
+      "This change was not made to your files. You decide what happens to it.",
+    );
+    // Where the person's own file changed, throwing the AI's version away is keeping theirs.
+    expect(heldActionLabel("discard", known!)).toBe("Keep my version");
+    expect(heldActionLabel("discard", unknown!)).toBe("Discard the AI's version");
+  });
+});
+
+describe("settling", () => {
+  it("asks the server for each way a change can be settled", () => {
+    expect(settleRequest(THREAD, ["h1", "h2"], "apply")).toEqual({
+      threadId: THREAD,
+      action: "resolve",
+      ids: ["h1", "h2"],
+      resolution: "apply",
+    });
+    expect(settleRequest(THREAD, ["h1"], "saveAsNew")).toMatchObject({ resolution: "saveAsNew" });
+  });
+
+  it("lists what was done when the server keeps it, and says so when it does not", () => {
+    expect(settledChangesOf(status())).toBeNull();
+    const withSettled = {
+      ...status(),
+      settled: [
+        { id: "h1", path: "a.md", resolution: "apply" },
+        { id: "h2", path: "b.md", resolution: "saveAsNew", savedAs: "b (AI).md" },
+        { id: "h3", path: null, outcome: "discarded" },
+        { id: "h4", resolution: "unheardOf" },
+      ],
+    } as WorkingCopyStatus;
+    expect(settledChangesOf(withSettled)).toEqual([
+      { id: "h1", path: "a.md", outcome: "applied", savedAs: null },
+      { id: "h2", path: "b.md", outcome: "savedAsNew", savedAs: "b (AI).md" },
+      { id: "h3", path: null, outcome: "discarded", savedAs: null },
+    ]);
+  });
+});
+
+describe("toolConfinementOf", () => {
+  it("reads the server's answer, and takes its silence about a tool as no", () => {
+    expect(toolConfinementOf(undefined)).toEqual({ kind: "unknown" });
+    expect(toolConfinementOf(provider())).toEqual({ kind: "notConfinable", reason: "notSaid" });
+    expect(toolConfinementOf(provider({ confinement: { confinable: true } }))).toEqual({
+      kind: "confinable",
+    });
+    expect(
+      toolConfinementOf(provider({ confinement: { confinable: false, reason: "notProven" } })),
+    ).toEqual({ kind: "notConfinable", reason: "notProven" });
+  });
+
+  it("says why in one sentence for each reason, and plainly for one it does not know", () => {
+    const sentence = (reason: string) =>
+      notConfinableSentence({ kind: "notConfinable", reason }, "OpenCode");
+    expect(sentence("operatingSystem")).toBe(
+      "OpenCode cannot be used in a Masked or Redacted chat on the operating system of the computer this chat runs on.",
+    );
+    expect(sentence("sandboxMissing")).toContain("is missing a program DoeDesk needs for it");
+    // The server's refusal of a turn, and a reason a newer server adds, read the same.
+    expect(sentence("refused")).toBe(
+      "OpenCode cannot be used in a Masked or Redacted chat on the computer this chat runs on.",
+    );
+    expect(sentence("somethingNew")).toBe(sentence("refused"));
+  });
+
+  it("offers only the tools the server says can be de-identified", () => {
+    const able = provider({ instanceId: "a", confinement: { confinable: true } });
+    const unable = provider({ instanceId: "b", confinement: { confinable: false } });
+    const silent = provider({ instanceId: "c" });
+    const off = provider({ instanceId: "d", enabled: false, confinement: { confinable: true } });
+    expect(confinableProviders([able, unable, silent, off])).toEqual([able]);
+  });
+});
+
+describe("a turn the server refused", () => {
+  const run = (id: string, ordinal: number, providerInstanceId: string) =>
+    ({ id, ordinal, providerInstanceId }) as never;
+  const refusal = (runId: string, code: string | null) =>
+    ({ type: "error", runId, failure: { code, message: "refused" } }) as never;
+
+  it("is the latest turn's failure with the code for a tool that cannot be de-identified", () => {
+    const runs = [run("r1", 1, "opencode-1"), run("r2", 2, "pi-1")];
+    expect(
+      confinementRefusalOf({ runs, turnItems: [refusal("r2", NOT_CONFINABLE_FAILURE_CODE)] }),
+    ).toEqual({ providerInstanceId: "pi-1" });
+    // An earlier turn's refusal says nothing once another turn has run.
+    expect(
+      confinementRefusalOf({ runs, turnItems: [refusal("r1", NOT_CONFINABLE_FAILURE_CODE)] }),
+    ).toBeNull();
+    expect(
+      confinementRefusalOf({ runs, turnItems: [refusal("r2", "doedesk_not_sent")] }),
+    ).toBeNull();
+    expect(confinementRefusalOf({ runs: [], turnItems: [] })).toBeNull();
+  });
+
+  it("stands for the tool until the person chooses another", () => {
+    const refused = { providerInstanceId: "pi-1" };
+    expect(confinementInChat({ kind: "confinable" }, refused, "pi-1")).toEqual({
+      kind: "notConfinable",
+      reason: "refused",
+    });
+    expect(confinementInChat({ kind: "confinable" }, refused, "claude-1")).toEqual({
+      kind: "confinable",
+    });
+    // What the server says of the tool itself is the fuller answer.
+    expect(
+      confinementInChat({ kind: "notConfinable", reason: "notProven" }, refused, "pi-1"),
+    ).toEqual({ kind: "notConfinable", reason: "notProven" });
+    expect(confinementInChat({ kind: "confinable" }, null, "pi-1")).toEqual({ kind: "confinable" });
+  });
+});
+
+describe("firstMessageIsEmptyHanded", () => {
+  const base = {
+    mode: "masked" as const,
+    firstMessage: true,
+    folderHasFiles: true,
+    prompt: "summarise the settlement",
+    attachments: 0,
+    chatHasFiles: false,
+    acknowledged: false,
+  };
+  it.each([
+    ["a first message with nothing given", {}, true],
+    ["a redacted chat", { mode: "redacted" as const }, true],
+    // Unmasked works in the real folder: the AI sees every file.
+    ["an unmasked chat", { mode: "unmasked" as const }, false],
+    ["a later message", { firstMessage: false }, false],
+    ["an empty folder", { folderHasFiles: false }, false],
+    ["a file attached", { attachments: 1 }, false],
+    ["a file named in the message", { prompt: "summarise @settlement.docx" }, false],
+    ["a folder named in the message", { prompt: 'read @"client files/" first' }, false],
+    ["files added from the list", { chatHasFiles: true }, false],
+    ["already told, sending anyway", { acknowledged: true }, false],
+    ["nothing typed", { prompt: "  " }, false],
+    // An address is not a file: it has no space before the at sign.
+    ["an email address in the text", { prompt: "write to sara@example.com" }, true],
+  ])("%s", (_name, change, expected) => {
+    expect(firstMessageIsEmptyHanded({ ...base, ...change })).toBe(expected);
+  });
+
+  it("counts a mention at the very end of the message", () => {
+    expect(messageGivesFiles({ prompt: "see @notes.md", attachments: 0 })).toBe(true);
+  });
+});

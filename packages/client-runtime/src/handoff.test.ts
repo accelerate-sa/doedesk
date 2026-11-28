@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  handoffKeepsModel,
   resolveHandoffEndpoints,
   resolveModelSwitchChange,
   resolvePendingHandoff,
@@ -66,6 +67,21 @@ describe("handoff endpoints shared by web and mobile", () => {
       from: [{ instanceId: from, model: undefined }],
       to: { instanceId: to, model: undefined },
     });
+  });
+
+  it("knows a handoff that keeps its model, as a change of privacy mode does", () => {
+    const same = { instanceId: to, model: "fable" };
+    expect(handoffKeepsModel({ from: [same], to: same })).toBe(true);
+    // The model is not always stamped on both sides.
+    expect(handoffKeepsModel({ from: [{ instanceId: to, model: undefined }], to: same })).toBe(
+      true,
+    );
+    expect(handoffKeepsModel({ from: [{ instanceId: to, model: "opus" }], to: same })).toBe(false);
+    expect(handoffKeepsModel({ from: [{ instanceId: from, model: "fable" }], to: same })).toBe(
+      false,
+    );
+    expect(handoffKeepsModel({ from: [same, same], to: same })).toBe(false);
+    expect(handoffKeepsModel({ from: [], to: same })).toBe(false);
   });
 
   it("does not borrow a target model from another provider", () => {

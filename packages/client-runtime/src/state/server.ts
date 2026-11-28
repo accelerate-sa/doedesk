@@ -1514,6 +1514,10 @@ export function createServerEnvironmentAtoms<R, E>(
     readonly environmentId: EnvironmentId;
     readonly input: EnvironmentRpcInput<typeof WS_METHODS.subscribeServerLifecycle>;
   }) => welcomeFamily(target.environmentId);
+  const privacyWorkingCopyChanges = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:server:privacy-working-copy-changes",
+    tag: WS_METHODS.subscribePrivacyWorkingCopyChanges,
+  });
   const updateSettings = createEnvironmentRpcCommand(runtime, {
     label: "environment-data:server:update-settings",
     tag: WS_METHODS.serverUpdateSettings,
@@ -1763,15 +1767,18 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:privacy-sealed-changes",
       tag: WS_METHODS.subscribePrivacySealedChanges,
     }),
-    privacyWorkingCopyChanges: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-      label: "environment-data:server:privacy-working-copy-changes",
-      tag: WS_METHODS.subscribePrivacyWorkingCopyChanges,
-    }),
-    /** A chat's de-identified copy: what the person added, what was held. */
+    privacyWorkingCopyChanges,
+    /**
+     * A chat's de-identified copy: what the person added, what was held. Read again at every
+     * change the server reports, so a second device follows what the first one settles. The
+     * server reports one count for all chats, so any change re-reads the chats on screen.
+     */
     privacyWorkingCopy: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:privacy-working-copy",
       tag: WS_METHODS.privacyWorkingCopyGet,
       staleTimeMs: 5_000,
+      refreshTrigger: ({ environmentId }) =>
+        privacyWorkingCopyChanges({ environmentId, input: {} }),
     }),
     resourceTelemetryHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:resource-telemetry-history",

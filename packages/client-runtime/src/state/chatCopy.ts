@@ -1,0 +1,668 @@
+import type {
+  ChatPrivacyMode,
+  OrchestrationV2ThreadProjection,
+  ServerProvider,
+  ThreadId,
+  WorkingCopyHeldChange,
+  WorkingCopyStatus,
+  WorkingCopyUpdateRequest,
+  WorkingCopyWithheldReason,
+} from "@t3tools/contracts";
+import { collectComposerInlineTokens } from "@t3tools/shared/composerInlineTokens";
+import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
+
+/**
+ * What the screens show of a chat's de-identified copy: the files the AI has, the changes that
+ * wait for the person, and whether the chosen AI tool can be de-identified on the computer the
+ * chat runs on. Web and phone read the server's answers through this file only.
+ */
+
+// Fields other work is adding to the server's answers are read by the functions below and nowhere
+// else, so a renamed field is one line. Until the contract carries a field it is absent here (the
+// schema drops what it does not know) and the fallback beside it applies.
+
+/** `WorkingCopyHeldChange`: the reason as a sentence, a preview with real values, the actions. */
+const heldExtras = (change: WorkingCopyHeldChange) => {
+  const raw = change as WorkingCopyHeldChange & {
+    readonly message?: unknown;
+    readonly preview?: unknown;
+    readonly actions?: unknown;
+  };
+  return { message: raw.message, preview: raw.preview, actions: raw.actions };
+};
+
+/** `WorkingCopyStatus`: the changes the person settled, newest last. */
+const settledExtra = (status: WorkingCopyStatus): unknown =>
+  (status as WorkingCopyStatus & { readonly settled?: unknown }).settled;
+
+/** The resolution sent for "save the AI's version as a new file", beside `apply` and `discard`. */
+const SAVE_AS_NEW_RESOLUTION = "saveAsNew";
+
+/**
+ * The `code` of a turn's failure when the server refused it because the chat's AI tool cannot
+ * be de-identified on that computer (`PROVIDER_FAILURE_NOT_CONFINABLE_CODE` in the contracts).
+ */
+export const NOT_CONFINABLE_FAILURE_CODE = "doedesk_tool_not_confinable";
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === "object" && value !== null;
+
+const textOrNull = (value: unknown): string | null =>
+  typeof value === "string" && value !== "" ? value : null;
+
+/** Where a file the person gave the chat stands. */
+export type ChatFileState = "ready" | "preparing" | "leftOut" | "missing";
+
+/** One thing the person gave the chat: a file, a folder with all it holds, or the whole folder. */
+export interface ChatFileRow {
+  /** The path in the person's folder. Empty for the whole folder. */
+  readonly path: string;
+  readonly kind: "file" | "folder" | "wholeFolder";
+  readonly state: ChatFileState;
+  /** For a folder: the files of it the AI has, and those it was not given. */
+  readonly files: number;
+  readonly leftOut: number;
+  /** For a file that was left out: why. */
+  readonly reason: WorkingCopyWithheldReason | null;
+}
+
+export interface ChatFiles {
+  /** False while the chat works in the person's own folder: it is unmasked. */
+  readonly active: boolean;
+  readonly rows: ReadonlyArray<ChatFileRow>;
+  /** Files attached to messages of this chat that the AI has. */
+  readonly attached: number;
+  /** Files inside the folders given that the AI does not have, each with its reason. */
+  readonly leftOut: ReadonlyArray<{
+    readonly path: string;
+    readonly reason: WorkingCopyWithheldReason;
+  }>;
+  /** Set while files are being de-identified. */
+  readonly progress: { readonly done: number; readonly total: number } | null;
+  /** The person has given this chat nothing. */
+  readonly empty: boolean;
+}
+
+const isWholeFolder = (path: string): boolean => path === "" || path === ".";
+
+export const chatFilesOf = (status: WorkingCopyStatus): ChatFiles => {
+  const preparing = status.progress !== null;
+  const reasonOf = new Map(status.withheld.map((file) => [file.path, file.reason]));
+  const rows = status.items.map((item): ChatFileRow => {
+    const whole = isWholeFolder(item.path);
+    const kind = whole ? "wholeFolder" : item.kind === "folder" ? "folder" : "file";
+    const reason = kind === "file" ? (reasonOf.get(item.path) ?? null) : null;
+    const state: ChatFileState =
+      item.kind === "missing"
+        ? "missing"
+        : item.files === 0 && item.withheld === 0 && preparing
+          ? "preparing"
+          : kind === "file" && item.files === 0 && item.withheld > 0
+            ? "leftOut"
+            : "ready";
+    return { path: item.path, kind, state, files: item.files, leftOut: item.withheld, reason };
+  });
+  const shownAsRow = new Set(rows.filter((row) => row.state === "leftOut").map((row) => row.path));
+  return {
+    active: status.active,
+    rows,
+    attached: status.attached,
+    leftOut: status.withheld.filter((file) => !shownAsRow.has(file.path)),
+    progress: status.progress,
+    empty: status.items.length === 0 && status.attached === 0,
+  };
+};
+
+/** Why a file the person added is not given to the AI, in a few words. */
+export const LEFT_OUT_REASONS: Readonly<Record<WorkingCopyWithheldReason, string>> = {
+  unsupported: msg("this kind of file cannot be de-identified"),
+  tooLarge: msg("too large to de-identify"),
+  unchecked: msg("a part of it could not be checked"),
+  unavailable: msg("the check for personal details was not available"),
+  unreadable: msg("it could not be opened"),
+  linkOutside: msg("it is a link to a place outside the folder"),
+  neverMirrored: msg("version history and dependency folders are not copied"),
+  beyondLimits: msg("the folder is larger than what is copied"),
+};
+
+/** What a row of the list says under the file's name. Null when the name alone says it. */
+export const chatFileNote = (
+  row: ChatFileRow,
+  resolve: MFunctionType = mFallback,
+): string | null => {
+  switch (row.state) {
+    case "missing":
+      return resolve(msg("No longer in the folder"));
+    case "preparing":
+      return resolve(msg("Being prepared"));
+    case "leftOut":
+      return row.reason === null
+        ? resolve(msg("Left out"))
+        : resolve(msg("Left out: {reason}", { reason: resolve(LEFT_OUT_REASONS[row.reason]) }));
+    case "ready":
+      if (row.kind === "file") return null;
+      return row.leftOut > 0
+        ? resolve(
+            msg("{files, plural, one {{files} file} other {{files} files}}, {leftOut} left out", {
+              files: row.files,
+              leftOut: row.leftOut,
+            }),
+          )
+        : resolve(
+            msg("{files, plural, one {{files} file} other {{files} files}}", { files: row.files }),
+          );
+  }
+};
+
+const NOT_CONFINABLE_REFUSAL_TEXT = msg(
+  "The AI tool this chat uses cannot be used in a Masked or Redacted chat on the computer this chat runs on. Choose another AI tool, or send this chat Unmasked.",
+);
+
+/** Why the list of files could not be changed, in a sentence the person can act on. */
+const COPY_REFUSALS: Readonly<Record<string, string>> = {
+  // The tool cannot be de-identified there: the state the chat also shows before sending.
+  toolNotConfinable: NOT_CONFINABLE_REFUSAL_TEXT,
+  windowsSandboxUnavailable: NOT_CONFINABLE_REFUSAL_TEXT,
+  inactive: msg(
+    "This chat is Unmasked: your AI works in your own folder, so there is no list of files to change.",
+  ),
+  notConfinable: msg(
+    "This folder is outside your home folder, where your AI cannot be kept to the files you give it. Move it under your home folder, or send this chat Unmasked.",
+  ),
+  notReady: msg(
+    "De-identification is not set up yet, so files cannot be checked for personal details. Open Settings, then Privacy.",
+  ),
+  unavailable: msg(
+    "The files could not be checked for personal details, so nothing was given to your AI. Try again in a moment.",
+  ),
+  busy: msg("Your AI is working in this chat right now. Try again when it has finished."),
+  failed: msg("The files could not be prepared for your AI."),
+};
+
+/** What to say when a change to a chat's files, or to a waiting change, was refused. */
+export const copyRefusalSentence = (
+  failure: unknown,
+  resolve: MFunctionType = mFallback,
+): string => {
+  const reason =
+    isRecord(failure) && failure._tag === "WorkingCopyError" && typeof failure.reason === "string"
+      ? failure.reason
+      : "failed";
+  return resolve(COPY_REFUSALS[reason] ?? COPY_REFUSALS.failed!);
+};
+
+/** What the person may do with a change that waits for them. */
+export type HeldAction = "apply" | "discard" | "saveAsNew";
+
+export interface HeldPreviewLine {
+  readonly kind: "same" | "added" | "removed" | "gap";
+  readonly text: string;
+}
+
+export interface HeldChange {
+  readonly id: string;
+  /** The file in the person's folder, where the change has one. */
+  readonly path: string | null;
+  readonly kind: "edited" | "created" | "deleted" | "renamed" | "link";
+  readonly reason: string;
+  /** The server's own sentence for the reason, when it sends one. */
+  readonly message: string | null;
+  /** For text: what changes, with real values. Null when there is nothing to show. */
+  readonly preview: ReadonlyArray<HeldPreviewLine> | null;
+  readonly actions: ReadonlyArray<HeldAction>;
+}
+
+const HELD_KINDS: ReadonlySet<string> = new Set([
+  "edited",
+  "created",
+  "deleted",
+  "renamed",
+  "link",
+]);
+const HELD_ACTIONS: ReadonlySet<string> = new Set(["apply", "discard", "saveAsNew"]);
+const MAX_PREVIEW_LINES = 400;
+const PREVIEW_CONTEXT = 2;
+/** Above this many line pairs the two texts are not compared: the new text is shown whole. */
+const MAX_COMPARED = 400_000;
+
+const lines = (text: string): Array<string> => text.replace(/\r\n?/gu, "\n").split("\n");
+
+/** The lines of two texts as kept, added and removed, by their longest common run of lines. */
+const compareLines = (before: string, after: string): Array<HeldPreviewLine> => {
+  const left = lines(before);
+  const right = lines(after);
+  if (left.length * right.length > MAX_COMPARED) {
+    return right.map((text) => ({ kind: "added", text }));
+  }
+  const width = right.length + 1;
+  const table = new Uint32Array((left.length + 1) * width);
+  for (let i = left.length - 1; i >= 0; i -= 1) {
+    for (let j = right.length - 1; j >= 0; j -= 1) {
+      table[i * width + j] =
+        left[i] === right[j]
+          ? (table[(i + 1) * width + j + 1] ?? 0) + 1
+          : Math.max(table[(i + 1) * width + j] ?? 0, table[i * width + j + 1] ?? 0);
+    }
+  }
+  const result: Array<HeldPreviewLine> = [];
+  let i = 0;
+  let j = 0;
+  while (i < left.length && j < right.length) {
+    if (left[i] === right[j]) {
+      result.push({ kind: "same", text: left[i] ?? "" });
+      i += 1;
+      j += 1;
+    } else if ((table[(i + 1) * width + j] ?? 0) >= (table[i * width + j + 1] ?? 0)) {
+      result.push({ kind: "removed", text: left[i] ?? "" });
+      i += 1;
+    } else {
+      result.push({ kind: "added", text: right[j] ?? "" });
+      j += 1;
+    }
+  }
+  for (; i < left.length; i += 1) result.push({ kind: "removed", text: left[i] ?? "" });
+  for (; j < right.length; j += 1) result.push({ kind: "added", text: right[j] ?? "" });
+  return result;
+};
+
+/** A unified diff as the same lines. Its headers say nothing a person reads. */
+const unifiedDiffLines = (diff: string): Array<HeldPreviewLine> =>
+  lines(diff).flatMap((line): Array<HeldPreviewLine> => {
+    if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("\\")) return [];
+    if (line.startsWith("@@")) return [{ kind: "gap", text: "" }];
+    if (line.startsWith("+")) return [{ kind: "added", text: line.slice(1) }];
+    if (line.startsWith("-")) return [{ kind: "removed", text: line.slice(1) }];
+    return [{ kind: "same", text: line.startsWith(" ") ? line.slice(1) : line }];
+  });
+
+/** Unchanged stretches shrink to a few lines either side of a change, and the whole to a screen. */
+const trimPreview = (all: ReadonlyArray<HeldPreviewLine>): ReadonlyArray<HeldPreviewLine> => {
+  const near = new Uint8Array(all.length);
+  all.forEach((line, index) => {
+    if (line.kind === "same") return;
+    const from = Math.max(0, index - PREVIEW_CONTEXT);
+    const to = Math.min(all.length - 1, index + PREVIEW_CONTEXT);
+    for (let at = from; at <= to; at += 1) near[at] = 1;
+  });
+  const kept: Array<HeldPreviewLine> = [];
+  all.forEach((line, index) => {
+    const gap = near[index] !== 1 || line.kind === "gap";
+    if (!gap) kept.push(line);
+    else if (kept.length > 0 && kept.at(-1)?.kind !== "gap") kept.push({ kind: "gap", text: "" });
+  });
+  while (kept.at(-1)?.kind === "gap") kept.pop();
+  return kept.length > MAX_PREVIEW_LINES
+    ? [...kept.slice(0, MAX_PREVIEW_LINES), { kind: "gap", text: "" }]
+    : kept;
+};
+
+const previewOf = (raw: unknown): ReadonlyArray<HeldPreviewLine> | null => {
+  if (typeof raw === "string") {
+    return raw === "" ? null : trimPreview(lines(raw).map((text) => ({ kind: "added", text })));
+  }
+  if (!isRecord(raw)) return null;
+  const diff = textOrNull(raw.diff);
+  if (diff !== null) return trimPreview(unifiedDiffLines(diff));
+  const before = typeof raw.before === "string" ? raw.before : null;
+  const after = typeof raw.after === "string" ? raw.after : null;
+  if (before === null && after === null) return null;
+  if (before === null) {
+    return trimPreview(lines(after ?? "").map((text) => ({ kind: "added", text })));
+  }
+  if (after === null) return trimPreview(lines(before).map((text) => ({ kind: "removed", text })));
+  const compared = trimPreview(compareLines(before, after));
+  return compared.length === 0 ? null : compared;
+};
+
+const heldChangeOf = (change: WorkingCopyHeldChange): HeldChange => {
+  const extras = heldExtras(change);
+  const listed = Array.isArray(extras.actions)
+    ? extras.actions.filter(
+        (action): action is HeldAction => typeof action === "string" && HELD_ACTIONS.has(action),
+      )
+    : null;
+  return {
+    id: change.id,
+    path: change.path,
+    kind: HELD_KINDS.has(change.kind) ? change.kind : "edited",
+    reason: change.reason,
+    message: textOrNull(extras.message),
+    preview: previewOf(extras.preview),
+    // A server that lists no actions offers what it always did: apply where it can, and discard.
+    actions: listed ?? (change.appliable ? ["apply", "discard"] : ["discard"]),
+  };
+};
+
+export const heldChangesOf = (status: WorkingCopyStatus): ReadonlyArray<HeldChange> =>
+  status.held.map(heldChangeOf);
+
+/** The changes one "apply all" carries out: every one the server lets the person apply. */
+export const appliableIds = (held: ReadonlyArray<HeldChange>): ReadonlyArray<string> =>
+  held.filter((change) => change.actions.includes("apply")).map((change) => change.id);
+
+/** What became of a change the person settled. */
+export interface SettledChange {
+  readonly id: string;
+  readonly path: string | null;
+  readonly outcome: "applied" | "discarded" | "savedAsNew";
+  /** For `savedAsNew`: the new file, when the server names it. */
+  readonly savedAs: string | null;
+}
+
+const OUTCOMES: Readonly<Record<string, SettledChange["outcome"]>> = {
+  apply: "applied",
+  applied: "applied",
+  discard: "discarded",
+  discarded: "discarded",
+  saveAsNew: "savedAsNew",
+  savedAsNew: "savedAsNew",
+};
+
+/** The settled changes the server lists. Null when it keeps no such list. */
+export const settledChangesOf = (
+  status: WorkingCopyStatus,
+): ReadonlyArray<SettledChange> | null => {
+  const raw = settledExtra(status);
+  if (!Array.isArray(raw)) return null;
+  return raw.flatMap((entry): Array<SettledChange> => {
+    if (!isRecord(entry) || typeof entry.id !== "string") return [];
+    const outcome = OUTCOMES[String(entry.resolution ?? entry.outcome)];
+    if (outcome === undefined) return [];
+    return [
+      {
+        id: entry.id,
+        path: textOrNull(entry.path),
+        outcome,
+        savedAs: textOrNull(entry.savedAs),
+      },
+    ];
+  });
+};
+
+/** The outcome an action leads to, for a client that remembers what it did itself. */
+export const outcomeOf = (action: HeldAction): SettledChange["outcome"] =>
+  action === "apply" ? "applied" : action === "discard" ? "discarded" : "savedAsNew";
+
+/** The request that settles these changes one way. */
+export const settleRequest = (
+  threadId: ThreadId,
+  ids: ReadonlyArray<string>,
+  action: HeldAction,
+): WorkingCopyUpdateRequest => ({
+  threadId,
+  action: "resolve",
+  ids: [...ids],
+  resolution: (action === "saveAsNew" ? SAVE_AS_NEW_RESOLUTION : action) as Extract<
+    WorkingCopyUpdateRequest,
+    { action: "resolve" }
+  >["resolution"],
+});
+
+/** Why a change waits, as a sentence, for the reasons the app has its own words for. */
+const HELD_REASONS: Readonly<Record<string, string>> = {
+  changedUnderneath: msg(
+    "You changed this file after your AI got its copy. Both versions are kept: yours is in your folder.",
+  ),
+  document: msg(
+    "Your AI edited a Word, Excel, PowerPoint, PDF or picture file. An edit inside such a file cannot be carried to your folder yet, so your file is unchanged.",
+  ),
+  newDocument: msg(
+    "Your AI made a file that is not text and holds stand-ins that could not be turned back, so it was not put in your folder.",
+  ),
+  name: msg(
+    "The file's name holds a stand-in or a removed value that cannot be turned back, so it was not put in your folder.",
+  ),
+  notFollowed: msg(
+    "Your AI's copy of this file could not be lined up with your file, so its edit was not carried over.",
+  ),
+  movedRedaction: msg(
+    "The edit writes a removed value in a new place. A removed value is kept nowhere, so it cannot be put there.",
+  ),
+  linkOut: msg(
+    "Your AI made a link that leads outside its working folder. It was not carried over.",
+  ),
+  manyDeleted: msg(
+    "Your AI removed most of the files it was given. They were not deleted from your folder.",
+  ),
+  attached: msg(
+    "Your AI edited its copy of a file you attached. The attachment is not a file in your folder, so nothing was changed.",
+  ),
+  approval: msg("This chat asks you before your AI's changes are made to your files."),
+};
+
+/** The sentence under a waiting change: the server's when it sends one, else the app's own. */
+export const heldReasonSentence = (
+  change: Pick<HeldChange, "reason" | "message">,
+  resolve: MFunctionType = mFallback,
+): string => {
+  if (change.message !== null) return change.message;
+  const known = HELD_REASONS[change.reason];
+  return resolve(
+    known ?? msg("This change was not made to your files. You decide what happens to it."),
+  );
+};
+
+export const HELD_KIND_LABELS: Readonly<Record<HeldChange["kind"], string>> = {
+  edited: msg("Edited", { $context: "label on a file: the AI changed it" }),
+  created: msg("New file", { $context: "label on a file: the AI made it" }),
+  deleted: msg("Deleted", { $context: "label on a file: the AI removed it" }),
+  renamed: msg("Renamed", { $context: "label on a file: the AI gave it another name" }),
+  link: msg("Link", { $context: "label on a file: the AI made a link to another file" }),
+};
+
+/** The button for an action. Where the person's own file changed, discarding is keeping theirs. */
+export const heldActionLabel = (
+  action: HeldAction,
+  change: Pick<HeldChange, "reason">,
+  resolve: MFunctionType = mFallback,
+): string => {
+  switch (action) {
+    case "apply":
+      return resolve(msg("Use the AI's version"));
+    case "saveAsNew":
+      return resolve(msg("Save as a new file"));
+    case "discard":
+      return change.reason === "changedUnderneath"
+        ? resolve(msg("Keep my version"))
+        : resolve(msg("Discard the AI's version"));
+  }
+};
+
+/** What the chat says once a change is settled. */
+export const settledSentence = (
+  settled: Pick<SettledChange, "outcome" | "savedAs">,
+  name: string | null,
+  resolve: MFunctionType = mFallback,
+): string => {
+  switch (settled.outcome) {
+    case "applied":
+      return name === null
+        ? resolve(msg("Your AI's change was made to your folder."))
+        : resolve(msg("{name}: your AI's version is now in your folder.", { name }));
+    case "discarded":
+      return name === null
+        ? resolve(msg("Your AI's change was discarded. Your folder is unchanged."))
+        : resolve(
+            msg("{name}: your AI's version was discarded. Your file is unchanged.", { name }),
+          );
+    case "savedAsNew":
+      return settled.savedAs === null
+        ? resolve(msg("Your AI's version was saved as a new file beside yours."))
+        : resolve(msg("Your AI's version was saved as {name}.", { name: settled.savedAs }));
+  }
+};
+
+/** Whether the computer a chat runs on can de-identify an AI tool. */
+export type ToolConfinement =
+  | { readonly kind: "confinable" }
+  /** `reason`: the server's reason, or `refused` when it refused a turn of the chat for it. */
+  | { readonly kind: "notConfinable"; readonly reason: string }
+  /** No tool is chosen yet, so there is nothing to say. */
+  | { readonly kind: "unknown" };
+
+const UNKNOWN_CONFINEMENT: ToolConfinement = { kind: "unknown" };
+const CONFINABLE: ToolConfinement = { kind: "confinable" };
+
+/** What the server says of a tool. A tool it says nothing about is not offered de-identified. */
+export const toolConfinementOf = (provider: ServerProvider | undefined): ToolConfinement => {
+  if (provider === undefined) return UNKNOWN_CONFINEMENT;
+  const { confinement } = provider;
+  if (confinement?.confinable === true) return CONFINABLE;
+  return { kind: "notConfinable", reason: confinement?.reason ?? "notSaid" };
+};
+
+/** The server refused the chat's latest turn: its tool cannot be de-identified there. */
+export interface ConfinementRefusal {
+  readonly providerInstanceId: string;
+}
+
+/** The refusal of a chat's latest turn, or null when that turn was not refused for this. */
+export const confinementRefusalOf = (
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">,
+): ConfinementRefusal | null => {
+  const latest = projection.runs.reduce<OrchestrationV2ThreadProjection["runs"][number] | null>(
+    (last, run) => (last === null || run.ordinal > last.ordinal ? run : last),
+    null,
+  );
+  if (latest === null) return null;
+  const refused = projection.turnItems.find(
+    (item) =>
+      item.type === "error" &&
+      item.runId === latest.id &&
+      item.failure.code === NOT_CONFINABLE_FAILURE_CODE,
+  );
+  return refused === undefined ? null : { providerInstanceId: latest.providerInstanceId };
+};
+
+/**
+ * What is known about the tool a chat would use next: what the server says of the tool, and its
+ * refusal of the chat's last turn with the same tool, which is the same state met at send time.
+ */
+export const confinementInChat = (
+  ofTool: ToolConfinement,
+  refusal: ConfinementRefusal | null,
+  providerInstanceId: string | null | undefined,
+): ToolConfinement =>
+  ofTool.kind !== "notConfinable" &&
+  refusal !== null &&
+  refusal.providerInstanceId === providerInstanceId
+    ? { kind: "notConfinable", reason: "refused" }
+    : ofTool;
+
+/** Why a tool gets no Masked or Redacted chat, for each reason the server gives. */
+const NOT_CONFINABLE_REASONS: Readonly<Record<string, (tool: string) => string>> = {
+  noDescription: (tool) =>
+    msg(
+      "{tool} cannot be used in a Masked or Redacted chat yet: DoeDesk cannot keep it to the files you give a chat.",
+      { tool },
+    ),
+  notProven: (tool) =>
+    msg(
+      "{tool} cannot be used in a Masked or Redacted chat yet: it has not been tested on the kind of computer this chat runs on.",
+      { tool },
+    ),
+  operatingSystem: (tool) =>
+    msg(
+      "{tool} cannot be used in a Masked or Redacted chat on the operating system of the computer this chat runs on.",
+      { tool },
+    ),
+  sandboxMissing: (tool) =>
+    msg(
+      "{tool} cannot be used in a Masked or Redacted chat: the computer this chat runs on is missing a program DoeDesk needs for it.",
+      { tool },
+    ),
+  signInUnreachable: (tool) =>
+    msg(
+      "{tool} cannot be used in a Masked or Redacted chat: its sign-in cannot be reached from one.",
+      { tool },
+    ),
+};
+
+/** One plain sentence saying why a Masked or Redacted message to this tool is not sent. */
+export const notConfinableSentence = (
+  confinement: Extract<ToolConfinement, { kind: "notConfinable" }>,
+  tool: string,
+  resolve: MFunctionType = mFallback,
+): string => {
+  const known = NOT_CONFINABLE_REASONS[confinement.reason];
+  return resolve(
+    known === undefined
+      ? msg(
+          "{tool} cannot be used in a Masked or Redacted chat on the computer this chat runs on.",
+          { tool },
+        )
+      : known(tool),
+  );
+};
+
+/** The same, where the tool's name is not at hand: under a message the server refused. */
+export const NOT_CONFINABLE_REFUSAL = NOT_CONFINABLE_REFUSAL_TEXT;
+
+/** The tools this computer can de-identify, for "choose another AI tool". */
+export const confinableProviders = (
+  providers: ReadonlyArray<ServerProvider>,
+): ReadonlyArray<ServerProvider> =>
+  providers.filter(
+    (provider) =>
+      provider.enabled && provider.installed && toolConfinementOf(provider).kind === "confinable",
+  );
+
+/** True when a message about to be sent names a file or folder, or carries one. */
+export const messageGivesFiles = (input: {
+  readonly prompt: string;
+  readonly attachments: number;
+}): boolean =>
+  input.attachments > 0 ||
+  // A mention is read up to the next space, as the server reads it.
+  collectComposerInlineTokens(`${input.prompt} `).some((token) => token.type === "mention");
+
+/**
+ * Whether to say, before a first message goes, that the AI has been given no file. Only where
+ * the AI would otherwise answer that it sees nothing: a de-identified chat in a folder that has
+ * files, with nothing attached, named or added, and the person not yet told.
+ */
+export const firstMessageIsEmptyHanded = (input: {
+  /** The chat's mode as it will be sent. */
+  readonly mode: ChatPrivacyMode;
+  /** No message of this chat has been sent yet. */
+  readonly firstMessage: boolean;
+  readonly folderHasFiles: boolean;
+  readonly prompt: string;
+  readonly attachments: number;
+  /** The chat's copy already holds something the person added. */
+  readonly chatHasFiles: boolean;
+  /** The person was told in this chat and chose to send. */
+  readonly acknowledged: boolean;
+}): boolean =>
+  input.mode !== "unmasked" &&
+  input.firstMessage &&
+  input.folderHasFiles &&
+  !input.chatHasFiles &&
+  !input.acknowledged &&
+  input.prompt.trim() !== "" &&
+  !messageGivesFiles(input);
+
+/** As many names as are put into one message when the whole folder is given before it is sent. */
+const MAX_FOLDER_ENTRIES_IN_MESSAGE = 60;
+
+/**
+ * Giving the whole folder to a chat that has not been sent: until a message goes there is no
+ * copy to add to, so the folder's own entries are named in the message. Hidden entries are left
+ * out, as the copy leaves them out. `tooMany`: the folder has more than a message should name.
+ */
+export const folderEntriesForMessage = (
+  entries: ReadonlyArray<{ readonly path: string; readonly ignored?: boolean | undefined }>,
+  truncated: boolean,
+): { readonly paths: ReadonlyArray<string>; readonly tooMany: boolean } => {
+  const paths = entries
+    .filter((entry) => entry.ignored !== true && !entry.path.includes("/"))
+    .map((entry) => entry.path)
+    .filter((path) => !path.startsWith("."));
+  return { paths, tooMany: truncated || paths.length > MAX_FOLDER_ENTRIES_IN_MESSAGE };
+};
+
+/** Where the permission mode is chosen: what it means in a chat that works on a copy. */
+export const COPY_PERMISSION_NOTE = msg(
+  "In a Masked or Redacted chat your AI's commands run on the de-identified copy and need no approval. With Ask first, its changes to your files wait until you approve them.",
+);

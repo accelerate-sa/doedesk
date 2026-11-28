@@ -1,3 +1,4 @@
+import type { ToolConfinement } from "@t3tools/client-runtime/state/chat-copy";
 import type { PrivacyStatus, PrivacyTurnRecord } from "@t3tools/contracts";
 import { EnvironmentId, ProjectId, ProviderDriverKind, RunId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -33,6 +34,8 @@ const entities = vi.hoisted(() => ({
 vi.mock("~/state/entities", () => entities);
 const environments = vi.hoisted(() => ({ usePrimaryEnvironmentId: vi.fn() }));
 vi.mock("~/state/environments", () => environments);
+// The turn's dialog reads the chat's copy from its server; these tests have no server.
+vi.mock("~/privacy/chatCopy", () => ({ useChatCopyStatus: () => null }));
 
 const environmentId = EnvironmentId.make("environment-here");
 const threadRef = { environmentId, threadId: ThreadId.make("thread-1") };
@@ -47,24 +50,23 @@ const status = (overrides: Partial<PrivacyStatus> = {}): PrivacyStatus => ({
   vaultSize: 4,
   problem: null,
   profileAnswered: true,
-  directProviders: [],
   ...overrides,
 });
 
-const MASKED: PrivacyTurnRecord = {
+// A turn in a de-identified copy. Cast, so the fixture outlives the record's request counts,
+// which the server is dropping.
+const MASKED = {
   state: "masked",
   replaced: [
     { kind: "PERSON", count: 1 },
     { kind: "IBAN", count: 1 },
   ],
-  rewritten: 3,
   refused: 0,
-  redacted: 1,
-  read: 0,
   withheld: 0,
-  sealed: 0,
-  attribution: "session",
-};
+  copy: { files: 3, carried: 2, held: 0 },
+} as unknown as PrivacyTurnRecord;
+
+const CONFINABLE: ToolConfinement = { kind: "confinable" };
 
 const press = async (locator: Locator) => {
   await expect.element(locator).toBeInTheDocument();
@@ -100,7 +102,7 @@ describe("the badge under a turn and its detail", () => {
       <TurnPrivacyLine threadRef={threadRef} runId={runId} environmentId={environmentId} />,
     );
     const badge = screen.getByRole("button", {
-      name: "2 values de-identified before sending",
+      name: "2 values de-identified before your AI saw them",
     });
     // The badge is an outcome and a count; the sentence is its name and its tooltip.
     await expect.element(badge).toHaveTextContent("De-identified · 2");
@@ -108,7 +110,13 @@ describe("the badge under a turn and its detail", () => {
     await expect.element(screen.getByText("Privacy in this turn")).toBeInTheDocument();
     // Counts by kind are on the turn; the values are not read until the person asks.
     await expect.element(screen.getByText("People 1")).toBeInTheDocument();
-    await expect.element(screen.getByText("1 image redacted")).toBeInTheDocument();
+    // The turn ran in a copy: what the AI could reach, and what became of its work.
+    await expect
+      .element(screen.getByText("Your AI worked on a de-identified copy"))
+      .toBeInTheDocument();
+    await expect
+      .element(screen.getByText("2 changes carried to your folder, with your real values"))
+      .toBeInTheDocument();
     expect(client.fetchTurnValues).not.toHaveBeenCalled();
     expect(document.body.textContent).not.toContain("Khalid");
 
@@ -157,7 +165,7 @@ describe("the badge under a turn and its detail", () => {
     // DOC_2 was unsealed since, so the badge knows it by its handle; the turn's record has its name.
     const badge = screen.getByRole("button", {
       // Each name is kept left to right inside the sentence, whichever way the sentence runs.
-      name: `2 values de-identified before sending · 2 sealed files asked: ${fileNameInText("lease.pdf")}, ${fileNameInText("DOC_2")} · 1 answer reached your AI as it is`,
+      name: `2 values de-identified before your AI saw them · 2 sealed files asked: ${fileNameInText("lease.pdf")}, ${fileNameInText("DOC_2")} · 1 answer reached your AI as it is`,
     });
     // On the badge the sealed files are a lock and their number; the names are on hover.
     await expect.element(badge).toHaveTextContent("De-identified · 22");
@@ -187,7 +195,7 @@ describe("the badge under a turn and its detail", () => {
 
   it("shows a chat on another computer the handles and the counts, and reads nothing here", async () => {
     setup(status(), {
-      state: "unseen",
+      ...MASKED,
       sealedFiles: { asked: ["DOC_1"], askedCount: 1, clear: 1 },
     });
     environments.usePrimaryEnvironmentId.mockReturnValue(EnvironmentId.make("another-computer"));
@@ -207,7 +215,7 @@ describe("the badge under a turn and its detail", () => {
     expect(client.useSealedDocuments).toHaveBeenCalledWith(null);
   });
 
-  it("says nothing for a turn the gateway has no record of", async () => {
+  it("says nothing for a turn that has no record", async () => {
     setup(status());
     await using screen = await render(
       <TurnPrivacyLine threadRef={threadRef} runId={runId} environmentId={environmentId} />,
@@ -217,13 +225,16 @@ describe("the badge under a turn and its detail", () => {
 });
 
 describe("the status beside the message box", () => {
-  const chip = (driver: string, compact = false) => (
+  const onOpenFiles = vi.fn();
+  const chip = (driver: string, compact = false, confinement: ToolConfinement = CONFINABLE) => (
     <ChatPrivacyStatus
       environmentId={environmentId}
       threadRef={threadRef}
       projectId={projectId}
       driver={ProviderDriverKind.make(driver)}
+      confinement={confinement}
       compact={compact}
+      onOpenFiles={onOpenFiles}
     />
   );
 
@@ -262,13 +273,59 @@ describe("the status beside the message box", () => {
       )
       .toBeInTheDocument();
 
-    // The chat's provider changes to one DoeDesk was never tested with.
-    await screen.rerender(chip("kiro"));
+    // The popover leads to the list of files the AI has in this chat.
+    await press(screen.getByRole("button", { name: "Files your AI can see" }));
+    expect(onOpenFiles).toHaveBeenCalledOnce();
+  });
+
+  it("offers the three modes for any tool, and says which are not sent with one that cannot be de-identified", async () => {
+    setup(status({ unmaskedWarningRead: true }));
+    // A tool other than Claude and Codex gets the same three modes.
+    await using screen = await render(chip("opencode"));
+    const modes = screen.getByRole("group", { name: "How this chat is sent" });
     await expect
-      .element(screen.getByRole("button", { name: "Privacy of this chat: Unconfirmed" }))
+      .element(modes.getByRole("button", { name: "Masked" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect.element(modes.getByRole("button", { name: "Redacted" })).toBeEnabled();
+    expect(screen.container.querySelector("[data-not-sent]")).toBeNull();
+
+    // The server says this computer cannot de-identify the tool: the chat is held, and says why.
+    await screen.rerender(
+      chip("opencode", false, { kind: "notConfinable", reason: "operatingSystem" }),
+    );
+    const held = screen.getByRole("button", { name: "Privacy of this chat: Held" });
+    await expect.element(held).toHaveAttribute("data-chat-privacy-status", "notSending");
+    await expect.element(held).toHaveTextContent("Held");
+    // Masked and Redacted stay on show, marked as not sent; Unmasked is the one that works.
+    await expect
+      .element(modes.getByRole("button", { name: "Masked" }))
+      .toHaveAttribute("data-not-sent", "true");
+    await expect
+      .element(modes.getByRole("button", { name: "Redacted" }))
+      .toHaveAttribute("data-not-sent", "true");
+    expect(
+      modes.getByRole("button", { name: "Unmasked" }).element().dataset.notSent,
+    ).toBeUndefined();
+    await press(held);
+    await expect
+      .element(
+        screen.getByText(
+          "OpenCode cannot be used in a Masked or Redacted chat on the operating system of the computer this chat runs on.",
+        ),
+      )
       .toBeInTheDocument();
-    // Its requests name no chat, so there is no single chat to redact or unmask: no modes.
-    expect(screen.container.querySelector("[data-chat-privacy-modes]")).toBeNull();
+    await expect
+      .element(
+        screen.getByRole("radio", {
+          name: /^Masked.*Not sent with the AI tool you chose/,
+        }),
+      )
+      .toBeInTheDocument();
+    await press(modes.getByRole("button", { name: "Unmasked" }));
+    expect(commands.setThreadMode).toHaveBeenCalledWith({
+      environmentId,
+      input: { threadId: threadRef.threadId, privacyMode: "unmasked" },
+    });
   });
 
   it("offers the three modes beside the message box, and in the chip's menu where it is narrow", async () => {
@@ -374,7 +431,7 @@ describe("the status beside the message box", () => {
     expect(screen.container.querySelector("[data-chat-privacy-status]")).toBeNull();
 
     entities.useThreadRunPrivacy.mockReturnValue([
-      { runId, privacy: { state: "unmasked", reason: "direct" } },
+      { runId, privacy: { state: "unmasked", reason: "off" } },
     ]);
     await screen.rerender(chip("claudeAgent"));
     await expect
