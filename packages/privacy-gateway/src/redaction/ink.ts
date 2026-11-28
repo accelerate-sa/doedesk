@@ -16,6 +16,16 @@ const MIN_MARK_PIXELS = 6;
 /** A mark counts as read when this share of its bounding box lies in what the reader accounted for. */
 const ACCOUNTED_SHARE = 0.5;
 const REGION_PADDING = 3;
+/** A group of this many marks is covered whatever it looks like: a code is made of many. */
+const MANY_MARKS = 12;
+/** A drawing's shapes are at least this large. A small code's modules are not. */
+const MIN_SHAPE = 12;
+/** The paper around a letter is one tone. Around a mark with more spread than this, it is two. */
+const TONE_SPREAD = 48;
+/** How far a pixel's red, green and blue lie apart before it counts as coloured. */
+const COLOUR = 48;
+const COLOURED_SHARE = 0.15;
+const DRAWN_SHARE = 0.75;
 
 interface Mark {
   left: number;
@@ -149,9 +159,50 @@ export const growToGaps = (
 };
 
 /**
+ * True for a few marks that are a drawing's and not writing: the outlines of flat coloured
+ * shapes, each standing where one tone meets another. A letter is a stroke on paper of one
+ * tone. A code that would not decode is many marks, or small ones, or black on white, or
+ * blurred into one tone: each of those stays covered.
+ */
+const isDrawing = (raster: Raster, ink: Uint8Array, marks: ReadonlyArray<Mark>): boolean => {
+  if (marks.length >= MANY_MARKS) return false;
+  const { width, height, data } = raster;
+  let drawn = 0;
+  let coloured = 0;
+  let pixels = 0;
+  for (const mark of marks) {
+    if (Math.max(mark.right - mark.left, mark.bottom - mark.top) + 1 < MIN_SHAPE) return false;
+    let sum = 0;
+    let squares = 0;
+    let around = 0;
+    for (let y = Math.max(0, mark.top - 2); y <= Math.min(height - 1, mark.bottom + 2); y += 1) {
+      for (let x = Math.max(0, mark.left - 2); x <= Math.min(width - 1, mark.right + 2); x += 1) {
+        const at = (y * width + x) * 3;
+        const red = data[at] as number;
+        const green = data[at + 1] as number;
+        const blue = data[at + 2] as number;
+        pixels += 1;
+        if (Math.max(red, green, blue) - Math.min(red, green, blue) > COLOUR) coloured += 1;
+        if (ink[y * width + x] === 1) continue;
+        const grey = (red * 77 + green * 150 + blue * 29) >> 8;
+        sum += grey;
+        squares += grey * grey;
+        around += 1;
+      }
+    }
+    const mean = sum / Math.max(1, around);
+    if (Math.sqrt(Math.max(0, squares / Math.max(1, around) - mean * mean)) > TONE_SPREAD) {
+      drawn += 1;
+    }
+  }
+  return drawn >= DRAWN_SHARE * marks.length && coloured >= COLOURED_SHARE * pixels;
+};
+
+/**
  * Rectangles over text-like marks the reader returned no word for: letter-sized marks standing
  * together in a row or column, outside every word it did return. A rule about shapes: it also
- * covers rows of icons and barcodes, and does not see one large mark such as a signature or face.
+ * covers rows of icons, line drawings and barcodes, and does not see one large mark such as a
+ * signature or face.
  */
 export const unreadInkRegions = (
   raster: Raster,
@@ -286,12 +337,13 @@ export const unreadInkRegions = (
       }
     }
   });
-  const clusters = new Map<number, { box: Mark; count: number }>();
+  const clusters = new Map<number, { box: Mark; count: number; marks: Array<Mark> }>();
   letters.forEach((mark, index) => {
     const root = find(group, index);
     const cluster = clusters.get(root);
-    if (cluster === undefined) clusters.set(root, { box: { ...mark }, count: 1 });
+    if (cluster === undefined) clusters.set(root, { box: { ...mark }, count: 1, marks: [mark] });
     else {
+      cluster.marks.push(mark);
       cluster.box.left = Math.min(cluster.box.left, mark.left);
       cluster.box.top = Math.min(cluster.box.top, mark.top);
       cluster.box.right = Math.max(cluster.box.right, mark.right);
@@ -300,8 +352,8 @@ export const unreadInkRegions = (
     }
   });
   const regions: Array<ReadonlyArray<Point>> = [];
-  for (const { box, count } of clusters.values()) {
-    if (count < options.minCluster) continue;
+  for (const { box, count, marks: members } of clusters.values()) {
+    if (count < options.minCluster || isDrawing(raster, ink, members)) continue;
     const left = Math.max(0, box.left - REGION_PADDING);
     const top = Math.max(0, box.top - REGION_PADDING);
     const right = Math.min(width, box.right + 1 + REGION_PADDING);

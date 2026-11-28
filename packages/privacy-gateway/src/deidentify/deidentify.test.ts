@@ -40,6 +40,7 @@ import {
   StaleLayerError,
   UnsupportedFormatError,
 } from "./index.ts";
+import { logoPng } from "./officeFixtures.ts";
 import {
   contextWith,
   docxOf,
@@ -785,6 +786,27 @@ describe("pictures", () => {
         ["SHELF-7", "OTHER", "mask", "QR code: could not be checked"],
       ].toSorted(),
     );
+  });
+
+  it("leaves a logo open, and still covers a code it cannot decode", async () => {
+    // A reader that finds no word in either: what is covered is covered for its shapes alone.
+    const wordless = () => contextWith([], plantedReader(WIDTH, []));
+    const logo = { path: "brand/logo.png", bytes: await logoPng() };
+    expect((await deidentifyFile(logo, wordless(), { projectId: "p1" })).items).toEqual([]);
+    // A code in blue, too blurred to decode: small marks in one soft tone, as unread writing is.
+    const code = await codePixels("A1B2", "DataMatrix", 3);
+    const blurred = await sharp(code.data, {
+      raw: { width: code.width, height: code.height, channels: 3 },
+    })
+      .extend({ top: 30, bottom: 30, left: 30, right: 30, background: "#ffffff" })
+      .linear([0.8, 0.75, 0.3], [50, 60, 180])
+      .blur(1.65)
+      .png()
+      .toBuffer();
+    const unread = await deidentifyFile({ path: "scans/label.png", bytes: blurred }, wordless(), {
+      projectId: "p1",
+    });
+    expect(unread.items.map((item) => [item.origin, item.action])).toEqual([["ink", "mask"]]);
   });
 
   it("redacts a JPEG to a JPEG, with solid boxes and an empty vault", async () => {

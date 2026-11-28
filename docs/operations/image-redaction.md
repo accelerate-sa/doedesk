@@ -61,7 +61,11 @@ Code: `packages/privacy-gateway/src/redaction/`. Each number is in `DEFAULT_REDA
 6. **What cannot be read is covered.** A word the reader gives less than 0.6 confidence, a word
    less than 14 pixels high in the picture the reader saw, and text-like marks the reader
    returned no word for (letter-sized marks standing in a row or column) are covered and marked
-   `?` or `[UNREADABLE]`. A letter-spaced run with any covered piece is covered whole.
+   `?` or `[UNREADABLE]`. A letter-spaced run with any covered piece is covered whole. One
+   kind of mark is let be: fewer than a dozen large marks in colour, each where one flat tone
+   meets another, which is the outline of a logo's shapes. Marks that are many, small, black
+   on white or blurred are covered as before: that is what a code that would not decode is,
+   and a drawing in black line or of many shapes is covered with it.
 7. **The picture is read again before it is sent.** The bytes that would be sent are read by the
    reader a second time, and the detector is run on what is visible. Two things can follow.
    Something shows that the first reading did not account for (a value outside every word read
