@@ -1591,7 +1591,7 @@ describe.each(INTERFACES)("right-to-left content in the $language interface", (s
     expect(drawnAt(original, "7519").right).toBeLessThanOrEqual(within.right);
     expect(start.left).toBeLessThan(drawnAt(original, "7519").left);
 
-    await page.getByRole("button", { name: arabic ? "مخفي البيانات" : "De-identified" }).click();
+    await page.getByRole("button", { name: arabic ? "نسخة الإرسال" : "De-identified" }).click();
     await expect.poll(() => cell()?.querySelector("[data-stand-in=mask]")).not.toBeNull();
     const shownCell = cell() as HTMLTableCellElement;
     const chip = (
@@ -1633,7 +1633,7 @@ describe.each(INTERFACES)("right-to-left content in the $language interface", (s
       app.wrap,
     );
     await using _screen = screen;
-    await page.getByRole("button", { name: arabic ? "مخفي البيانات" : "De-identified" }).click();
+    await page.getByRole("button", { name: arabic ? "نسخة الإرسال" : "De-identified" }).click();
     const standIns = () =>
       [...document.querySelectorAll("[data-slot=deidentify-office-page] [data-stand-in=mask]")].map(
         (standIn) => standIn.textContent,
@@ -1710,13 +1710,13 @@ describe.each(INTERFACES)("right-to-left content in the $language interface", (s
           .first()
           .getByRole("img", { name: arabic ? "فيه 6 معلومات شخصية" : "6 personal details found" }),
       )
-      .toHaveTextContent(arabic ? "6 معلومات" : "6 found");
+      .toHaveTextContent(arabic ? "6 معلومات شخصية" : "6 found");
     await expect
       .element(
         rows.nth(1).getByRole("img", {
           name: arabic ? "فيه معلومة شخصية واحدة" : "1 personal detail found",
         }),
       )
-      .toHaveTextContent(arabic ? "معلومة واحدة" : "1 found");
+      .toHaveTextContent(arabic ? "معلومة شخصية" : "1 found");
   });
 });
