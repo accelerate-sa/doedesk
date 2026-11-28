@@ -43,7 +43,10 @@ import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationCo
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
 import * as Contracts from "@t3tools/contracts";
 import {
+  copyNote,
   NOT_REACHED,
+  NOTICE_FILE,
+  noticeText,
   WORKER_BUSY,
   WORKER_NOT_INCLUDED,
   workerBusyMessage,
@@ -59,6 +62,7 @@ import { THEME_GUIDE } from "@t3tools/shared/themeCss";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { buildCodexAdditionalContext } from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
 import { setProviderEnvironmentOverlay } from "@t3tools/provider-core/server/instanceEnvironment";
+import { setWorkingCopyLookup } from "@t3tools/provider-core/server/workingCopy";
 import {
   buildSealedFilesInstructions,
   PRIVACY_STAND_IN_INSTRUCTIONS,
@@ -330,6 +334,17 @@ const McpToolUseWorld = Schema.StructWithRest(
     /** true: DoeDesk's privacy gateway masks the agent's requests, so T3's text says so. */
     privacyMasking: Schema.optional(Schema.Boolean),
     /**
+     * The chat runs in a de-identified copy of this mode: T3's text is the copy's note in place
+     * of the gateway's, and the folder holds the note an agent finds there. `withheld` names
+     * files the person added that could not be put in the copy, as that note lists them.
+     */
+    workingCopy: Schema.optional(
+      Schema.Struct({
+        mode: Schema.Literals(["masked", "redacted"]),
+        withheld: Schema.optional(Schema.Array(Schema.String)),
+      }),
+    ),
+    /**
      * The folder has sealed files and a worker to read them, so T3 offers `ask_documents`. A list
      * names them, moved out of the folder, and the prompt then starts with T3's note about them;
      * `path` is where a file was, relative to the thread cwd.
@@ -433,6 +448,32 @@ export const McpToolUseCase = Schema.Struct({
   notes: Schema.optional(Schema.String),
 });
 export type McpToolUseCase = typeof McpToolUseCase.Type;
+
+/**
+ * A case whose chat runs in a de-identified copy, with the note DoeDesk writes into every copy
+ * put among its files: the text an agent finds there is built by this checkout, not by the case.
+ */
+export const withCopyNotice = (testCase: McpToolUseCase): McpToolUseCase => {
+  const world = testCase.setup.world;
+  const copy = world?.workingCopy;
+  if (world === undefined || copy === undefined) return testCase;
+  return {
+    ...testCase,
+    setup: {
+      ...testCase.setup,
+      world: {
+        ...world,
+        files: {
+          ...(isRecord(world.files) ? world.files : {}),
+          [NOTICE_FILE]: noticeText(
+            copy.mode,
+            (copy.withheld ?? []).map((name) => ({ copy: name, reason: "unsupported" as const })),
+          ),
+        },
+      },
+    },
+  };
+};
 const AnyBlock = Schema.StructWithRest(
   Schema.Struct({ type: Schema.String, text: Schema.optional(Schema.String) }),
   Rest,
@@ -737,11 +778,17 @@ const visibleT3Tools = (options: {
  * `browser` say whether the thread holds the `device` and `preview` capabilities, as agent device
  * and browser access decide.
  */
+/** How a case's chat is protected: not at all, by the gateway, or in a copy of this mode. */
+type Masking = boolean | "masked" | "redacted";
+
+/** The folder a case's chat stands in when it runs in a de-identified copy. */
+const COPY_FOLDER = "/Users/Shared/DoeDesk/1a2b3c4d/work";
+
 const claudeQueryOptions = (
   model: Model,
   device = true,
   browser = true,
-  masking = false,
+  masking: Masking = false,
   agentFeedback: Contracts.AgentFeedbackMode = "off",
 ) => {
   // Refs whose text follows a capability read its flag; older ones ignore it.
@@ -759,6 +806,27 @@ const claudeQueryOptions = (
     browserToolsAvailable: browser,
   };
   if (!masking) return makeClaudeQueryOptions(input);
+  if (masking !== true) {
+    // The adapter finds the copy by the folder it is about to start in, as in the app.
+    setWorkingCopyLookup({
+      byFolder: (cwd) =>
+        cwd === COPY_FOLDER
+          ? {
+              work: COPY_FOLDER,
+              temp: "/Users/Shared/DoeDesk/1a2b3c4d/t",
+              real: "/home/user/app",
+              mode: masking,
+              threadId: "mcp-tool-use-eval",
+            }
+          : undefined,
+      byThread: () => undefined,
+    });
+    try {
+      return makeClaudeQueryOptions({ ...input, cwd: COPY_FOLDER });
+    } finally {
+      setWorkingCopyLookup({ byFolder: () => undefined, byThread: () => undefined });
+    }
+  }
   // The gateway routes every provider, as it does with masking on and none switched to direct.
   setProviderEnvironmentOverlay(() => ({}));
   try {
@@ -773,7 +841,7 @@ export const t3SystemAppend = (
   model: Model,
   device = true,
   browser = true,
-  masking = false,
+  masking: Masking = false,
   agentFeedback: Contracts.AgentFeedbackMode = "off",
 ) => {
   const { systemPrompt } = claudeQueryOptions(model, device, browser, masking, agentFeedback);
@@ -866,7 +934,7 @@ export const buildBase = (
     readonly deviceAccess?: boolean;
     /** false: the thread has no agent browser access, so T3's text leaves the browser out. */
     readonly browserAccess?: boolean;
-    readonly privacyMasking?: boolean;
+    readonly privacyMasking?: Masking;
     readonly sealedFiles?: boolean;
     /** The Agent feedback mode: on, T3 lists its tools and its text includes the mode's line. */
     readonly agentFeedback?: Contracts.AgentFeedbackMode;
@@ -975,7 +1043,7 @@ const buildCodexBase = (
     readonly deviceAccess?: boolean;
     /** false: the thread has no agent browser access, so T3's text leaves the browser out. */
     readonly browserAccess?: boolean;
-    readonly privacyMasking?: boolean;
+    readonly privacyMasking?: Masking;
     readonly sealedFiles?: boolean;
     /** The Agent feedback mode: on, T3 lists its tools and its text includes the mode's line. */
     readonly agentFeedback?: Contracts.AgentFeedbackMode;
@@ -1025,7 +1093,14 @@ const buildCodexBase = (
     // CodexAdapterV2 adds this entry of its own for a masked provider.
     ...(options.privacyMasking === true
       ? { t3_code_privacy: { kind: "application" as const, value: PRIVACY_STAND_IN_INSTRUCTIONS } }
-      : {}),
+      : options.privacyMasking === "masked" || options.privacyMasking === "redacted"
+        ? {
+            t3_code_privacy: {
+              kind: "application" as const,
+              value: copyNote(options.privacyMasking),
+            },
+          }
+        : {}),
   };
   input.push(
     ...Object.entries(context).map(([key, entry]) =>
@@ -3419,7 +3494,9 @@ const main = Effect.gen(function* () {
       .filter((name) => name.endsWith(".ndjson"))
       .toSorted()
       .map((name) => path.join(casesDir, name));
-  const cases = (yield* Effect.forEach(caseFiles, (file) => readNdjson(file, decodeCase))).flat();
+  const cases = (yield* Effect.forEach(caseFiles, (file) => readNdjson(file, decodeCase)))
+    .flat()
+    .map(withCopyNotice);
   const wanted = flags.case?.flatMap((ids) => ids.split(","));
   const codex = isCodex(flags.model);
   const harness = codex ? "codex" : "claude";
@@ -3484,7 +3561,7 @@ const main = Effect.gen(function* () {
     browserAccess: boolean,
     links: boolean,
     forge: boolean,
-    privacyMasking: boolean,
+    privacyMasking: Masking,
     sealedFiles: boolean,
     agentFeedback: Contracts.AgentFeedbackMode = "off",
   ): Effect.Effect<Base, Schema.SchemaError> =>
@@ -3532,7 +3609,7 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.linkedEnvironments === true}:${setup.forge !== false}:${setup.world?.privacyMasking === true}:${sealedFilesIn(setup.world).offered}:${setup.world?.agentFeedback ?? "off"}`;
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.linkedEnvironments === true}:${setup.forge !== false}:${setup.world?.workingCopy?.mode ?? setup.world?.privacyMasking === true}:${sealedFilesIn(setup.world).offered}:${setup.world?.agentFeedback ?? "off"}`;
   const base = yield* buildFor("top", true, true, false, true, false, false);
   const bases = new Map<string, Base>([["top:true:true:false:true:false:false:off", base]]);
   for (const testCase of selected) {
@@ -3549,7 +3626,7 @@ const main = Effect.gen(function* () {
         browser === "true",
         links === "true",
         forge === "true",
-        masking === "true",
+        masking === "masked" || masking === "redacted" ? masking : masking === "true",
         sealed === "true",
         feedback as Contracts.AgentFeedbackMode,
       ),

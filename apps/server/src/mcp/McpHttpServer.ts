@@ -44,6 +44,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import {
@@ -109,6 +110,7 @@ import {
 } from "./toolkits/device/tools.ts";
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import * as PrivacyGateway from "../privacy/PrivacyGateway.ts";
+import * as WorkingCopies from "../privacy/WorkingCopies.ts";
 import * as PrivacyHandlers from "./toolkits/privacy/handlers.ts";
 import * as SealedHandlers from "./toolkits/privacy/sealedHandlers.ts";
 import { SealedToolkit, SealedToolkitAskingFreely } from "./toolkits/privacy/sealedTools.ts";
@@ -708,6 +710,8 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
   const server = yield* McpServer.McpServer;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const threads = yield* ThreadManagementService.ThreadManagementService;
+  const privacy = yield* PrivacyGateway.PrivacyGateway;
+  const providers = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const saveServices = yield* Effect.context<
     ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path | SecureRandom.SecureRandom
   >();
@@ -742,6 +746,8 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
           Effect.flatMap(Effect.fromOption),
           Effect.provideService(PreviewAutomationBroker.PreviewAutomationBroker, broker),
           Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+          Effect.provideService(PrivacyGateway.PrivacyGateway, privacy),
+          Effect.provideService(ProviderInstanceRegistry.ProviderInstanceRegistry, providers),
           Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
           Effect.flatMap(({ encodedResult }) =>
             Effect.gen(function* () {
@@ -754,11 +760,19 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
                   readonly height: number;
                 };
                 readonly fullScreenshot?: { readonly data: string };
+                /** Set in a Masked or Redacted chat, where a screenshot may have been withheld. */
+                readonly privacy?: string;
               };
               const { screenshot, fullScreenshot, ...page } = snapshot;
               const includeImage = payload?.includeImage === true;
               const needsPixels = payload?.save === true || includeImage;
-              if (needsPixels && (screenshot.mimeType !== "image/png" || !screenshot.data)) {
+              // A de-identified snapshot whose pixels could not be checked comes without them.
+              const withheld = snapshot.privacy !== undefined && !screenshot.data;
+              if (
+                needsPixels &&
+                !withheld &&
+                (screenshot.mimeType !== "image/png" || !screenshot.data)
+              ) {
                 return yield* new OrchestratorMcpFailure({
                   code: "invalid_request",
                   message: "Preview snapshot did not contain requested PNG pixels.",
@@ -782,6 +796,7 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
                 const saved = {
                   url: cutText(snapshot.url, MAX_SNAPSHOT_IDENTIFIER_CHARS),
                   screenshotPath,
+                  ...(snapshot.privacy === undefined ? {} : { privacy: snapshot.privacy }),
                 };
                 return new McpSchema.CallToolResult({
                   isError: false,
@@ -1321,6 +1336,83 @@ const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, 
   return yield* registration.pipe(Effect.provideService(McpServer.McpServer, tracingServer));
 });
 
+const WITHHELD_PART =
+  "[DoeDesk did not give you this part of the tool's answer: it is not text, and in this chat it cannot be checked for personal data here. Say so if the task needs it.]";
+
+const isCallToolResult = Schema.is(McpSchema.CallToolResult);
+
+/** A tool's answer as an agent in a de-identified copy is given it. Never fails: unchecked is held back. */
+const maskedToolResult = (
+  copies: WorkingCopies.WorkingCopies["Service"],
+  threadId: ThreadId,
+  result: McpSchema.CallToolResult,
+): Effect.Effect<McpSchema.CallToolResult> =>
+  Effect.all({
+    content: Effect.forEach(result.content, (part) =>
+      part.type === "text"
+        ? Effect.map(copies.maskDeep(threadId, part.text), (text) => ({
+            type: "text" as const,
+            text,
+          }))
+        : Effect.succeed({ type: "text" as const, text: WITHHELD_PART }),
+    ),
+    structuredContent:
+      result.structuredContent === undefined
+        ? Effect.undefined
+        : copies.maskDeep(threadId, result.structuredContent),
+  }).pipe(
+    Effect.map(
+      ({ content, structuredContent }) =>
+        new McpSchema.CallToolResult({
+          ...(result.isError === undefined ? {} : { isError: result.isError }),
+          content,
+          ...(structuredContent === undefined ? {} : { structuredContent }),
+        }),
+    ),
+    Effect.catch((error) =>
+      Effect.succeed(
+        new McpSchema.CallToolResult({
+          isError: true,
+          content: [
+            { type: "text", text: `DoeDesk held back this tool's answer. ${error.message}` },
+          ],
+        }),
+      ),
+    ),
+  );
+
+/**
+ * In a chat that runs in a de-identified copy the agent writes stand-ins and is given none of
+ * the values. A tool of the app's own is run with the values put back, and what it returns is
+ * masked before the vendor's program sees it. No hook of the vendor's is relied on for this.
+ */
+const withCopyMasking = Effect.fn("McpHttpServer.withCopyMasking")(function* <A, E, R>(
+  registration: Effect.Effect<A, E, R>,
+) {
+  const server = yield* McpServer.McpServer;
+  const copies = Option.getOrUndefined(yield* Effect.serviceOption(WorkingCopies.WorkingCopies));
+  if (copies === undefined) return yield* registration;
+  const maskingServer = McpServer.McpServer.of({
+    ...server,
+    addTool: Effect.fn("McpServer.addTool", { attributes: routineSpan })(function (options) {
+      return server.addTool({
+        ...options,
+        handle: Effect.fnUntraced(function* (payload) {
+          const invocation = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
+          const threadId = Option.getOrUndefined(invocation)?.thread?.threadId;
+          if (threadId === undefined || copies.ofThread(threadId) === undefined) {
+            return yield* options.handle(payload);
+          }
+          const result = yield* options.handle(copies.forTool(threadId, payload));
+          if (!isCallToolResult(result)) return result;
+          return yield* maskedToolResult(copies, threadId, result);
+        }),
+      });
+    }),
+  });
+  return yield* registration.pipe(Effect.provideService(McpServer.McpServer, maskingServer));
+});
+
 /**
  * A toolkit handler returns its tool's result type, so it cannot answer with a request for the
  * client's input. It leaves one in `McpClientInput` and ends, and that request is the answer.
@@ -1408,7 +1500,12 @@ export const toolkitRegistration = <Tools extends Record<string, Tool.Any>, EX, 
       withToolResultCapture(
         withToolSpans(
           withClientInput(
-            withAdvertisedSchemas(toolkit, McpServer.registerToolkit(decodeAsAdvertised(toolkit))),
+            withCopyMasking(
+              withAdvertisedSchemas(
+                toolkit,
+                McpServer.registerToolkit(decodeAsAdvertised(toolkit)),
+              ),
+            ),
           ),
         ),
       ),

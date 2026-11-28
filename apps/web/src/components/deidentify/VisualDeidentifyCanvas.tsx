@@ -1,13 +1,12 @@
-import {
-  DEIDENTIFY_REDACTED_LABEL,
-  type DeidentifyAction,
-  type DeidentifyItem,
-  type DeidentifyLayer,
-  type DeidentifyLayerChange,
-  type DeidentifyOfficeMedia,
-  type DeidentifyPagePreview,
-  type DeidentifyPoint,
-  type DeidentifyTarget,
+import type {
+  DeidentifyAction,
+  DeidentifyItem,
+  DeidentifyLayer,
+  DeidentifyLayerChange,
+  DeidentifyOfficeMedia,
+  DeidentifyPagePreview,
+  DeidentifyPoint,
+  DeidentifyTarget,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { MinusIcon, PlusIcon, QrCodeIcon } from "lucide-react";
@@ -25,8 +24,8 @@ import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 
-import { ActionControl, useDeidentifyPicture } from "./DeidentifyControls";
-import { itemLabel } from "./deidentifyLabels";
+import { ActionControl, useDeidentifyPicture, useStandInText } from "./DeidentifyControls";
+import { itemLabel, REDACTED_SHOWN } from "./deidentifyLabels";
 import {
   type Box,
   type BoxCorner,
@@ -36,7 +35,6 @@ import {
   moveBox,
   polygonOfBox,
   resizeBox,
-  standInOf,
 } from "./deidentifyModel";
 
 /** One page or picture the canvas shows, and how items and new boxes relate to it. */
@@ -136,6 +134,7 @@ function ItemBox({
   readonly onCornerDown: (corner: BoxCorner, event: ReactPointerEvent<HTMLSpanElement>) => void;
 }) {
   const m = useMessages();
+  const standInText = useStandInText();
   const element = useRef<HTMLDivElement | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- brings a box chosen from the list into the scrolled page's view
   useEffect(() => {
@@ -170,9 +169,7 @@ function ItemBox({
           dir="ltr"
         >
           {item.origin === "code" ? <QrCodeIcon className="size-3 shrink-0" /> : null}
-          {item.action === "mask"
-            ? (standInOf(item) ?? itemLabel(item, m))
-            : DEIDENTIFY_REDACTED_LABEL}
+          {item.action === "mask" ? standInText(item) : m(REDACTED_SHOWN)}
         </span>
       )}
       {item.action === "keep" && item.origin === "code" ? (

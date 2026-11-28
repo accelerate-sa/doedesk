@@ -9,7 +9,7 @@ import { isPublicWebResult } from "./webResults.ts";
 const PAGE = "By Khalid Al-Otaibi. Noura Al-Harbi is quoted, and the total was 4,200.";
 /** Another tool's result: it is checked as before. Its name is already known, so the page keeps its own. */
 const SHELL = "shell: Noura Al-Harbi called.";
-const STAND_IN = /\[[A-Z]+_[A-HJ-NP-Z2-9]{5}\]/g;
+const STAND_IN = /DOE_[A-Z]+_[A-HJ-NP-Z2-9]{5}/g;
 
 /** Finds the two names wherever they stand, and records every text it was asked about. */
 const setup = () => {

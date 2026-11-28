@@ -50,7 +50,7 @@ describe("sessionsNamedIn", () => {
 describe("TurnLedger", () => {
   it("counts a request sent as written, and says when a chat's values were removed", () => {
     const ledger = new TurnLedger();
-    ledger.add(masked({ replaced: ["[PERSON_AAAAA]"] }));
+    ledger.add(masked({ replaced: ["DOE_PERSON_AAAAA"] }));
     // The chat was switched to unmasked: its next request is passed on, and still counted.
     ledger.add(masked({ outcome: "passed", asWritten: true }));
     // A request the gateway merely let through says nothing about the turn.
@@ -58,24 +58,24 @@ describe("TurnLedger", () => {
     expect(ledger.take([SESSION])).toMatchObject({ rewritten: 1, asWritten: 1, removed: false });
     expect(ledger.take(["other"])).toBeUndefined();
 
-    ledger.add(masked({ replaced: ["[PERSON_AAAAA]"], removed: true }));
+    ledger.add(masked({ replaced: ["DOE_PERSON_AAAAA"], removed: true }));
     expect(ledger.take([SESSION])).toMatchObject({ rewritten: 1, asWritten: 0, removed: true });
   });
 
   it("counts each chat apart, and a turn only once", () => {
     const ledger = new TurnLedger();
     // A client sends the whole chat again with every request: the same value, the same image.
-    ledger.add(masked({ replaced: ["[PERSON_AAAAA]"], redacted: 1 }));
-    ledger.add(masked({ replaced: ["[PERSON_AAAAA]", "[IBAN_BBBBB]"], redacted: 1, read: 2 }));
+    ledger.add(masked({ replaced: ["DOE_PERSON_AAAAA"], redacted: 1 }));
+    ledger.add(masked({ replaced: ["DOE_PERSON_AAAAA", "DOE_IBAN_BBBBB"], redacted: 1, read: 2 }));
     ledger.add(masked({ outcome: "refused", reason: "The detection service did not answer." }));
     // A chat is found by any of the names its requests carried.
     ledger.add(
-      masked({ sessions: ["another-thread", "another-chat"], replaced: ["[PERSON_CCCCC]"] }),
+      masked({ sessions: ["another-thread", "another-chat"], replaced: ["DOE_PERSON_CCCCC"] }),
     );
-    ledger.add(masked({ sessions: ["another-chat"], replaced: ["[PERSON_CCCCC]"] }));
+    ledger.add(masked({ sessions: ["another-chat"], replaced: ["DOE_PERSON_CCCCC"] }));
     // A value the model used from an earlier turn: no request of this turn wrote its stand-in,
     // and the reply the person read had it restored.
-    ledger.restored([SESSION], ["[EMAIL_EEEEE]", "[PERSON_AAAAA]"]);
+    ledger.restored([SESSION], ["DOE_EMAIL_EEEEE", "DOE_PERSON_AAAAA"]);
     // Usage reports and other requests the gateway only forwards say nothing about a turn.
     ledger.add({
       at: "",
@@ -87,7 +87,7 @@ describe("TurnLedger", () => {
     expect(ledger.take(["never-seen", SESSION])).toEqual({
       rewritten: 2,
       refused: 1,
-      replaced: ["[PERSON_AAAAA]", "[IBAN_BBBBB]", "[EMAIL_EEEEE]"],
+      replaced: ["DOE_PERSON_AAAAA", "DOE_IBAN_BBBBB", "DOE_EMAIL_EEEEE"],
       redacted: 1,
       read: 2,
       withheld: 0,
@@ -99,19 +99,19 @@ describe("TurnLedger", () => {
     expect(ledger.take([SESSION])).toBeUndefined();
     expect(ledger.take(["another-thread"])).toMatchObject({
       rewritten: 2,
-      replaced: ["[PERSON_CCCCC]"],
+      replaced: ["DOE_PERSON_CCCCC"],
     });
   });
 
   it("says so when the requests named no chat", () => {
     const ledger = new TurnLedger();
-    const { sessions: _sessions, ...unnamed } = masked({ replaced: ["[ORG_DDDDD]"] });
+    const { sessions: _sessions, ...unnamed } = masked({ replaced: ["DOE_ORG_DDDDD"] });
     ledger.add(unnamed);
-    ledger.add(masked({ replaced: ["[PERSON_AAAAA]"] }));
+    ledger.add(masked({ replaced: ["DOE_PERSON_AAAAA"] }));
     // A chat whose own requests were counted never takes the unnamed ones.
     expect(ledger.take([SESSION])?.attribution).toBe("session");
     expect(ledger.take(["a-provider-that-names-nothing"])).toMatchObject({
-      replaced: ["[ORG_DDDDD]"],
+      replaced: ["DOE_ORG_DDDDD"],
       attribution: "time",
       asWritten: 0,
       removed: false,
@@ -123,16 +123,16 @@ describe("TurnLedger", () => {
     try {
       const filePath = NodePath.join(directory, "turns.json");
       const ledger = new TurnLedger(filePath, { kept: 2 });
-      ledger.keep("run-1", ["[PERSON_AAAAA]"]);
-      ledger.keep("run-2", ["[IBAN_BBBBB]"]);
-      ledger.keep("run-3", ["[ORG_DDDDD]"]);
+      ledger.keep("run-1", ["DOE_PERSON_AAAAA"]);
+      ledger.keep("run-2", ["DOE_IBAN_BBBBB"]);
+      ledger.keep("run-3", ["DOE_ORG_DDDDD"]);
       ledger.flush();
       const reopened = new TurnLedger(filePath);
       expect(reopened.kept("run-1")).toBeUndefined();
-      expect(reopened.kept("run-3")).toEqual(["[ORG_DDDDD]"]);
+      expect(reopened.kept("run-3")).toEqual(["DOE_ORG_DDDDD"]);
       // Stand-ins only: the file never holds a value.
       expect(NodeFS.readFileSync(filePath, "utf8")).toBe(
-        JSON.stringify({ "run-2": ["[IBAN_BBBBB]"], "run-3": ["[ORG_DDDDD]"] }),
+        JSON.stringify({ "run-2": ["DOE_IBAN_BBBBB"], "run-3": ["DOE_ORG_DDDDD"] }),
       );
     } finally {
       NodeFS.rmSync(directory, { recursive: true, force: true });
@@ -151,7 +151,7 @@ describe("TurnLedger", () => {
 
 describe("standInsByKind", () => {
   it("counts stand-ins by kind, most first", () => {
-    expect(standInsByKind(["[IBAN_BBBBB]", "[PERSON_AAAAA]", "[PERSON_CCCCC]"])).toEqual([
+    expect(standInsByKind(["DOE_IBAN_BBBBB", "DOE_PERSON_AAAAA", "DOE_PERSON_CCCCC"])).toEqual([
       { kind: "PERSON", count: 2 },
       { kind: "IBAN", count: 1 },
     ]);

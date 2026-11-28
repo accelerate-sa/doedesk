@@ -9,13 +9,12 @@ import { type DeidentifyContext, extensionOf } from "../deidentify/formats/share
 import { textHandler } from "../deidentify/formats/text.ts";
 import { hashOfFile } from "../deidentify/layer.ts";
 import { DetectorUnavailableError } from "../detect.ts";
-import { REDACTED_LABEL } from "../pseudonymizer.ts";
 import { type Segment, segmentsBetween } from "./merge.ts";
 
 /**
- * The de-identified copy of a folder: a mirror, at a path that names nobody, in which every file
- * has been through de-identification. An agent works there with its own tools, so nothing is
- * rewritten on the way to the AI company. A file that could not be de-identified is not in it.
+ * The de-identified copy an agent works in, at a path that names nobody. It holds what the person
+ * added to the chat and nothing else of their folder, each file de-identified. The agent uses its
+ * own tools there, so nothing is rewritten on the way to the AI company.
  */
 
 export type CopyMode = "masked" | "redacted";
@@ -51,11 +50,19 @@ export const NEVER_MIRRORED: ReadonlySet<string> = new Set([
   "node_modules",
   ".venv",
   ".DS_Store",
+  // Settings the vendors' programs load from the folder they start in: hooks, servers, rules.
+  ".claude",
+  ".codex",
 ]);
 
-/** The file in the copy that tells the agent what exists and cannot be opened. */
-export const NOTICE_FILE = "NOT-IN-THIS-COPY.md";
-const NOTICE_LINES = 400;
+/** The note the agent finds in the copy: what the folder is, and what could not be put in it. */
+export const NOTICE_FILE = "ABOUT-THIS-FOLDER.md";
+const NOTICE_LINES = 200;
+
+/** Where files the person attached to a message stand in the copy: they lie in no real folder. */
+export const ATTACHED_FOLDER = "attached";
+/** How a redacted value is written in a name: the label's brackets are a pattern to a shell. */
+export const REDACTED_IN_NAME = "REDACTED";
 
 export type WithheldReason =
   | "unsupported"
@@ -94,10 +101,20 @@ export interface CopyEntry {
   readonly segments?: ReadonlyArray<Segment>;
   /** For a link, the path in the copy it leads to. */
   readonly target?: string;
+  /** A file attached to a message: it has no place in the real folder, and `real` is its id. */
+  readonly attached?: true;
+}
+
+/** A file the person attached to a message, kept by the app outside any project folder. */
+export interface AttachedFile {
+  readonly id: string;
+  readonly name: string;
+  /** Where the app keeps it on this computer. */
+  readonly path: string;
 }
 
 export interface CopyManifest {
-  readonly version: 1;
+  readonly version: 2;
   readonly mode: CopyMode;
   readonly realRoot: string;
   readonly copyRoot: string;
@@ -106,6 +123,33 @@ export interface CopyManifest {
   readonly entries: ReadonlyArray<CopyEntry>;
   /** Files changed on both sides since the last sync, by real path. Held for the person. */
   readonly conflicts: ReadonlyArray<string>;
+  /** What the agent did that was not carried to the real folder, as of the last writing back. */
+  readonly held?: ReadonlyArray<HeldChange>;
+}
+
+export type HeldReason =
+  | "changedUnderneath"
+  | "document"
+  | "newDocument"
+  | "name"
+  | "notFollowed"
+  | "movedRedaction"
+  | "linkOut"
+  | "manyDeleted"
+  | "attached";
+
+/** A change the agent made in the copy that was not carried to the real folder. */
+export interface HeldChange {
+  /** The same for the same change every time it is found, so a client can name it. */
+  readonly id: string;
+  readonly kind: "edited" | "created" | "deleted" | "link";
+  /** Path in the copy. */
+  readonly copy: string;
+  /** Path in the real folder, where the change has one. */
+  readonly real?: string;
+  readonly reason: HeldReason;
+  /** True when the person may carry it out as the agent left it. */
+  readonly appliable: boolean;
 }
 
 export interface CopyOptions {
@@ -117,9 +161,33 @@ export interface CopyOptions {
   readonly stateDir: string;
   readonly mode: CopyMode;
   readonly context: DeidentifyContext;
+  /**
+   * What the person added, as paths in the real folder: a file, or a folder with all it holds.
+   * Nothing else of the folder is read, copied or named.
+   */
+  readonly selection: ReadonlyArray<string>;
+  /** Files the person attached to a message. */
+  readonly attached?: ReadonlyArray<AttachedFile> | undefined;
   /** True for a sealed file, by its path in the real folder: it is absent, and not named. */
   readonly isSealed?: ((realPath: string) => boolean) | undefined;
+  /**
+   * The copy a person reviewed of this file as it is now, with their choice for each item. It
+   * goes into the copy in place of what detection alone would make.
+   */
+  readonly reviewed?:
+    | ((file: { readonly real: string; readonly bytes: Buffer }) => Promise<Buffer | undefined>)
+    | undefined;
   readonly limits?: Partial<CopyLimits> | undefined;
+  /** Told as files are de-identified: how many of those that need it are done. */
+  readonly onProgress?: ((progress: CopyProgress) => void) | undefined;
+  /** Stops the work between two files. What was made stays, and the next sync goes on. */
+  readonly signal?: AbortSignal | undefined;
+}
+
+export interface CopyProgress {
+  /** Files that have to be read and de-identified in this run. */
+  readonly total: number;
+  readonly done: number;
 }
 
 export interface SyncReport {
@@ -130,6 +198,10 @@ export interface SyncReport {
   readonly sealed: number;
   readonly conflicts: ReadonlyArray<string>;
   readonly bytesRead: number;
+  /** Of the mirrored files, how many came from a copy the person reviewed. */
+  readonly reviewed: number;
+  /** True when the run was stopped before every file was done. */
+  readonly stopped: boolean;
 }
 
 /** The names could not be de-identified, so no copy was made. Written for the person. */
@@ -182,7 +254,7 @@ export const readManifest = (stateDir: string): CopyManifest | undefined => {
     const parsed = JSON.parse(
       NodeFS.readFileSync(NodePath.join(stateDir, MANIFEST_FILE), "utf8"),
     ) as CopyManifest;
-    return parsed.version === 1 ? parsed : undefined;
+    return parsed.version === 2 ? parsed : undefined;
   } catch {
     return undefined;
   }
@@ -251,7 +323,7 @@ const deidentifyNames = async (
       let cursor = 0;
       for (const span of spans) {
         if (span.start < cursor) continue;
-        text += name.slice(cursor, span.start) + REDACTED_LABEL;
+        text += name.slice(cursor, span.start) + REDACTED_IN_NAME;
         cursor = span.end;
       }
       written.push(text + name.slice(cursor));
@@ -274,20 +346,74 @@ interface Found {
   readonly mtimeMs: number;
   readonly mode: number;
   readonly skipped?: WithheldReason;
+  /** Where the bytes are, for a file that lies in no real folder. */
+  readonly source?: string;
 }
 
-/** The folder's entries, level by level and bounded, so a huge tree costs its listing at most. */
-const walk = async (root: string, limits: CopyLimits): Promise<ReadonlyArray<Found>> => {
-  const found: Array<Found> = [];
-  let level = [""];
-  for (let depth = 0; level.length > 0; depth += 1) {
-    const next: Array<string> = [];
-    for (const folder of level) {
+/** A path of the selection as the manifest writes paths, or undefined when it leaves the folder. */
+const selected = (path: string): string | undefined => {
+  const parts = path.split(/[\\/]/u).filter((part) => part !== "" && part !== ".");
+  return parts.includes("..") ? undefined : parts.join("/");
+};
+
+/**
+ * What the person added, and nothing beside it: each chosen file with the folders that lead to
+ * it, each chosen folder with all it holds, level by level and bounded.
+ */
+const walk = async (
+  root: string,
+  selection: ReadonlyArray<string>,
+  limits: CopyLimits,
+): Promise<ReadonlyArray<Found>> => {
+  const found = new Map<string, Found>();
+  const statOf = (real: string) => NodeFSP.lstat(onDisk(root, real)).catch(() => undefined);
+  const full = (): boolean => found.size >= limits.maxEntries;
+  let level: Array<{ readonly folder: string; readonly depth: number }> = [];
+  for (const path of [...new Set(selection.map(selected))].toSorted()) {
+    if (path === undefined) continue;
+    const parts = path === "" ? [] : path.split("/");
+    // A file inside `.git` is not had by naming it either.
+    if (parts.some((part) => NEVER_MIRRORED.has(part))) continue;
+    const stats =
+      path === "" ? await NodeFSP.stat(root).catch(() => undefined) : await statOf(path);
+    if (stats === undefined) continue;
+    for (let depth = 1; depth < parts.length; depth += 1) {
+      const real = parts.slice(0, depth).join("/");
+      if (found.has(real)) continue;
+      found.set(real, {
+        real,
+        name: parts[depth - 1] ?? "",
+        folder: parts.slice(0, depth - 1).join("/"),
+        kind: "folder",
+        size: 0,
+        mtimeMs: 0,
+        mode: 0,
+      });
+    }
+    const base = {
+      real: path,
+      name: parts.at(-1) ?? "",
+      folder: parts.slice(0, -1).join("/"),
+      size: stats.size,
+      mtimeMs: stats.mtimeMs,
+      mode: stats.mode,
+    };
+    if (stats.isDirectory()) {
+      if (path !== "") found.set(path, { ...base, kind: "folder", size: 0, mtimeMs: 0, mode: 0 });
+      level.push({ folder: path, depth: parts.length });
+    } else if (stats.isSymbolicLink() || stats.isFile()) {
+      found.set(path, { ...base, kind: stats.isFile() ? "file" : "link" });
+    }
+  }
+  while (level.length > 0) {
+    const next: typeof level = [];
+    for (const { folder, depth } of level) {
       const entries = await NodeFSP.readdir(onDisk(root, folder), { withFileTypes: true }).catch(
         () => [],
       );
       for (const entry of entries.toSorted((left, right) => (left.name < right.name ? -1 : 1))) {
         const real = joined(folder, entry.name);
+        if (found.has(real)) continue;
         const kind: Found["kind"] | undefined = entry.isSymbolicLink()
           ? "link"
           : entry.isDirectory()
@@ -298,24 +424,49 @@ const walk = async (root: string, limits: CopyLimits): Promise<ReadonlyArray<Fou
         if (kind === undefined) continue;
         const base = { real, name: entry.name, folder, kind, size: 0, mtimeMs: 0, mode: 0 };
         if (NEVER_MIRRORED.has(entry.name)) {
-          found.push({ ...base, skipped: "neverMirrored" });
+          found.set(real, { ...base, skipped: "neverMirrored" });
           continue;
         }
-        if (found.length >= limits.maxEntries || (kind === "folder" && depth >= limits.maxDepth)) {
-          found.push({ ...base, skipped: "beyondLimits" });
+        if (full() || (kind === "folder" && depth >= limits.maxDepth)) {
+          found.set(real, { ...base, skipped: "beyondLimits" });
           continue;
         }
         if (kind === "folder") {
-          found.push(base);
-          next.push(real);
+          found.set(real, base);
+          next.push({ folder: real, depth: depth + 1 });
           continue;
         }
-        const stats = await NodeFSP.lstat(onDisk(root, real)).catch(() => undefined);
+        const stats = await statOf(real);
         if (stats === undefined) continue;
-        found.push({ ...base, size: stats.size, mtimeMs: stats.mtimeMs, mode: stats.mode });
+        found.set(real, { ...base, size: stats.size, mtimeMs: stats.mtimeMs, mode: stats.mode });
       }
     }
     level = next;
+  }
+  // A folder before what it holds, so its path in the copy is known first.
+  return [...found.values()].toSorted((left, right) => (left.real < right.real ? -1 : 1));
+};
+
+/** The real "path" of an attached file: no path of a folder starts with a colon and an id. */
+export const attachedKey = (id: string): string => `:attached/${id}`;
+
+const attachedFound = async (
+  attached: ReadonlyArray<AttachedFile>,
+): Promise<ReadonlyArray<Found>> => {
+  const found: Array<Found> = [];
+  for (const file of attached) {
+    const stats = await NodeFSP.stat(file.path).catch(() => undefined);
+    if (stats === undefined || !stats.isFile()) continue;
+    found.push({
+      real: attachedKey(file.id),
+      name: file.name.replace(UNSAFE_IN_NAME, "_"),
+      folder: ATTACHED_FOLDER,
+      kind: "file",
+      size: stats.size,
+      mtimeMs: stats.mtimeMs,
+      mode: 0o600,
+      source: file.path,
+    });
   }
   return found;
 };
@@ -344,6 +495,7 @@ interface Made {
   readonly bytes?: Buffer;
   readonly segments?: ReadonlyArray<Segment>;
   readonly withheld?: WithheldReason;
+  readonly reviewed?: true;
 }
 
 /** One file de-identified: its copy, or why there is none. Never throws: a failure withholds. */
@@ -355,29 +507,37 @@ const deidentify = async (
 ): Promise<Made> => {
   const defaultMode = options.mode === "masked" ? "mask" : "redact";
   const file = { path, bytes };
+  const segmentsOf = (copy: Buffer): ReadonlyArray<Segment> | undefined => {
+    const real = textOf(bytes);
+    const written = textOf(copy);
+    return real === undefined || written === undefined ? undefined : segmentsBetween(real, written);
+  };
+  const made = (copy: Buffer, reviewed: boolean): Made => {
+    const segments = segmentsOf(copy);
+    return {
+      bytes: copy,
+      ...(segments === undefined ? {} : { segments }),
+      ...(reviewed ? { reviewed: true as const } : {}),
+    };
+  };
   try {
+    const reviewed = await options.reviewed?.({ real: path, bytes });
+    if (reviewed !== undefined) return made(reviewed, true);
     if (formatOf(path) !== undefined && formatOf(path) !== textHandler) {
       if (bytes.length > limits.maxDocumentBytes) return { withheld: "tooLarge" };
       const layer = await deidentifyFile(file, options.context, {
         projectId: "copy",
         defaultMode,
       });
-      // Nobody reviews a copy: a part that was not checked may hold anything.
+      // Nobody reviewed this file: a part that was not checked may hold anything.
       if (layer.warnings.length > 0) return { withheld: "unchecked" };
-      const applied = await applyLayer(file, layer, options.context);
-      const real = textOf(bytes);
-      const copy = textOf(applied.bytes);
-      const segments =
-        real === undefined || copy === undefined ? undefined : segmentsBetween(real, copy);
-      return { bytes: applied.bytes, ...(segments === undefined ? {} : { segments }) };
+      return made((await applyLayer(file, layer, options.context)).bytes, false);
     }
     const text = textOf(bytes);
     if (text === undefined) return { withheld: "unsupported" };
     if (bytes.length > limits.maxTextBytes) return { withheld: "tooLarge" };
     const detection = await textHandler.detect(file, options.context, defaultMode);
-    const applied = await textHandler.apply(file, detection.items, options.context);
-    const segments = segmentsBetween(text, applied.bytes.toString("utf8"));
-    return { bytes: applied.bytes, ...(segments === undefined ? {} : { segments }) };
+    return made((await textHandler.apply(file, detection.items, options.context)).bytes, false);
   } catch (cause) {
     return { withheld: cause instanceof DetectorUnavailableError ? "unavailable" : "unreadable" };
   }
@@ -399,30 +559,67 @@ const inParallel = async <Item>(
   await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
 };
 
-const noticeText = (
+/** Reasons that say a file the person added is missing. The others say what a folder holds. */
+const NAMED_IN_NOTICE: ReadonlySet<WithheldReason> = new Set([
+  "unsupported",
+  "tooLarge",
+  "unchecked",
+  "unavailable",
+  "unreadable",
+]);
+
+/**
+ * The note the agent finds in the copy. It says what the folder is and names the files the
+ * person added that are not in it. It never says what else the person's folder holds.
+ */
+export const noticeText = (
+  mode: CopyMode,
   withheld: ReadonlyArray<{ readonly copy: string; readonly reason: WithheldReason }>,
 ): string => {
-  const lines = withheld
+  const named = withheld.filter((entry) => NAMED_IN_NOTICE.has(entry.reason));
+  const lines = named
     .slice(0, NOTICE_LINES)
     .map((entry) => `- \`${entry.copy}\`: ${REASONS[entry.reason]}`);
-  const more = withheld.length - lines.length;
+  const more = named.length - lines.length;
   return [
-    "# Not in this copy",
+    "# About this folder",
     "",
-    "This folder is a de-identified copy of the person's folder. The files and folders below exist",
-    "there and are not here: they cannot be opened, listed or changed from this copy. Say so when",
-    "a task needs one of them, so the person can decide what to do.",
+    "This folder holds de-identified copies of the files the person added to this chat, and",
+    "nothing else. It is not their whole folder: they have other files, which cannot be seen,",
+    "listed or opened from here. When a task needs a file that is not here, say which one and ask",
+    "the person to add it to the chat. Do not guess at what the missing files hold.",
     "",
-    ...lines,
-    ...(more > 0 ? ["", `And ${more} more.`] : []),
+    mode === "masked"
+      ? "Personal details in these files and in their names are written as stand-ins such as `DOE_PERSON_R43U2`. Use a stand-in exactly as it is written: the person sees the real value in its place, in your reply and in files you write here."
+      : "Personal details in these files and in their names were removed and are marked `[REDACTED]` (`REDACTED` in a name). Nothing can put them back: work around a redacted value, and say so when a task needs one.",
+    ...(lines.length === 0
+      ? []
+      : [
+          "",
+          "The person added these files too, and they could not be put here:",
+          "",
+          ...lines,
+          ...(more > 0 ? ["", `And ${more} more.`] : []),
+        ]),
     "",
   ].join("\n");
 };
 
+/** Removes folders of the copy that hold nothing any more, from the deepest up. */
+const removeEmptyFolders = (copyRoot: string, folders: ReadonlyArray<string>): void => {
+  for (const folder of folders.toSorted((left, right) => right.length - left.length)) {
+    try {
+      NodeFS.rmdirSync(onDisk(copyRoot, folder));
+    } catch {
+      // It still holds something, or is gone already.
+    }
+  }
+};
+
 /**
- * Brings the copy up to the real folder: makes it, or after a change remakes what changed. A
- * file the agent has edited in the copy and not yet handed back is left as the agent has it; one
- * changed on both sides is a conflict. Only a file whose bytes changed is de-identified again.
+ * Brings the copy up to what the person added: makes it, or after a change remakes what changed.
+ * A file the agent has edited in the copy and not yet handed back is left as the agent has it;
+ * one changed on both sides is a conflict. Only a file whose bytes changed is de-identified again.
  */
 export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
   const limits = { ...DEFAULT_COPY_LIMITS, ...options.limits };
@@ -442,23 +639,41 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
   }
   NodeFS.mkdirSync(copyRoot, { recursive: true, mode: 0o700 });
   const before = new Map((previous?.entries ?? []).map((entry) => [entry.real, entry]));
-  const found = await walk(realRoot, limits);
+  const attached = await attachedFound(options.attached ?? []);
+  const found = [
+    ...(await walk(realRoot, options.selection, limits)),
+    ...(attached.length === 0
+      ? []
+      : [
+          {
+            real: attachedKey(""),
+            name: ATTACHED_FOLDER,
+            folder: "",
+            kind: "folder" as const,
+            size: 0,
+            mtimeMs: 0,
+            mode: 0,
+          },
+          ...attached,
+        ]),
+  ];
 
   const names: Record<string, string> = { ...previous?.names };
   const unnamed = [...new Set(found.map((entry) => entry.name))].filter(
-    (name) => names[name] === undefined,
+    (name) => names[name] === undefined && name !== ATTACHED_FOLDER,
   );
   let namesWritten: ReadonlyArray<string>;
   try {
     namesWritten = await deidentifyNames(unnamed, options.mode, options.context);
   } catch (cause) {
     throw new CopyUnavailableError(
-      `The names of the folder's files could not be checked for personal data, so no copy was made. ${
+      `The names of the files could not be checked for personal data, so they were not added. ${
         cause instanceof Error ? cause.message : String(cause)
       }`,
     );
   }
-  unnamed.forEach((name, index) => (names[name] = namesWritten[index] ?? REDACTED_LABEL));
+  unnamed.forEach((name, index) => (names[name] = namesWritten[index] ?? REDACTED_IN_NAME));
+  names[ATTACHED_FOLDER] = ATTACHED_FOLDER;
 
   // Paths: a path keeps the copy path it had; a new one takes a name free in its folder.
   const copyPaths = new Map<string, string>([["", ""]]);
@@ -468,17 +683,19 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
     if (set === undefined) taken.set(folder, (set = new Set()));
     return set;
   };
+  const folderOf = (entry: Found): string =>
+    entry.source === undefined ? entry.folder : attachedKey("");
   for (const entry of found) {
     const kept = before.get(entry.real)?.copy;
     if (kept !== undefined) {
       copyPaths.set(entry.real, kept);
-      takenIn(entry.folder).add(NodePath.posix.basename(kept).toLowerCase());
+      takenIn(folderOf(entry)).add(NodePath.posix.basename(kept).toLowerCase());
     }
   }
   for (const entry of found) {
     if (copyPaths.has(entry.real)) continue;
-    const folder = copyPaths.get(entry.folder) ?? "";
-    const name = freeName(names[entry.name] ?? REDACTED_LABEL, takenIn(entry.folder));
+    const folder = copyPaths.get(folderOf(entry)) ?? "";
+    const name = freeName(names[entry.name] ?? REDACTED_IN_NAME, takenIn(folderOf(entry)));
     copyPaths.set(entry.real, joined(folder, name));
   }
   const copyPathOf = (real: string): string => copyPaths.get(real) ?? real;
@@ -486,6 +703,7 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
   const entries = new Map<string, CopyEntry>();
   const conflicts = new Set<string>();
   let deidentified = 0;
+  let reviewed = 0;
   let sealed = 0;
   let bytesRead = 0;
 
@@ -499,7 +717,7 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
   const files: Array<Found> = [];
   for (const entry of found) {
     const copy = copyPathOf(entry.real);
-    if (options.isSealed?.(entry.real) === true) {
+    if (entry.source === undefined && options.isSealed?.(entry.real) === true) {
       sealed += 1;
       removeFromCopy(copy);
       continue;
@@ -519,17 +737,34 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
     }
   }
 
+  const sourceOf = (entry: Found): string => entry.source ?? onDisk(realRoot, entry.real);
+  const unchangedSince = (entry: Found, was: CopyEntry | undefined): boolean =>
+    was !== undefined && was.realSize === entry.size && was.realMtimeMs === entry.mtimeMs;
+  /** A file that is taken as it stands in the copy, with no reading and no detection. */
+  const settled = (entry: Found): boolean => {
+    const was = before.get(entry.real);
+    if (was === undefined) return false;
+    if (was.withheld === undefined && editedInCopy(was)) return true;
+    return (
+      unchangedSince(entry, was) &&
+      was.withheld !== "unavailable" &&
+      (was.withheld !== undefined || NodeFS.existsSync(onDisk(copyRoot, was.copy)))
+    );
+  };
+  const total = files.filter((entry) => !settled(entry)).length;
+  let done = 0;
+  let stopped = false;
+  options.onProgress?.({ total, done });
+
   await inParallel(files, limits.concurrency, async (entry) => {
     const copy = copyPathOf(entry.real);
     const was = before.get(entry.real);
     const copyFile = onDisk(copyRoot, copy);
-    const unchanged =
-      was !== undefined && was.realSize === entry.size && was.realMtimeMs === entry.mtimeMs;
+    const attachedMark = entry.source === undefined ? {} : { attached: true as const };
+    const unchanged = unchangedSince(entry, was);
     if (was !== undefined && was.withheld === undefined && editedInCopy(was)) {
       // The agent's edit waits to be handed back. A real file changed meanwhile is a conflict.
-      if (!unchanged && hashOnDisk(onDisk(realRoot, entry.real)) !== was.realHash) {
-        conflicts.add(entry.real);
-      }
+      if (!unchanged && hashOnDisk(sourceOf(entry)) !== was.realHash) conflicts.add(entry.real);
       entries.set(entry.real, was);
       return;
     }
@@ -543,10 +778,27 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
       entries.set(entry.real, was);
       return;
     }
-    const bytes = await NodeFSP.readFile(onDisk(realRoot, entry.real)).catch(() => undefined);
+    const finished = (): void => {
+      done += 1;
+      options.onProgress?.({ total, done });
+    };
+    if (options.signal?.aborted === true) {
+      // Stopped: what the copy had stays as it was, and a file not yet made is made next time.
+      stopped = true;
+      if (was !== undefined) entries.set(entry.real, was);
+      return;
+    }
+    const bytes = await NodeFSP.readFile(sourceOf(entry)).catch(() => undefined);
     if (bytes === undefined) {
       removeFromCopy(copy);
-      entries.set(entry.real, { real: entry.real, copy, kind: "file", withheld: "unreadable" });
+      entries.set(entry.real, {
+        real: entry.real,
+        copy,
+        kind: "file",
+        withheld: "unreadable",
+        ...attachedMark,
+      });
+      finished();
       return;
     }
     bytesRead += bytes.length;
@@ -554,9 +806,16 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
     const stamp = { realHash, realSize: entry.size, realMtimeMs: entry.mtimeMs };
     if (was?.realHash === realHash && was.withheld === undefined && NodeFS.existsSync(copyFile)) {
       entries.set(entry.real, { ...was, ...stamp });
+      finished();
       return;
     }
-    const made = await deidentify(entry.real, bytes, options, limits);
+    // An attached file is de-identified by its own name: its id says nothing of its kind.
+    const made = await deidentify(
+      entry.source === undefined ? entry.real : entry.name,
+      bytes,
+      options,
+      limits,
+    );
     if (made.bytes === undefined) {
       removeFromCopy(copy);
       entries.set(entry.real, {
@@ -565,10 +824,13 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
         kind: "file",
         withheld: made.withheld ?? "unreadable",
         ...stamp,
+        ...attachedMark,
       });
+      finished();
       return;
     }
     deidentified += 1;
+    if (made.reviewed === true) reviewed += 1;
     await NodeFSP.mkdir(NodePath.dirname(copyFile), { recursive: true, mode: 0o700 });
     await NodeFSP.writeFile(copyFile, made.bytes, { mode: (entry.mode & 0o777) | 0o600 });
     entries.set(entry.real, {
@@ -578,7 +840,9 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
       ...stamp,
       copyHash: hashOfFile(made.bytes),
       ...(made.segments === undefined ? {} : { segments: made.segments }),
+      ...attachedMark,
     });
+    finished();
   });
 
   // Links last: one is made only to something that is in the copy.
@@ -610,7 +874,9 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
     entries.set(entry.real, { real: entry.real, copy, kind: "link", target: target.copy });
   }
 
-  // What left the real folder leaves the copy, unless the agent's edit of it is still waiting.
+  // What is no longer among what the person added leaves the copy, unless the agent's edit of it
+  // is still waiting.
+  const emptied: Array<string> = [];
   for (const was of previous?.entries ?? []) {
     if (entries.has(was.real) || found.some((entry) => entry.real === was.real)) continue;
     if (was.kind === "file" && was.withheld === undefined && editedInCopy(was)) {
@@ -618,25 +884,28 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
       entries.set(was.real, was);
       continue;
     }
-    if (NodeFS.existsSync(onDisk(copyRoot, was.copy))) removeFromCopy(was.copy);
+    if (was.kind === "folder") emptied.push(was.copy);
+    else if (NodeFS.existsSync(onDisk(copyRoot, was.copy))) removeFromCopy(was.copy);
   }
+  removeEmptyFolders(copyRoot, emptied);
 
   const all = [...entries.values()].toSorted((left, right) => (left.real < right.real ? -1 : 1));
   const withheld = all.flatMap((entry) =>
     entry.withheld === undefined ? [] : [{ copy: entry.copy, reason: entry.withheld }],
   );
-  const notice = NodePath.join(copyRoot, NOTICE_FILE);
-  if (withheld.length > 0) NodeFS.writeFileSync(notice, noticeText(withheld), { mode: 0o600 });
-  else NodeFS.rmSync(notice, { force: true });
+  NodeFS.writeFileSync(NodePath.join(copyRoot, NOTICE_FILE), noticeText(options.mode, withheld), {
+    mode: 0o600,
+  });
 
   writeManifest(options.stateDir, {
-    version: 1,
+    version: 2,
     mode: options.mode,
     realRoot,
     copyRoot,
     names,
     entries: all,
     conflicts: [...conflicts],
+    ...(previous?.held === undefined ? {} : { held: previous.held }),
   });
   return {
     mirrored: all.filter((entry) => entry.kind === "file" && entry.withheld === undefined).length,
@@ -645,5 +914,24 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
     sealed,
     conflicts: [...conflicts],
     bytesRead,
+    reviewed,
+    stopped,
   };
+};
+
+/** Removes a copy and what is kept about it. The real folder is not touched. */
+export const removeCopy = (place: {
+  readonly work: string;
+  readonly temp: string;
+  readonly stateDir: string;
+}): void => {
+  // `work` and `t` lie in a folder of their own, made by `newCopyPlace`.
+  const home = NodePath.dirname(place.work);
+  if (NodePath.basename(place.work) === "work" && NodePath.dirname(place.temp) === home) {
+    NodeFS.rmSync(home, { recursive: true, force: true });
+  } else {
+    NodeFS.rmSync(place.work, { recursive: true, force: true });
+    NodeFS.rmSync(place.temp, { recursive: true, force: true });
+  }
+  NodeFS.rmSync(place.stateDir, { recursive: true, force: true });
 };

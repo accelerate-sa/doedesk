@@ -44,6 +44,7 @@ await syncCopy({
   stateDir: NodePath.join(workFolder, "copy-state"),
   mode: "masked",
   context: { pseudonymizer },
+  selection: [""],
   isSealed: (path) => path === "secret.txt",
 });
 const core = makeMaskingCore({ pseudonymizer });

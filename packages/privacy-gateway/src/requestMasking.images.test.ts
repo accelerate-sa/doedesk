@@ -149,7 +149,7 @@ describe("an image is sent redacted, in every request format", () => {
     expect(result.map((block) => block.type)).toEqual(["text", "image", "text"]);
     await expectRedacted((result[1] as { source: { data: string } }).source.data, base64);
     // The number in the tool's text and the number in its picture get one stand-in.
-    const token = /\[PHONE_\w{5}\]/.exec(String(result[0]?.text))?.[0];
+    const token = /DOE_PHONE_\w{5}/.exec(String(result[0]?.text))?.[0];
     expect(token).toBeDefined();
     expect(JSON.stringify(body)).not.toContain("0551234567");
   });
@@ -263,7 +263,7 @@ describe("the other two ways an image can be sent", () => {
     const content = textBlocks(body);
     expect(content).toHaveLength(1);
     expect(content[0]?.text).toMatch(
-      /^\[Text read from an attached image by DoeDesk\. The image itself was not sent\.\]\nOwner \[PHONE_\w{5}\] confirmed$/,
+      /^\[Text read from an attached image by DoeDesk\. The image itself was not sent\.\]\nOwner DOE_PHONE_\w{5} confirmed$/,
     );
     expect(reader.layoutCalls()).toBe(0);
     // The text that was sent is what the user can download afterwards.
@@ -327,7 +327,7 @@ describe("an image that cannot be sent redacted", () => {
     expect(masked).toMatchObject({ read: 1, redacted: 0, withheld: 0 });
     const text = textBlocks(body)[0]?.text ?? "";
     expect(text).toMatch(
-      /^\[DoeDesk did not send this image: The reading service gave no word positions\. What follows is the text read from it instead\.\]\n\[Text read from an attached image.*\]\nOwner \[PHONE_\w{5}\] confirmed$/s,
+      /^\[DoeDesk did not send this image: The reading service gave no word positions\. What follows is the text read from it instead\.\]\n\[Text read from an attached image.*\]\nOwner DOE_PHONE_\w{5} confirmed$/s,
     );
     expect(JSON.stringify(body)).not.toContain("0551234567");
   });
@@ -360,7 +360,7 @@ describe("an image that cannot be sent redacted", () => {
     expect(masked).toMatchObject({ read: 1, redacted: 0, withheld: 0 });
     expect(textReads).toBe(0);
     expect(textBlocks(body)[0]?.text).toMatch(
-      /^\[DoeDesk did not send this image: The reading service gave no word positions\. What follows is the text read from it instead\.\]\n\[Text read from an attached image.*\]\nOwner \[PHONE_\w{5}\] confirmed$/s,
+      /^\[DoeDesk did not send this image: The reading service gave no word positions\. What follows is the text read from it instead\.\]\n\[Text read from an attached image.*\]\nOwner DOE_PHONE_\w{5} confirmed$/s,
     );
     expect(JSON.stringify(body)).not.toContain("0551234567");
     expect(JSON.stringify(body)).not.toContain(png.toString("base64").slice(0, 200));
@@ -444,7 +444,7 @@ describe("an image that cannot be sent redacted", () => {
     };
     expect(await mask("anthropic-messages", body)).toMatchObject({ read: 1, redacted: 0 });
     expect(textBlocks(body)[0]?.text).toMatch(
-      /^\[Text read from an attached file by DoeDesk\. The file itself was not sent\.\]\nOwner \[PHONE_\w{5}\] confirmed$/,
+      /^\[Text read from an attached file by DoeDesk\. The file itself was not sent\.\]\nOwner DOE_PHONE_\w{5} confirmed$/,
     );
     expect(reader.layoutCalls()).toBe(0);
   });

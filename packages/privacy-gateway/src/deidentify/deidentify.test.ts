@@ -59,7 +59,7 @@ const NAME = "Sami Alharbi";
 const IBAN = "SA4420000001234567891234";
 const PHONE = "0551234567";
 const LINK = "https://alah.li/7Xk2PqR";
-const TOKEN = String.raw`\[[A-Z]+_\w{5}\]`;
+const TOKEN = String.raw`DOE_[A-Z]+_\w{5}`;
 
 const WIDTH = 1000;
 const HEIGHT = 600;
@@ -155,7 +155,7 @@ describe("text and Markdown", () => {
     const applied = await applyLayer(file, layer, context);
     expect(applied.bytes.toString("utf8")).toMatch(
       new RegExp(
-        `^Dear \\[PERSON_\\w{5}\\],\\nYour IBAN is \\[REDACTED\\]\\.\\nTo verify, visit ${LINK}\\nRegards from \\[REDACTED\\], \\[PERSON_\\w{5}\\]\\n$`,
+        `^Dear DOE_PERSON_\\w{5},\\nYour IBAN is \\[REDACTED\\]\\.\\nTo verify, visit ${LINK}\\nRegards from \\[REDACTED\\], DOE_PERSON_\\w{5}\\n$`,
       ),
     );
     expect(applied.counts).toEqual({ mask: 2, redact: 2, keep: 1 });
@@ -282,14 +282,14 @@ describe("spreadsheets", () => {
     const [sheet] = await readSpreadsheet({ path: csv.path, bytes: applied.bytes });
     expect(sheet?.rows[0]?.cells).toEqual(["Full Name", "Mobile", "Salary", "Notes"]);
     expect(sheet?.rows[1]?.cells).toEqual([
-      expect.stringMatching(/^\[PERSON_\w{5}\]$/),
-      expect.stringMatching(/^\[PHONE_\w{5}\]$/),
+      expect.stringMatching(/^DOE_PERSON_\w{5}$/),
+      expect.stringMatching(/^DOE_PHONE_\w{5}$/),
       "12000",
-      expect.stringMatching(/^Pays from \[IBAN_\w{5}\], monthly$/),
+      expect.stringMatching(/^Pays from DOE_IBAN_\w{5}, monthly$/),
     ]);
     // Line endings, the last line's break and the quotes a comma needs are as they were.
     expect(written.split("\r\n")).toHaveLength(4);
-    expect(written).toMatch(/,"Pays from \[IBAN_\w{5}\], monthly"\r\n/);
+    expect(written).toMatch(/,"Pays from DOE_IBAN_\w{5}, monthly"\r\n/);
     for (const value of ["Sami", "Noura", PHONE, IBAN]) expect(written).not.toContain(value);
     expect(context.pseudonymizer.unmask(sheet?.rows[1]?.cells[0] ?? "")).toBe("Alharbi, Sami");
   });
@@ -315,10 +315,10 @@ describe("spreadsheets", () => {
     expect(sheet?.rows.map((row) => row.cells)).toEqual([
       ["Full Name", "Mobile", "Salary", "Notes"],
       [
-        expect.stringMatching(/^\[PERSON_/),
+        expect.stringMatching(/^DOE_PERSON_/),
         PHONE,
         "[REDACTED]",
-        expect.stringMatching(/^Pays from \[IBAN_/),
+        expect.stringMatching(/^Pays from DOE_IBAN_/),
       ],
       ["[REDACTED]", "[REDACTED]", "[REDACTED]", ""],
     ]);
@@ -358,14 +358,14 @@ describe("spreadsheets", () => {
     const sheets = await readSpreadsheet({ path: file.path, bytes: applied.bytes });
     expect(sheets.map((sheet) => sheet.name)).toEqual(["Staff", "Notes"]);
     expect(sheets[0]?.rows[1]?.cells).toEqual([
-      expect.stringMatching(/^\[PERSON_\w{5}\]$/),
+      expect.stringMatching(/^DOE_PERSON_\w{5}$/),
       "[REDACTED]",
-      expect.stringMatching(/^\[IBAN_\w{5}\]$/),
-      expect.stringMatching(/^Dear \[PERSON_\w{5}\]$/),
+      expect.stringMatching(/^DOE_IBAN_\w{5}$/),
+      expect.stringMatching(/^Dear DOE_PERSON_\w{5}$/),
     ]);
     expect(sheets[0]?.rows[0]?.cells).toEqual(["Full Name", "National ID", "IBAN", "Greeting"]);
     expect(sheets[1]?.rows.map((row) => row.cells[0])).toEqual([
-      expect.stringMatching(/^Call \[PERSON_\w{5}\] on \[PHONE_\w{5}\]$/),
+      expect.stringMatching(/^Call DOE_PERSON_\w{5} on DOE_PHONE_\w{5}$/),
       "Nothing personal here",
       "Nothing personal here",
     ]);
@@ -485,8 +485,8 @@ describe("Word documents", () => {
     const text = readTextPart("word/document.xml", document, W).text;
     expect(text).toMatch(
       new RegExp(
-        `^Dear (\\[PERSON_\\w{5}\\]),\\nIBAN \\[IBAN_\\w{5}\\] & phone \\[PHONE_\\w{5}\\]\\n` +
-          `Full Name\\t\\[PERSON_\\w{5}\\]\\tاسم الشخص\\nBank Name\\tExample Bank\\tاسم البنك\\n\\1\\nPlain line\\n$`,
+        `^Dear (DOE_PERSON_\\w{5}),\\nIBAN DOE_IBAN_\\w{5} & phone DOE_PHONE_\\w{5}\\n` +
+          `Full Name\\tDOE_PERSON_\\w{5}\\tاسم الشخص\\nBank Name\\tExample Bank\\tاسم البنك\\n\\1\\nPlain line\\n$`,
       ),
     );
     expect(context.pseudonymizer.unmask(text)).toContain(
@@ -615,11 +615,11 @@ describe("PowerPoint files", () => {
     };
     const textOf = (name: string) => readTextPart(name, String(parts.get(name)), A).text;
     expect(textOf("ppt/slides/slide1.xml")).toMatch(
-      /^Quarterly review\nPrepared for \[PERSON_\w{5}\]\n$/,
+      /^Quarterly review\nPrepared for DOE_PERSON_\w{5}\n$/,
     );
     expect(textOf("ppt/slides/slide2.xml")).toBe("Account [REDACTED]\n");
     expect(textOf("ppt/notesSlides/notesSlide1.xml")).toMatch(
-      /^Call \[PERSON_\w{5}\] on \[PHONE_\w{5}\] before the meeting\n$/,
+      /^Call DOE_PERSON_\w{5} on DOE_PHONE_\w{5} before the meeting\n$/,
     );
     for (const [name, content] of parts) {
       if (typeof content !== "string") continue;
@@ -710,9 +710,9 @@ describe("pictures", () => {
     await hidden(applied.bytes, ["Contract", "Sami", "Alharbi"]);
     expect(await darkShare(applied.bytes, symbol)).toBeGreaterThan(0.85);
     expect(applied.layer.items.map((item) => item.replacement)).toEqual([
-      expect.stringMatching(/^\[PERSON_\w{5}\]$/),
+      expect.stringMatching(/^DOE_PERSON_\w{5}$/),
       undefined,
-      expect.stringMatching(/^\[URL_\w{5}\]$/),
+      expect.stringMatching(/^DOE_URL_\w{5}$/),
       // A box drawn over something that was never read holds no value to give back.
       "[REDACTED]",
     ]);

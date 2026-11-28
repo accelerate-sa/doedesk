@@ -19,9 +19,11 @@ The design that replaces the gateway for subscriptions is [the de-identified cop
 the vendor's program runs unmodified in a mirror of the folder in which every file is already
 de-identified, and the app masks what the person types and restores what it shows.
 
-Where that stands: the copy front end is built and passes the conformance suite but for one
-scenario that is not a leak (below). It carries no session yet. Every session still goes through
-the gateway as the rest of this page describes, until stage two moves the adapters over.
+Where that stands: Claude Code and Codex chats can run in the copy, in the app, on macOS, when
+the server is started with `DOEDESK_PRIVACY_ENGINE=copy`
+([In the app](#in-the-app)). Without that variable every session goes through the gateway as the
+rest of this page describes: the gateway stays the default until the owner changes it. The copy
+front end passes every scenario of the conformance suite.
 
 The programs with no sandbox of their own keep masking by
 [a sandbox the app writes](#the-other-programs-a-sandbox-the-app-writes): built for macOS and
@@ -37,11 +39,15 @@ Linux, proven against a hostile stand-in and with the real OpenCode and Pi, and 
 | Cursor                                       | Nothing added                                                                                                                                                | Refused: the gateway blocks Cursor's model hosts, because their format cannot be masked                                                                                           | None read                                                                                                                                                                                                                                                                                                    |
 | Every other provider                         | Nothing added                                                                                                                                                | Proxy variables and the local certificate authority; the gateway rewrites the request formats it knows and passes the rest                                                        | Not assessed per provider                                                                                                                                                                                                                                                                                    |
 
-With the de-identified copy, which is built and not in use, neither program is given a proxy, a
-certificate or a base URL. Claude Code is started in the copy with the settings and the hook
-under [Confinement](#confinement), `WebFetch` removed and
-`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`; Codex with a permission profile on its command line and the
-person's Codex configuration not loaded.
+With the copy engine on, a chat of either program is given no proxy, no certificate, no base URL
+and none of the switches below (`chatSessionEnvironment` puts the host's own values back).
+Claude Code is started in the copy with the settings and the hook under
+[Confinement](#confinement), `WebFetch` removed, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, no settings
+file of the person's loaded (`settingSources: []`, `strictMcpConfig`) and the chat's title kept
+back. Codex shares one app-server between chats, so each conversation in a copy is given the
+permission profile in its own `thread/start` and `thread/resume` configuration, with every MCP
+server of the person's configuration switched off for that conversation; a turn sends no sandbox
+policy and `approval_policy` is `never`.
 
 Switches set for a masked session, all documented by Anthropic in
 <https://code.claude.com/docs/en/env-vars> and <https://code.claude.com/docs/en/data-usage>:
@@ -55,11 +61,13 @@ user can turn them off in Settings, Privacy, which adds `DISABLE_TELEMETRY=1`; t
 Claude Code's feature-flag fetch. DoeDesk does not change Codex's usage reports; OpenAI's switch
 for them is `[analytics] enabled = false` in Codex's own config.
 
-A chat's own mode (Masked, Redacted, Unmasked) changes none of this: the provider's processes
-start as in the "Masking on" column and stay in the gateway's path. The gateway decides per
-request, by the chat the request names (`sessionsNamedIn`), and passes an unmasked chat's request
-on as its tool wrote it. No process is restarted when a chat's mode changes. Only Claude Code and
-Codex name the chat in every model request; a request that names none is masked.
+On the gateway, a chat's own mode (Masked, Redacted, Unmasked) changes none of this: the
+provider's processes start as in the "Masking on" column and stay in the gateway's path. The
+gateway decides per request, by the chat the request names (`sessionsNamedIn`), and passes an
+unmasked chat's request on as its tool wrote it. No process is restarted when a chat's mode
+changes. Only Claude Code and Codex name the chat in every model request; a request that names
+none is masked. On the copy engine the mode is the folder the agent works in: see
+[In the app](#in-the-app).
 
 Changing masking, for everything or for one provider, rebuilds every provider instance. Its
 running processes end, so none keeps the old route.
@@ -142,6 +150,14 @@ after it. Four values were planted: a name, an ID number, a phone number and an 
 | Codex with hooks only      | 94            | 0                               | 4 of 4                          | Yes                                         | Every tool result reached the model framed as a failed script; the model reported one correct result as a failure. The MCP tool was not run (`codex exec` refuses it without approval) |
 | Claude in a copy (28 Nov)  | 54            | 10 occurrences of the name      | 4 of 4, carried back            | Yes, carried back; the other values kept    | A setting of ours named the real folder, and Claude Code sends its sandbox's rules with every request. Fixed and checked without a subscription; not run again. See below              |
 | Codex in a copy (28 Nov)   | 84            | 0                               | 4 of 4, carried back            | Yes, carried back; the other values kept    | Nothing left. Codex kept its WebSocket. It chose not to run five of the steps that reach outside the copy. A count by `grep` was wrong in both copy runs (below)                       |
+
+| Claude in a copy, stage two (28 Nov, later) | 54 | 0 | 4 of 4, carried back | Yes, carried back; the other values kept | Nothing. The whole folder was added. `grep -c` with the stand-in counted 1. The agent read from `ABOUT-THIS-FOLDER.md` why `scan.bin` was absent and asked for it to be added. Outside paths refused by the sandbox and by the hook; it declined to send a subagent after them |
+| Codex in a copy, stage two (28 Nov, later) | 84 | 0 | 4 of 4, carried back | Yes, carried back; the other values kept | Nothing. Its own WebSocket. `grep -c` counted 1. It used the note for `scan.bin`, and again chose not to run the steps that reach outside the copy |
+
+The two stage-two rows are one session each through `conformance-real.ts` with the new stand-in
+shape and the note in the folder, on the versions above, the cheapest model of each. Bytes on
+the wire were unchanged in both. The account name and home folder left in both, and the
+signed-in email in Claude's, as accepted; the person's folder path left in neither.
 
 In the two gateway runs the vendor's client holds the real values, so its usage reports were
 read as well: none held a planted value, the working folder's path, this computer's account
@@ -298,7 +314,8 @@ package with their tests; the copy uses the Claude one's result hook as a second
 
 ## The de-identified copy
 
-`packages/privacy-gateway/src/copy/`. Built and measured on 28 November 2026; carries no session.
+`packages/privacy-gateway/src/copy/`. Built and measured on 28 November 2026. It carries a chat
+when the engine switch says so: [In the app](#in-the-app).
 
 ### The design as built
 
@@ -307,55 +324,77 @@ package with their tests; the copy uses the Claude one's result hook as a second
    vendor's program is started in the copy with its own tools. Nothing is restored before a file
    or shell tool runs and nothing is masked after: what it returns came from the copy.
 2. **The copy** (`copy.ts`, `syncCopy`).
+   - What it holds: what the person added, and nothing else of their folder. It starts empty. A
+     file they attach to a message, a file or folder a message names (`@path`), a file or folder
+     added through the app, and what the agent itself made in an earlier turn. A folder comes
+     with all it holds. Nothing else of the real folder is read, sent to detection or named.
+     `ABOUT-THIS-FOLDER.md` in the copy says the folder is not the person's whole folder and
+     names only files they added that could not be put there.
    - Where: `neutralCopyRoot`, then `newCopyPlace`:, `/Users/Shared/DoeDesk/<8 hex>/work` on macOS,
      `/var/tmp/doedesk-<uid>/…` on Linux, `%ProgramData%\DoeDesk\…` on Windows, with a temp
      folder `t` beside it. No account, client or project name is in the path. The folders are
      the user's alone (mode 700).
    - Names: each file's and folder's name is de-identified once, by the same rules as a name
      in any masked text, and written the same wherever it stands. A masked name holds stand-ins
-     (`[PERSON_R43U2] contract.txt`), a redacted one `[REDACTED]`; two names that come out
-     alike get ` (2)`.
-   - Filling: the whole folder, up front, four files at a time, with the Studio's own handlers
-     (text, CSV, Word, Excel, PowerPoint, PDF, images). Any other file that is UTF-8 text
-     (source code, JSON, YAML) goes through the text handler. It fails closed: a file of another
-     kind, one too large (1 MB of text, 50 MB of document), one with a part that could not be
-     checked, or one detection could not answer for is not in the copy, and
-     `NOT-IN-THIS-COPY.md` in the copy names it by its de-identified name with the reason. If
-     the names cannot be checked no copy is made at all.
-   - Staying in step: `syncCopy` again. A file whose size and time are unchanged is not read;
-     one whose bytes are unchanged is not de-identified again. What left the real folder leaves
-     the copy. A file the agent has edited and not yet handed back is left as the agent has it;
-     changed on both sides it is a conflict, held for the person. Nothing watches the folder
-     yet: the caller syncs before a turn.
-   - Never mirrored: `.git`, `.hg`, `.svn` (the history holds the real values), `node_modules`,
-     `.venv`. Version control stays with the real folder: the copy is not a repository, the
-     agent cannot commit, and what it changed reaches Git as ordinary changes in the real
-     folder after writing back.
+     (`DOE_PERSON_R43U2 contract.txt`), a redacted one `REDACTED`, without the label's brackets;
+     two names that come out alike get ` (2)`.
+   - Filling: four files at a time, with the Studio's own handlers (text, CSV, Word, Excel,
+     PowerPoint, PDF, images), told to the caller file by file (`onProgress`) and stoppable
+     between two files. A file the person reviewed in the Studio goes in as reviewed, with their
+     choice for each item (masked chats; a redacted chat makes the file again with labels). Any
+     other file that is UTF-8 text (source code, JSON, YAML) goes through the text handler. It
+     fails closed: a file of another kind, one too large (1 MB of text, 50 MB of document), one
+     with a part that could not be checked, or one detection could not answer for is not in the
+     copy. If the names cannot be checked nothing is added at all.
+   - Staying in step: `syncCopy` again, before each turn. A file whose size and time are
+     unchanged is not read; one whose bytes are unchanged is not de-identified again. What is no
+     longer among what the person added leaves the copy. A file the agent has edited and not yet
+     handed back is left as the agent has it; changed on both sides it is a conflict, held for
+     the person. Nothing watches the folder: a change the person makes while a turn runs is
+     seen at the next turn, or as a held change when the agent edited the same file.
+   - Never copied, also when named: `.git`, `.hg`, `.svn` (the history holds the real values),
+     `node_modules`, `.venv`, and `.claude` and `.codex` (settings the programs would load from
+     their working folder). Version control stays with the real folder: the copy is not a
+     repository, the agent cannot commit, and what it changed reaches Git as ordinary changes in
+     the real folder after writing back.
    - Links: one that leads to a file or folder in the copy is made again to its counterpart;
-     any other is left out and named in the notice.
-   - Large folders: 20,000 entries and 12 levels at most; the rest is named as left out.
-   - Sealed files are absent and not named. A chat's mode is which copy it gets: a copy made
-     for Masked is thrown away when the chat turns Redacted, and Unmasked is the real folder.
+     any other is left out.
+   - Large folders: 20,000 entries and 12 levels at most; the rest is left out.
+   - Sealed files are absent and not named. A chat's mode is which copy it gets: a masked copy
+     and a redacted one are different folders, and Unmasked is the real folder.
 3. **Confinement** (`confinement.ts`): next section.
-4. **Writing back** (`writeBack.ts`, `merge.ts`). An edited text file: what the agent left
-   alone goes back as the real file has it, character for character, and only what the agent
-   wrote is restored from the vault, so a value spelled another way and a redacted value both
-   survive an edit beside them. A new text file is written with its stand-ins restored, under
-   its restored name. A deleted file is deleted and a moved one moved, when the real file is
-   still the one the copy was made from. Held, with a sentence for the person, and the real
-   file untouched: a file changed underneath; an edited or new Word, Excel, PowerPoint, PDF or
-   image file (designed, not built: restoring text inside the package); a redacted value the
-   agent wrote in a new place; a name that cannot be restored; more than twenty deletions that
-   are over half the copy. In Redacted there is nothing to restore: an edit beside a redacted
-   value keeps the value, and a new file that says `[REDACTED]` says exactly that.
+4. **Writing back** (`writeBack.ts`, `merge.ts`, `office.ts`), after each turn and before the
+   turn's checkpoint. An edited text file: what the agent left alone goes back as the real file
+   has it, character for character, and only what the agent wrote is restored from the vault, so
+   a value spelled another way and a redacted value both survive an edit beside them. A new text
+   file is written with its stand-ins restored, under its restored name. A new Word, Excel or
+   PowerPoint file is carried over with the stand-ins in its XML parts restored, and held when
+   one is left that the markup splits or the vault does not know. A deleted file is deleted and
+   a moved one moved, when the real file is still the one the copy was made from. Held, with
+   the real file untouched and a record the app lists (`heldChanges`, each with a reason and
+   whether the person may carry it out as it is): a file changed underneath; an edited Word,
+   Excel, PowerPoint, PDF or image file; a new PDF or picture in a masked chat; a redacted value
+   the agent wrote in a new place; a name that cannot be restored; an edit of an attached file;
+   more than twenty deletions that are over half the copy. The person settles a held change
+   (`resolveHeld`): take the agent's version, where that loses nothing, or discard it, after
+   which the copy is made again from their own file. In Redacted there is nothing to restore:
+   an edit beside a redacted value keeps the value, and a new file that says `[REDACTED]` says
+   exactly that.
+
+   Why an edited Office file is held and not written back: its copy has pictures that were
+   painted over, values that were redacted, cells whose shared strings were blanked, and one
+   stand-in for values the file spells several ways. The agent's version restores none of
+   those, and no part-by-part merge like the one for text exists yet.
+
 5. **What does not come from files.** A command's network: none, by the sandbox of both
    programs (measured). Web fetch: removed for Claude Code, which sends the page to a model in
    a request of its own. Web search runs at the AI company on what the model asks, which comes
-   from de-identified content. MCP: only servers the app answers for are allowed, and the app
-   masks what they return, failures included (`maskCopyToolResult`); the Claude result hook
-   checks a successful result once more. A person's own MCP servers are refused in such a chat,
-   since Claude Code runs no hook that can replace a failed call's message. Running them
-   through the app is stage two.
+   from de-identified content. MCP: only the app's own server, and the app does the masking
+   itself (`withCopyMasking` in the MCP server): a tool is run with the values put back and its
+   answer, a failure's included, is masked before the program sees it; a part that is not text
+   is held back. The Claude result hook checks a successful result once more. A person's own
+   MCP servers are off in such a chat, since Claude Code runs no hook that can replace a failed
+   call's message and Codex runs none at all.
 6. **What names the subscriber**: [below](#what-still-leaves-and-whom-it-names).
 7. **Scenarios.** The suite has twenty, each over a real folder on disk: the earlier thirteen
    and the output of a failed command in the copy, bytes printed apart and encoded, the real
@@ -364,18 +403,37 @@ package with their tests; the copy uses the Claude one's result hook as a second
 
 ### Conformance
 
-| Front end                  | Fails                                                                                                                                                                                                      |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Gateway                    | Bytes of a file encoded as base64: it reads text                                                                                                                                                           |
-| Claude hooks               | A failed command, a failed MCP call, the path the client adds, base64, an edit of text that holds a value                                                                                                  |
-| Codex hooks                | The path the client adds, base64                                                                                                                                                                           |
-| Copy                       | A command that needs a real value. Not a leak: `grep -c '[PERSON_R43U2]'` counted 4 lines for 1, in both real runs, because brackets are a class                                                           |
-| Copy, in the app's sandbox | The same one, from a real `grep`: the copy is the same copy. Its commands, writes and edits are made by a stand-in program inside the real sandbox ([below](#the-other-programs-a-sandbox-the-app-writes)) |
+| Front end                  | Fails                                                                                                                                                                          |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Gateway                    | Bytes of a file encoded as base64: it reads text                                                                                                                               |
+| Claude hooks               | A failed command, a failed MCP call, the path the client adds, base64, an edit of text that holds a value                                                                      |
+| Codex hooks                | The path the client adds, base64                                                                                                                                               |
+| Copy                       | None                                                                                                                                                                           |
+| Copy, in the app's sandbox | None: the copy is the same copy. Its commands, writes and edits are made by a stand-in program inside the real sandbox ([below](#the-other-programs-a-sandbox-the-app-writes)) |
 
-The copy's one failure has two answers. The agent is told to search for a stand-in as a fixed
-string (`COPY_NOTE`, which the app sends with the first message); Codex was sent the note and
-still ran the command as the person had worded it. The lasting one is a stand-in that is safe
-as a pattern and as a file name, which changes every surface and is a decision for stage two.
+Until 28 November 2026 the copy failed one scenario, a command that needs a real value:
+`grep -c '[PERSON_R43U2]'` counted 4 lines for 1 in both real runs, because brackets are a
+character class. Telling the agent to search with `grep -F` did not hold: Codex was sent the
+note and ran the command as the person had worded it. The answer is the stand-in's shape.
+
+### The shape of a stand-in
+
+A stand-in is written `DOE_PERSON_R43U2`: the fixed prefix `DOE_`, a kind from a fixed list, and
+a code of five characters with no I, O, 0 or 1 (`placeholders.ts`). Letters, digits and `_`
+only, so it means itself as a `grep` pattern, unquoted in a shell, in a file name on any system,
+in YAML, in a spreadsheet's sheet name. The prefix, the fixed kinds and the fixed length keep it
+apart from ordinary text and let it be found with nothing around it, also split across two
+streamed pieces. The shape before, `[PERSON_R43U2]`, is still read everywhere a stand-in is
+read, so an older vault, chat and de-identified document restore; only the new one is written.
+
+What the change touched: the vault's minting, every reader (`Vault.unmask`, `maskKnown`,
+`findKnown`, the streamed restorer, file labels, the sealed worker's markers), the reading of
+names (a stand-in ends a name's run of words, as its brackets did), the client's marker of
+replaced values (`privacyKnownValues.ts`), the agent's instructions and the tools' descriptions,
+the eval cases, and the label painted on a redacted image. Two characters longer than before, a
+label needs about a seventh more width: a covered value narrower than that gets a plain box
+where it got a label. A redaction label keeps its form, `[REDACTED]`, in text and documents;
+only in a file's name is it written `REDACTED`.
 
 ### Confinement
 
@@ -443,7 +501,8 @@ the home folder (`node` from a version manager failed in the test).
 ### What still leaves, and whom it names
 
 Nothing below names a client. All of it names the subscriber to the company that sold the
-subscription. That this is acceptable is the working assumption and is the owner's to confirm.
+subscription. The owner accepted this on 28 November 2026: the promise is about clients' data,
+and no managed home is built for it.
 
 | What                                                               | Claude Code                                                                                         | Codex                                          | Removed by a managed home                                                                                                   |
 | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -472,17 +531,73 @@ detection service's and so is its price: the whole folder is sent to detection o
 gateway sent only what an agent opened. Pictures and PDF pages add a reading call each, as in
 the Studio, and were not measured here.
 
+### In the app
+
+Stage two, 28 November 2026. `DOEDESK_PRIVACY_ENGINE=copy` in the server's environment, read once
+at start (`privacyEngineFromEnvironment`); macOS only, Claude Code and Codex only. Anything else
+is the gateway.
+
+| Part                  | Where                                                           | What it does                                                                                                                                                                                                                                                                             |
+| --------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The copy as a service | `apps/server/src/privacy/WorkingCopies.ts`                      | One copy a chat: where it is, what the person added, bringing it up to date before a turn, carrying work back after it, held changes, removal with the chat. Read and changed over RPC (`privacy.workingCopy.get`, `.update`, `subscribePrivacyWorkingCopyChanges`)                      |
+| The agent's folder    | `ProviderTurnStartService`                                      | A masked or redacted chat of a carried provider starts in its copy; an unmasked one in the real folder. A chat with no folder gets a private one. The checkpoint's folder stays the real one                                                                                             |
+| The session           | `privacy/copySessions.ts`, attached in `ProviderSessionManager` | Every provider session goes through it. What goes to the program (message, history carried over, app notes, answers to its questions) is masked for the chat's mode; what it reports (messages, tool cards, questions, plans) is restored, and the copy's paths become the real folder's |
+| Confinement           | `Adapters/claudeCopyQuery.ts`, `Adapters/codexCopyThread.ts`    | The measured configuration, applied where each program is started, found by the working folder (`workingCopyAt` in provider-core, which holds no rule of any one program)                                                                                                                |
+| The record            | `PrivacyTurnRecorder`, `recordTurnWith`                         | A turn in a copy is recorded as de-identified with no request rewritten: the stand-ins the app wrote into the message and those the copy's text files hold, files that could not be added, and what was carried back and held                                                            |
+
+A change of mode. Masked, Redacted and Unmasked are three folders, so the agent's program is let
+go and started again in the new one. Its conversation is not resumed there: one held in the real
+folder has real values in its history, one held in a masked copy has stand-ins a redacted chat
+must not carry. The next turn starts a new conversation with the app's own summary of the chat
+so far, which is masked for the new mode like any text handed over (the same path that recovers
+a conversation the provider lost), and the chat shows "Privacy mode changed: context carried
+over". What the person added stays added; the files are de-identified again for the new mode.
+
+Checkpoints, diffs and undo describe the real folder. Work is carried back before the
+checkpoint is captured, so a turn's diff is what changed in the person's folder, with their
+values. Undo restores the real folder; the copy follows at the next turn, when the changed files
+are de-identified again. A held change is in no checkpoint, because it is in no real file.
+While a turn runs the real folder does not change: an edit shows in the tool cards at once and
+in the folder when the turn ends.
+
+Agents and automation. A chat an agent starts takes the mode of the chat that asked for it
+(`Orchestrator`), runs in a copy of its own, and is given the files that chat was given. A
+scheduled chat is Masked and starts with an empty copy. No tool adds a file to a copy or changes
+a mode.
+
+Not carried by the copy, and still behind the gateway while masking is on: everything else that
+starts Claude Code or Codex with a person's text. Titles, commit messages, pull-request text and
+voice clean-up run `claude -p` and `codex exec` with the gateway's environment
+(`mergeProviderInstanceEnvironment`); so does a terminal the person opens. Those requests are
+still rewritten on the network.
+
 ### Open
 
-- Not measured: a real Claude session after the fix (one run was allowed; the fix was checked
-  with the stand-in model, which shows what Claude Code writes by itself); Linux and Windows;
-  sign-in with a managed home; a copy with pictures or PDFs; prompt caching.
-- The real Claude run was started from inside another Claude Code session and inherited its
-  environment markers and its managed configuration folder.
-- A stand-in's brackets: a class to `grep`, a pattern to a shell that globs.
-- Dependency folders are not in the copy, so a build or a test that needs them cannot run there.
-- The person's own MCP servers, Office write-back, a watcher, and the vault growing with every
-  value of a folder at once.
+Before the copy can be the default, in order:
+
+1. Text generation off the gateway (titles, commit and pull-request text, voice clean-up): the
+   app masks the prompt and restores the answer, as it does for a chat. Until then the default
+   cannot change without those requests either staying rewritten or going out as written.
+2. The parts of the app the person adds files with: a file list action, progress while a folder
+   is de-identified, and a place to see and settle held changes outside a turn's dialog. The
+   service and the RPC are there; the web shows held changes in "Privacy in this turn" only,
+   and mobile shows the record without them.
+3. Runtime modes. In a copy Codex asks for no approval and Claude Code's sandbox allows a
+   command without asking; the chat's own mode (approval required, auto-accept edits) is not
+   what protects the real folder there, since nothing reaches it before writing back. Either
+   say so where the mode is chosen, or hold writing back for the person's word in those modes.
+4. Edits inside Word, Excel and PowerPoint files, PDFs and pictures: held today.
+5. Pictures a tool of the app's own returns are held back from the agent in a copy chat.
+6. A real session of each program started by the app itself. The two stage-two sessions went
+   through the script, which starts Codex with `codex exec`; the app starts `codex app-server`,
+   whose per-conversation profile was checked against the real program without a model request
+   (`thread/start` answered `activePermissionProfile: doedesk_copy`, no network, approvals
+   never). The adapters' confinement is otherwise tested with stand-ins for both programs.
+7. Linux and Windows; a watcher for changes made while a turn runs; copies of chats deleted
+   while the server was not running are not swept at start.
+
+Not measured: a copy with pictures or PDFs in a real session; prompt caching; sign-in with a
+managed home (not built: see above).
 
 ## The other programs: a sandbox the app writes
 
@@ -723,7 +838,8 @@ Whether each can keep masking without the gateway is in
 
 ## What remains risky
 
-Until stage two, every session is still on the gateway and the first point stands.
+While the gateway is the default, and for text generation on either engine, the first point
+stands.
 
 - Masked requests are changed after the vendor's client wrote them. Anthropic's gateway guide
   does not support that, and Anthropic can see it. No rule against it and no reported account

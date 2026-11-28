@@ -251,6 +251,8 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as PrivacyGateway from "./privacy/PrivacyGateway.ts";
 import * as ChatPrivacyModes from "./privacy/ChatPrivacyModes.ts";
 import * as PrivacyTurnRecorder from "./privacy/PrivacyTurnRecorder.ts";
+import * as WorkingCopies from "./privacy/WorkingCopies.ts";
+import * as WorkingCopyCleanup from "./privacy/WorkingCopyCleanup.ts";
 import * as Deidentification from "./privacy/DeidentificationService.ts";
 import * as PrivacyHttp from "./privacy/http.ts";
 import * as SealedHistory from "./privacy/sealedHistory.ts";
@@ -803,10 +805,20 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.effectDiscard(
     ChatPrivacyModes.make.pipe(Effect.flatMap((service) => service.start())),
   ).pipe(Layer.provide(ProjectionStoreV2.layer)),
+  Layer.effectDiscard(WorkingCopyCleanup.make.pipe(Effect.flatMap((service) => service.start()))),
 ).pipe(
   Layer.provideMerge(layerOrchestrationApplication),
-  // One hub and one de-identification service for turns, claims, and HTTP routes.
-  Layer.provideMerge(Layer.merge(Deidentification.layer, MilestoneHub.layer)),
+  // One hub and one de-identification service for turns, claims, and HTTP routes, and with it
+  // the copies agents work in, for turn start, provider sessions, finalization and the RPC.
+  Layer.provideMerge(
+    Layer.merge(
+      WorkingCopies.layer.pipe(
+        Layer.provide(WorkingCopies.layerSources),
+        Layer.provideMerge(Deidentification.layer),
+      ),
+      MilestoneHub.layer,
+    ),
+  ),
   Layer.provideMerge(Layer.merge(layerTaskFolders, LayoutCommandApprovalWrites.layer)),
   Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
   Layer.provideMerge(Layer.merge(ProjectStore.layer, ThreadSearch.layer)),

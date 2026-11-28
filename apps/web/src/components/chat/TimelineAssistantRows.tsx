@@ -3,6 +3,7 @@ import { MessageId, type TurnItemId } from "@t3tools/contracts";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import { agentWorkingDirectories } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages } from "gt-react";
+import { redactedAsShown } from "~/privacy/redactedShown";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
@@ -323,8 +324,10 @@ function AssistantCopyButton({
   showCopyButton: boolean;
   streaming: boolean;
 }) {
+  const m = useMessages();
   const assistantCopyState = resolveAssistantMessageCopyState({
-    text: message.text ?? null,
+    // What is copied is what is read: the redaction marker in the interface's language.
+    text: message.text ? redactedAsShown(message.text, m) : null,
     showCopyButton,
     streaming,
   });

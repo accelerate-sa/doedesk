@@ -13,6 +13,8 @@ import {
   sealedFolderToUnseal,
   sealingOffered,
   sealReaderHost,
+  sealedFileNamesOf,
+  sealedHandlesIn,
 } from "./sealedFiles.logic";
 import {
   accountRegionExplained,
@@ -311,5 +313,37 @@ describe("who the confirmation says will read the files", () => {
     expect(answerRouteLabel("custom:localhost:11434")).toBe(
       "Answered by your own server at localhost:11434",
     );
+  });
+});
+
+describe("a sealed file's handle in what a person reads", () => {
+  it("is found where it stands as a word, and nowhere inside another", () => {
+    const text = "Compare DOC_1 with (DOC_12), not MYDOC_3, DOC_4x or report.DOC_5; then DOC_6.";
+    expect(sealedHandlesIn(text).map((mention) => mention.handle)).toEqual([
+      "DOC_1",
+      "DOC_12",
+      "DOC_6",
+    ]);
+    expect(
+      sealedHandlesIn("قارن DOC_2 مع العقد").map((mention) => [mention.start, mention.end]),
+    ).toEqual([[5, 10]]);
+  });
+
+  it("is named by the file's own name, where the file has one", () => {
+    const document = (handle: string, name: string) => ({
+      handle,
+      name,
+      mediaType: "application/pdf",
+      characters: 10,
+      lines: 1,
+      addedAt: "2026-11-28T09:00:00.000Z",
+    });
+    const names = sealedFileNamesOf({
+      documents: [document("DOC_1", "lease.pdf"), document("DOC_2", "")],
+      outputs: [],
+      clear: { mostOnOneDocument: 0, perDocument: 40 },
+    });
+    expect([...names]).toEqual([["DOC_1", "lease.pdf"]]);
+    expect(sealedFileNamesOf(null).size).toBe(0);
   });
 });

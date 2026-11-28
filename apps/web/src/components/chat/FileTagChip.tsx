@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { ContextChipLabel } from "../ContextChip";
+import { FileName } from "../FileName";
 import { WorkspaceEntryIcon } from "./WorkspaceEntryIcon";
 
 export function FileTagChipContent(props: {
@@ -21,7 +22,9 @@ export function FileTagChipContent(props: {
           theme={props.theme}
         />
       )}
-      <ContextChipLabel dir="auto">{props.label}</ContextChipLabel>
+      <ContextChipLabel>
+        <FileName name={props.label} />
+      </ContextChipLabel>
     </>
   );
 }

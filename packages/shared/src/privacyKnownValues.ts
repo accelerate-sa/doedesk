@@ -23,15 +23,19 @@ export interface KnownValueMatcher {
 const MIN_SURFACE_LENGTH = 3;
 const ATTACHED_PREFIX = "(?:[وف]?[بلك]|[وف])(?=\\p{Script=Arabic})";
 const MIN_PREFIXED_WORD_LENGTH = 4;
-const PLACEHOLDER = /\[[A-Z]{2,8}_[A-HJ-NP-Z2-9]{5}\]/g;
+/** Either shape of a stand-in: `DOE_PERSON_FBJD2` now, `[PERSON_FBJD2]` before. */
+const PLACEHOLDER = /DOE_[A-Z]{2,8}_[A-HJ-NP-Z2-9]{5}|\[[A-Z]{2,8}_[A-HJ-NP-Z2-9]{5}\]/g;
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const takesPrefix = (surface: string): boolean =>
   /\s/u.test(surface) || surface.length >= MIN_PREFIXED_WORD_LENGTH;
 
-/** The kind a stand-in names, such as `PERSON` for `[PERSON_FBJD2]`. */
-export const standInKind = (token: string): string => token.slice(1, token.lastIndexOf("_"));
+/** The kind a stand-in names, such as `PERSON` for `DOE_PERSON_FBJD2`. */
+export const standInKind = (token: string): string => {
+  const body = token.startsWith("[") ? token.slice(1, -1) : token.slice("DOE_".length);
+  return body.slice(0, body.lastIndexOf("_"));
+};
 
 /**
  * A matcher for these values, or null when none of them can be searched for. Where two values

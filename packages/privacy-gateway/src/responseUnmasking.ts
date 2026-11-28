@@ -1,4 +1,4 @@
-import { isPartialPlaceholder, placeholderPattern } from "./placeholders.ts";
+import { mayHoldPlaceholder, partialPlaceholderStart, placeholderPattern } from "./placeholders.ts";
 import type { Restorations } from "./restorations.ts";
 import type { Vault } from "./vault.ts";
 import { carriesUnit, isVaultSafe, UNIT_REACH, withoutRepeatedUnit } from "./worker/seal.ts";
@@ -9,16 +9,13 @@ type JsonObject = Record<string, Json>;
 const isObject = (value: Json): value is JsonObject =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** Longest tail that can still be the start of a placeholder: `[LOCATION_ABCDE` is 15. */
-const MAX_HELD_LENGTH = 16;
-
 /** Text that has to follow a stand-in at the end of a piece before its unit can be told. */
 const UNIT_WAIT = 24;
 
 /**
  * How a value is written in text the person reads: without the unit it carries when the model
  * wrote that unit beside its stand-in. A model knows a value only as a stand-in, not whether it
- * says "SAR", and writes "[AMOUNT_K2M4P] ريال": restored whole, that read "SAR 12500 ريال".
+ * says "SAR", and writes "DOE_AMOUNT_K2M4P ريال": restored whole, that read "SAR 12500 ريال".
  * `leading` is the text that came before this piece.
  */
 const unitOnce =
@@ -149,7 +146,7 @@ export const unmaskDeep = (
  * A placeholder can be cut anywhere between two pieces, so a tail that might still become one is
  * held until the next piece settles it.
  */
-class PieceUnmasker {
+export class PieceUnmasker {
   #held = "";
   /** The end of what was passed on, as the model wrote it: what stands before the next piece. */
   #tail = "";
@@ -180,7 +177,7 @@ class PieceUnmasker {
    */
   #labelStart(text: string): number | undefined {
     const labels = this.#vault.fileLabels;
-    if (labels.reach === 0 || !text.includes("[")) return undefined;
+    if (labels.reach === 0 || !mayHoldPlaceholder(text)) return undefined;
     for (const match of text.matchAll(placeholderPattern())) {
       const before = this.#tail + text.slice(0, match.index);
       if (labels.awaits(match[0], before, text.slice(match.index + match[0].length))) {
@@ -193,17 +190,13 @@ class PieceUnmasker {
   push(piece: string): string {
     this.#masked += piece;
     const text = this.#held + piece;
-    const open = text.lastIndexOf("[");
+    const open = partialPlaceholderStart(text);
     const label = this.#labelStart(text);
     let ready = text;
     if (label !== undefined) {
       this.#held = text.slice(label);
       ready = text.slice(0, label);
-    } else if (
-      open !== -1 &&
-      text.length - open <= MAX_HELD_LENGTH &&
-      isPartialPlaceholder(text.slice(open))
-    ) {
+    } else if (open !== -1) {
       this.#held = text.slice(open);
       ready = text.slice(0, open);
     } else {

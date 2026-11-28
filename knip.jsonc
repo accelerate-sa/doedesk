@@ -202,6 +202,7 @@
         "scripts/through-proxy.ts",
         "scripts/worker-bench.ts",
         "scripts/ask-bench.ts",
+        "scripts/browser-speed.ts",
         "scripts/masking-bench.ts",
       ],
     },

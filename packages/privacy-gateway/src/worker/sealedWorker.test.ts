@@ -445,16 +445,16 @@ describe("asking about sealed documents", () => {
     const result = context.worker.fill(
       "p",
       "letter.txt",
-      `Total ${total}. Delivered ${days} days after {{DOC_1.date|iso}}; {{DOC_1.items}} items. {{DOC_1.nothing}} [AMOUNT_ZZZZZ]`,
+      `Total ${total}. Delivered ${days} days after {{DOC_1.date|iso}}; {{DOC_1.items}} items. {{DOC_1.nothing}} DOE_AMOUNT_ZZZZZ`,
     );
     expect(result).toEqual({
       filled: 4,
-      unknown: ["{{DOC_1.nothing}}", "[AMOUNT_ZZZZZ]"],
+      unknown: ["{{DOC_1.nothing}}", "DOE_AMOUNT_ZZZZZ"],
       name: "letter.txt",
       invalid: false,
     });
     expect(context.store.readOutput("p", "letter.txt")).toBe(
-      "Total ٣٬٨٢٩٬٥٨٩٫٠٥ ريال. Delivered 42 days after 2026-02-03; 11 items. {{DOC_1.nothing}} [AMOUNT_ZZZZZ]",
+      "Total ٣٬٨٢٩٬٥٨٩٫٠٥ ريال. Delivered 42 days after 2026-02-03; 11 items. {{DOC_1.nothing}} DOE_AMOUNT_ZZZZZ",
     );
     // A stand-in beside the unit its value already carries leaves the unit written once.
     context.worker.fill("p", "note.txt", `Total ${total} ريال.`);
@@ -495,7 +495,7 @@ describe("asking about sealed documents", () => {
     };
     const total = String(payload.documents[0]?.fields.total?.value);
     const days = String(payload.program.result.rows.DOC_1?.days);
-    const draft = `Total ${total} ريال for {{DOC_1.order_number}}: ${days} days after {{DOC_1.date|iso}}.\n${total} [AMOUNT_ZZZZZ]`;
+    const draft = `Total ${total} ريال for {{DOC_1.order_number}}: ${days} days after {{DOC_1.date|iso}}.\n${total} DOE_AMOUNT_ZZZZZ`;
     context.worker.fill("p", "letter.txt", draft);
     const text = context.store.readOutput("p", "letter.txt") ?? "";
     const spans = context.store.readOutputProvenance("p", "letter.txt");
@@ -562,14 +562,14 @@ describe("asking about sealed documents", () => {
   it("finishes a data file as valid data whatever the agent quoted", () => {
     using context = setup();
     context.store.mergeValues("p", {
-      "DOC_1.notice_en": { written: "15 days", number: "15", token: "[AMOUNT_AAAAA]" },
-      "DOC_1.penalty_en": { written: "SAR 571,793", number: "571793", token: "[AMOUNT_BBBBB]" },
-      "DOC_1.contract_date": { written: "27 May 2025", iso: "2025-05-27", token: "[DATE_CCCCC]" },
-      "DOC_1.second_party": { written: 'شركة "إتقان" للخدمات', token: "[OTHER_67LS6]" },
+      "DOC_1.notice_en": { written: "15 days", number: "15", token: "DOE_AMOUNT_AAAAA" },
+      "DOC_1.penalty_en": { written: "SAR 571,793", number: "571793", token: "DOE_AMOUNT_BBBBB" },
+      "DOC_1.contract_date": { written: "27 May 2025", iso: "2025-05-27", token: "DOE_DATE_CCCCC" },
+      "DOC_1.second_party": { written: 'شركة "إتقان" للخدمات', token: "DOE_OTHER_67LS6" },
     });
     // What the agent wrote in a recorded run: the date's marker has a form and no quotes.
     const recorded =
-      '{"notice_period_days": {{DOC_1.notice_en|number}}, "delay_penalty": {{DOC_1.penalty_en|number}}, "prevailing_language": "english", "contract_date": {{DOC_1.contract_date|iso}}, "second_party": [OTHER_67LS6]}';
+      '{"notice_period_days": {{DOC_1.notice_en|number}}, "delay_penalty": {{DOC_1.penalty_en|number}}, "prevailing_language": "english", "contract_date": {{DOC_1.contract_date|iso}}, "second_party": DOE_OTHER_67LS6}';
     const answers = {
       notice_period_days: 15,
       delay_penalty: 571793,
@@ -609,7 +609,7 @@ describe("asking about sealed documents", () => {
     context.store.mergeValues("p", {
       "calc.flagged": {
         written: "| ref | amount |\n| --- | --- |\n| INV-7 | SAR 60,000 |",
-        token: "[OTHER_FLAGD]",
+        token: "DOE_OTHER_FLAGD",
         table: {
           columns: ["ref", "amount"],
           rows: [[{ written: "INV-7" }, { written: "SAR 60,000", number: "60000" }]],
@@ -619,16 +619,16 @@ describe("asking about sealed documents", () => {
     for (const [name, template, finished] of [
       [
         "flagged.md",
-        "Flagged:\n[OTHER_FLAGD]",
+        "Flagged:\nDOE_OTHER_FLAGD",
         "Flagged:\n| ref | amount |\n| --- | --- |\n| INV-7 | SAR 60,000 |",
       ],
       ["flagged.csv", "{{calc.flagged}}", "ref,amount\nINV-7,60000"],
-      ["flagged.csv", "[OTHER_FLAGD]", "ref,amount\nINV-7,60000"],
-      ["flagged.tsv", "[OTHER_FLAGD]", "ref\tamount\nINV-7\t60000"],
+      ["flagged.csv", "DOE_OTHER_FLAGD", "ref,amount\nINV-7,60000"],
+      ["flagged.tsv", "DOE_OTHER_FLAGD", "ref\tamount\nINV-7\t60000"],
       ["flagged.txt", "{{calc.flagged|lines}}", "INV-7; SAR 60,000"],
       [
         "flagged.json",
-        '{"flagged": [OTHER_FLAGD]}',
+        '{"flagged": DOE_OTHER_FLAGD}',
         '{"flagged": [{"ref":"INV-7","amount":60000}]}',
       ],
     ] as const) {
@@ -645,8 +645,8 @@ describe("asking about sealed documents", () => {
     using context = setup();
     await ask(context.worker);
     context.store.mergeValues("p", {
-      "calc.pay_DOC_1": { written: "256,160.45", number: "256160.45", token: "[OTHER_PJMA3]" },
-      "calc.n30_DOC_1": { written: "true", literal: "true", token: "[OTHER_JS3H9]" },
+      "calc.pay_DOC_1": { written: "256,160.45", number: "256160.45", token: "DOE_OTHER_PJMA3" },
+      "calc.n30_DOC_1": { written: "true", literal: "true", token: "DOE_OTHER_JS3H9" },
     });
     // What the agent wrote in a recorded run, bare and then between quotes. Its
     // program keyed the result by handle, as the tool's description advises: `pay_DOC_1`.
@@ -691,7 +691,7 @@ describe("asking about sealed documents", () => {
     const total = String(payload.documents[0]?.fields.total?.value);
     // A program's text spelling a value as made-up stand-ins, and repeating a real one.
     context.store.mergeValues("p", {
-      "calc.x": { written: `[ID_CKCEG][ID_ADDFG] ${total} ${total}`, token: "[OTHER_AAAAA]" },
+      "calc.x": { written: `DOE_ID_CKCEGDOE_ID_ADDFG ${total} ${total}`, token: "DOE_OTHER_AAAAA" },
     });
     for (const [name, template] of [
       ["x.txt", "{{calc.x}}"],
@@ -699,7 +699,9 @@ describe("asking about sealed documents", () => {
     ] as const) {
       expect(context.worker.fill("p", name, template)).toMatchObject({ filled: 1, unknown: [] });
     }
-    expect(context.store.readOutput("p", "x.txt")).toBe(`[ID_CKCEG][ID_ADDFG] ${total} ${total}`);
+    expect(context.store.readOutput("p", "x.txt")).toBe(
+      `DOE_ID_CKCEGDOE_ID_ADDFG ${total} ${total}`,
+    );
   });
 
   it("refuses prose about a sealed document unless the person switched it on", async () => {
@@ -1326,7 +1328,7 @@ describe("answers kept from one session to the next", () => {
     });
   /** A payload with each stand-in's random part taken out: two vaults never draw the same. */
   const shape = (answer: unknown) =>
-    JSON.stringify(answer).replace(/\[([A-Z]+)_[A-Z0-9]+\]/g, "[$1]");
+    JSON.stringify(answer).replace(/DOE_([A-Z]+)_[A-Z0-9]{5}/g, "[$1]");
   const recorded = (store: SealedStore) =>
     store.clearAnswers("p").map(({ at: _at, ...answer }) => answer);
   const keptFiles = (directory: string) =>

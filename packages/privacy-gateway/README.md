@@ -3,14 +3,18 @@
 Masks personal details in what an agent sends to an AI company and restores them in what comes
 back. One core decides what is masked; four front ends call it.
 
-| Part                                                            | File                                                                        | Used for a user's sessions            |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------- |
-| Core: detection, vault, stand-ins, restoration, refusal wording | `src/core.ts`, `src/pseudonymizer.ts`, `src/vault.ts`, `src/attachments.ts` | Yes                                   |
-| Network gateway front end                                       | `src/gateway.ts`, `src/requestMasking.ts`, `src/responseUnmasking.ts`       | Yes, for every provider               |
-| Claude Code hooks front end                                     | `src/native/claude.ts`                                                      | No. See its `CLAUDE_UNCOVERED_ROUTES` |
-| Codex hooks front end                                           | `src/native/codex.ts`                                                       | No. See its `CODEX_UNCOVERED_ROUTES`  |
-| De-identified copy front end                                    | `src/copy/`                                                                 | Not yet: it replaces the gateway next |
-| Recorder for tests and measurements                             | `src/observer.ts`                                                           | Never                                 |
+| Part                                                            | File                                                                        | Used for a user's sessions                                      |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Core: detection, vault, stand-ins, restoration, refusal wording | `src/core.ts`, `src/pseudonymizer.ts`, `src/vault.ts`, `src/attachments.ts` | Yes                                                             |
+| Network gateway front end                                       | `src/gateway.ts`, `src/requestMasking.ts`, `src/responseUnmasking.ts`       | Yes, for every provider                                         |
+| Claude Code hooks front end                                     | `src/native/claude.ts`                                                      | No. See its `CLAUDE_UNCOVERED_ROUTES`                           |
+| Codex hooks front end                                           | `src/native/codex.ts`                                                       | No. See its `CODEX_UNCOVERED_ROUTES`                            |
+| De-identified copy front end                                    | `src/copy/`                                                                 | Claude Code and Codex chats, with `DOEDESK_PRIVACY_ENGINE=copy` |
+| Recorder for tests and measurements                             | `src/observer.ts`                                                           | Never                                                           |
+
+A stand-in is written `DOE_PERSON_FBJD2` (`src/placeholders.ts`): letters, digits and `_`, so it
+means itself in a pattern, a shell and a file name. The shape before, `[PERSON_FBJD2]`, is still
+read.
 
 `src/conformance.test.ts` runs the same scenarios against all four front ends.
 `scripts/conformance-real.ts` runs them against the real Claude Code and Codex. Results, the
@@ -19,10 +23,11 @@ in [docs/operations/provider-connections.md](../../docs/operations/provider-conn
 
 ## The de-identified copy
 
-`src/copy/` keeps a mirror of a folder in which every file is de-identified, runs the vendor's
-program there unmodified, and carries what the agent wrote back to the real folder. Nothing is
-rewritten on the network. The design, its limits and its measurements are in the operations
-document above; three things are easy to get wrong:
+`src/copy/` keeps, for one chat, a folder that holds de-identified copies of the files the
+person added and nothing else of theirs, runs the vendor's program there unmodified, and carries
+what the agent wrote back to the real folder. Nothing is rewritten on the network. The server's
+side of it is `apps/server/src/privacy/WorkingCopies.ts`. The design, its limits and its
+measurements are in the operations document above; these are easy to get wrong:
 
 - **Never name the real folder in a setting.** Both programs send their sandbox's rules to the
   AI company with every request. `assertConfinable` refuses a folder that could only be closed
@@ -33,6 +38,12 @@ document above; three things are easy to get wrong:
 - **A manifest is for one copy.** `syncCopy` takes a missing copy file for the agent's deletion
   only while the copy is the one the manifest was written for; `writeBack` deletes nothing when
   the copy is gone or most of it is.
+- **What the agent made must be added.** `syncCopy` removes what is not among the selection. A
+  caller adds the files write-back created to the selection before the next sync, as the
+  server's service does.
+- **Another program.** A third CLI needs a builder of its own beside `claudeCopySession` and
+  `codexCopyConfig`, called where that program is started with `workingCopyAt(cwd)` from
+  provider-core. The copy, write-back and the session's masking are not specific to a program.
 
 `scripts/confinement-claude.ts <folder>` tries to break the real Claude Code out of a copy with
 a stand-in for the model on this computer: no subscription is used. Run it after a Claude Code
@@ -80,7 +91,7 @@ certificate, no switch (`controller.ts`, `environmentFor`).
 | Sign-in, feature flags, quota and settings (the short list in `src/routes.ts`), and any request with no body                                                                         | Forwards it as written. The gateway never answers in the AI company's place                                                                    |
 | JSON-RPC to apps the AI company hosts (Codex `/backend-api/ps/mcp`)                                                                                                                  | Lets the program list them; refuses a call, which would carry restored values                                                                  |
 | Any other request with a body (file and batch uploads, feedback, transcripts, session sync, anything new)                                                                            | Refuses it with `400` and records it: nothing is forwarded unread                                                                              |
-| Text of user messages and tool results                                                                                                                                               | Checked by the detector; each value found becomes a stand-in such as `[PERSON_FBJD2]`                                                          |
+| Text of user messages and tool results                                                                                                                                               | Checked by the detector; each value found becomes a stand-in such as `DOE_PERSON_FBJD2`                                                        |
 | Assistant text, tool call input, system prompt                                                                                                                                       | Only values already in the vault become stand-ins. The vault starts with this computer's account name and host name                            |
 | Images                                                                                                                                                                               | Sent redacted: a black box over each value with its stand-in on it, then a text legend. See below                                              |
 | PDFs, and images when the user chose masked text or the image cannot be redacted                                                                                                     | Replaced by one text block: the text read from them, then masked, or a note that the file was withheld                                         |
@@ -126,7 +137,7 @@ A detector reads words, and a file's name joins them: `Sara_AlDossari_bank_lette
 `KhalidAlOtaibi-diabetes.pdf`. Read as prose, such a name goes out with part of a person's name
 in it. So a name is read a second time with its joins opened (a separator, a capital after a
 small letter, a letter beside a digit, a change of script), and what is found is replaced where
-it stands in the name, which keeps its shape: `[PERSON_X]_Al[PERSON_Y]_bank_letter.txt`
+it stands in the name, which keeps its shape: `DOE_PERSON_X_AlDOE_PERSON_Y_bank_letter.txt`
 (`fileNameTokens.ts`, `Pseudonymizer`). A sealed file's name is not read again at all: its kept
 label is written (`fileLabels.ts`).
 

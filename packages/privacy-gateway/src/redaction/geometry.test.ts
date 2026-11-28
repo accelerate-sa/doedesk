@@ -141,7 +141,7 @@ describe("growing a box to the gaps around its text", () => {
 
 describe("labels", () => {
   it("can be drawn only from the stand-in alphabet, so never from what a box hides", () => {
-    expect(canDraw("[PERSON_FBJD2]")).toBe(true);
+    expect(canDraw("DOE_PERSON_FBJD2")).toBe(true);
     expect(canDraw("[UNREADABLE]")).toBe(true);
     expect(canDraw("12")).toBe(true);
     for (const real of ["Khalid", "khalid", "0551-234", "k@x.sa", "خالد", "+966"]) {
@@ -151,12 +151,12 @@ describe("labels", () => {
   });
 
   it("is as large as fits and is refused where it would be too small to read", () => {
-    const wide = fitLabel(turned(200, 100, 380, 60, 0), { x: 1, y: 0 }, "[PERSON_FBJD2]", 1.5, 4);
+    const wide = fitLabel(turned(200, 100, 420, 60, 0), { x: 1, y: 0 }, "DOE_PERSON_FBJD2", 1.5, 4);
     expect(wide?.scale).toBe(4);
-    const snug = fitLabel(turned(200, 100, 140, 20, 0), { x: 1, y: 0 }, "[PERSON_FBJD2]", 1.5, 4);
+    const snug = fitLabel(turned(200, 100, 160, 20, 0), { x: 1, y: 0 }, "DOE_PERSON_FBJD2", 1.5, 4);
     expect(snug?.scale).toBe(1.5);
     expect(
-      fitLabel(turned(200, 100, 100, 20, 0), { x: 1, y: 0 }, "[PERSON_FBJD2]", 1.5, 4),
+      fitLabel(turned(200, 100, 100, 20, 0), { x: 1, y: 0 }, "DOE_PERSON_FBJD2", 1.5, 4),
     ).toBeUndefined();
     expect(fitLabel(turned(200, 100, 100, 20, 0), { x: 1, y: 0 }, "7", 1.5, 4)).toBeDefined();
   });
@@ -171,7 +171,7 @@ describe("labels", () => {
     const placement = fitLabel(
       hull,
       { x: Math.cos(0.21), y: Math.sin(0.21) },
-      "[IBAN_Q5QPN]",
+      "DOE_IBAN_Q5QPN",
       1.5,
       4,
     );

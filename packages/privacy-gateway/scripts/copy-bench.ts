@@ -81,6 +81,7 @@ const options = {
   stateDir: NodePath.join(root, "state"),
   mode: "masked" as const,
   context: { pseudonymizer: new Pseudonymizer(vault, combineDetectors([patternDetector, slow])) },
+  selection: [""],
 };
 const timed = async <T>(run: () => Promise<T> | T): Promise<{ ms: number; value: T }> => {
   const from = performance.now();

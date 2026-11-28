@@ -117,6 +117,7 @@ import { resolveAttachmentPath, resolveAttachmentPathById } from "../../attachme
 import * as PortScanner from "../../preview/PortScanner.ts";
 import type { ChatModes } from "../../privacy/chatModes.ts";
 import * as PrivacyGateway from "../../privacy/PrivacyGateway.ts";
+import { codexCopyThreadConfig, codexProgramFolders } from "./codexCopyThread.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -138,9 +139,12 @@ import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEve
 import { codexAppServerArgs, resolveCodexLaunchArgs } from "../../provider/codexLaunchArgs.ts";
 import {
   mergeProviderInstanceEnvironment,
+  chatSessionEnvironment,
   providerRequestsMasked,
   sealedValuesInUse,
 } from "@t3tools/provider-core/server/instanceEnvironment";
+import { workingCopyAt, workingCopyOfThread } from "@t3tools/provider-core/server/workingCopy";
+import { copyNote } from "@t3tools/privacy-gateway";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
@@ -939,24 +943,32 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly configuredReasoningSummary?: CodexSchema.V2TurnStartParams__ReasoningSummary;
   }) {
     const runtimeModeDefaults = codexRuntimeModeTurnDefaults(input.runtimePolicy.runtimeMode);
+    // In a de-identified copy the conversation's own permission profile decides what a command
+    // may reach. A sandbox policy sent with a turn would take its place, and an approval would
+    // run a command outside it, so neither is sent.
+    const copy = workingCopyAt(input.runtimePolicy.cwd);
     const approvalPolicy =
-      input.runtimePolicy.approvalPolicy === undefined
-        ? runtimeModeDefaults.approvalPolicy
-        : yield* decodeTurnApprovalPolicy(input.runtimePolicy.approvalPolicy);
+      copy !== undefined
+        ? ("never" as const)
+        : input.runtimePolicy.approvalPolicy === undefined
+          ? runtimeModeDefaults.approvalPolicy
+          : yield* decodeTurnApprovalPolicy(input.runtimePolicy.approvalPolicy);
     const baseSandboxPolicy =
       input.runtimePolicy.sandboxPolicy === undefined
         ? runtimeModeDefaults.sandboxPolicy
         : yield* decodeTurnSandboxPolicy(input.runtimePolicy.sandboxPolicy);
     const extraRoots = input.runtimePolicy.workspace?.extraRoots ?? [];
     const sandboxPolicy =
-      baseSandboxPolicy?.type === "workspaceWrite" && extraRoots.length > 0
-        ? {
-            ...baseSandboxPolicy,
-            writableRoots: [
-              ...new Set([...(baseSandboxPolicy.writableRoots ?? []), ...extraRoots]),
-            ],
-          }
-        : baseSandboxPolicy;
+      copy !== undefined
+        ? undefined
+        : baseSandboxPolicy?.type === "workspaceWrite" && extraRoots.length > 0
+          ? {
+              ...baseSandboxPolicy,
+              writableRoots: [
+                ...new Set([...(baseSandboxPolicy.writableRoots ?? []), ...extraRoots]),
+              ],
+            }
+          : baseSandboxPolicy;
     const selectedEffort =
       getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort") ??
       codexDefaultReasoningEffortOverride(input.modelSelection.model);
@@ -1002,14 +1014,17 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
         ? undefined
         : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
     // Its own entry too: masking applies with or without DoeDesk's MCP tools.
-    const privacyContext = providerRequestsMasked(CODEX_PROVIDER)
-      ? {
-          t3_code_privacy: {
-            kind: "application" as const,
-            value: privacyStandInInstructions(sealedValuesInUse()),
-          },
-        }
-      : undefined;
+    const privacyContext =
+      copy !== undefined
+        ? { t3_code_privacy: { kind: "application" as const, value: copyNote(copy.mode) } }
+        : providerRequestsMasked(CODEX_PROVIDER)
+          ? {
+              t3_code_privacy: {
+                kind: "application" as const,
+                value: privacyStandInInstructions(sealedValuesInUse()),
+              },
+            }
+          : undefined;
     const additionalContext =
       t3Context === undefined &&
       workspaceContext === undefined &&
@@ -1710,25 +1725,42 @@ const CODEX_T3_MCP_SERVERS: ReadonlySet<string> = new Set([
 ]);
 const CODEX_DIRECT_ONLY_T3_TOOLS = ["t3_thread_wait", "delegate_task"];
 
-/** Names of the stdio MCP servers in a `config/read` config, the ones Codex starts per thread. */
-function codexStdioMcpServerNames(mcpServers: unknown): ReadonlyArray<string> {
-  if (mcpServers === null || typeof mcpServers !== "object") return [];
-  return Object.entries(mcpServers)
-    .filter(
-      ([name, server]) =>
-        // Codex splits config override keys on every dot.
-        !name.includes(".") &&
-        server !== null &&
-        typeof server === "object" &&
-        typeof Reflect.get(server, "command") === "string",
-    )
-    .map(([name]) => name);
+/**
+ * The MCP servers of a `config/read` config. `stdio`: the ones Codex starts per thread. `all`:
+ * every server by name, which a conversation in a de-identified copy switches off.
+ */
+interface CodexMcpServerNames {
+  readonly stdio: ReadonlyArray<string>;
+  readonly all: ReadonlyArray<string>;
 }
+
+const NO_MCP_SERVERS: CodexMcpServerNames = { stdio: [], all: [] };
+
+function codexMcpServerNames(mcpServers: unknown): CodexMcpServerNames {
+  if (mcpServers === null || typeof mcpServers !== "object") return NO_MCP_SERVERS;
+  const entries = Object.entries(mcpServers);
+  return {
+    stdio: entries
+      .filter(
+        ([name, server]) =>
+          // Codex splits config override keys on every dot.
+          !name.includes(".") &&
+          server !== null &&
+          typeof server === "object" &&
+          typeof Reflect.get(server, "command") === "string",
+      )
+      .map(([name]) => name),
+    all: entries.map(([name]) => name),
+  };
+}
+
+/** Where Codex programs this server has started are installed. See `codexProgramFolders`. */
+const startedCodexProgramFolders = new Set<string>();
 
 function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
-  readonly stdioMcpServers?: ReadonlyArray<string>;
+  readonly stdioMcpServers?: CodexMcpServerNames;
   readonly modelSelection?: { readonly model: string };
   readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
 }): {
@@ -1745,11 +1777,22 @@ function codexThreadRuntimeParams(input: {
           tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
           http_headers: { Authorization: mcpSession.authorizationHeader },
         };
+  // A conversation in a de-identified copy is confined each time it is started or taken up
+  // again, also where Codex is not told its folder: it does not keep the profile by itself.
+  const copy = workingCopyAt(input.runtimePolicy?.cwd) ?? workingCopyOfThread(input.threadId);
   return {
     ...(input.runtimePolicy?.cwd == null ? {} : { cwd: input.runtimePolicy.cwd }),
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
     config: {
       ...CODEX_THREAD_CONFIG,
+      ...(copy === undefined
+        ? {}
+        : (codexCopyThreadConfig({
+            copy,
+            programFolders: [...startedCodexProgramFolders],
+            personMcpServers: input.stdioMcpServers?.all ?? [],
+            ownMcpServers: CODEX_T3_MCP_SERVERS,
+          }) as Readonly<Record<string, Schema.Json>>)),
       // One app-server serves many threads, so the id goes in per-thread shell config, not its env.
       ...(input.threadId === null
         ? {}
@@ -1757,7 +1800,7 @@ function codexThreadRuntimeParams(input: {
             [`shell_environment_policy.set.${PortScanner.AGENT_THREAD_ENV}`]: input.threadId,
             // Codex starts the user's stdio MCP servers per thread, outside the shell policy.
             ...Object.fromEntries(
-              (input.stdioMcpServers ?? []).map((name) => [
+              (input.stdioMcpServers?.stdio ?? []).map((name) => [
                 `mcp_servers.${name}.env.${PortScanner.AGENT_THREAD_ENV}`,
                 input.threadId,
               ]),
@@ -2006,9 +2049,15 @@ export const layerAppServerClientFactory: Layer.Layer<
       open: Effect.fn("CodexAdapterV2.open")(function* (input) {
         const scope = yield* Scope.Scope;
         const environment = {
-          ...codexAppServerEnvironment(input.environment),
+          ...codexAppServerEnvironment(chatSessionEnvironment(input.environment, CODEX_PROVIDER)),
           ...(input.settings.homePath ? { CODEX_HOME: input.settings.homePath } : {}),
         };
+        for (const folder of codexProgramFolders(
+          input.settings.binaryPath || "codex",
+          environment,
+        )) {
+          startedCodexProgramFolders.add(folder);
+        }
         const command = yield* makeCodexAppServerSpawnCommand({
           command: input.settings.binaryPath || "codex",
           args: codexAppServerArgs(
@@ -2350,11 +2399,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 includeLayers: false,
               }),
             ),
-            Effect.map((response) => codexStdioMcpServerNames(response.config.mcp_servers)),
-            Effect.catch(() =>
-              Effect.logDebug("Codex config read failed.").pipe(
-                Effect.as<ReadonlyArray<string>>([]),
-              ),
+            Effect.map((response) => codexMcpServerNames(response.config.mcp_servers)),
+            // For a conversation in a de-identified copy the servers must be known, to switch
+            // them off: there the failure stands, and the conversation is not started.
+            Effect.catchIf(
+              () => workingCopyAt(cwd) === undefined,
+              () => Effect.logDebug("Codex config read failed.").pipe(Effect.as(NO_MCP_SERVERS)),
             ),
             withAppServerDeadline("config/read"),
           );
@@ -6366,6 +6416,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 `No active Codex turn context for approval turn ${payload.turnId}.`,
                 payload,
               );
+            }
+            // In a de-identified copy no approval is asked for (`approval_policy = never`): one
+            // that comes all the same would run a command outside the copy, and is declined.
+            if (workingCopyAt(context.input.runtimePolicy.cwd) !== undefined) {
+              return {
+                decision: "decline",
+              } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
             }
             // T3's Full access policy is granular, under which Codex still asks before commands it
             // deems dangerous. Managed-network asks enforce the user's allowlist, so they still ask.

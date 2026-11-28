@@ -52,7 +52,7 @@ const CASES: ReadonlyArray<{
       ["PERSON", "Al"],
       ["ORG", "PERSON"],
     ],
-    text: "Al wrote [PERSON_FBJD2] about one PERSON.",
+    text: "Al wrote DOE_PERSON_FBJD2 about one PERSON.",
     marked: ["PERSON"],
   },
   {
@@ -76,7 +76,7 @@ describe("the app's matcher for replaced values", () => {
   });
 
   it("has nothing to look for when no value is long enough to search", () => {
-    expect(makeKnownValueMatcher([{ token: "[PERSON_FBJD2]", surfaces: ["Al"] }])).toBeNull();
+    expect(makeKnownValueMatcher([{ token: "DOE_PERSON_FBJD2", surfaces: ["Al"] }])).toBeNull();
     expect(makeKnownValueMatcher([])).toBeNull();
   });
 });

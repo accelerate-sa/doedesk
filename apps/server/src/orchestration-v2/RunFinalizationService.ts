@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import * as WorkingCopies from "../privacy/WorkingCopies.ts";
 import * as ProjectEnrichment from "../project/ProjectEnrichmentService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
@@ -73,6 +74,13 @@ const make = Effect.gen(function* () {
   const finalize: RunFinalizationService["Service"]["finalize"] = Effect.fn(
     "RunFinalizationService.finalize",
   )(function* (input) {
+    // An agent that worked in a de-identified copy changed nothing in the person's folder yet.
+    // Its work is carried there first, so the checkpoint and the turn's diff describe the folder
+    // as the person now has it, with their own values.
+    const workingCopies = yield* Effect.serviceOption(WorkingCopies.WorkingCopies);
+    if (Option.isSome(workingCopies)) {
+      yield* workingCopies.value.finishTurn(input.threadId, input.runId);
+    }
     yield* checkpointCapture
       .execute(input)
       .pipe(

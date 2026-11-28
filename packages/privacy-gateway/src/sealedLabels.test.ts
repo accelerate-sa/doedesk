@@ -52,15 +52,15 @@ describe("what a provider is told a sealed file is called", () => {
       "تقرير-خالد.العتيبي.docx",
       "minutes.2026.final.md",
     ]);
-    expect(labels[0]).toMatch(/^\[PERSON_\w{5}\]_chart\.txt$/);
-    expect(labels[1]).toMatch(/^\[PERSON_\w{5}\]-diabetes\.pdf$/);
+    expect(labels[0]).toMatch(/^DOE_PERSON_\w{5}_chart\.txt$/);
+    expect(labels[1]).toMatch(/^DOE_PERSON_\w{5}-diabetes\.pdf$/);
     // The ID was masked before; the name beside it was not.
-    expect(labels[2]).toMatch(/^\[PERSON_\w{5}\]_\[ID_\w{5}\]_PulmonaryEmbolism\.txt$/);
-    expect(labels[3]).toMatch(/^\[PERSON_\w{5}\]_تقرير\.txt$/);
-    expect(labels[4]).toMatch(/^تقرير-\[PERSON_\w{5}\]\.docx$/);
+    expect(labels[2]).toMatch(/^DOE_PERSON_\w{5}_DOE_ID_\w{5}_PulmonaryEmbolism\.txt$/);
+    expect(labels[3]).toMatch(/^DOE_PERSON_\w{5}_تقرير\.txt$/);
+    expect(labels[4]).toMatch(/^تقرير-DOE_PERSON_\w{5}\.docx$/);
     // One person, one stand-in, wherever the name stands: the label stays usable.
-    expect(/\[PERSON_\w{5}\]/.exec(labels[3] ?? "")?.[0]).toBe(
-      /\[PERSON_\w{5}\]/.exec(labels[4] ?? "")?.[0],
+    expect(/DOE_PERSON_\w{5}/.exec(labels[3] ?? "")?.[0]).toBe(
+      /DOE_PERSON_\w{5}/.exec(labels[4] ?? "")?.[0],
     );
     // A name with nothing to find is sent as it is.
     expect(labels[5]).toBe("minutes.2026.final.md");
@@ -69,7 +69,7 @@ describe("what a provider is told a sealed file is called", () => {
     const { texts } = await pseudonymizer.mask([
       { text: "Open the chart of Khalid Al Otaibi.", mode: "typed" },
     ]);
-    expect(texts[0]).toContain(/\[PERSON_\w{5}\]/.exec(labels[1] ?? "")?.[0] ?? "none");
+    expect(texts[0]).toContain(/DOE_PERSON_\w{5}/.exec(labels[1] ?? "")?.[0] ?? "none");
     // The joined spelling is known from now on: a listing that prints the name is masked too.
     const listing = await pseudonymizer.mask([
       { text: "deleted: Adel_AlAmri_1293040015_PulmonaryEmbolism.txt", mode: "detect" },
@@ -114,7 +114,7 @@ describe("what a provider is told a sealed file is called", () => {
 
   it("masks each folder of a path, and keeps the path's shape", async () => {
     const [label] = await maskedLabels(setup(), ["/cases/Adel_AlAmri/2026/KhalidAlOtaibi.txt"]);
-    expect(label).toMatch(/^\/cases\/\[PERSON_\w{5}\]\/2026\/\[PERSON_\w{5}\]\.txt$/);
+    expect(label).toMatch(/^\/cases\/DOE_PERSON_\w{5}\/2026\/DOE_PERSON_\w{5}\.txt$/);
   });
 
   it("gives no label when the name cannot be checked", async () => {

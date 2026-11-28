@@ -346,7 +346,7 @@ describe("a known value inside a path", () => {
     const vault = new Vault();
     vault.tokenFor("PERSON", "user");
     vault.tokenFor("PERSON", CLIENT);
-    return maskKnownInPaths(text, vault).text.replace(/\[[A-Z]+_[^\]]+\]/g, "[X]");
+    return maskKnownInPaths(text, vault).text.replace(/DOE_[A-Z]+_[A-HJ-NP-Z2-9]{5}/g, "[X]");
   };
 
   it("is replaced below the first folder of an absolute path", () => {

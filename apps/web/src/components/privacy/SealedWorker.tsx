@@ -12,6 +12,7 @@ import {
   useSealedAnswers,
   useSealedDocuments,
 } from "~/privacy/privacyClient";
+import { FileName } from "../FileName";
 import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
 import { useSearchableSetting } from "../settings/settingsSearch";
 import { Button } from "../ui/button";
@@ -459,8 +460,14 @@ export function SealedDocumentsSection({
               >
                 <span className="flex flex-wrap gap-x-2 text-muted-foreground">
                   <span>{formatRecordTimestamp(answer.at, timestampFormat, resolve)}</span>
-                  <span className="font-mono">{answer.handle}</span>
-                  <bdi>{answer.document}</bdi>
+                  {answer.document === "" ? null : (
+                    <span className="file-name">
+                      <FileName name={answer.document} />
+                    </span>
+                  )}
+                  <span className="font-mono" dir="ltr">
+                    {answer.handle}
+                  </span>
                   {answer.route === undefined ? null : (
                     <bdi>{answerRouteLabel(answer.route, resolve)}</bdi>
                   )}

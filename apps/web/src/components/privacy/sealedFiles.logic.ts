@@ -161,3 +161,36 @@ export const fileNameOf = (filePath: string): string =>
     .replace(/[\\/]+$/, "")
     .split(/[\\/]/)
     .at(-1) ?? filePath;
+
+/**
+ * A sealed file's handle where it stands as a word of its own. The handle is what the AI is
+ * told; the person knows the file by its name, which only this computer holds.
+ */
+const SEALED_HANDLE = /(?<![\p{L}\p{N}_.])DOC_\d+(?![\p{L}\p{N}_])/gu;
+
+export interface SealedHandleMention {
+  readonly start: number;
+  readonly end: number;
+  readonly handle: string;
+}
+
+export const sealedHandlesIn = (text: string): ReadonlyArray<SealedHandleMention> =>
+  text.includes("DOC_")
+    ? [...text.matchAll(SEALED_HANDLE)].map((match) => ({
+        start: match.index,
+        end: match.index + match[0].length,
+        handle: match[0],
+      }))
+    : [];
+
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
+
+/** Each sealed file's name under its handle. A file with no name of its own is left out. */
+export const sealedFileNamesOf = (
+  listing: PrivacySealedListing | null,
+): ReadonlyMap<string, string> => {
+  const named = (listing?.documents ?? []).filter((document) => document.name !== "");
+  return named.length === 0
+    ? NO_NAMES
+    : new Map(named.map((document) => [document.handle, document.name]));
+};

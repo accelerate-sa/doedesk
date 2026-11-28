@@ -73,7 +73,7 @@ export function GuestMessageAttachments(props: {
             <span dir="auto" className="file-name min-w-0 truncate">
               {file.name}
             </span>
-            <span className="shrink-0 text-xs text-muted-foreground">
+            <span className="shrink-0 text-xs text-muted-foreground" dir="auto">
               {formatAttachmentSize(file.sizeBytes, messages)}
             </span>
           </>

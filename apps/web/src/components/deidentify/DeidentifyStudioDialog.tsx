@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { lazy, type ReactElement, type ReactNode, Suspense, useEffect, useState } from "react";
 
+import { FileName } from "~/components/FileName";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogClose, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
@@ -31,6 +32,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { isMacPlatform } from "~/lib/utils";
 import { type DeidentifyClient, liveDeidentifyClient } from "~/privacy/deidentifyClient";
 
+import { StandInNumbers } from "./DeidentifyControls";
 import { DeidentifyItemRail } from "./DeidentifyItemRail";
 import { FAILURE_LABELS, FAMILY_ICONS, partRoleLabel } from "./deidentifyLabels";
 import type { ItemPlace } from "./deidentifyModel";
@@ -277,8 +279,8 @@ function StudioBody({
         <div className="flex min-w-0 flex-1 items-center gap-2 ps-1">
           <FamilyIcon className="size-4 shrink-0 text-muted-foreground" />
           <DialogTitle className="sr-only">{name}</DialogTitle>
-          <span aria-hidden="true" className="truncate font-medium text-sm" dir="auto">
-            {name}
+          <span aria-hidden="true" className="file-name truncate font-medium text-sm">
+            <FileName name={name} />
           </span>
           {layer === null ? null : stale ? (
             <Button
@@ -405,7 +407,7 @@ function StudioBody({
           </div>
         ) : null}
         {layer !== null && preview !== null ? (
-          <>
+          <StandInNumbers items={layer.items}>
             {preview.type === "text" ? (
               <TextDeidentifyView
                 layer={layer}
@@ -489,7 +491,7 @@ function StudioBody({
                 selectedId={selectedId}
               />
             ) : null}
-          </>
+          </StandInNumbers>
         ) : null}
       </div>
     </div>

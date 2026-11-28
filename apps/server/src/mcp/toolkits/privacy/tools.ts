@@ -13,7 +13,7 @@ const OCR_MASKED_TOOL_NAME = "ocr_masked";
 
 const OcrMaskedTool = Tool.make(OCR_MASKED_TOOL_NAME, {
   description:
-    "Read the text in an image or PDF in this thread's workspace. Personal data comes back as stand-ins like [PERSON_FBJD2], never the values. Use when a redacted image hides text you need.",
+    "Read the text in an image or PDF in this thread's workspace. Personal data comes back as stand-ins like DOE_PERSON_FBJD2, never the values. Use when a redacted image hides text you need.",
   parameters: Schema.Struct({
     path: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)).annotate({
       description: "Absolute path of an image or PDF file.",

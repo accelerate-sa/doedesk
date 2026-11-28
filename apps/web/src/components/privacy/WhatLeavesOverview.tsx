@@ -26,7 +26,7 @@ export function WhatLeavesOverview({ status }: { readonly status: PrivacyStatus 
   const maskingLines = masking
     ? [
         gt(
-          "Names, ID numbers, emails and phone numbers that DoeDesk finds are swapped for stand-ins before they leave.",
+          "Names, ID numbers, emails and phone numbers that DoeDesk finds are swapped for stand-ins before they reach your AI company.",
         ),
         gt(
           "Amounts, dates and the wording of your documents still reach your AI company as written, so your AI works as it normally does.",

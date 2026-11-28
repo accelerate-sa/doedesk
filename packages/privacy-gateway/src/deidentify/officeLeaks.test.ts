@@ -65,7 +65,7 @@ const leftIn = async (bytes: Buffer, values: ReadonlyArray<string>): Promise<Arr
 const SECRETS: ReadonlyArray<string> = Object.values(FIXTURE_PEOPLE);
 /** The company as the list of names a test's detector is given finds it: without its last stop. */
 const COMPANY = FIXTURE_PEOPLE.company.replace(/\.$/u, "");
-const TOKEN = /^\[PERSON_\w+\]$/u;
+const TOKEN = /^DOE_PERSON_\w+$/u;
 
 const copyOf = async (path: string, bytes: Buffer, mode: "mask" | "redact") => {
   const file = { path, bytes };
@@ -179,7 +179,7 @@ describe("nothing a file carries as text reaches its copy unsearched", () => {
     const parts = await everyPart(written.bytes);
     const master = parts.get("ppt/slideMasters/slideMaster1.xml")?.toString("utf8") ?? "";
     // The company stays in the footer, and the name beside it is still hidden.
-    expect(master).toContain(`${FIXTURE_PEOPLE.company} · Prepared by [PERSON_`);
+    expect(master).toContain(`${FIXTURE_PEOPLE.company} · Prepared by DOE_PERSON_`);
     expect(master).not.toContain(FIXTURE_PEOPLE.signer);
     expect(DECK_FOOTER).toContain(FIXTURE_PEOPLE.signer);
     expect(parts.get("docProps/core.xml")?.toString("utf8")).toContain(
@@ -299,9 +299,9 @@ describe("nothing a file carries as text reaches its copy unsearched", () => {
         (item) => item.preview === people.contractor && item.replacement !== undefined,
       )?.replacement ?? "";
     expect(token).toMatch(TOKEN);
-    // The sheet is named by its stand-in, without the brackets a sheet's name cannot hold, and
-    // everything that pointed at it by name still does.
-    const sheetName = token.slice(1, -1);
+    // The sheet is named by its stand-in, which a sheet's name can hold as it is, and everything
+    // that pointed at it by name still does.
+    const sheetName = token;
     expect(text("xl/workbook.xml")).toContain(`<sheet name="${sheetName}" sheetId="3"`);
     expect(text("xl/workbook.xml")).toContain(`>'${sheetName}'!$B$2</definedName>`);
     expect(text("xl/worksheets/sheet1.xml")).toContain(`<f>'${sheetName}'!B2</f>`);
@@ -470,7 +470,7 @@ describe("nothing a file carries as text reaches its copy unsearched", () => {
     expect(await leftIn(written.bytes, [author, FIXTURE_PEOPLE.contractor])).toEqual([]);
     const parts = await everyPart(written.bytes);
     expect(parts.get("word/document.xml")?.toString("utf8")).toMatch(
-      /w:author="\[PERSON_\w+\]" w:date="2026-03-01T10:00:00Z"/u,
+      /w:author="DOE_PERSON_\w+" w:date="2026-03-01T10:00:00Z"/u,
     );
   });
 });

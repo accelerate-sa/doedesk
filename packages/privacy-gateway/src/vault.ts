@@ -7,6 +7,7 @@ import {
   type EntityKind,
   isEntityKind,
   makePlaceholder,
+  mayHoldPlaceholder,
   placeholderPattern,
 } from "./placeholders.ts";
 
@@ -217,7 +218,7 @@ export class Vault {
 
   /** True when `text` holds a token of a sealed value. */
   holdsSealedToken(text: string): boolean {
-    if (!text.includes("[")) return false;
+    if (!mayHoldPlaceholder(text)) return false;
     for (const match of text.matchAll(placeholderPattern())) {
       if (this.isSealed(match[0])) return true;
     }
@@ -325,7 +326,7 @@ export class Vault {
     /** The end of the text that came before `text`, when it is one piece of a longer one. */
     leading = "",
   ): string {
-    if (!text.includes("[")) return text;
+    if (!mayHoldPlaceholder(text)) return text;
     return text.replace(placeholderPattern(), (token, offset: number) => {
       const entry = this.#byToken.get(token);
       if (entry === undefined) return token;

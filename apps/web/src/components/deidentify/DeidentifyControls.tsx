@@ -1,11 +1,15 @@
-import {
-  DEIDENTIFY_REDACTED_LABEL,
-  type DeidentifyAction,
-  type DeidentifyItem,
-} from "@t3tools/contracts";
+import type { DeidentifyAction, DeidentifyItem } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { EraserIcon, EyeIcon, Trash2Icon, VenetianMaskIcon } from "lucide-react";
-import { type ComponentProps, useEffect, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  createContext,
+  type ReactNode,
+  use,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
@@ -13,8 +17,8 @@ import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
 import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 
-import { itemLabel } from "./deidentifyLabels";
-import { ACTIONS, standInOf } from "./deidentifyModel";
+import { numberedLabel, REDACTED_SHOWN } from "./deidentifyLabels";
+import { ACTIONS, standInNumbersOf, standInOf, type StandInNumber } from "./deidentifyModel";
 
 /** A redaction bar: what a redacted value looks like on the page. */
 function RedactIcon(props: ComponentProps<"svg">) {
@@ -118,28 +122,74 @@ export const markTone = (action: DeidentifyAction): string =>
       ? "bg-foreground/85 text-background"
       : "underline decoration-dashed decoration-muted-foreground/70 underline-offset-2";
 
+const NO_NUMBERS: ReadonlyMap<string, StandInNumber> = new Map();
+const StandInNumbersContext = createContext(NO_NUMBERS);
+
+/** Tells the stand-ins drawn inside it apart by number, from every item of the file. */
+export function StandInNumbers({
+  items,
+  children,
+}: {
+  readonly items: ReadonlyArray<DeidentifyItem>;
+  readonly children: ReactNode;
+}) {
+  return <StandInNumbersContext value={standInNumbersOf(items)}>{children}</StandInNumbersContext>;
+}
+
+/**
+ * What a masked item shows where the copy is: the stand-in the last copy wrote, or, before
+ * there is one, its kind and number. The number is the app's own and is sent nowhere.
+ */
+export function useStandInText(): (item: DeidentifyItem) => string {
+  const m = useMessages();
+  const numbers = use(StandInNumbersContext);
+  return (item) => standInOf(item) ?? numberedLabel(item, numbers.get(item.id), m);
+}
+
+/** How many details were found in a file that the copy will hide, said in words. */
+export function FoundCount({ count }: { readonly count: number }) {
+  const gt = useGT();
+  return (
+    <span
+      aria-label={gt(
+        "{count, plural, one {{count} personal detail found} other {{count} personal details found}}",
+        { count },
+      )}
+      className="shrink-0 rounded-full bg-warning/20 px-1.5 text-warning-foreground text-xs tabular-nums"
+      data-slot="deidentify-found-count"
+      role="img"
+    >
+      {gt("{count, plural, one {{count} found} other {{count} found}}", { count })}
+    </span>
+  );
+}
+
 /** What stands in an item's place where the copy is shown. A kept item is shown as it is. */
 export function StandIn({ item, className }: { item: DeidentifyItem; className?: string }) {
   const m = useMessages();
+  const standInText = useStandInText();
   if (item.action === "redact") {
     return (
       <span
-        className={cn("rounded-xs bg-black px-1 font-mono text-white", className)}
+        className={cn("rounded-xs bg-black px-1 font-mono whitespace-nowrap text-white", className)}
         data-stand-in="redact"
+        dir="auto"
       >
-        {DEIDENTIFY_REDACTED_LABEL}
+        {m(REDACTED_SHOWN)}
       </span>
     );
   }
   return (
     <span
       className={cn(
-        "rounded-xs border border-warning/50 bg-warning/15 px-1 font-mono text-warning-foreground",
+        "rounded-xs border border-warning/50 bg-warning/15 px-1 font-mono whitespace-nowrap text-warning-foreground",
         className,
       )}
       data-stand-in="mask"
+      // Apart from the words around it: a stand-in in Arabic text is not reordered by them.
+      dir="auto"
     >
-      {standInOf(item) ?? (item.source === "manual" ? "•••" : itemLabel(item, m))}
+      {standInOf(item) ?? (item.source === "manual" ? "•••" : standInText(item))}
     </span>
   );
 }

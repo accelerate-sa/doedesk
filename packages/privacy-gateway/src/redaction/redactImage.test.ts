@@ -10,6 +10,7 @@ import {
   codePixels,
   darkShare,
   layoutAnswer,
+  listDetector,
   makePseudonymizer,
   paintPage,
   type Planted,
@@ -63,7 +64,7 @@ describe("what is covered", () => {
     expect(result.stats.rounds).toBe(1);
     expect(reader.calls()).toBe(2);
     expect(result.maskedText).toMatch(
-      /^Contract of \[PERSON_\w{5}\] ends in March\nCall \[PHONE_\w{5}\] after noon$/,
+      /^Contract of DOE_PERSON_\w{5} ends in March\nCall DOE_PHONE_\w{5} after noon$/,
     );
   });
 
@@ -118,7 +119,7 @@ describe("what is covered", () => {
       ),
     );
     expect(result.maskedText).toMatch(
-      /^Dr\. \[PERSON_\w{5}\]\nConsultant, Orthopaedic Surgery\n\[PHONE_\w{5}\]\n14 November 2026$/,
+      /^Dr\. DOE_PERSON_\w{5}\nConsultant, Orthopaedic Surgery\nDOE_PHONE_\w{5}\n14 November 2026$/,
     );
     expect(pseudonymizer.vault.entries().map((entry) => entry.value)).toEqual([
       "Salma Yaqub",
@@ -220,7 +221,7 @@ describe("what is covered", () => {
         word.text === "Batch" ? "shown" : "hidden",
       );
     }
-    expect(result.maskedText).toMatch(/^\[ID_\w{5}\]\nBatch$/);
+    expect(result.maskedText).toMatch(/^DOE_ID_\w{5}\nBatch$/);
   });
 
   it("joins a name hyphenated across two lines", async () => {
@@ -273,7 +274,7 @@ describe("what is covered", () => {
         await pngOf(paintPage(WIDTH, HEIGHT, words)),
       ),
     );
-    expect(result.maskedText).toMatch(/^Card \[ACCOUNT_\w{5}\] expires soon$/);
+    expect(result.maskedText).toMatch(/^Card DOE_ACCOUNT_\w{5} expires soon$/);
   });
 });
 
@@ -408,7 +409,7 @@ describe("the re-read of what would be sent", () => {
     );
     expect(await shows(result.image.bytes, WIDTH, words[3] as Planted)).toBe("hidden");
     expect(await shows(result.image.bytes, WIDTH, words[2] as Planted)).toBe("shown");
-    expect(result.maskedText).toMatch(/^Bill to Sultan \[PERSON_\w{5}\] mobile \[PHONE_\w{5}\]$/);
+    expect(result.maskedText).toMatch(/^Bill to Sultan DOE_PERSON_\w{5} mobile DOE_PHONE_\w{5}$/);
     // What is sent is the picture that was read, with one more box: black cannot reveal anything.
     expect(reader.calls()).toBe(2);
     expect(await shows(reader.seen[1] as Buffer, WIDTH, words[3] as Planted)).toBe("shown");
@@ -780,7 +781,7 @@ describe("redacting instead of masking", () => {
     const gone = redacted(await redactor.redact(bytes, [], "redact"));
     expect(pseudonymizer.vault.entries()).toEqual([]);
     const masked = redacted(await redactor.redact(bytes));
-    expect(masked.maskedText).toMatch(/^\[PERSON_\w{5}\] signed$/);
+    expect(masked.maskedText).toMatch(/^DOE_PERSON_\w{5} signed$/);
     expect(gone.maskedText).toBe("[REDACTED] signed");
   });
 });
@@ -869,6 +870,77 @@ describe("QR codes and barcodes", () => {
     );
     expect(await darkShare(all.image.bytes, symbol)).toBeGreaterThan(0.85);
   });
+
+  it("redacts a number found once where the page prints it again in groups", async () => {
+    const NUMBER = "DCL44710098223";
+    const grouped = line(200, ["DCL", "4471", "0098", "223"]);
+    const words = [
+      ...line(80, ["Tracking", NUMBER]),
+      ...line(140, ["Declared", "value", "4471", "SAR"]),
+      ...grouped,
+    ];
+    const pseudonymizer = new Pseudonymizer(
+      new Vault(),
+      combineDetectors([patternDetector, listDetector([NUMBER], "ID")]),
+    );
+    const result = redacted(
+      await makeImageRedactor({ reader: plantedReader(WIDTH, words), pseudonymizer }).redact(
+        await pngOf(paintPage(WIDTH, HEIGHT, words)),
+        [],
+        "redact",
+      ),
+    );
+    for (const word of words) {
+      const sensitive = word.text === NUMBER || grouped.includes(word);
+      expect(await shows(result.image.bytes, WIDTH, word), word.text).toBe(
+        sensitive ? "hidden" : "shown",
+      );
+    }
+    expect(pseudonymizer.vault.entries()).toEqual([]);
+  });
+
+  it.each(["mask", "redact"] as const)(
+    "covers the number a barcode holds where it is printed in groups under the bars (%s)",
+    async (mode) => {
+      // A shipping label: the tracking number in the bars, the same number in digits beneath
+      // them, and an amount that shares four of its digits.
+      const TRACKING = "DCL44710098223";
+      const printed = line(420, ["DCL", "4471", "0098", "223"]);
+      const rest = [
+        ...line(80, ["Ship", "to", "Riyadh"]),
+        ...line(140, ["Declared", "value", "4471", "SAR"]),
+      ];
+      const words = [...rest, ...printed];
+      const page = paintPage(WIDTH, HEIGHT, words);
+      const bars = await codePixels(TRACKING, "Code128", 2);
+      stampOn(page, bars, 60, 220);
+      // The detection service knows a tracking number when it is written whole, as the bars hold it.
+      const pseudonymizer = new Pseudonymizer(
+        new Vault(),
+        combineDetectors([patternDetector, listDetector([TRACKING], "ID")]),
+      );
+      const result = redacted(
+        await makeImageRedactor({ reader: plantedReader(WIDTH, words), pseudonymizer }).redact(
+          await pngOf(page),
+          [],
+          mode,
+        ),
+      );
+      expect(result.stats).toMatchObject({ codeBoxes: 1 });
+      for (const word of printed) {
+        expect(await shows(result.image.bytes, WIDTH, word), word.text).toBe("hidden");
+      }
+      for (const word of rest) {
+        expect(await shows(result.image.bytes, WIDTH, word), word.text).toBe("shown");
+      }
+      // One value, one stand-in: the printed number is the number in the bars.
+      expect(pseudonymizer.vault.entries()).toEqual(
+        mode === "mask" ? [expect.objectContaining({ kind: "ID", value: TRACKING })] : [],
+      );
+      expect(result.maskedText).not.toContain("0098");
+      expect(result.maskedText).toContain("Declared value 4471 SAR");
+    },
+  );
 });
 
 describe("a form's rows", () => {

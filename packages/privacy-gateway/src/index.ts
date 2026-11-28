@@ -55,16 +55,32 @@ export type {
 export { openName } from "./sealedLabels.ts";
 export { standInsByKind } from "./turns.ts";
 export type { TurnTally } from "./turns.ts";
+export {
+  BROWSER_NOTES,
+  BrowserUncheckedError,
+  isOwnAddress,
+  makeBrowserDeidentifier,
+  siteOf,
+} from "./browser.ts";
+export type {
+  BrowserChatMode,
+  BrowserDeidentifier,
+  BrowserImageOutcome,
+  BrowserInputOutcome,
+  BrowserTimings,
+} from "./browser.ts";
 export { describeMaskingFailure, makeMaskingCore, MaskingRefusedError } from "./core.ts";
 export {
   assertConfinable,
   claudeCopySession,
   codexCopyArguments,
+  codexCopyConfig,
   codexCopyEnvironment,
-  COPY_NOTE,
+  copyNote,
   COPY_UNCOVERED_ROUTES,
   CopyPlaceError,
   maskCopyPrompt,
+  maskForCopy,
   maskCopyToolResult,
   readCopyAttachment,
 } from "./copy/confinement.ts";
@@ -80,10 +96,41 @@ export type { ConfinedCommand, ConfinedTool, Confinement } from "./copy/sandbox.
 export { CONFINED_TOOLS } from "./copy/tools.ts";
 export { startTunnel } from "./copy/tunnel.ts";
 export type { Tunnel } from "./copy/tunnel.ts";
-export { CopyUnavailableError, neutralCopyRoot, newCopyPlace, syncCopy } from "./copy/copy.ts";
-export type { CopyMode, CopyOptions, SyncReport } from "./copy/copy.ts";
-export { CopyMissingError, writeBack } from "./copy/writeBack.ts";
-export type { AppliedChange, HeldChange, WriteBackReport } from "./copy/writeBack.ts";
+export { makeCopyDisplay } from "./copy/display.ts";
+export type { CopyDisplay } from "./copy/display.ts";
+export {
+  ATTACHED_FOLDER,
+  attachedKey,
+  CopyUnavailableError,
+  neutralCopyRoot,
+  newCopyPlace,
+  NOTICE_FILE,
+  noticeText,
+  onDisk,
+  readManifest,
+  removeCopy,
+  syncCopy,
+} from "./copy/copy.ts";
+export type {
+  AttachedFile,
+  CopyEntry,
+  CopyManifest,
+  CopyMode,
+  CopyOptions,
+  CopyProgress,
+  HeldChange,
+  HeldReason,
+  SyncReport,
+  WithheldReason,
+} from "./copy/copy.ts";
+export {
+  CopyMissingError,
+  HELD_SENTENCES,
+  heldChanges,
+  resolveHeld,
+  writeBack,
+} from "./copy/writeBack.ts";
+export type { AppliedChange, HeldResolution, WriteBackReport } from "./copy/writeBack.ts";
 export type { MaskingCore, MaskingRoute } from "./core.ts";
 export { DetectorUnavailableError, makeRemoteDetector, patternDetector } from "./detect.ts";
 export type { DetectedEntity, Detector } from "./detect.ts";
@@ -325,3 +372,4 @@ export const startPrivacyGateway = async (
     },
   };
 };
+export { partialPlaceholderStart } from "./placeholders.ts";

@@ -24,6 +24,7 @@ import {
 import { useEffect, useState } from "react";
 
 import { fileNameInText } from "~/lib/fileNameText";
+import { FileName } from "~/components/FileName";
 import { cn } from "~/lib/utils";
 import {
   fetchSealedTurn,
@@ -42,6 +43,7 @@ import { describeClearAnswer } from "./SealedWorker.logic";
 import { SentLabel } from "./SentLabel";
 import { answerRouteLabel } from "./sealReader";
 import { sealedFilesAsked, standInKindLabel, valuesByKind } from "./TurnPrivacy.logic";
+import { WorkingCopySection } from "./WorkingCopySection";
 
 type Translate = ReturnType<typeof useGT>;
 
@@ -466,9 +468,19 @@ function SealedFilesSection({
         {asked.map((document) => (
           <li key={document.handle} className="grid gap-0.5 py-1.5 text-sm">
             <span className="flex items-baseline justify-between gap-4">
-              <bdi className="min-w-0 wrap-anywhere">
-                {document.name === "" ? document.handle : document.name}
-              </bdi>
+              <span className="flex min-w-0 items-baseline gap-1.5">
+                <FileLock2Icon
+                  aria-hidden
+                  className="size-3.5 shrink-0 self-center text-muted-foreground"
+                />
+                {document.name === "" ? (
+                  <code dir="ltr">{document.handle}</code>
+                ) : (
+                  <span className="file-name min-w-0 wrap-anywhere">
+                    <FileName name={document.name} />
+                  </span>
+                )}
+              </span>
               {document.name === "" ? null : (
                 <code dir="ltr" className="shrink-0 text-muted-foreground text-xs">
                   {document.handle}
@@ -506,9 +518,13 @@ function SealedFilesSection({
               key={`${answer.at}|${answer.handle}|${answer.asked}|${answer.kind}|${answer.value}`}
               className="grid gap-0.5 text-sm"
             >
-              <span className="flex flex-wrap gap-x-2 text-muted-foreground text-xs">
+              <span className="flex flex-wrap items-baseline gap-x-2 text-muted-foreground text-xs">
+                {answer.document === "" ? null : (
+                  <span className="file-name">
+                    <FileName name={answer.document} />
+                  </span>
+                )}
                 <code dir="ltr">{answer.handle}</code>
-                <bdi>{answer.document}</bdi>
                 {answer.route === undefined ? null : (
                   <bdi>{answerRouteLabel(answer.route, resolve)}</bdi>
                 )}
@@ -568,7 +584,16 @@ function TurnPrivacyInspect({
           {record.state === "masked" ? (
             <>
               <ReplacedSection record={record} runId={runId} local={local} />
-              <SentSections record={record} />
+              {record.copy === undefined ? (
+                <SentSections record={record} />
+              ) : (
+                <WorkingCopySection
+                  copy={record.copy}
+                  threadId={threadRef.threadId}
+                  environmentId={environmentId}
+                  local={local}
+                />
+              )}
             </>
           ) : record.state === "unmasked" ? (
             <Section title={gt("Sent as written")}>
