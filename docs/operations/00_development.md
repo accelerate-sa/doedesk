@@ -25,6 +25,8 @@ vp run dev
 If `vp node -v` reports a different Node version, your shell may prefer system Node.
 Run tests with `vp env exec --node <version from package.json engines.node> vp test run …`.
 The server tests use the pinned Node's SQLite API.
+If headless Chromium loses its GPU process or stops delivering frames on macOS,
+set `T3_TEST_CHROMIUM_IN_PROCESS_GPU=1` when running the affected tests. This opt-in does not affect CI.
 
 Open the pairing URL printed by the dev runner (the bare origin does not authenticate a new browser). Prefer a container? See [Dev container](./01_devcontainer.md).
 

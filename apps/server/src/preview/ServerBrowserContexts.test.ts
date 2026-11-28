@@ -414,7 +414,14 @@ describe("ServerBrowserContexts", () => {
       void endpoint.catch(() => undefined);
       const desktop = await launchPersistentChromium(userDataDir, {
         headless: true,
-        args: ["--remote-debugging-port=0"],
+        args: [
+          "--remote-debugging-port=0",
+          ...(HostProcess.Platform.defaultValue() === "darwin" &&
+          !process.env.CI &&
+          process.env.T3_TEST_CHROMIUM_IN_PROCESS_GPU === "1"
+            ? ["--in-process-gpu"]
+            : []),
+        ],
       });
       try {
         const { browser, page } = await pool.connectDesktopPage(await endpoint);

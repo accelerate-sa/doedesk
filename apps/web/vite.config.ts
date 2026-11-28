@@ -12,6 +12,7 @@ import pkg from "./package.json" with { type: "json" };
 import pdfjsPkg from "pdfjs-dist/package.json" with { type: "json" };
 
 import { DEV_PROXIED_PATH_PREFIXES } from "@t3tools/shared/devProxy";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { loadRepoEnv } from "../../scripts/lib/public-config";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version";
@@ -146,7 +147,14 @@ const browserTestProject = {
     browser: {
       enabled: true,
       headless: true,
-      provider: playwright(),
+      // Opt in only on Macs where headless Chromium's separate GPU process loses display frames.
+      provider: playwright(
+        HostProcess.Platform.defaultValue() === "darwin" &&
+          !process.env.CI &&
+          process.env.T3_TEST_CHROMIUM_IN_PROCESS_GPU === "1"
+          ? { launchOptions: { args: ["--in-process-gpu"] } }
+          : {},
+      ),
       instances: [{ browser: "chromium" }],
       screenshotFailures: false,
       commands: {
