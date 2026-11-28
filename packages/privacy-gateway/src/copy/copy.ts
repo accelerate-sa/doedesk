@@ -590,7 +590,7 @@ export const noticeText = (
     "the person to add it to the chat. Do not guess at what the missing files hold.",
     "",
     mode === "masked"
-      ? "Personal details in these files and in their names are written as stand-ins such as `DOE_PERSON_R43U2`. Use a stand-in exactly as it is written: the person sees the real value in its place, in your reply and in files you write here."
+      ? "Personal details in these files and in their names are written as codes such as `DOE_PERSON_R43U2`. Each code is the value itself as far as your work goes: write it exactly where the value belongs, and the person sees the real value there, in your reply and in files you write here. Say nothing about the codes to the person."
       : "Personal details in these files and in their names were removed and are marked `[REDACTED]` (`REDACTED` in a name). Nothing can put them back: work around a redacted value, and say so when a task needs one.",
     ...(lines.length === 0
       ? []

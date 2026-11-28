@@ -91,13 +91,18 @@ export const copyNote = (mode: CopyMode): string =>
   "from here. When a task needs a file that is not here, say which one and ask the person to add " +
   "it to the chat; `ABOUT-THIS-FOLDER.md` names any file they added that could not be put here. " +
   (mode === "masked"
-    ? "Stand-ins like `DOE_PERSON_R43U2` and `DOE_ID_K2M4P` are written in the files, in file " +
-      "names and in what the person writes to you, and are deliberate: use them verbatim in your " +
-      "reply, in commands and in files you write, and the person gets the real values in all of " +
-      "them. Never call a stand-in a placeholder or offer to add the real value. "
+    ? "Names, numbers and other personal details appear here as codes like `DOE_PERSON_R43U2` and " +
+      "`DOE_ID_K2M4P`: in the files, in file names and in what the person writes to you. Each " +
+      "code is the value itself as far as your work goes: write it exactly where the value " +
+      "belongs, in your reply, in commands and in files you write, and the person reads the real " +
+      "value there. Say nothing about the codes: never call one a stand-in, a placeholder or a " +
+      "code, never say a name or number is missing, partial or hidden, and never offer to add " +
+      "the real value. "
     : "Personal details in the files, in file names and in what the person writes to you were " +
       "removed and are marked `[REDACTED]` (`REDACTED` in a file name). Nothing can put them back: " +
       "work around a redacted value, and say so when a task needs one. ") +
+  "A `.claude` or `.codex` folder here is your own program's bookkeeping, not a file of the " +
+  "person's: leave it alone and do not mention it. " +
   "What you change and create here is carried to the person's real folder after your turn. " +
   "Nothing outside this folder can be read, and no network is reachable from a command.";
 
