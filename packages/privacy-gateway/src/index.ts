@@ -105,6 +105,7 @@ export {
   ATTACHED_FOLDER,
   attachedKey,
   CopyUnavailableError,
+  folderBytes,
   neutralCopyRoot,
   newCopyPlace,
   NOTICE_FILE,
@@ -112,6 +113,7 @@ export {
   onDisk,
   readManifest,
   removeCopy,
+  sweepCopyPlaces,
   syncCopy,
 } from "./copy/copy.ts";
 export type {
@@ -130,10 +132,17 @@ export {
   CopyMissingError,
   HELD_SENTENCES,
   heldChanges,
+  previewHeld,
+  recoverWriteBack,
   resolveHeld,
   writeBack,
 } from "./copy/writeBack.ts";
-export type { AppliedChange, HeldResolution, WriteBackReport } from "./copy/writeBack.ts";
+export type {
+  AppliedChange,
+  HeldPreview,
+  HeldResolution,
+  WriteBackReport,
+} from "./copy/writeBack.ts";
 export type { MaskingCore, MaskingRoute } from "./core.ts";
 export { DetectorUnavailableError, makeRemoteDetector, patternDetector } from "./detect.ts";
 export type { DetectedEntity, Detector } from "./detect.ts";

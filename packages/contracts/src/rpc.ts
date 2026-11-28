@@ -415,6 +415,8 @@ import {
   WorkingCopyChange,
   WorkingCopyError,
   WorkingCopyGetRequest,
+  WorkingCopyHeldPreview,
+  WorkingCopyHeldPreviewRequest,
   WorkingCopyStatus,
   WorkingCopyUpdateRequest,
 } from "./privacyWorkingCopy.ts";
@@ -772,6 +774,7 @@ export const WS_METHODS = {
   subscribePrivacySealedChanges: "subscribePrivacySealedChanges",
   privacyWorkingCopyGet: "privacy.workingCopy.get",
   privacyWorkingCopyUpdate: "privacy.workingCopy.update",
+  privacyWorkingCopyHeldPreview: "privacy.workingCopy.heldPreview",
   subscribePrivacyWorkingCopyChanges: "subscribePrivacyWorkingCopyChanges",
 } as const;
 
@@ -2565,6 +2568,12 @@ const WsPrivacyWorkingCopyUpdateRpc = Rpc.make(WS_METHODS.privacyWorkingCopyUpda
   error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
 });
 
+const WsPrivacyWorkingCopyHeldPreviewRpc = Rpc.make(WS_METHODS.privacyWorkingCopyHeldPreview, {
+  payload: WorkingCopyHeldPreviewRequest,
+  success: WorkingCopyHeldPreview,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribePrivacyWorkingCopyChangesRpc = Rpc.make(
   WS_METHODS.subscribePrivacyWorkingCopyChanges,
   {
@@ -2826,6 +2835,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribePrivacySealedChangesRpc,
   WsPrivacyWorkingCopyGetRpc,
   WsPrivacyWorkingCopyUpdateRpc,
+  WsPrivacyWorkingCopyHeldPreviewRpc,
   WsSubscribePrivacyWorkingCopyChangesRpc,
   WsOrchestrationV2DispatchCommandRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,

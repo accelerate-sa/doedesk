@@ -28,6 +28,8 @@ export interface CopyLimits {
   readonly maxDocumentBytes: number;
   /** Files de-identified at once. Each may ask the detection and the reading service. */
   readonly concurrency: number;
+  /** All the files read for one copy, together. Past it the rest is left out, and said to be. */
+  readonly maxTotalBytes: number;
 }
 
 export const DEFAULT_COPY_LIMITS: CopyLimits = {
@@ -36,6 +38,7 @@ export const DEFAULT_COPY_LIMITS: CopyLimits = {
   maxTextBytes: 1024 * 1024,
   maxDocumentBytes: 50 * 1024 * 1024,
   concurrency: 4,
+  maxTotalBytes: 2 * 1024 * 1024 * 1024,
 };
 
 /**
@@ -67,6 +70,7 @@ export const REDACTED_IN_NAME = "REDACTED";
 export type WithheldReason =
   | "unsupported"
   | "tooLarge"
+  | "encrypted"
   | "unchecked"
   | "unavailable"
   | "unreadable"
@@ -77,6 +81,7 @@ export type WithheldReason =
 const REASONS: Readonly<Record<WithheldReason, string>> = {
   unsupported: "this kind of file cannot be de-identified",
   tooLarge: "the file is too large to de-identify",
+  encrypted: "the file is protected with a password",
   unchecked: "a part of the file could not be checked for personal data",
   unavailable: "checking for personal data was not available",
   unreadable: "the file could not be opened",
@@ -128,13 +133,25 @@ export interface CopyManifest {
 }
 
 export type HeldReason =
+  /** The chat asks before anything is changed: the person has not said yes yet. */
+  | "approval"
+  /** The turn stopped before its work was carried over: the person looks first. */
+  | "interrupted"
   | "changedUnderneath"
+  | "removedUnderneath"
+  | "replacedUnderneath"
+  | "nameTaken"
+  | "openElsewhere"
+  | "unwritable"
   | "document"
-  | "newDocument"
+  | "coveredPicture"
+  | "removedValues"
+  | "standInLeft"
   | "name"
   | "notFollowed"
   | "movedRedaction"
   | "linkOut"
+  | "outsideFolder"
   | "manyDeleted"
   | "attached";
 
@@ -142,14 +159,18 @@ export type HeldReason =
 export interface HeldChange {
   /** The same for the same change every time it is found, so a client can name it. */
   readonly id: string;
-  readonly kind: "edited" | "created" | "deleted" | "link";
+  readonly kind: "edited" | "created" | "deleted" | "renamed" | "link";
   /** Path in the copy. */
   readonly copy: string;
   /** Path in the real folder, where the change has one. */
   readonly real?: string;
+  /** For a rename, the path the file has in the real folder now. */
+  readonly from?: string;
   readonly reason: HeldReason;
   /** True when the person may carry it out as the agent left it. */
   readonly appliable: boolean;
+  /** True when the agent's version may be saved as a new file beside the person's own. */
+  readonly savable: boolean;
 }
 
 export interface CopyOptions {
@@ -229,7 +250,11 @@ export const neutralCopyRoot = (
  * are short on purpose: Claude Code gives sandboxed commands the shared temp folder, which the
  * session may not use, when the path of its own is long (44 characters worked, 58 did not).
  */
-export const newCopyPlace = (root: string): { readonly work: string; readonly temp: string } => {
+export const newCopyPlace = (
+  root: string,
+  /** Whose copies these are: a server sweeps only the places that carry its own mark. */
+  owner?: string,
+): { readonly work: string; readonly temp: string } => {
   NodeFS.mkdirSync(root, { recursive: true, mode: 0o700 });
   for (;;) {
     const place = NodePath.join(root, NodeCrypto.randomBytes(4).toString("hex"));
@@ -243,9 +268,104 @@ export const newCopyPlace = (root: string): { readonly work: string; readonly te
     const temp = NodePath.join(place, "t");
     NodeFS.mkdirSync(work, { mode: 0o700 });
     NodeFS.mkdirSync(temp, { mode: 0o700 });
+    if (owner !== undefined) {
+      NodeFS.writeFileSync(NodePath.join(place, OWNER_FILE), owner, { mode: 0o600 });
+    }
     return { work, temp };
   }
 };
+
+/** Beside `work` and `t`, out of the agent's reach: which server made the place. Names nobody. */
+const OWNER_FILE = "owner";
+
+/**
+ * Removes the places under `root` that this owner made and no chat uses any more. A place with
+ * another mark, or none, belongs to another DoeDesk on this computer and is left alone.
+ */
+export const sweepCopyPlaces = (
+  root: string,
+  owner: string,
+  inUse: ReadonlySet<string>,
+): ReadonlyArray<string> => {
+  const removed: Array<string> = [];
+  let places: ReadonlyArray<string>;
+  try {
+    places = NodeFS.readdirSync(root);
+  } catch {
+    return removed;
+  }
+  for (const name of places) {
+    const place = NodePath.join(root, name);
+    if (inUse.has(NodePath.join(place, "work"))) continue;
+    try {
+      if (NodeFS.readFileSync(NodePath.join(place, OWNER_FILE), "utf8") !== owner) continue;
+      NodeFS.rmSync(place, { recursive: true, force: true });
+      removed.push(place);
+    } catch {
+      // No mark: not ours to remove.
+    }
+  }
+  return removed;
+};
+
+/** The bytes under a folder, for telling a person what the copies take. Links are not followed. */
+export const folderBytes = (folder: string): number => {
+  let total = 0;
+  let entries: ReadonlyArray<NodeFS.Dirent>;
+  try {
+    entries = NodeFS.readdirSync(folder, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  for (const entry of entries) {
+    const path = NodePath.join(folder, entry.name);
+    if (entry.isDirectory()) total += folderBytes(path);
+    else if (entry.isFile()) total += NodeFS.statSync(path, { throwIfNoEntry: false })?.size ?? 0;
+  }
+  return total;
+};
+
+const BASELINE_FOLDER = "base";
+
+/**
+ * Where the copy of an Office file is kept as it was handed to the agent, by its hash. An edit
+ * of such a file is carried back part by part, and only this says which parts the agent changed.
+ * It holds what the copy holds, and is kept with the manifest, out of the agent's reach.
+ */
+export const baselinePath = (stateDir: string, copyHash: string): string =>
+  NodePath.join(stateDir, BASELINE_FOLDER, copyHash.replace(/[^A-Za-z0-9_-]/gu, "_"));
+
+/** Keeps the copy file as the baseline of its own later edit. Costs no disk where files clone. */
+export const keepBaseline = (stateDir: string, copyFile: string, copyHash: string): void => {
+  const kept = baselinePath(stateDir, copyHash);
+  if (NodeFS.existsSync(kept)) return;
+  NodeFS.mkdirSync(NodePath.dirname(kept), { recursive: true, mode: 0o700 });
+  NodeFS.copyFileSync(copyFile, kept, NodeFS.constants.COPYFILE_FICLONE);
+};
+
+const pruneBaselines = (stateDir: string, entries: ReadonlyArray<CopyEntry>): void => {
+  const folder = NodePath.join(stateDir, BASELINE_FOLDER);
+  let kept: ReadonlyArray<string>;
+  try {
+    kept = NodeFS.readdirSync(folder);
+  } catch {
+    return;
+  }
+  const wanted = new Set(
+    entries.flatMap((entry) =>
+      entry.copyHash === undefined
+        ? []
+        : [NodePath.basename(baselinePath(stateDir, entry.copyHash))],
+    ),
+  );
+  for (const name of kept) {
+    if (!wanted.has(name)) NodeFS.rmSync(NodePath.join(folder, name), { force: true });
+  }
+};
+
+/** True for a file whose edit is carried back part by part: it needs its baseline kept. */
+export const isOfficePackage = (path: string): boolean => OFFICE_PACKAGES.has(extensionOf(path));
+const OFFICE_PACKAGES: ReadonlySet<string> = new Set([".docx", ".xlsx", ".pptx"]);
 
 const MANIFEST_FILE = "manifest.json";
 
@@ -525,6 +645,7 @@ const deidentify = async (
     if (reviewed !== undefined) return made(reviewed, true);
     if (formatOf(path) !== undefined && formatOf(path) !== textHandler) {
       if (bytes.length > limits.maxDocumentBytes) return { withheld: "tooLarge" };
+      if (isEncrypted(path, bytes)) return { withheld: "encrypted" };
       const layer = await deidentifyFile(file, options.context, {
         projectId: "copy",
         defaultMode,
@@ -541,6 +662,18 @@ const deidentify = async (
   } catch (cause) {
     return { withheld: cause instanceof DetectorUnavailableError ? "unavailable" : "unreadable" };
   }
+};
+
+const OLE_MAGIC = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+
+/**
+ * True for a file that opens only with a password. Office writes such a .docx, .xlsx or .pptx as
+ * a compound file with the package encrypted inside it; a PDF says so in its trailer.
+ */
+const isEncrypted = (path: string, bytes: Buffer): boolean => {
+  const extension = extensionOf(path);
+  if (extension === ".pdf") return bytes.subarray(-4096).includes("/Encrypt");
+  return bytes.subarray(0, OLE_MAGIC.length).equals(OLE_MAGIC);
 };
 
 const inParallel = async <Item>(
@@ -563,6 +696,7 @@ const inParallel = async <Item>(
 const NAMED_IN_NOTICE: ReadonlySet<WithheldReason> = new Set([
   "unsupported",
   "tooLarge",
+  "encrypted",
   "unchecked",
   "unavailable",
   "unreadable",
@@ -788,6 +922,20 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
       if (was !== undefined) entries.set(entry.real, was);
       return;
     }
+    if (bytesRead + entry.size > limits.maxTotalBytes) {
+      removeFromCopy(copy);
+      entries.set(entry.real, {
+        real: entry.real,
+        copy,
+        kind: "file",
+        withheld: "beyondLimits",
+        ...attachedMark,
+      });
+      finished();
+      return;
+    }
+    // Counted before the read, so files read at once do not all slip under the limit.
+    bytesRead += entry.size;
     const bytes = await NodeFSP.readFile(sourceOf(entry)).catch(() => undefined);
     if (bytes === undefined) {
       removeFromCopy(copy);
@@ -801,7 +949,6 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
       finished();
       return;
     }
-    bytesRead += bytes.length;
     const realHash = hashOfFile(bytes);
     const stamp = { realHash, realSize: entry.size, realMtimeMs: entry.mtimeMs };
     if (was?.realHash === realHash && was.withheld === undefined && NodeFS.existsSync(copyFile)) {
@@ -833,12 +980,14 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
     if (made.reviewed === true) reviewed += 1;
     await NodeFSP.mkdir(NodePath.dirname(copyFile), { recursive: true, mode: 0o700 });
     await NodeFSP.writeFile(copyFile, made.bytes, { mode: (entry.mode & 0o777) | 0o600 });
+    const copyHash = hashOfFile(made.bytes);
+    if (isOfficePackage(entry.name)) keepBaseline(options.stateDir, copyFile, copyHash);
     entries.set(entry.real, {
       real: entry.real,
       copy,
       kind: "file",
       ...stamp,
-      copyHash: hashOfFile(made.bytes),
+      copyHash,
       ...(made.segments === undefined ? {} : { segments: made.segments }),
       ...attachedMark,
     });
@@ -896,6 +1045,7 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
   NodeFS.writeFileSync(NodePath.join(copyRoot, NOTICE_FILE), noticeText(options.mode, withheld), {
     mode: 0o600,
   });
+  pruneBaselines(options.stateDir, all);
 
   writeManifest(options.stateDir, {
     version: 2,
