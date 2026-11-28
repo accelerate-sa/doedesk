@@ -39,12 +39,30 @@ export class CheckpointCaptureExecutionError extends Schema.TaggedError<Checkpoi
 
 const isCheckpointCaptureExecutionError = Schema.is(CheckpointCaptureExecutionError);
 
+export class CheckpointCaptureRecaptureError extends Schema.TaggedError<CheckpointCaptureRecaptureError>()(
+  "CheckpointCaptureRecaptureError",
+  { threadId: ThreadId, cause: Schema.optional(Schema.Defect()) },
+) {
+  override get message(): string {
+    return "The checkpoint could not be taken again after a change was applied.";
+  }
+}
+
 export interface CheckpointCaptureServiceV2Shape {
   readonly execute: (input: {
     readonly threadId: ThreadId;
     readonly runId: RunId;
     readonly scopeId: CheckpointScopeId;
   }) => Effect.Effect<void, CheckpointCaptureExecutionError>;
+  /**
+   * Takes the checkpoint of the thread's latest settled run again. For a change that reaches the
+   * folder after the turn ended, because the person approved it then: the turn's diff shows it,
+   * undoing the turn takes it back, and the next turn starts from it. Does nothing for a thread
+   * with no checkpoint yet.
+   */
+  readonly recapture: (input: {
+    readonly threadId: ThreadId;
+  }) => Effect.Effect<void, CheckpointCaptureRecaptureError>;
 }
 
 export class CheckpointCaptureServiceV2 extends Context.Service<
@@ -408,7 +426,111 @@ export const layer: Layer.Layer<
       );
     });
 
+    const recapture = Effect.fn("orchestrationV2.checkpointCapture.recapture")(function* (input: {
+      readonly threadId: ThreadId;
+    }) {
+      const overview = yield* projections.getCheckpointContext(input.threadId);
+      // The run's own checkpoint of the thread's folder: a tracked repository's has no run ordinal.
+      const latest = overview.checkpoints
+        .filter((checkpoint) => checkpoint.runId !== null && checkpoint.appRunOrdinal !== null)
+        .toSorted((left, right) => (right.appRunOrdinal ?? 0) - (left.appRunOrdinal ?? 0))[0];
+      if (latest === undefined || latest.runId === null) return;
+      const context = yield* projections.getCheckpointCaptureContext(input.threadId, {
+        runId: latest.runId,
+        scopeId: latest.scopeId,
+      });
+      const { run, rootNode, scope, providerThread } = context;
+      if (
+        run === undefined ||
+        run.checkpointId === null ||
+        run.status === "rolled_back" ||
+        rootNode === undefined ||
+        scope === undefined ||
+        providerThread === undefined ||
+        context.sideChat
+      ) {
+        return;
+      }
+      const capturedAt = yield* DateTime.now;
+      const repositoryScopes =
+        context.thread === undefined
+          ? []
+          : yield* checkpoints.repositoryScopes({ rootScope: scope, ...context.thread });
+      const excludePaths =
+        repositoryScopes.length === 0
+          ? undefined
+          : (yield* checkpoints.nestedScopePaths([scope, ...repositoryScopes])).get(scope.id);
+      const checkpoint = yield* checkpoints.capture({
+        scope,
+        runId: run.id,
+        nodeId: rootNode.id,
+        ordinalWithinScope: run.ordinal,
+        appRunOrdinal: run.ordinal,
+        capturedAt,
+        ...(excludePaths === undefined ? {} : { excludePaths }),
+      });
+      const commandId = CommandId.make(
+        `command:effect:checkpoint.recapture:${run.id}:${DateTime.toEpochMillis(capturedAt)}`,
+      );
+      // A rollback may commit while Git captures: a run that was discarded keeps no checkpoint.
+      yield* threadCommands.withLock(
+        input.threadId,
+        Effect.gen(function* () {
+          const { runs } = yield* projections.getThreadRecords(input.threadId, ["runs"], {
+            runIds: [run.id],
+          });
+          if (runs[0] === undefined || runs[0].checkpointId === null) return;
+          if (runs[0].status === "rolled_back") return;
+          yield* eventSink.commitCommand({
+            commandId,
+            threadId: input.threadId,
+            commandType: "checkpoint.capture",
+            acceptedAt: capturedAt,
+            effects: [],
+            events: [
+              {
+                id: yield* ids.allocate.event({ threadId: input.threadId, commandId }),
+                type: "checkpoint.captured",
+                threadId: input.threadId,
+                runId: run.id,
+                nodeId: rootNode.id,
+                driver: providerThread.driver,
+                providerInstanceId: run.providerInstanceId,
+                occurredAt: capturedAt,
+                payload: checkpoint,
+              },
+              {
+                id: yield* ids.allocate.event({ threadId: input.threadId, commandId }),
+                type: "turn-item.updated",
+                threadId: input.threadId,
+                runId: run.id,
+                nodeId: rootNode.id,
+                driver: providerThread.driver,
+                providerInstanceId: run.providerInstanceId,
+                occurredAt: capturedAt,
+                payload: makeCheckpointTurnItem({
+                  idAllocator: ids,
+                  run,
+                  rootNode,
+                  providerThread,
+                  checkpoint,
+                  completedAt: capturedAt,
+                }),
+              },
+            ],
+          });
+        }),
+      );
+    });
+
     return CheckpointCaptureServiceV2.of({
+      recapture: Effect.fn("CheckpointCaptureServiceV2.recapture")(function (input) {
+        return recapture(input).pipe(
+          Effect.mapError(
+            (cause) => new CheckpointCaptureRecaptureError({ threadId: input.threadId, cause }),
+          ),
+        );
+      }),
       execute: Effect.fn("CheckpointCaptureServiceV2.execute")(function (input) {
         return execute(input).pipe(
           Effect.mapError((cause) =>

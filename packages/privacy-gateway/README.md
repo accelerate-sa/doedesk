@@ -41,6 +41,19 @@ measurements are in the operations document above; these are easy to get wrong:
 - **What the agent made must be added.** `syncCopy` removes what is not among the selection. A
   caller adds the files write-back created to the selection before the next sync, as the
   server's service does.
+- **Write-back plans, then carries.** `writeBack` holds a change it cannot carry exactly, and
+  with `hold` carries nothing: each change waits for the person, and goes on waiting through
+  later calls until `resolveHeld` settles it. A file is written under a temporary name and
+  moved into place, and each move is written to `journal.jsonl` first: call `recoverWriteBack`
+  before a sync after a stop, as the server's service does, or a carried file reads as one the
+  person changed.
+- **An Office edit needs the copy as it was handed over.** `syncCopy` keeps it under `base/`
+  in the state folder (a clone where the disk clones). `mergeOfficeEdit` takes a part the agent
+  did not change from the person's file, and a part it changed only when the copy of that part
+  differed by stand-ins alone. A workbook's sheets and its table of strings are one part for
+  this: cells point into the table by number.
+- **Sweeping.** `/Users/Shared/DoeDesk` is shared by every DoeDesk on the computer. A place
+  carries the mark of the server that made it, and `sweepCopyPlaces` removes no other's.
 - **Another program.** A third CLI needs a builder of its own beside `claudeCopySession` and
   `codexCopyConfig`, called where that program is started with `workingCopyAt(cwd)` from
   provider-core. The copy, write-back and the session's masking are not specific to a program.

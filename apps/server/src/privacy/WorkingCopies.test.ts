@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { ThreadId, type ChatPrivacyMode } from "@t3tools/contracts";
+import { ThreadId, type ChatPrivacyMode, type RuntimeMode } from "@t3tools/contracts";
 import {
   type DeidentifyContext,
   type Detector,
@@ -57,7 +57,10 @@ interface Fixture {
   readonly place: (
     mode: ChatPrivacyMode,
     driver?: string,
+    runtimeMode?: RuntimeMode,
   ) => ReturnType<WorkingCopies.WorkingCopies["Service"]["placeFor"]>;
+  /** The service as a server started again finds it: the same folders, nothing in memory. */
+  readonly restarted: Effect.Effect<WorkingCopies.WorkingCopies["Service"], never, Scope.Scope>;
 }
 
 const withService = <A, E>(
@@ -81,10 +84,12 @@ const withService = <A, E>(
       reviewed: () => Effect.undefined,
       noteTurn: (_threadId, part) => Effect.sync(() => void noted.push(part)),
     });
-    const copies = yield* WorkingCopies.WorkingCopies.pipe(
-      Effect.provide(WorkingCopies.layer.pipe(Layer.provide(sources))),
+    const started = WorkingCopies.WorkingCopies.pipe(
+      Effect.provide(Layer.fresh(WorkingCopies.layer).pipe(Layer.provide(sources))),
     );
+    const copies = yield* started;
     return yield* use({
+      restarted: started,
       copies,
       real,
       vault,
@@ -94,8 +99,8 @@ const withService = <A, E>(
         NodeFS.writeFileSync(NodePath.join(real, path), content);
       },
       read: (path) => NodeFS.readFileSync(NodePath.join(real, path), "utf8"),
-      place: (mode, driver = "claudeAgent") =>
-        copies.placeFor({ threadId: THREAD, projectId: PROJECT, real, mode, driver }),
+      place: (mode, driver = "claudeAgent", runtimeMode) =>
+        copies.placeFor({ threadId: THREAD, projectId: PROJECT, real, mode, driver, runtimeMode }),
     });
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
@@ -260,6 +265,176 @@ describe("WorkingCopies", () => {
         );
       }),
     ),
+  );
+
+  it.effect("holds a turn's work for approval, shows it with real values, and applies it", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, read, vault }) {
+        put("notes.txt", `Client: ${NAME}\nStatus: open\n`);
+        const copy = yield* place("masked", "claudeAgent", "approval-required");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Close @notes.txt", attachments: [] });
+        const person = vault.entries().find((entry) => entry.kind === "PERSON")?.token ?? "";
+        const work = copy?.work ?? "";
+        NodeFS.writeFileSync(
+          NodePath.join(work, "notes.txt"),
+          `Client: ${person}\nStatus: closed\n`,
+        );
+        NodeFS.writeFileSync(NodePath.join(work, "letter.txt"), `Dear ${person},\n`);
+        assert.deepStrictEqual(yield* copies.finishTurn(THREAD, "run-1"), {
+          files: 1,
+          carried: 0,
+          held: 2,
+        });
+        assert.strictEqual(read("notes.txt"), `Client: ${NAME}\nStatus: open\n`);
+        const status = yield* copies.status(THREAD);
+        assert.isTrue(status.approval);
+        assert.deepStrictEqual(
+          status.held.map(({ id: _id, ...change }) => change),
+          [
+            {
+              kind: "created",
+              path: "letter.txt",
+              from: null,
+              reason: "approval",
+              appliable: true,
+              savable: true,
+            },
+            {
+              kind: "edited",
+              path: "notes.txt",
+              from: null,
+              reason: "approval",
+              appliable: true,
+              savable: true,
+            },
+          ],
+        );
+        const edit = status.held.find((change) => change.path === "notes.txt");
+        assert.deepStrictEqual(
+          yield* copies.heldPreview({ threadId: THREAD, id: edit?.id ?? "" }),
+          {
+            before: `Client: ${NAME}\nStatus: open\n`,
+            after: `Client: ${NAME}\nStatus: closed\n`,
+            truncated: false,
+          },
+        );
+        // A privacy mode is another copy: what waits here would be lost, so the turn is refused.
+        const refused = yield* place("redacted", "claudeAgent", "approval-required").pipe(
+          Effect.flip,
+        );
+        assert.strictEqual(refused.reason, "heldChanges");
+        assert.strictEqual(
+          (yield* place("masked", "claudeAgent", "approval-required"))?.work,
+          work,
+        );
+
+        const after = yield* copies.update({
+          threadId: THREAD,
+          action: "resolve",
+          ids: status.held.map((change) => change.id),
+          resolution: "apply",
+        });
+        assert.deepStrictEqual(after.held, []);
+        assert.strictEqual(read("notes.txt"), `Client: ${NAME}\nStatus: closed\n`);
+        assert.strictEqual(read("letter.txt"), `Dear ${NAME},\n`);
+        // The file the agent made is the chat's own, and the checkpoint is asked for again.
+        assert.deepStrictEqual(
+          after.items.map((item) => item.path),
+          ["notes.txt", "letter.txt"],
+        );
+        assert.strictEqual(yield* copies.nextCarriedLater, THREAD);
+        // Settled once, there is nothing to preview.
+        const gone = yield* copies
+          .heldPreview({ threadId: THREAD, id: edit?.id ?? "" })
+          .pipe(Effect.flip);
+        assert.strictEqual(gone.reason, "settled");
+      }),
+    ),
+  );
+
+  it.effect(
+    "saves the agent's version beside a file the person changed, and takes it into the copy",
+    () =>
+      withService(
+        Effect.fn(function* ({ copies, place, put, read }) {
+          put("notes.txt", "one\n");
+          const copy = yield* place("masked");
+          yield* copies.update({ threadId: THREAD, action: "add", paths: ["notes.txt"] });
+          put("notes.txt", "the person's edit\n");
+          NodeFS.writeFileSync(NodePath.join(copy?.work ?? "", "notes.txt"), "the agent's edit\n");
+          yield* copies.finishTurn(THREAD, "run-1");
+          const [held] = (yield* copies.status(THREAD)).held;
+
+          const after = yield* copies.update({
+            threadId: THREAD,
+            action: "resolve",
+            ids: [held?.id ?? ""],
+            resolution: "saveAsNew",
+          });
+
+          assert.deepStrictEqual(after.held, []);
+          assert.strictEqual(read("notes.txt"), "the person's edit\n");
+          assert.strictEqual(read("notes (AI version).txt"), "the agent's edit\n");
+          assert.deepStrictEqual(NodeFS.readdirSync(copy?.work ?? "").toSorted(), [
+            NOTICE_FILE,
+            "notes (AI version).txt",
+            "notes.txt",
+          ]);
+          assert.strictEqual(
+            NodeFS.readFileSync(NodePath.join(copy?.work ?? "", "notes.txt"), "utf8"),
+            "the person's edit\n",
+          );
+        }),
+      ),
+  );
+
+  it.effect(
+    "after a stop in mid-turn holds the work for the person, and sweeps deleted chats",
+    () =>
+      withService(
+        Effect.fn(function* ({ copies, place, put, read, restarted }) {
+          put("notes.txt", "one\n");
+          const copy = yield* place("masked");
+          yield* copies.prepareTurn({ threadId: THREAD, text: "Edit @notes.txt", attachments: [] });
+          NodeFS.writeFileSync(NodePath.join(copy?.work ?? "", "notes.txt"), "two\n");
+          const other = ThreadId.make("thread-deleted");
+          const second = NodePath.join(NodePath.dirname(copy?.real ?? ""), "real-2");
+          NodeFS.mkdirSync(second);
+          const otherCopy = yield* copies.placeFor({
+            threadId: other,
+            projectId: PROJECT,
+            real: second,
+            mode: "masked",
+            driver: "claudeAgent",
+          });
+
+          // The server stops here: the turn never ended. Started again, it finds the copy.
+          const again = yield* restarted;
+          yield* again.settleStopped;
+          const status = yield* again.status(THREAD);
+          assert.deepInclude(status.held[0], {
+            path: "notes.txt",
+            reason: "interrupted",
+            appliable: true,
+          });
+          assert.strictEqual(read("notes.txt"), "one\n");
+
+          // One chat was deleted while nothing listened: its copy and what is kept of it go.
+          const removed = yield* again.sweep((threadId) => Effect.succeed(threadId === THREAD));
+          assert.deepStrictEqual(removed, [other]);
+          assert.isFalse(NodeFS.existsSync(otherCopy?.work ?? ""));
+          assert.isUndefined(again.ofThread(other));
+          assert.isTrue(NodeFS.existsSync(copy?.work ?? ""));
+
+          yield* again.update({
+            threadId: THREAD,
+            action: "resolve",
+            ids: status.held.map((change) => change.id),
+            resolution: "apply",
+          });
+          assert.strictEqual(read("notes.txt"), "two\n");
+        }),
+      ),
   );
 
   it.effect("moves the chat to another folder when its mode changes, with what was added", () =>
