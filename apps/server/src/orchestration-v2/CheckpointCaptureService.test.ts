@@ -1451,6 +1451,8 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         }>
       >;
       readonly capture: (ordinal: number) => Effect.Effect<void>;
+      /** Takes the latest turn's checkpoint again. Returns the files each checkpoint it committed lists. */
+      readonly recapture: Effect.Effect<ReadonlyArray<ReadonlyArray<string>>>;
       readonly commits: Ref.Ref<number>;
       readonly threadId: ThreadId;
       readonly ids: IdAllocator.IdAllocatorV2["Service"];
@@ -1745,6 +1747,17 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
           write,
           turn,
           capture: captureRun,
+          recapture: capture.recapture({ threadId: repositoryThreadId }).pipe(
+            Effect.andThen(Ref.get(committed)),
+            Effect.map((events) =>
+              events.flatMap((recorded) =>
+                recorded.type === "checkpoint.captured"
+                  ? [recorded.payload.files.map((file) => file.path)]
+                  : [],
+              ),
+            ),
+            Effect.orDie,
+          ),
           commits,
           threadId: repositoryThreadId,
           ids: yield* IdAllocator.IdAllocatorV2,
@@ -1821,6 +1834,36 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
             "log",
             "log",
           ].toSorted(),
+        );
+      }),
+    ),
+  );
+
+  it.effect("takes a turn's checkpoint again for a change that reached the folder after it", () =>
+    withTrackedRepositories("capture-again", (thread) =>
+      Effect.gen(function* () {
+        const { root } = thread;
+        yield* thread.initRepository(root);
+        yield* thread.turn(1, thread.write(`${root}/notes.txt`, "one\n"));
+        const commitsBefore = yield* Ref.get(thread.commits);
+
+        // A change the person approved once the turn had ended is written to the folder now.
+        yield* thread.write(`${root}/letter.txt`, "Dear client\n");
+        assert.deepEqual(yield* thread.recapture, [["letter.txt", "notes.txt"]]);
+        assert.strictEqual(yield* Ref.get(thread.commits), commitsBefore + 1);
+
+        // The turn's diff holds it, so undoing the turn takes it back; and the next turn starts
+        // from it, so its own checkpoint lists only what it changed itself.
+        const diff = yield* thread.diffs.getTurnDiff({
+          threadId: thread.threadId,
+          fromTurnCount: 0,
+          toTurnCount: 1,
+        });
+        assert.include(diff.diff, "+Dear client");
+        const next = yield* thread.turn(2, thread.write(`${root}/notes.txt`, "two\n"));
+        assert.deepEqual(
+          next.flatMap((entry) => (entry.ordinal === 2 ? [entry.files] : [])),
+          [["notes.txt"]],
         );
       }),
     ),

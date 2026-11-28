@@ -144,8 +144,12 @@ What your AI can read:
 - A file you reviewed in the De-identification Studio goes in as you reviewed it, with your
   choice for each value. In a redacted chat every value is removed instead.
 - A file that cannot be de-identified is not given to your AI: a kind of file DoeDesk does not
-  read, one that is too large, one with a part that could not be checked. **Privacy in this
-  turn** lists them under **Not given to your AI**, with the reason.
+  read, one that is too large or opens only with a password, one with a part that could not be
+  checked. A folder is copied up to 20,000 files and 2 GB; the rest is left out. **Privacy in
+  this turn** lists them under **Not given to your AI**, with the reason.
+- A file you change between turns is de-identified again before the next turn. If you had
+  reviewed it in the De-identification Studio, your choice for each value is kept wherever the
+  value still stands in the file.
 - Sealed files are never in the copy. Your AI asks about them as before.
 
 What is different while it works:
@@ -160,12 +164,46 @@ What is different while it works:
   created, renamed and deleted is carried to your folder, with your real values in it. The
   turn's diff and undo work on your folder as they do in any chat.
 
-Changes that could not be carried over safely wait for you, and your file is left as it was:
-you changed the same file meanwhile; your AI edited inside a Word, Excel or PowerPoint file, a
-PDF or a picture; it wrote a removed value in a new place; it removed most of the files it was
-given. **Privacy in this turn** lists them under **Changes waiting for you**, each with its
-reason. **Use the AI's version** is offered where that loses nothing of yours you did not
-decide to lose; **Discard the AI's version** puts your own file back in its copy.
+In the **Supervised** permission mode nothing reaches your folder until you approve it. When the
+turn ends, each change your AI made is listed under **Changes waiting for you**, with your file
+as it is and as it would be, in your own values. Approve them all or one by one, or discard the
+ones you do not want. Commands your AI runs need no approval in any mode: they run inside the
+copy and cannot reach your files. In the other modes the changes are carried over when the turn
+ends.
+
+Your file is never written over without a word. A change waits for you, and your file is left
+as it was, when:
+
+- you changed, moved or deleted the file after your AI got its copy (saving it in Word while
+  your AI worked counts, and so does another chat that changed it first);
+- your folder already has a file with the name your AI gave a new one;
+- the file is open in Word, Excel or PowerPoint, is read-only, or its drive cannot be reached;
+- your AI edited a PDF or a picture, where real values cannot be put back;
+- your AI rewrote a part of a Word, Excel or PowerPoint file from which values had been removed
+  and not replaced by stand-ins, as in a Redacted chat, or changed a picture that had been
+  partly covered;
+- it removed most of the files it was given.
+
+Each waiting change says which of these it is and offers what fits: **Use the AI's version**,
+**Discard the AI's version**, which puts your own file back in its copy, or **Save as a new
+file**, which keeps both: your file stays as it is and the AI's version is written beside it as
+`name (AI version)`. A change you leave waiting keeps waiting through later turns, and your AI
+keeps working on its own version meanwhile. Deleting the chat discards what is still waiting.
+The privacy mode cannot be changed while changes wait: settle them first.
+
+An edit of a Word, Excel or PowerPoint file is carried over whenever its copy differed from
+your file by stand-ins alone, which is the usual case in a Masked chat. Everything your AI did
+not touch, such as styles, comments, tracked changes, charts and pictures, is your own file's,
+unchanged.
+
+A change you apply after its turn has ended is added to that turn: the turn's diff shows it,
+and undoing the turn takes it back.
+
+The copies are on this computer, in `/Users/Shared/DoeDesk` on a Mac, `C:\ProgramData\DoeDesk`
+on Windows and `/var/tmp/doedesk-…` on Linux, one folder for each chat. A copy takes about as
+much disk as the files you added to its chat. It is removed when you delete the chat. If you
+delete the folder yourself, the copy is made again at the chat's next turn, and your own files
+are not touched.
 
 The three modes are three folders. Masked is a copy with stand-ins that are put back, Redacted
 a copy with `[REDACTED]` and nothing to put back, Unmasked your real folder with no confinement,

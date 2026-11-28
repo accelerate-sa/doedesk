@@ -233,6 +233,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.subscribePrivacySealedChanges]: "server",
   [WS_METHODS.privacyWorkingCopyGet]: "server",
   [WS_METHODS.privacyWorkingCopyUpdate]: "server",
+  [WS_METHODS.privacyWorkingCopyHeldPreview]: "server",
   [WS_METHODS.subscribePrivacyWorkingCopyChanges]: "server",
   [WS_METHODS.vcsRefreshStatus]: "vcs",
   [WS_METHODS.vcsPull]: "git",

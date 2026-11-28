@@ -1030,6 +1030,7 @@ export const layer: Layer.Layer<
               real: realCwd,
               mode: projection.thread.privacyMode ?? "masked",
               driver: providerThread.driver,
+              runtimeMode: resolvedPolicy.success.runtimeMode,
             })
             .pipe(Effect.result);
       if (workingCopy?._tag === "Failure") {

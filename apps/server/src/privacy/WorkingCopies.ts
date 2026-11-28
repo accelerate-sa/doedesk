@@ -6,14 +6,18 @@ import * as NodePath from "node:path";
 import {
   type ChatAttachment,
   type ChatPrivacyMode,
+  type RuntimeMode,
   ThreadId,
   WorkingCopyError,
   type WorkingCopyHeldChange,
+  type WorkingCopyHeldPreview,
+  type WorkingCopyHeldPreviewRequest,
   type WorkingCopyStatus,
   type WorkingCopyUpdateRequest,
 } from "@t3tools/contracts";
 import {
   assertConfinable,
+  type AppliedChange,
   type AttachedFile,
   attachedKey,
   type CopyDisplay,
@@ -31,10 +35,13 @@ import {
   newCopyPlace,
   NOTICE_FILE,
   noticeText,
+  previewHeld,
   readManifest,
+  recoverWriteBack,
   REDACTED_LABEL,
   removeCopy,
   resolveHeld,
+  sweepCopyPlaces,
   syncCopy,
   writeBack,
 } from "@t3tools/privacy-gateway";
@@ -48,6 +55,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import { resolveAttachmentPath } from "../attachmentStore.ts";
@@ -117,6 +125,11 @@ export class WorkingCopies extends Context.Service<
       readonly real: string | null;
       readonly mode: ChatPrivacyMode;
       readonly driver: string;
+      /**
+       * The permission mode the turn starts in. In `approval-required` what the agent does
+       * waits for the person; in any other it is carried to their folder when the turn ends.
+       */
+      readonly runtimeMode?: RuntimeMode | undefined;
     }) => Effect.Effect<WorkingCopy | undefined, WorkingCopyError>;
     /** The copy a chat works in now, without making one. */
     readonly ofThread: (threadId: string) => WorkingCopy | undefined;
@@ -161,6 +174,28 @@ export class WorkingCopies extends Context.Service<
     readonly update: (
       input: WorkingCopyUpdateRequest,
     ) => Effect.Effect<WorkingCopyStatus, WorkingCopyError>;
+    /** One held change as text with the person's real values: their file now, and as it would be. */
+    readonly heldPreview: (
+      input: WorkingCopyHeldPreviewRequest,
+    ) => Effect.Effect<WorkingCopyHeldPreview, WorkingCopyError>;
+    /**
+     * Removes the copies of chats that are gone: `exists` says whether a chat still is. Also
+     * removes the copy folders this server made that no chat uses. Returns the chats removed.
+     */
+    readonly sweep: (
+      exists: (threadId: ThreadId) => Effect.Effect<boolean>,
+    ) => Effect.Effect<ReadonlyArray<string>>;
+    /**
+     * After a server start: shows the person what a turn that was running when the server
+     * stopped left in its copy. Nothing of it is carried; each change waits for them.
+     */
+    readonly settleStopped: Effect.Effect<void>;
+    /**
+     * Waits for the next chat in which something reached the person's folder after its turn had
+     * ended: a held change they applied, or a version they saved as a new file. Whoever takes
+     * it takes the turn's checkpoint again.
+     */
+    readonly nextCarriedLater: Effect.Effect<ThreadId>;
     /** Removes a chat's copy and all that is kept about it. The person's folder is not touched. */
     readonly discard: (threadId: ThreadId) => Effect.Effect<void>;
     /**
@@ -193,6 +228,10 @@ interface CopyState {
   readonly attached: ReadonlyArray<AttachedFile>;
   /** The copy each provider conversation of this chat was started in, or `IN_REAL_FOLDER`. */
   readonly conversations: Readonly<Record<string, string>>;
+  /** True when the chat's last turn started in the mode that asks before anything is changed. */
+  readonly approval?: boolean;
+  /** True from a turn's start until its work was carried or held. Still true after a crash. */
+  readonly running?: boolean;
 }
 
 const STATE_FILE = "state.json";
@@ -200,6 +239,8 @@ const STATE_FILE = "state.json";
 const REDACTED_FILE = "redacted.json";
 const WHOLE_STAND_IN = /^DOE_[A-Z]+_[A-HJ-NP-Z2-9]{5}$/u;
 const STAND_IN = /DOE_[A-Z]+_[A-HJ-NP-Z2-9]{5}/gu;
+/** Which server's copies these are, kept beside them: a sweep removes no other server's. */
+const OWNER_FILE = "owner";
 /** Recorded for a conversation that was started in the person's own folder. */
 const IN_REAL_FOLDER = "";
 const MAX_WITHHELD_LISTED = 50;
@@ -289,8 +330,20 @@ const make = Effect.gen(function* () {
   const changes = yield* PubSub.sliding<{ readonly threadId: ThreadId; readonly revision: number }>(
     64,
   );
+  const carriedLater = yield* Queue.sliding<ThreadId>(64);
   const states = new Map<string, CopyState>();
   const byWork = new Map<string, CopyState>();
+  const owner = (() => {
+    const file = NodePath.join(sources.stateDir, OWNER_FILE);
+    try {
+      return NodeFS.readFileSync(file, "utf8");
+    } catch {
+      const made = NodeCrypto.randomBytes(16).toString("hex");
+      NodeFS.mkdirSync(sources.stateDir, { recursive: true, mode: 0o700 });
+      NodeFS.writeFileSync(file, made, { mode: 0o600 });
+      return made;
+    }
+  })();
   const progress = new Map<string, { readonly done: number; readonly total: number }>();
   const finished = new Map<string, CopyTurn | undefined>();
   const turnFiles = new Map<string, number>();
@@ -323,9 +376,12 @@ const make = Effect.gen(function* () {
     return state;
   };
 
+  /** Chats whose turn was running when the server last stopped: nobody looked at its work. */
+  const stopped = new Set<string>();
   for (const stored of storedStates(sources.stateDir)) {
     states.set(stored.threadId, stored);
     if (stored.work !== null && stored.mode !== null) byWork.set(stored.work, stored);
+    if (stored.running === true) stopped.add(stored.threadId);
   }
   setWorkingCopyLookup({
     byFolder: (cwd) => copyOf(byWork.get(cwd)),
@@ -406,8 +462,72 @@ const make = Effect.gen(function* () {
       temp: state.temp,
       stateDir: NodePath.join(folderOf(state.threadId), "none"),
     });
-    NodeFS.rmSync(NodePath.join(folderOf(state.threadId), "manifest.json"), { force: true });
+    // What is kept about a copy goes with it: its manifest, the Office files as they were
+    // handed over, and the record of a write-back that was stopped.
+    for (const name of ["manifest.json", "base", "journal.jsonl"]) {
+      NodeFS.rmSync(NodePath.join(folderOf(state.threadId), name), {
+        recursive: true,
+        force: true,
+      });
+    }
   };
+
+  const writeBackOptions = (copy: WorkingCopy, context: DeidentifyContext) => ({
+    realRoot: copy.real,
+    copyRoot: copy.work,
+    stateDir: folderOf(copy.threadId),
+    vault: context.pseudonymizer.vault,
+  });
+
+  /** What reached the person's folder is the chat's own now, like a file the person added. */
+  const absorb = (state: CopyState, applied: ReadonlyArray<AppliedChange>): CopyState => {
+    const gone = new Set(
+      applied.flatMap((change) =>
+        change.kind === "deleted" ? [change.real] : change.from === undefined ? [] : [change.from],
+      ),
+    );
+    const made = applied.flatMap((change) =>
+      change.kind === "created" || change.kind === "renamed" ? [change.real] : [],
+    );
+    if (gone.size === 0 && made.length === 0) return state;
+    return keep({
+      ...state,
+      selection: [...new Set([...state.selection.filter((path) => !gone.has(path)), ...made])],
+    });
+  };
+
+  /**
+   * After a stop in the middle of a turn or of a write-back: finishes the record of what did
+   * reach the folder, and holds the rest for the person to look at. Called with the lock held.
+   */
+  const settleInterrupted = Effect.fn("WorkingCopies.settleInterrupted")(function* (
+    state: CopyState,
+    context: DeidentifyContext,
+  ) {
+    const copy = copyOf(state);
+    if (copy === undefined) return state;
+    const options = writeBackOptions(copy, context);
+    const wasStopped = stopped.has(state.threadId);
+    const recovered = yield* Effect.tryPromise({
+      try: async () => {
+        const carried = recoverWriteBack(options);
+        if (wasStopped) await writeBack(options, "interrupted");
+        return carried;
+      },
+      catch: (cause) => fail(state.threadId, "failed", cause),
+    }).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("An interrupted turn's work could not be looked at", {
+          threadId: state.threadId,
+          cause,
+        }).pipe(Effect.as<ReadonlyArray<AppliedChange>>([])),
+      ),
+    );
+    stopped.delete(state.threadId);
+    if (recovered.length > 0) Queue.offerUnsafe(carriedLater, ThreadId.make(state.threadId));
+    if (wasStopped) changed(state.threadId);
+    return absorb(state, recovered);
+  });
 
   const placeFor: WorkingCopies["Service"]["placeFor"] = Effect.fn("WorkingCopies.placeFor")(
     function* (input) {
@@ -421,6 +541,19 @@ const make = Effect.gen(function* () {
         input.threadId,
         Effect.gen(function* () {
           const before = states.get(input.threadId);
+          const approval = input.runtimeMode === "approval-required";
+          // Another mode is another copy. What the agent did in this one and the person has not
+          // settled would go with it: the turn does not start until they have.
+          if (
+            before !== undefined &&
+            before.mode !== null &&
+            before.mode !== wanted &&
+            before.work !== null &&
+            NodeFS.existsSync(before.work) &&
+            heldChanges(folderOf(input.threadId)).length > 0
+          ) {
+            return yield* fail(input.threadId, "heldChanges");
+          }
           if (wanted === null) {
             // The chat works in the person's own folder now. What they added is remembered.
             if (before !== undefined && before.mode !== null) {
@@ -437,7 +570,7 @@ const make = Effect.gen(function* () {
             before.work !== null &&
             NodeFS.existsSync(before.work)
           ) {
-            return copyOf(before);
+            return copyOf(before.approval === approval ? before : keep({ ...before, approval }));
           }
           // Another mode is another copy in another folder: nothing of a masked copy may stand in
           // a redacted one, and the agent's conversation in the old folder is not resumed here.
@@ -446,7 +579,7 @@ const make = Effect.gen(function* () {
             try: () => {
               // Only the chat's own folder is made here: a person's folder is theirs to make.
               if (input.real === null) NodeFS.mkdirSync(real, { recursive: true });
-              const made = newCopyPlace(sources.copyRoot);
+              const made = newCopyPlace(sources.copyRoot, owner);
               try {
                 assertConfinable({ ...made, real });
               } catch (cause) {
@@ -476,6 +609,7 @@ const make = Effect.gen(function* () {
             selection: before?.real === real ? before.selection : [],
             attached: before?.attached ?? [],
             conversations: before?.conversations ?? {},
+            approval,
           });
           changed(input.threadId);
           return copyOf(state);
@@ -485,11 +619,15 @@ const make = Effect.gen(function* () {
   );
 
   /** Brings a chat's copy up to its selection. Called with the chat's lock held. */
-  const sync = Effect.fn("WorkingCopies.sync")(function* (state: CopyState) {
+  const sync = Effect.fn("WorkingCopies.sync")(function* (given: CopyState) {
+    let state = given;
     const copy = copyOf(state);
     if (copy === undefined) return undefined;
     const context = yield* sources.context;
     if (context === undefined) return yield* fail(state.threadId, "notReady");
+    // A write-back that was stopped is finished first: the copy is compared with the folder as
+    // the manifest says it was left.
+    state = yield* settleInterrupted(state, context);
     const services = yield* Effect.context<never>();
     const { vault } = context.pseudonymizer;
     const once = (signal: AbortSignal) => {
@@ -596,6 +734,10 @@ const make = Effect.gen(function* () {
         const synced = yield* sync(state);
         if (synced === undefined) return { text: input.text, inCopy: false };
         const { context, copy, report } = synced;
+        // From here the agent may change the copy: until its work is carried or held, a stop
+        // leaves work nobody has looked at.
+        const current = states.get(input.threadId);
+        if (current !== undefined) keep({ ...current, running: true });
         const manifest = readManifest(folderOf(state.threadId));
         const copyPath = new Map(
           (manifest?.entries ?? []).map((entry) => [entry.real, entry] as const),
@@ -772,14 +914,13 @@ const make = Effect.gen(function* () {
           if (state === undefined || copy === undefined || context === undefined) {
             return done(undefined);
           }
+          // In the mode that asks first, nothing reaches the folder here: every change waits.
           const report = yield* Effect.tryPromise({
             try: () =>
-              writeBack({
-                realRoot: copy.real,
-                copyRoot: copy.work,
-                stateDir: folderOf(threadId),
-                vault: context.pseudonymizer.vault,
-              }),
+              writeBack(
+                writeBackOptions(copy, context),
+                state.approval === true ? "approval" : undefined,
+              ),
             catch: (cause) => fail(threadId, "failed", cause),
           }).pipe(
             Effect.catch((error) =>
@@ -791,27 +932,8 @@ const make = Effect.gen(function* () {
             ),
           );
           if (report === undefined) return done(undefined);
-          // What the agent made is the chat's own now, like a file the person added.
-          const gone = new Set(
-            report.applied.flatMap((change) =>
-              change.kind === "deleted"
-                ? [change.real]
-                : change.from === undefined
-                  ? []
-                  : [change.from],
-            ),
-          );
-          const made = report.applied.flatMap((change) =>
-            change.kind === "created" || change.kind === "renamed" ? [change.real] : [],
-          );
-          if (gone.size > 0 || made.length > 0) {
-            keep({
-              ...state,
-              selection: [
-                ...new Set([...state.selection.filter((path) => !gone.has(path)), ...made]),
-              ],
-            });
-          }
+          const { running: _running, ...settled } = absorb(state, report.applied);
+          if (state.running === true) keep(settled);
           changed(threadId);
           return done({
             files: turnFiles.get(threadId) ?? 0,
@@ -865,10 +987,13 @@ const make = Effect.gen(function* () {
           id: change.id,
           kind: change.kind,
           path: change.real ?? byCopy.get(change.copy) ?? null,
+          from: change.from ?? null,
           reason: change.reason,
           appliable: change.appliable,
+          savable: change.savable,
         }),
       ),
+      approval: copy !== undefined && state?.approval === true,
       progress: progress.get(threadId) ?? null,
     };
   };
@@ -886,22 +1011,15 @@ const make = Effect.gen(function* () {
           if (input.action === "resolve") {
             const context = yield* sources.context;
             if (context === undefined) return yield* fail(input.threadId, "notReady");
-            yield* Effect.tryPromise({
-              try: () =>
-                resolveHeld(
-                  {
-                    realRoot: copy.real,
-                    copyRoot: copy.work,
-                    stateDir: folderOf(input.threadId),
-                    vault: context.pseudonymizer.vault,
-                  },
-                  input.ids,
-                  input.resolution,
-                ),
+            const report = yield* Effect.tryPromise({
+              try: () => resolveHeld(writeBackOptions(copy, context), input.ids, input.resolution),
               catch: (cause) => fail(input.threadId, "failed", cause),
             });
-            // A discarded version is replaced by the copy of the person's own file.
-            if (input.resolution === "discard") yield* sync(before);
+            const state = absorb(before, report.applied);
+            // A discarded version is replaced by the copy of the person's own file, and a file
+            // saved beside it joins the copy like any file of the chat's.
+            if (input.resolution !== "apply") yield* sync(state);
+            if (report.applied.length > 0) Queue.offerUnsafe(carriedLater, input.threadId);
             changed(input.threadId);
             return statusOf(input.threadId);
           }
@@ -923,6 +1041,42 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const heldPreview: WorkingCopies["Service"]["heldPreview"] = Effect.fn(
+    "WorkingCopies.heldPreview",
+  )(function* (input) {
+    return yield* locks.withLock(
+      input.threadId,
+      Effect.gen(function* () {
+        const copy = copyOf(states.get(input.threadId));
+        if (copy === undefined) return yield* fail(input.threadId, "inactive");
+        const context = yield* rememberContext;
+        if (context === undefined) return yield* fail(input.threadId, "notReady");
+        const preview = yield* Effect.tryPromise({
+          try: () => previewHeld(writeBackOptions(copy, context), input.id),
+          catch: (cause) => fail(input.threadId, "failed", cause),
+        });
+        return preview ?? (yield* fail(input.threadId, "settled"));
+      }),
+    );
+  });
+
+  const sweep: WorkingCopies["Service"]["sweep"] = Effect.fn("WorkingCopies.sweep")(
+    function* (exists) {
+      const removed: Array<string> = [];
+      const known = Array.from(states.keys());
+      for (const threadId of known) {
+        if (yield* exists(ThreadId.make(threadId))) continue;
+        yield* discard(ThreadId.make(threadId));
+        removed.push(threadId);
+      }
+      // Folders this server made that no chat uses any more: a copy made anew left one behind
+      // when the server stopped in between.
+      const inUse = new Set([...states.values()].flatMap((state) => state.work ?? []));
+      yield* Effect.sync(() => sweepCopyPlaces(sources.copyRoot, owner, inUse));
+      return removed;
+    },
+  );
+
   const discard: WorkingCopies["Service"]["discard"] = Effect.fn("WorkingCopies.discard")(
     function* (threadId) {
       yield* locks.withLock(
@@ -939,6 +1093,22 @@ const make = Effect.gen(function* () {
       changed(threadId);
     },
   );
+
+  const settleStopped: WorkingCopies["Service"]["settleStopped"] = Effect.forEach(
+    Array.from(stopped),
+    (threadId) =>
+      locks.withLock(
+        threadId,
+        Effect.gen(function* () {
+          const state = states.get(threadId);
+          const context = yield* rememberContext;
+          if (state !== undefined && context !== undefined) {
+            yield* settleInterrupted(state, context);
+          }
+        }),
+      ),
+    { discard: true },
+  ).pipe(Effect.ignore, Effect.withSpan("WorkingCopies.settleStopped"));
 
   return WorkingCopies.of({
     placeFor,
@@ -961,6 +1131,10 @@ const make = Effect.gen(function* () {
       yield* rememberContext;
       return yield* update(input);
     }),
+    heldPreview,
+    sweep,
+    settleStopped,
+    nextCarriedLater: Queue.take(carriedLater),
     discard,
     noteRedacted: (threadId, values) => {
       if (addRedacted(threadId, values)) changed(threadId);
@@ -1005,15 +1179,24 @@ export const layerSources = Layer.effect(
       context: privacy.deidentifyContext,
       reviewed: Effect.fn("WorkingCopySources.reviewed")(function* (file) {
         if (Option.isNone(deidentification)) return undefined;
+        const ref = { kind: "workspace", projectId: file.projectId, path: file.path } as const;
         const copy = yield* deidentification.value
-          .reviewedCopy(
-            { kind: "workspace", projectId: file.projectId, path: file.path },
-            { alsoRedact: file.alsoRedact },
-          )
+          .reviewedCopy(ref, { alsoRedact: file.alsoRedact })
           .pipe(Effect.orElseSucceed(() => Option.none<Deidentification.ReviewedCopy>()));
-        return Option.isSome(copy)
-          ? { bytes: copy.value.bytes, redacted: copy.value.redacted }
-          : undefined;
+        if (Option.isSome(copy)) {
+          return { bytes: copy.value.bytes, redacted: copy.value.redacted };
+        }
+        // A file the person reviewed and then changed: their choice for each value, and what
+        // they marked themselves, is carried out wherever it still stands in the file. Without
+        // this a word they chose to hide would reach the AI the moment the file was saved again.
+        const status = yield* deidentification.value
+          .status(ref)
+          .pipe(Effect.orElseSucceed(() => "notScanned" as const));
+        if (status !== "stale") return undefined;
+        return yield* deidentification.value.exportCopy(ref).pipe(
+          Effect.map((exported) => ({ bytes: exported.bytes, redacted: exported.redacted })),
+          Effect.orElseSucceed(() => undefined),
+        );
       }),
       noteTurn: privacy.noteCopyTurn,
     });

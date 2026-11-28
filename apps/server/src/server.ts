@@ -802,7 +802,12 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(RuntimeLayer.layerEventSink),
     Layer.provide(IdAllocator.layer),
   ),
-  Layer.effectDiscard(WorkingCopyCleanup.make.pipe(Effect.flatMap((service) => service.start()))),
+  Layer.effectDiscard(
+    WorkingCopyCleanup.make.pipe(Effect.flatMap((service) => service.start())),
+  ).pipe(
+    Layer.provide(RuntimeLayer.layerCheckpointCapture),
+    Layer.provide(ProjectionStoreV2.layer),
+  ),
 ).pipe(
   Layer.provideMerge(layerOrchestrationApplication),
   // One hub and one de-identification service for turns, claims, and HTTP routes, and with it

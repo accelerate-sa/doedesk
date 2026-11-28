@@ -228,7 +228,8 @@ const layerCheckpointRollbackServiceProvided = CheckpointRollbackService.layer.p
     ),
   ),
 );
-const layerCheckpointCaptureServiceProvided = CheckpointCaptureService.layer.pipe(
+/** Also for what takes a checkpoint again outside a run: one reference, so one service. */
+export const layerCheckpointCapture = CheckpointCaptureService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerCheckpointServiceProvided,
@@ -240,7 +241,7 @@ const layerCheckpointCaptureServiceProvided = CheckpointCaptureService.layer.pip
   ),
 );
 const layerRunFinalizationServiceProvided = RunFinalizationService.layer.pipe(
-  Layer.provide(Layer.merge(layerCheckpointCaptureServiceProvided, ProjectionStore.layer)),
+  Layer.provide(Layer.merge(layerCheckpointCapture, ProjectionStore.layer)),
 );
 
 const layerOrchestratorProvided = Orchestrator.layer.pipe(
