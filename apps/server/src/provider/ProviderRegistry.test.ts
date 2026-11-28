@@ -4341,15 +4341,16 @@ it.layer(
         yield* Effect.gen(function* () {
           const registry = yield* ProviderRegistry.ProviderRegistry;
 
-          assert.deepStrictEqual(yield* registry.getProviders, [
-            withBundledCompatibility(cachedProvider),
-          ]);
-          assert.deepStrictEqual(yield* registry.refresh(codexDriver), [
-            withBundledCompatibility(cachedProvider),
-          ]);
-          assert.deepStrictEqual(yield* registry.refreshInstance(codexInstanceId), [
-            withBundledCompatibility(cachedProvider),
-          ]);
+          // Every provider it serves carries the server's answer on confinement: none is set here.
+          const served = [
+            {
+              ...withBundledCompatibility(cachedProvider),
+              confinement: { confinable: false, reason: "noDescription" as const },
+            },
+          ];
+          assert.deepStrictEqual(yield* registry.getProviders, served);
+          assert.deepStrictEqual(yield* registry.refresh(codexDriver), served);
+          assert.deepStrictEqual(yield* registry.refreshInstance(codexInstanceId), served);
         }).pipe(Effect.provide(runtimeServices));
       }),
     );

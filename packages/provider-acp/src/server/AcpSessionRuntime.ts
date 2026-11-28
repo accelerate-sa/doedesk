@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import { confinedSpawn } from "@t3tools/provider-core/server/confinement";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -111,6 +112,13 @@ const spawnExtendsEnv = (spawn: AcpSpawnInput): boolean =>
 export interface AcpSessionRuntimeOptions {
   readonly spawn: AcpSpawnInput;
   readonly cwd: string;
+  /**
+   * The provider driver whose description confines this agent when `cwd` is a chat's
+   * de-identified copy. An agent started there with no description is refused.
+   */
+  readonly confinedAs?: string;
+  /** The chat's model, for a model another company hosts. */
+  readonly confinedModel?: string;
   readonly resumeSessionId?: string;
   readonly resumeMethod?: "load" | "resume";
   readonly sessionLoadTimeout?: Duration.Input;
@@ -1463,16 +1471,42 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       ),
     );
 
+  // In a chat's de-identified copy the agent starts confined to it, or does not start.
+  const confined = yield* confinedSpawn(options.spawn.cwd ?? options.cwd, {
+    driver: options.confinedAs ?? "",
+    command: options.spawn.command,
+    args: options.spawn.args,
+    env: spawnExtendsEnv(options.spawn)
+      ? { ...process.env, ...options.spawn.env }
+      : options.spawn.env,
+    model: options.confinedModel,
+  }).pipe(
+    Effect.provideService(Scope.Scope, runtimeScope),
+    Effect.mapError(
+      (cause) => new EffectAcpErrors.AcpSpawnError({ command: options.spawn.command, cause }),
+    ),
+  );
+  const spawnInput: AcpSpawnInput =
+    confined === undefined
+      ? options.spawn
+      : {
+          command: confined.command,
+          args: confined.args,
+          cwd: confined.cwd,
+          env: confined.env,
+          extendEnv: false,
+          shell: false,
+        };
   const spawnCommand =
-    options.spawn.shell === false
-      ? { command: options.spawn.command, args: options.spawn.args, shell: false }
-      : yield* resolveSpawnCommand(options.spawn.command, options.spawn.args, {
-          ...(options.spawn.env ? { env: options.spawn.env } : {}),
-          extendEnv: spawnExtendsEnv(options.spawn),
+    spawnInput.shell === false
+      ? { command: spawnInput.command, args: spawnInput.args, shell: false }
+      : yield* resolveSpawnCommand(spawnInput.command, spawnInput.args, {
+          ...(spawnInput.env ? { env: spawnInput.env } : {}),
+          extendEnv: spawnExtendsEnv(spawnInput),
         });
-  const commandLookupEnv = spawnExtendsEnv(options.spawn)
-    ? { ...process.env, ...options.spawn.env }
-    : (options.spawn.env ?? {});
+  const commandLookupEnv = spawnExtendsEnv(spawnInput)
+    ? { ...process.env, ...spawnInput.env }
+    : (spawnInput.env ?? {});
   const linuxCgroupLease =
     options.ownDescendantProcessGroups === true && options.processGroupPlatform === "linux"
       ? yield* Effect.sync(() => {
@@ -1500,12 +1534,12 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       : yield* Effect.gen(function* () {
           const resolved = resolveLinuxCgroupTargetCommand(
             spawnCommand.command,
-            options.spawn.cwd ?? options.cwd,
+            spawnInput.cwd ?? options.cwd,
             commandLookupEnv,
           );
           if (resolved !== undefined) return resolved;
           return yield* new EffectAcpErrors.AcpSpawnError({
-            command: options.spawn.command,
+            command: spawnInput.command,
             cause: new Error("Contained ACP command was not found on PATH"),
           });
         });
@@ -1536,18 +1570,18 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
         };
   const spawnEnvironment =
     linuxCgroupLease === undefined
-      ? options.spawn.env
+      ? spawnInput.env
       : {
-          ...options.spawn.env,
+          ...spawnInput.env,
           ELECTRON_RUN_AS_NODE: "1",
           T3_ACP_CGROUP_WRAPPER: "1",
         };
   const child = yield* spawner
     .spawn(
       ChildProcess.make(containedSpawnCommand.command, containedSpawnCommand.args, {
-        ...(options.spawn.cwd ? { cwd: options.spawn.cwd } : {}),
+        ...(spawnInput.cwd ? { cwd: spawnInput.cwd } : {}),
         ...(spawnEnvironment ? { env: spawnEnvironment } : {}),
-        extendEnv: spawnExtendsEnv(options.spawn),
+        extendEnv: spawnExtendsEnv(spawnInput),
         // Windows `detached` gives the child its own console, which breaks stdio pipes through
         // `.cmd` shims; taskkill /T cleans up the tree there without it.
         ...(options.ownDetachedProcessGroup === undefined
@@ -1561,7 +1595,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       Effect.mapError(
         (cause) =>
           new EffectAcpErrors.AcpSpawnError({
-            command: options.spawn.command,
+            command: spawnInput.command,
             cause,
           }),
       ),
@@ -1889,12 +1923,14 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
     Ref.set(stoppingRef, true).pipe(Effect.andThen(Deferred.succeed(runtimeClosed, undefined))),
   );
   const initializeClientCapabilities = {
+    // Files and terminals the app serves are opened by the app, outside the sandbox: a confined
+    // agent is offered none and uses its own, which the sandbox holds.
     fs: {
       readTextFile: false,
       writeTextFile: false,
-      ...options.clientCapabilities?.fs,
+      ...(confined === undefined ? options.clientCapabilities?.fs : {}),
     },
-    terminal: options.clientCapabilities?.terminal ?? false,
+    terminal: confined === undefined && (options.clientCapabilities?.terminal ?? false),
     // ACP v1 agents send session notices and compaction updates only to clients that advertise
     // them; v2 needs no capability.
     session: { ...options.clientCapabilities?.session, notices: {}, compaction: {} },

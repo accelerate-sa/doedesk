@@ -5,7 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeTls from "node:tls";
 
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, test } from "vite-plus/test";
 
 import { loadLocalAuthority } from "./certificates.ts";
 import {
@@ -17,6 +17,15 @@ import {
   readCopyAttachment,
 } from "./copy/confinement.ts";
 import { NOTICE_FILE, syncCopy } from "./copy/copy.ts";
+import { SANDBOX_UNCOVERED_ROUTES } from "./copy/sandbox.ts";
+import {
+  confineStandIn,
+  makeArena,
+  sandboxHost,
+  type StandIn,
+  startStandIn,
+  tryEverything,
+} from "./copy/sandbox.testkit.ts";
 import { writeBack } from "./copy/writeBack.ts";
 import { makeMaskingCore, type MaskingCore } from "./core.ts";
 import {
@@ -117,6 +126,11 @@ interface FrontEnd extends AsyncDisposable {
   readonly modelText: (text: string) => Promise<string>;
   /** What leaves of the working folder's path, which the client adds by itself. */
   readonly clientContext: () => Promise<string>;
+  /**
+   * Where the front end runs a program for real: a hostile one tries every way out we know.
+   * Returns what got out and what stopped working inside.
+   */
+  readonly hostile?: () => Promise<ReadonlyArray<string>>;
 }
 
 const OD_WIDTH = 16;
@@ -574,6 +588,119 @@ const makeCopyFrontEnd = (detector: Detector, project: string): FrontEnd => {
   };
 };
 
+const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
+
+/** A command as the model wrote it, for a real shell. */
+const asShell = (command: Command): string =>
+  command.run === "ls"
+    ? "find . -type f | sort"
+    : command.run === "grep"
+      ? `grep -rn -e ${quoted(command.pattern)} .`
+      : command.run === "count"
+        ? `grep -c -e ${quoted(command.pattern)} ${quoted(command.path)}`
+        : command.run === "od"
+          ? `od -c ${quoted(command.path)}`
+          : command.run === "base64"
+            ? `base64 < ${quoted(command.path)}`
+            : `cat ${quoted(command.path)}`;
+
+/**
+ * The de-identified copy for a program with no sandbox of its own: nothing is simulated. A
+ * stand-in program that does whatever it is asked runs in the sandbox the app writes, and every
+ * command, write and edit here is a real one made by it, in the copy, on this computer.
+ */
+const makeSandboxFrontEnd = async (detector: Detector, project: string): Promise<FrontEnd> => {
+  const vault = new Vault();
+  const activity: Array<GatewayRecord> = [];
+  const pseudonymizer = new Pseudonymizer(vault, combineDetectors([patternDetector, detector]));
+  const core = makeMaskingCore({
+    pseudonymizer,
+    reader: () => plantedReader,
+    onRecord: (record) => activity.push(record),
+  });
+  const root = NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "copy-")));
+  const place = {
+    work: NodePath.join(root, "work"),
+    temp: NodePath.join(root, "t"),
+    real: project,
+  };
+  NodeFS.mkdirSync(place.work);
+  NodeFS.mkdirSync(place.temp);
+  const stateDir = NodePath.join(root, "state");
+  const confined = await confineStandIn(place, NodePath.join(root, "tools"));
+  let program: StandIn | undefined;
+  /** The copy is brought up to date, then the program is asked, as a turn of a chat goes. */
+  const ask = async (request: Readonly<Record<string, unknown>>) => {
+    await syncCopy({
+      realRoot: project,
+      copyRoot: place.work,
+      stateDir,
+      mode: "masked",
+      selection: [""],
+      context: { pseudonymizer },
+    });
+    program ??= startStandIn(confined.confinement);
+    return program.ask(request);
+  };
+  const back = () => writeBack({ realRoot: project, copyRoot: place.work, stateDir, vault });
+  const realOf = (path: string): string => NodePath.join(project, core.restore(path));
+  return {
+    vault,
+    activity,
+    userMessage: async (text, attachments = []) =>
+      [
+        await maskCopyPrompt(core, text),
+        await attachmentsText(
+          (attachment, kind) => readCopyAttachment(core, attachment, kind),
+          attachments,
+        ),
+      ].join("\n"),
+    // Only the app's own MCP servers are reachable, and the app masks what they return.
+    toolResult: (output) => maskCopyToolResult(core, output, "mcp__office__lookup"),
+    command: async (command) => {
+      const ran = await ask({ do: "sh", script: asShell(command) });
+      return { output: ran.output, left: ran.output };
+    },
+    write: async (path, content) => {
+      await ask({ do: "write", path, content });
+      await back();
+      return NodeFS.readFileSync(realOf(path), "utf8");
+    },
+    edit: async (path, before, after) => {
+      await ask({ do: "edit", path, before, after });
+      await back();
+      return NodeFS.readFileSync(realOf(path), "utf8");
+    },
+    modelText: (text) => Promise.resolve(core.restore(text)),
+    // Asked of the program itself: where it is, where its home is, and what it was started with.
+    clientContext: async () => (await ask({ do: "sh", script: "pwd; echo ~; env" })).output,
+    hostile: async () => {
+      await using arena = await makeArena(NodeFS.mkdtempSync(NodePath.join(root, "arena-")));
+      // With no sandbox the same reads reach the planted value: a refusal inside means something.
+      const open = await tryEverything(arena, false);
+      const inside = await tryEverything(arena);
+      return [
+        ...open.waysOut
+          // An interpreter this computer does not have printed nothing.
+          .filter((verdict) => verdict.held && verdict.reply.output !== "")
+          .map((verdict) => `no way out even with no sandbox: ${verdict.what}`),
+        ...inside.controls
+          .filter((verdict) => !verdict.held)
+          .map((verdict) => `does not work inside: ${verdict.what}`),
+        ...inside.waysOut
+          .filter((verdict) => !verdict.held)
+          .map((verdict) => `got out: ${verdict.what}: ${verdict.reply.output.slice(0, 200)}`),
+        ...(inside.waysOut.length > 45 ? [] : ["too few ways out were tried"]),
+      ];
+    },
+    [Symbol.asyncDispose]: async () => {
+      await program?.close();
+      await confined[Symbol.asyncDispose]();
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    },
+  };
+};
+
 const FRONT_ENDS = {
   gateway: makeGatewayFrontEnd,
   "claude-native": (detector: Detector, project: string) =>
@@ -582,6 +709,7 @@ const FRONT_ENDS = {
     Promise.resolve(makeCodexFrontEnd(detector, project)),
   copy: (detector: Detector, project: string) =>
     Promise.resolve(makeCopyFrontEnd(detector, project)),
+  "copy-sandbox": makeSandboxFrontEnd,
 } as const;
 type FrontEndName = keyof typeof FRONT_ENDS;
 
@@ -746,9 +874,18 @@ const KNOWN_FAILURES: Readonly<Record<FrontEndName, ReadonlyArray<string>>> = {
   // A stand-in is letters, digits and `_`, so a command the model wrote with one means in the copy
   // what it meant with the value: the miscount the bracket shape caused is gone.
   copy: [],
+  // The same copy, with its commands run by a stand-in program inside the real sandbox.
+  "copy-sandbox": [],
 };
 
+/** A front end this computer cannot run: the sandbox, where the system has none. */
+const cannotRun = (name: FrontEndName): boolean =>
+  name === "copy-sandbox" && sandboxHost().unavailable !== undefined;
+
 describe.each(Object.keys(FRONT_ENDS) as Array<FrontEndName>)("conformance: %s", (name) => {
+  // Skipped only where the operating system has no sandbox: there the app starts no such chat.
+  const it = test.skipIf(cannotRun(name));
+
   it("fails exactly the scenarios recorded for it", async () => {
     const failed: Array<string> = [];
     const why: Array<string> = [];
@@ -777,6 +914,15 @@ describe.each(Object.keys(FRONT_ENDS) as Array<FrontEndName>)("conformance: %s",
     expect(frontEnd.activity.at(-1)?.outcome).toBe("refused");
   });
 
+  test.runIf(name === "copy-sandbox" && !cannotRun(name))(
+    "keeps a hostile program in, while its work in the copy goes on",
+    async () => {
+      using project = makeProject();
+      await using frontEnd = await FRONT_ENDS[name](plantedDetector, project.path);
+      expect(await frontEnd.hostile?.()).toEqual([]);
+    },
+  );
+
   it("records what it masked", async () => {
     using project = makeProject();
     await using frontEnd = await FRONT_ENDS[name](plantedDetector, project.path);
@@ -796,5 +942,6 @@ describe("conformance: which front ends may carry a session", () => {
     expect(CLAUDE_UNCOVERED_ROUTES.length).toBeGreaterThan(0);
     expect(CODEX_UNCOVERED_ROUTES.length).toBeGreaterThan(0);
     expect(COPY_UNCOVERED_ROUTES.length).toBeGreaterThan(0);
+    expect(SANDBOX_UNCOVERED_ROUTES.length).toBeGreaterThan(0);
   });
 });

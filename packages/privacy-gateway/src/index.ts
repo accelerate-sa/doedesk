@@ -85,6 +85,20 @@ export {
   readCopyAttachment,
 } from "./copy/confinement.ts";
 export type { CopyPlace } from "./copy/confinement.ts";
+export {
+  confinedCommand,
+  programFoldersOf,
+  SANDBOX_UNCOVERED_ROUTES,
+  SandboxUnavailableError,
+  toolHome,
+} from "./copy/sandbox.ts";
+export type { ConfinedCommand, ConfinedTool, Confinement } from "./copy/sandbox.ts";
+export { confinableTool, CONFINED_TOOLS } from "./copy/tools.ts";
+export type { DescribedTool } from "./copy/tools.ts";
+export { linuxSandbox, startConfined } from "./copy/confined.ts";
+export type { ConfinedHost, ConfinedStart } from "./copy/confined.ts";
+export { startTunnel } from "./copy/tunnel.ts";
+export type { Tunnel } from "./copy/tunnel.ts";
 export { makeCopyDisplay } from "./copy/display.ts";
 export type { CopyDisplay } from "./copy/display.ts";
 export {
