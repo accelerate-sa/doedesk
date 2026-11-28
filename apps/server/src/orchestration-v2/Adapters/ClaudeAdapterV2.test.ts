@@ -87,6 +87,7 @@ import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as PrivacyGateway from "../../privacy/PrivacyGateway.ts";
+import { setWorkingCopyLookup, type WorkingCopy } from "@t3tools/provider-core/server/workingCopy";
 import { attachmentRelativePath } from "../../attachmentStore.ts";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
 import * as ServerConfig from "../../config.ts";
@@ -1292,8 +1293,21 @@ describe("ClaudeAdapterV2 session permissions", () => {
 });
 
 describe("ClaudeAdapterV2 Auto-accept edits", () => {
-  it.effect("asks before a command instead of allowing it", () =>
+  it.effect.each([
+    { where: "in the person's folder asks before a command instead of allowing it", inCopy: false },
+    { where: "in a de-identified copy allows what Claude forwards, and asks nobody", inCopy: true },
+  ])("$where", ({ inCopy }) =>
     Effect.gen(function* () {
+      const copy = { work: "/workspace", temp: "/t", real: "/real", mode: "masked", threadId: "t" };
+      setWorkingCopyLookup({
+        byFolder: (cwd) => (inCopy && cwd === copy.work ? (copy as WorkingCopy) : undefined),
+        byThread: () => undefined,
+      });
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() =>
+          setWorkingCopyLookup({ byFolder: () => undefined, byThread: () => undefined }),
+        ),
+      );
       const fileSystem = yield* FileSystem.FileSystem;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
       const attachmentsDir = yield* fileSystem.makeTempDirectoryScoped({
@@ -1369,9 +1383,24 @@ describe("ClaudeAdapterV2 Auto-accept edits", () => {
           runtimePolicy,
         }),
       );
-      assert.equal(openedOptions?.permissionMode, "acceptEdits");
+      assert.equal(openedOptions?.permissionMode, inCopy ? "bypassPermissions" : "acceptEdits");
       const canUseTool = openedOptions?.canUseTool;
       assert.isFunction(canUseTool);
+      if (inCopy) {
+        // Claude forwards a request all the same (a safety check, say): the app answers it.
+        // Nothing real can be reached there, and the person is asked once, at write-back.
+        const forwarded = { command: "rm -rf build" };
+        const answer = yield* Effect.promise(() =>
+          canUseTool!("Bash", forwarded, {
+            signal: new AbortController().signal,
+            toolUseID: "tool-bash-in-copy",
+            requestId: "request-bash-in-copy",
+            decisionReason: "Dangerous rm of a folder",
+          }),
+        ).pipe(Effect.timeout("5 seconds"));
+        assert.deepInclude(answer, { behavior: "allow", updatedInput: forwarded });
+        return;
+      }
 
       const requestEvent = yield* runtime.events.pipe(
         Stream.takeUntil(

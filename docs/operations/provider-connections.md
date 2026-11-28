@@ -320,6 +320,31 @@ over". What the person added stays added; the files are de-identified again for 
 The same holds when a chat moves to another folder of the person's, such as a worktree. A chat
 with changes still waiting for the person does not start in a new copy until they are settled.
 
+Before the first message. A client may choose files, or the whole folder (`.`), for a chat
+that does not exist on the server yet: `privacy.workingCopy.update` with the id the chat will be
+launched with and its `projectId`. Only the choice is written down (`draftAt` in the chat's
+state); no copy is made and nothing is read, so choosing a folder costs nothing and sends
+nothing. The first turn makes the copy from it, in the worktree the chat is then given if it has
+one. A choice whose chat is never launched is removed by the sweep at a server start once it is
+a week old, and at most a hundred are kept. The whole folder is the selection `""`, which the
+sync walks again before every turn.
+
+Review and a folder. Adding two hundred files opens none of them. Each goes in by the person's
+Studio layer when it has one and by detection otherwise; a file with a part that could not be
+checked and no confirmed review is withheld and listed. `WorkingCopyItem.reviewed` counts the
+files that came from a confirmed review, so a client can say "12 of 200 reviewed by you" and
+never "nothing reaches your AI until you review it" for a folder. The strict rule is the
+existing policy `requireReviewBeforeAi`, which stops a turn while any file is unreviewed.
+
+A decision made after a file was copied. A copy is made again when the person's layer for the
+file changes, not only when the file does (`decided` on a copy entry, from
+`DeidentificationService.decisions`): a word hidden in the Studio after the first turn is gone
+from the copy at the next. A withheld file that is then reviewed is tried again.
+
+Settled changes. The last fifty held changes the person settled are kept in the chat's state
+folder (`settled.json`) and returned in the status (`settled`), newest first, so a second
+device learns what became of a change that stopped waiting. Removed with the chat.
+
 Approvals. Inside a copy neither program asks the person for anything, in any permission mode: a
 command or an edit there can reach nothing real. Codex is given `approval_policy = never` and
 declines an approval that comes all the same; Claude Code runs with its permissions bypassed
@@ -383,17 +408,19 @@ rollout file under `sessions`: what each program was handed and what it sent on.
 
 ### Open
 
-1. Plan mode in a copy keeps Claude Code's own rule, which asks before a write: a person in Plan
+1. Files chosen before the first message are not de-identified until it is sent, so a large
+   folder's wait, with its progress, comes at the first send.
+2. The Studio's layers belong to the project's folder. A chat in a worktree gets a file's layer
+   only when its file is byte for byte the project folder's; otherwise detection alone.
+3. Plan mode in a copy keeps Claude Code's own rule, which asks before a write: a person in Plan
    mode with `approval-required` can still be asked there and again at write-back.
-2. Edits inside PDFs and pictures are held. An Office edit is merged part by part, not finer.
-3. Pictures a tool of the app's own returns are held back from the agent in a copy chat.
-4. A watcher for changes made while a turn runs. None was needed: a real file that changes
+4. Edits inside PDFs and pictures are held. An Office edit is merged part by part, not finer.
+5. Pictures a tool of the app's own returns are held back from the agent in a copy chat.
+6. A watcher for changes made while a turn runs. None was needed: a real file that changes
    during a turn is found when the turn's work is carried back, and held.
-5. Undo with files restored is offered only to a chat in a worktree of its own
+7. Undo with files restored is offered only to a chat in a worktree of its own
    (`CheckpointRestoreSafety`). A chat in the project folder itself, which is where these
    people work, can rewind the conversation and not the files.
-6. The refusal for a chat moved to another folder with changes waiting uses the sentence written
-   for a change of mode.
 
 Not measured: a copy with pictures or PDFs in a real session; prompt caching; a sign-in renewed
 during a chat in a copy.

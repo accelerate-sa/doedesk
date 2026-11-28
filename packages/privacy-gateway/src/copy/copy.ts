@@ -111,6 +111,8 @@ export interface CopyEntry {
   readonly attached?: true;
   /** `CopyOptions.redacted.key` as it was when this file was de-identified. Unset: none. */
   readonly redaction?: string;
+  /** The stamp of the person's decisions the file was made, or withheld, with. */
+  readonly decided?: string;
 }
 
 /** A file the person attached to a message, kept by the app outside any project folder. */
@@ -201,6 +203,12 @@ export interface CopyOptions {
   readonly reviewed?:
     | ((file: { readonly real: string; readonly bytes: Buffer }) => Promise<Buffer | undefined>)
     | undefined;
+  /**
+   * What the person has decided about this file where they review files, as a stamp. When it
+   * differs from the one the copy was made with, the file is made again: a word hidden after the
+   * file was first given must not stay readable in the copy.
+   */
+  readonly decided?: ((real: string) => string | undefined) | undefined;
   /**
    * Values the person redacted in this chat. Redacting is a decision about the value in the
    * chat, not about one place it stands: wherever such a value is found in another file it is
@@ -909,10 +917,13 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
 
   const sourceOf = (entry: Found): string => entry.source ?? onDisk(realRoot, entry.real);
   const redaction = options.redacted?.key ?? "";
+  const decidedOf = (entry: Found): string =>
+    entry.source === undefined ? (options.decided?.(entry.real) ?? "") : "";
   const unchangedSince = (entry: Found, was: CopyEntry | undefined): boolean =>
     was !== undefined &&
     was.realSize === entry.size &&
     was.realMtimeMs === entry.mtimeMs &&
+    (was.decided ?? "") === decidedOf(entry) &&
     // What the person redacted in this chat changed since: the file is made again.
     (was.withheld !== undefined || (was.redaction ?? "") === redaction);
   /** A file that is taken as it stands in the copy, with no reading and no detection. */
@@ -996,6 +1007,7 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
       was?.realHash === realHash &&
       was.withheld === undefined &&
       (was.redaction ?? "") === redaction &&
+      (was.decided ?? "") === decidedOf(entry) &&
       NodeFS.existsSync(copyFile)
     ) {
       entries.set(entry.real, { ...was, ...stamp });
@@ -1009,6 +1021,9 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
       options,
       limits,
     );
+    // Read after the file was made: making it can bring the person's decisions up to the file.
+    const decidedNow = decidedOf(entry);
+    const decidedMark = decidedNow === "" ? {} : { decided: decidedNow };
     if (made.bytes === undefined) {
       removeFromCopy(copy);
       entries.set(entry.real, {
@@ -1018,6 +1033,7 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
         withheld: made.withheld ?? "unreadable",
         ...stamp,
         ...attachedMark,
+        ...decidedMark,
       });
       finished();
       return;
@@ -1037,6 +1053,7 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
       ...(made.segments === undefined ? {} : { segments: made.segments }),
       ...attachedMark,
       ...(redaction === "" ? {} : { redaction }),
+      ...decidedMark,
     });
     finished();
   });
