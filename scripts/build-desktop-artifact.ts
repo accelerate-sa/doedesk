@@ -154,6 +154,8 @@ export function resolveResourceMonitorRustTargets(
   return [arch === "arm64" ? "aarch64-pc-windows-msvc" : "x86_64-pc-windows-msvc"];
 }
 
+const CONFINE_LAUNCHER = "doedesk-confine.exe";
+
 export function resourceMonitorExecutableName(platform: typeof BuildPlatform.Type): string {
   return platform === "win" ? "t3-resource-monitor.exe" : "t3-resource-monitor";
 }
@@ -774,7 +776,7 @@ export class WindowsPackagedPayloadValidationError extends Schema.TaggedError<Wi
       return `Windows server sidecar is missing ${String(this.missingFiles?.length ?? 0)} unpacked native files.`;
     }
     if (this.reason === "resource-monitor-missing") {
-      return "Windows packaged payload is missing the resource monitor executable.";
+      return `Windows packaged payload is missing ${(this.missingFiles ?? []).join(", ") || "the resource monitor executable"}.`;
     }
     if (this.reason === "wsl-runtime-missing") {
       return "Windows packaged payload is missing the WSL runtime archive or SHA-256 sidecar.";
@@ -2466,6 +2468,64 @@ export const stageResourceMonitor = Effect.fn("stageResourceMonitor")(function* 
   }
 });
 
+/**
+ * Windows: the launcher that starts an agent in an AppContainer (`native/confine`), beside the
+ * resource monitor, where the server looks for it. Built like the monitor, and reused with it.
+ */
+export const stageConfineLauncher = Effect.fn("stageConfineLauncher")(function* (input: {
+  readonly repoRoot: string;
+  readonly stageResourcesDir: string;
+  readonly platform: typeof BuildPlatform.Type;
+  readonly arch: typeof BuildArch.Type;
+  readonly verbose: boolean;
+}) {
+  if (input.platform !== "win") return;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const manifestPath = path.join(input.repoRoot, "native/confine/Cargo.toml");
+  const rustTarget = resolveResourceMonitorRustTargets(input.platform, input.arch)[0]!;
+  const reuse = yield* Config.Boolean("T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR").pipe(
+    Config.withDefault(false),
+  );
+  if (!reuse) {
+    const spawnCommand = yield* resolveSpawnCommand("cargo", [
+      "build",
+      "--locked",
+      "--release",
+      "--manifest-path",
+      manifestPath,
+      "--target",
+      rustTarget,
+    ]);
+    yield* runCommand(
+      ChildProcess.make(spawnCommand.command, spawnCommand.args, {
+        cwd: input.repoRoot,
+        shell: spawnCommand.shell,
+      }),
+      { label: `cargo build confine launcher (${rustTarget})`, verbose: input.verbose },
+    );
+  }
+  const binaryPath = path.join(
+    input.repoRoot,
+    "native/confine/target",
+    rustTarget,
+    "release",
+    CONFINE_LAUNCHER,
+  );
+  if (!(yield* fs.exists(binaryPath))) {
+    return yield* new ResourceMonitorBuildOutputMissingError({
+      binaryPath,
+      rustTarget,
+      platform: input.platform,
+      arch: input.arch,
+    });
+  }
+  yield* fs.copyFile(
+    binaryPath,
+    path.join(input.stageResourcesDir, "resource-monitor", CONFINE_LAUNCHER),
+  );
+});
+
 export const stageBrowserSecret = Effect.fn("stageBrowserSecret")(function* (input: {
   readonly repoRoot: string;
   readonly stageResourcesDir: string;
@@ -3502,6 +3562,14 @@ export const validateWindowsPackagedPayload = Effect.fn(
       missingFiles: ["resource-monitor/t3-resource-monitor.exe"],
     });
   }
+  // Without it no agent can be kept inside a chat's copy on Windows.
+  if (!(yield* isFile(path.join(resourcesDir, "resource-monitor", CONFINE_LAUNCHER)))) {
+    return yield* new WindowsPackagedPayloadValidationError({
+      reason: "resource-monitor-missing",
+      packagedAppDir,
+      missingFiles: [`resource-monitor/${CONFINE_LAUNCHER}`],
+    });
+  }
 
   const wslArchivePath = path.join(resourcesDir, WSL_RUNTIME_ARCHIVE_NAME);
   const wslArchiveHashPath = path.join(resourcesDir, WSL_RUNTIME_ARCHIVE_HASH_NAME);
@@ -3887,6 +3955,13 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     yield* fs.copy(distDirs.serverDist, path.join(stageAppDir, "apps/server/dist"));
   }
   yield* stageResourceMonitor({
+    repoRoot,
+    stageResourcesDir,
+    platform: options.platform,
+    arch: options.arch,
+    verbose: options.verbose,
+  });
+  yield* stageConfineLauncher({
     repoRoot,
     stageResourcesDir,
     platform: options.platform,

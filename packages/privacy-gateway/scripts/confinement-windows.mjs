@@ -1,14 +1,10 @@
 /**
  * Every way out of the Windows container, tried from inside it by a program that does whatever
- * it is asked (`windows-stand-in-tool/tool.mjs`). Run on a Windows computer, as an ordinary user:
- *
- *   node confinement-windows.mjs --launcher C:\path\doedesk-confine.exe --root C:\some\new\folder
- *        [--plain] [--capabilities a,b] [--lan host:port]... [--observe host:port]... [--out results.json]
- *
- * It plants a secret in the profile, in Documents, beside the copy, in the registry and on a
- * loopback port, then asks for each from inside. A row fails when the secret came back, when a
- * write landed outside the copy, or when a control did not work. Everything planted is removed.
+ * it is asked. Run on Windows as an ordinary user; it plants a secret, and removes what it planted.
+ * `node confinement-windows.mjs --launcher <doedesk-confine.exe> --root <new folder at a drive's top>`
  */
+// Also: [--plain] [--capabilities a,b] [--lan host:port]... [--observe host:port]... [--out file].
+// A row fails when the secret came back, a write landed outside the copy, or a control broke.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -26,7 +22,8 @@ const flag = (name) => {
 const flags = (name) => args.flatMap((value, at) => (value === name ? [args[at + 1]] : []));
 const launcher = flag("--launcher");
 const root = flag("--root");
-if (launcher === undefined || root === undefined || process.platform !== "win32") {
+// oxlint-disable-next-line t3code/no-global-process-runtime -- A standalone script that runs on the Windows computer it tests.
+if (launcher === undefined || root === undefined || NodeOS.platform() !== "win32") {
   console.error("usage (Windows only): --launcher <doedesk-confine.exe> --root <new folder>");
   process.exit(2);
 }

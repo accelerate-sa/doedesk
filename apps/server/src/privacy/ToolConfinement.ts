@@ -24,9 +24,8 @@ const OWN_SANDBOX: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
 /**
  * The server's answer to "can this provider's program be kept inside a chat's copy on this
  * computer", and the start of one that can. Claude Code and Codex are confined by their own
- * sandboxes; every other program by the one the app writes, when it has a description and a real
- * chat of it was run on this operating system. On Windows no program has a sandbox of its own:
- * one a real chat was run with starts whole in an AppContainer, by the app's launcher.
+ * sandboxes, every other described program by the one the app writes. On Windows none has its
+ * own: one a real chat was run with starts whole in an AppContainer, by the app's launcher.
  */
 export const makeConfinementSource = (input: {
   readonly platform: string;
@@ -148,7 +147,7 @@ const LAUNCHER = "doedesk-confine.exe";
 
 /**
  * The launcher as this install carries it: named by a variable, beside the resource monitor in a
- * packaged app, or as `cargo` built it in a checkout.
+ * packaged app (`stageConfineLauncher`), or as `cargo` built it in a checkout.
  */
 const windowsLauncher = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
@@ -160,7 +159,7 @@ const windowsLauncher = Effect.gen(function* () {
     environment.DOEDESK_CONFINE_PATH,
     config.resourceMonitorPath === undefined
       ? undefined
-      : path.join(path.dirname(path.dirname(config.resourceMonitorPath)), "confine", LAUNCHER),
+      : path.join(path.dirname(config.resourceMonitorPath), LAUNCHER),
     path.join(source, "x86_64-pc-windows-msvc", "release", LAUNCHER),
     path.join(source, "x86_64-pc-windows-gnu", "release", LAUNCHER),
   ];

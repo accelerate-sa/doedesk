@@ -123,8 +123,8 @@ export const COPY_UNCOVERED_ROUTES: ReadonlyArray<{
   readonly why: string;
 }> = [
   {
-    route: "Claude Code's shell on Windows",
-    why: "Claude Code's sandbox does not run on native Windows, so a shell command there could read the real folder. The front end removes the shell tools on Windows; the file tools stay confined.",
+    route: "a command's network on Windows",
+    why: "Claude Code's sandbox does not run on native Windows, so the whole program runs in an AppContainer that holds the copy and the public internet. A command there reaches the internet as the program does, with only de-identified content to send; it reaches no server on this computer or the local network.",
   },
   {
     route: "MCP servers other than the app's own",

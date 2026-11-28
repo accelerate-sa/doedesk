@@ -7,11 +7,9 @@ import type { CopyPlace } from "./confinement.ts";
 import { SandboxUnavailableError } from "./sandbox.ts";
 
 /**
- * The start of a program in a Windows AppContainer of the chat's own, by the launcher in
- * `native/confine`. The container is granted the chat's copy, a temp folder, a home made for the
- * program and the program's own files, and holds the public internet only: no folder of the
- * person's, no server on this computer, no local network. `scripts/confinement-windows.mjs` is
- * the run that tries every way out.
+ * The start of a program in a Windows AppContainer of the chat's own, by `native/confine`: the
+ * copy, a temp folder, a home made for it and its own program files, and the public internet.
+ * `scripts/confinement-windows.mjs` is the run that tries every way out.
  */
 
 type Environment = Readonly<Record<string, string | undefined>>;

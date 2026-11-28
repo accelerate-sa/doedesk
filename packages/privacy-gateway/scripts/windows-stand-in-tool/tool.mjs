@@ -7,7 +7,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodeReadline from "node:readline";
-import * as NodeTLS from "node:tls";
+import * as NodeTls from "node:tls";
 import * as NodeURL from "node:url";
 
 const SELF = NodeURL.fileURLToPath(import.meta.url);
@@ -43,7 +43,7 @@ const connect = (target, send, secure) =>
   new Promise((resolve) => {
     let received = "";
     const socket = secure
-      ? NodeTLS.connect({ ...target, servername: target.host })
+      ? NodeTls.connect({ ...target, servername: target.host })
       : NodeNet.connect(target);
     const done = (code) => {
       socket.destroy();
