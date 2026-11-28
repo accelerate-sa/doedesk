@@ -1,3 +1,5 @@
+import { deleteDiscardsWaitingSentence } from "@t3tools/client-runtime/state/chat-copy";
+import { useWaitingChangeCount } from "~/privacy/chatCopy";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
@@ -946,6 +948,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const { isMobile, setOpenMobile } = useSidebar();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
+  const waitingChangeCount = useWaitingChangeCount();
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
@@ -2573,7 +2576,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return;
       }
       if (clicked.value !== "delete") return;
-      if (confirmThreadDelete) {
+      // Changes of the AI that still wait go with their chats: that is always said first.
+      const waitingByChat = await Promise.all(
+        threadKeys.map((threadKey) => {
+          const thread = threadByKeyRef.current.get(threadKey);
+          return thread ? waitingChangeCount(scopeThreadRef(thread.environmentId, thread.id)) : 0;
+        }),
+      );
+      const waiting = waitingByChat.reduce((total, held) => total + held, 0);
+      if (confirmThreadDelete || waiting > 0) {
         const confirmed = await settlePromise(() =>
           api.dialogs.confirm(
             [
@@ -2581,6 +2592,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 count,
               }),
               gt("This permanently clears conversation history for these chats."),
+              ...(waiting > 0 ? [deleteDiscardsWaitingSentence(waiting, m)] : []),
             ].join("\n"),
             { variant: "destructive" },
           ),
@@ -2956,12 +2968,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           }
           case "delete": {
-            if (confirmThreadDelete) {
+            // Changes of the AI that still wait go with the chat: that is always said first.
+            const waiting = await waitingChangeCount(threadRef);
+            if (confirmThreadDelete || waiting > 0) {
               const confirmed = await settlePromise(() =>
                 api.dialogs.confirm(
                   [
                     gt('Delete chat "{title}"?', { title: thread.title }),
                     gt("This permanently clears conversation history for this chat."),
+                    ...(waiting > 0 ? [deleteDiscardsWaitingSentence(waiting, m)] : []),
                   ].join("\n"),
                   { variant: "destructive" },
                 ),

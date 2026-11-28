@@ -34,8 +34,9 @@ const entities = vi.hoisted(() => ({
 vi.mock("~/state/entities", () => entities);
 const environments = vi.hoisted(() => ({ usePrimaryEnvironmentId: vi.fn() }));
 vi.mock("~/state/environments", () => environments);
-// The turn's dialog reads the chat's copy from its server; these tests have no server.
-vi.mock("~/privacy/chatCopy", () => ({ useChatCopyStatus: () => null }));
+// The chat's copy as its server last said: null where a test has no server to ask.
+const copy = vi.hoisted(() => ({ useChatCopyStatus: vi.fn() }));
+vi.mock("~/privacy/chatCopy", () => copy);
 
 const environmentId = EnvironmentId.make("environment-here");
 const threadRef = { environmentId, threadId: ThreadId.make("thread-1") };
@@ -82,6 +83,8 @@ const setup = (privacy: PrivacyStatus, record?: PrivacyTurnRecord) => {
     mock.mockReset();
   }
   client.setPrivacyPreference.mockResolvedValue(undefined);
+  copy.useChatCopyStatus.mockReset();
+  copy.useChatCopyStatus.mockReturnValue(null);
   environments.usePrimaryEnvironmentId.mockReturnValue(environmentId);
   client.usePrivacyStatus.mockReturnValue({ kind: "ready", status: privacy });
   client.useSealedDocuments.mockReturnValue(null);
@@ -372,6 +375,26 @@ describe("the status beside the message box", () => {
       environmentId,
       input: { threadId: threadRef.threadId, privacyMode: "masked" },
     });
+  });
+
+  it("keeps the mode while changes of the AI wait, and says what to do first", async () => {
+    setup(status({ unmaskedWarningRead: true }));
+    // The server refuses a change of mode then: it would lose what is waiting.
+    copy.useChatCopyStatus.mockReturnValue({ held: [{ id: "h1" }] });
+    await using screen = await render(chip("claudeAgent"));
+    const modes = screen.getByRole("group", { name: "How this chat is sent" });
+    await expect.element(modes.getByRole("button", { name: "Masked" })).toBeEnabled();
+    const unmasked = modes.getByRole("button", { name: "Unmasked" });
+    await expect.element(unmasked).toBeDisabled();
+    await expect
+      .element(unmasked)
+      .toHaveAttribute("title", "Apply or discard the changes that are waiting for you first.");
+    expect(commands.setThreadMode).not.toHaveBeenCalled();
+
+    // Settled: the three modes are offered again.
+    copy.useChatCopyStatus.mockReturnValue({ held: [] });
+    await screen.rerender(chip("claudeAgent"));
+    await expect.element(unmasked).toBeEnabled();
   });
 
   it("asks once before the first unmasked chat, and changes nothing until the person agrees", async () => {

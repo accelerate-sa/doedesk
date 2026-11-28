@@ -1,3 +1,5 @@
+import { deleteDiscardsWaitingSentence } from "@t3tools/client-runtime/state/chat-copy";
+import { useWaitingChangeCount } from "~/privacy/chatCopy";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/CustomSnoozeDialog";
@@ -100,6 +102,7 @@ export function useThreadActionMenu(input: {
   });
   const handleNewThread = useNewThreadHandler();
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
+  const waitingChangeCount = useWaitingChangeCount();
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const { copyToClipboard: copyPathToClipboard } = useCopyToClipboard<{ path: string }>({
@@ -339,12 +342,15 @@ export function useThreadActionMenu(input: {
           return;
         }
         case "delete": {
-          if (confirmThreadDelete) {
+          // Changes of the AI that still wait go with the chat: that is always said first.
+          const waiting = await waitingChangeCount(threadRef);
+          if (confirmThreadDelete || waiting > 0) {
             const confirmed = await settlePromise(() =>
               api.dialogs.confirm(
                 [
                   m(msg('Delete chat "{title}"?', { title: thread.title })),
                   m(msg("This permanently clears conversation history for this chat.")),
+                  ...(waiting > 0 ? [deleteDiscardsWaitingSentence(waiting, m)] : []),
                 ].join("\n"),
                 { variant: "destructive" },
               ),

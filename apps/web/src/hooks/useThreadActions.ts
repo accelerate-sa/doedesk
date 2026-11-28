@@ -1,3 +1,5 @@
+import { deleteDiscardsWaitingSentence } from "@t3tools/client-runtime/state/chat-copy";
+import { useWaitingChangeCount } from "~/privacy/chatCopy";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   parseScopedThreadKey,
@@ -365,6 +367,7 @@ export function useThreadActions() {
   });
   const sidebarThreadSortOrder = useClientSettings((settings) => settings.sidebarThreadSortOrder);
   const confirmThreadDelete = useClientSettings((settings) => settings.confirmThreadDelete);
+  const waitingChangeCount = useWaitingChangeCount();
   const confirmThreadUnpin = useClientSettings((settings) => settings.confirmThreadUnpin);
   const clearComposerDraftForThread = useComposerDraftStore((store) => store.clearDraftThread);
   const clearProjectDraftThreadById = useComposerDraftStore(
@@ -1030,7 +1033,9 @@ export function useThreadActions() {
     const localApi = readLocalApi();
     const resolved = resolveThreadTarget(target);
 
-    if (confirmThreadDelete && localApi) {
+    // Changes of the AI that still wait go with the chat: that is always said first.
+    const waiting = await waitingChangeCount(target);
+    if ((confirmThreadDelete || waiting > 0) && localApi) {
       const title = resolved?.thread.title ?? knownTitle ?? null;
       const confirmationResult = await settlePromise(() =>
         localApi.dialogs.confirm(
@@ -1039,6 +1044,7 @@ export function useThreadActions() {
               ? m(msg('Delete chat "this chat"?'))
               : m(msg('Delete chat "{title}"?', { title })),
             m(msg("This permanently clears conversation history for this chat.")),
+            ...(waiting > 0 ? [deleteDiscardsWaitingSentence(waiting, m)] : []),
           ].join("\n"),
           { variant: "destructive" },
         ),

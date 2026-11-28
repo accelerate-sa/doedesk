@@ -18,6 +18,7 @@ import { create } from "zustand";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 
 const NO_STATUS = Atom.make(AsyncResult.initial<WorkingCopyStatus, never>()).pipe(
   Atom.withLabel("privacy:no-chat-copy"),
@@ -66,6 +67,25 @@ export function useHeldPreview(
   return AsyncResult.isFailure(result) ? { kind: "failed" } : { kind: "loading" };
 }
 
+/**
+ * How many changes of a chat's AI still wait for the person, asked once of the computer the
+ * chat runs on: before the chat is deleted, which discards them. Zero when it cannot say.
+ */
+export function useWaitingChangeCount(): (threadRef: ScopedThreadRef) => Promise<number> {
+  const read = useAtomQueryRunner(serverEnvironment.privacyWorkingCopy, {
+    reportFailure: false,
+    reportDefect: false,
+    refresh: true,
+  });
+  return async (threadRef) => {
+    const result = await read({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId },
+    });
+    return result._tag === "Success" ? result.value.held.length : 0;
+  };
+}
+
 const chatKeyOf = (threadRef: ScopedThreadRef): string =>
   `${threadRef.environmentId}:${threadRef.threadId}`;
 
@@ -92,9 +112,20 @@ export const clearSettledHere = (threadRef: ScopedThreadRef): void =>
   }));
 
 export type CopyUpdateOutcome =
-  | { readonly ok: true }
+  /** `status`: the chat's files and waiting changes as the server left them. */
+  | { readonly ok: true; readonly status: WorkingCopyStatus }
   /** `failure`: what the server refused with, for `copyRefusalSentence`. */
   | { readonly ok: false; readonly failure: unknown };
+
+export type SettleOutcome =
+  /**
+   * `stillWaiting`: changes the server did not carry out and holds again, as when the person's
+   * file changed in their folder since the change was listed.
+   */
+  | { readonly ok: true; readonly stillWaiting: ReadonlyArray<HeldChange> }
+  | { readonly ok: false; readonly failure: unknown };
+
+const NOT_SENT = { ok: false, failure: null } as const;
 
 /** Adds to and takes from a chat's files, and settles its waiting changes. */
 export function useChatCopyActions(threadRef: ScopedThreadRef | null): {
@@ -105,7 +136,7 @@ export function useChatCopyActions(threadRef: ScopedThreadRef | null): {
   readonly settle: (
     changes: ReadonlyArray<HeldChange>,
     action: HeldAction,
-  ) => Promise<CopyUpdateOutcome>;
+  ) => Promise<SettleOutcome>;
 } {
   // The failure is said where the person acted, in their language, not as a toast in English.
   const update = useAtomCommand(serverEnvironment.updatePrivacyWorkingCopy, {
@@ -115,24 +146,24 @@ export function useChatCopyActions(threadRef: ScopedThreadRef | null): {
     serverEnvironment.updatePrivacyWorkingCopy.permissionAtom(threadRef?.environmentId ?? null),
   );
   const run = async (input: Parameters<typeof update>[0]["input"]): Promise<CopyUpdateOutcome> => {
-    if (threadRef === null) return { ok: false, failure: null };
+    if (threadRef === null) return NOT_SENT;
     const result = await update({ environmentId: threadRef.environmentId, input });
     return result._tag === "Success"
-      ? { ok: true }
+      ? { ok: true, status: result.value }
       : { ok: false, failure: squashAtomCommandFailure(result) };
   };
   return {
     allowed: threadRef !== null && allowed,
     add: (paths) =>
       threadRef === null
-        ? Promise.resolve({ ok: false, failure: null })
+        ? Promise.resolve(NOT_SENT)
         : run({ threadId: threadRef.threadId, action: "add", paths: [...paths] }),
     remove: (paths) =>
       threadRef === null
-        ? Promise.resolve({ ok: false, failure: null })
+        ? Promise.resolve(NOT_SENT)
         : run({ threadId: threadRef.threadId, action: "remove", paths: [...paths] }),
     settle: async (changes, action) => {
-      if (threadRef === null || changes.length === 0) return { ok: false, failure: null };
+      if (threadRef === null || changes.length === 0) return NOT_SENT;
       const outcome = await run(
         settleRequest(
           threadRef.threadId,
@@ -140,26 +171,29 @@ export function useChatCopyActions(threadRef: ScopedThreadRef | null): {
           action,
         ),
       );
-      if (outcome.ok) {
+      if (!outcome.ok) return outcome;
+      // A change the server still holds was not carried out: it waits again, for a new reason.
+      const waiting = new Set(outcome.status.held.map((change) => change.id));
+      const done = changes.filter((change) => !waiting.has(change.id));
+      if (done.length > 0) {
         const key = chatKeyOf(threadRef);
         useSettledHere.setState((state) => ({
           byChat: {
             ...state.byChat,
             [key]: [
               ...(state.byChat[key] ?? []).filter(
-                (entry) => !changes.some((change) => change.id === entry.id),
+                (entry) => !done.some((change) => change.id === entry.id),
               ),
-              ...changes.map((change): SettledChange => ({
+              ...done.map((change): SettledChange => ({
                 id: change.id,
                 path: change.path,
                 outcome: outcomeOf(action),
-                savedAs: null,
               })),
             ],
           },
         }));
       }
-      return outcome;
+      return { ok: true, stillWaiting: changes.filter((change) => waiting.has(change.id)) };
     },
   };
 }

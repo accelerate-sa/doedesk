@@ -443,6 +443,18 @@ export const settledSentence = (
   }
 };
 
+/** Said before a chat is deleted while changes of its AI still wait: they go with it. */
+export const deleteDiscardsWaitingSentence = (
+  count: number,
+  resolve: MFunctionType = mFallback,
+): string =>
+  resolve(
+    msg(
+      "{count, plural, one {{count} change your AI made is still waiting for you. Deleting discards it; your folder stays as it is.} other {{count} changes your AI made are still waiting for you. Deleting discards them; your folder stays as it is.}}",
+      { count },
+    ),
+  );
+
 /** Whether the computer a chat runs on can de-identify an AI tool. */
 export type ToolConfinement =
   | { readonly kind: "confinable" }

@@ -28,6 +28,7 @@ import { useEffect } from "react";
 import { providerWords, resolveProviderWords } from "~/doedesk/providerConnections";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
+import { useChatCopyStatus } from "~/privacy/chatCopy";
 import { clearOpenChatMode, setOpenChatMode, useChatPrivacyMode } from "~/privacy/chatPrivacyMode";
 import { usePrivacyStatus, useSealedDocuments } from "~/privacy/privacyClient";
 import { useThreadRunPrivacy } from "~/state/entities";
@@ -154,27 +155,35 @@ type OfferedControl = Extract<ChatModeControl, { kind: "choose" | "fixed" }>;
 const notSentWith = (control: OfferedControl, mode: ChatPrivacyMode): boolean =>
   control.kind === "choose" && !control.deidentifies && mode !== "unmasked";
 
-/** What a mode does, or that it is not sent with the chosen AI tool. */
-function useModeDescription(control: OfferedControl): (mode: ChatPrivacyMode) => string {
+/** What a mode does, or why it cannot be chosen or is not sent. */
+function useModeDescription(
+  control: OfferedControl,
+  locked: boolean,
+): (mode: ChatPrivacyMode) => string {
   const gt = useGT();
   const resolve = useMessages();
   return (mode) =>
-    notSentWith(control, mode)
-      ? gt("Not sent with the AI tool you chose: it cannot be used in a Masked or Redacted chat.")
-      : resolve(CHAT_MODE_DESCRIPTIONS[mode]);
+    locked && mode !== control.mode
+      ? gt("Apply or discard the changes that are waiting for you first.")
+      : notSentWith(control, mode)
+        ? gt("Not sent with the AI tool you chose: it cannot be used in a Masked or Redacted chat.")
+        : resolve(CHAT_MODE_DESCRIPTIONS[mode]);
 }
 
 /** The three modes side by side, where the composer has room for them. */
 function ChatModeSegments({
   control,
+  locked,
   onChoose,
 }: {
   readonly control: Extract<ChatModeControl, { kind: "choose" | "fixed" }>;
+  /** Changes of the AI wait for the person: the mode stays until they are settled. */
+  readonly locked: boolean;
   readonly onChoose: (mode: ChatPrivacyMode) => void;
 }) {
   const gt = useGT();
   const resolve = useMessages();
-  const describe = useModeDescription(control);
+  const describe = useModeDescription(control, locked);
   return (
     <div
       role="group"
@@ -189,7 +198,7 @@ function ChatModeSegments({
             key={mode}
             size="xs"
             aria-pressed={pressed}
-            disabled={control.kind === "fixed" && !pressed}
+            disabled={(control.kind === "fixed" || locked) && !pressed}
             title={describe(mode)}
             data-not-sent={notSentWith(control, mode) ? "true" : undefined}
             onClick={() => onChoose(mode)}
@@ -209,14 +218,16 @@ function ChatModeSegments({
 /** The three modes as a list, each with what it does: the menu of the chip. */
 function ChatModeOptions({
   control,
+  locked,
   onChoose,
 }: {
   readonly control: Extract<ChatModeControl, { kind: "choose" | "fixed" }>;
+  readonly locked: boolean;
   readonly onChoose: (mode: ChatPrivacyMode) => void;
 }) {
   const gt = useGT();
   const resolve = useMessages();
-  const describe = useModeDescription(control);
+  const describe = useModeDescription(control, locked);
   return (
     <div role="radiogroup" aria-label={gt("How this chat is sent")} className="-mx-1 flex flex-col">
       {CHAT_MODES.map((mode) => {
@@ -229,7 +240,7 @@ function ChatModeOptions({
             role="radio"
             aria-checked={checked}
             data-not-sent={notSentWith(control, mode) ? "true" : undefined}
-            disabled={control.kind === "fixed" && !checked}
+            disabled={(control.kind === "fixed" || locked) && !checked}
             onClick={() => onChoose(mode)}
             className="flex cursor-pointer items-start gap-2 rounded-md px-1 py-1.5 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64"
           >
@@ -302,6 +313,8 @@ export function ChatPrivacyStatus({
     setOpenChatMode({ control, choose: chooseMode });
     return () => clearOpenChatMode(chooseMode);
   }, [control, chooseMode]);
+  // The server refuses a change of mode while changes of the AI wait: the control says so first.
+  const locked = (useChatCopyStatus(threadRef)?.held.length ?? 0) > 0;
   if (local && status === null) return null;
   const state = chatMaskingState({
     status,
@@ -349,7 +362,9 @@ export function ChatPrivacyStatus({
         <PopoverPopup side="top" align="start" width="md">
           <div className="flex flex-col gap-2 text-start">
             <PopoverTitle>{label}</PopoverTitle>
-            {offered === null ? null : <ChatModeOptions control={offered} onChoose={choose} />}
+            {offered === null ? null : (
+              <ChatModeOptions control={offered} locked={locked} onChoose={choose} />
+            )}
             {[
               ...sentencesOf(state, words, confinement, gt, resolve, threadRef !== null),
               // Who reads this folder's sealed files, said only where there are some.
@@ -385,7 +400,7 @@ export function ChatPrivacyStatus({
           </div>
         </PopoverPopup>
       </Popover>
-      {segments ? <ChatModeSegments control={offered} onChoose={choose} /> : null}
+      {segments ? <ChatModeSegments control={offered} locked={locked} onChoose={choose} /> : null}
     </>
   );
 }

@@ -29,6 +29,11 @@ interface Entry {
 const server = vi.hoisted(() => ({
   update: vi.fn(),
   folder: [] as Array<{ path: string; kind: "file" | "directory" }>,
+  previews: {} as Record<
+    string,
+    { before: string | null; after: string | null; truncated: boolean }
+  >,
+  previewsAsked: [] as Array<string>,
   atoms: {} as { status?: unknown },
 }));
 
@@ -39,14 +44,27 @@ vi.mock("~/state/server", async () => {
   );
   const allowed = reactivity.Atom.make(true);
   server.atoms.status = status;
+  // One answer for each change asked about, made when it is first asked for.
+  const previews = reactivity.Atom.family((id: string) =>
+    reactivity.Atom.make(() => {
+      server.previewsAsked.push(id);
+      const preview = server.previews[id];
+      return preview === undefined
+        ? reactivity.AsyncResult.initial()
+        : reactivity.AsyncResult.success(preview);
+    }),
+  );
   return {
     serverEnvironment: {
       privacyWorkingCopy: () => status,
+      privacyWorkingCopyHeldPreview: (target: { input: { id: string } }) =>
+        previews(target.input.id),
       updatePrivacyWorkingCopy: { permissionAtom: () => allowed },
     },
   };
 });
 vi.mock("~/state/use-atom-command", () => ({ useAtomCommand: () => server.update }));
+vi.mock("~/state/use-atom-query-runner", () => ({ useAtomQueryRunner: () => vi.fn() }));
 vi.mock("~/state/projects", () => ({
   projectEnvironment: { listEntries: (target: unknown) => target },
 }));
@@ -78,6 +96,7 @@ const copyStatus = (fields: Partial<WorkingCopyStatus> = {}): WorkingCopyStatus 
   attached: 0,
   withheld: [],
   held: [],
+  approval: false,
   progress: null,
   ...fields,
 });
@@ -93,13 +112,18 @@ const privacy = (fields: Partial<PrivacyStatus> = {}): PrivacyStatus => ({
   ...fields,
 });
 
-const held = (fields: Record<string, unknown>) =>
-  ({
-    kind: "edited",
-    reason: "approval",
-    appliable: true,
-    ...fields,
-  }) as WorkingCopyStatus["held"][number];
+const held = (
+  fields: Partial<WorkingCopyStatus["held"][number]>,
+): WorkingCopyStatus["held"][number] => ({
+  id: "h1",
+  kind: "edited",
+  path: null,
+  from: null,
+  reason: "approval",
+  appliable: true,
+  savable: false,
+  ...fields,
+});
 
 const CONFINABLE: ToolConfinement = { kind: "confinable" };
 const CHOOSE: ChatModeControl = { kind: "choose", mode: "masked", deidentifies: true };
@@ -107,6 +131,7 @@ const CHOOSE: ChatModeControl = { kind: "choose", mode: "masked", deidentifies: 
 const setServer = (status: WorkingCopyStatus | null, folder: ReadonlyArray<Entry> = []) => {
   server.update.mockReset();
   server.update.mockResolvedValue(AsyncResult.success(copyStatus()));
+  server.previewsAsked.length = 0;
   // What an earlier test settled in this window is not this test's.
   clearSettledHere(threadRef);
   server.folder = [...folder];
@@ -481,52 +506,83 @@ describe("a first message that gives the AI no file", () => {
 
 describe("changes that wait for the person", () => {
   const waiting = copyStatus({
+    approval: true,
     held: [
+      held({ id: "wait-lease", path: "contracts/عقد الإيجار.txt", savable: true }),
       held({
-        id: "h1",
-        path: "contracts/عقد الإيجار.docx",
-        actions: ["apply", "discard", "saveAsNew"],
-        preview: {
-          before: "Clause 3\nThe tenant, Sara Al-Dossari, pays monthly.\nClause 4",
-          after: "Clause 3\nThe tenant, Sara Al-Dossari, pays quarterly.\nClause 4",
-        },
+        id: "wait-claim",
+        path: "notes/claim.md",
+        reason: "changedUnderneath",
+        savable: true,
       }),
-      held({ id: "h2", path: "notes/claim.md", reason: "changedUnderneath" }),
-      held({ id: "h3", path: "scan.pdf", reason: "document", appliable: false }),
+      held({
+        id: "wait-scan",
+        kind: "created",
+        path: "scan.pdf",
+        reason: "document",
+        appliable: false,
+        savable: true,
+      }),
+      held({
+        id: "wait-rename",
+        kind: "renamed",
+        path: "letters/final.txt",
+        from: "letters/draft.txt",
+      }),
     ],
   });
+  const leasePreview = {
+    before: "Clause 3\nThe tenant, Sara Al-Dossari, pays monthly.\nClause 4",
+    after: "Clause 3\nThe tenant, Sara Al-Dossari, pays quarterly.\nClause 4",
+    truncated: false,
+  };
 
   it.each(["ltr", "rtl"] as const)(
     "shows each change in the chat with its reason and its preview, and applies all at once (%s)",
     async (dir) => {
       setServer(waiting);
+      server.previews = { "wait-lease": leasePreview };
       using _direction = pageDirection(dir);
       await using screen = await renderChat();
-      await expect.element(screen.getByText("3 changes are waiting for you")).toBeVisible();
+      await expect.element(screen.getByText("4 changes are waiting for you")).toBeVisible();
       const rows = [...screen.container.querySelectorAll<HTMLElement>("[data-held-change]")];
       expect(rows.map((row) => row.dataset.heldChange)).toEqual([
         "approval",
         "changedUnderneath",
         "document",
+        "approval",
       ]);
-      // The reason, in a sentence: the server's code worded here, in the person's language.
+      // The reason, in a sentence worded here from the server's code, in the person's language.
       await expect
         .element(
-          screen.getByText("This chat asks you before your AI's changes are made to your files."),
+          screen
+            .getByText(
+              "Your AI wants to make this change. Nothing in your folder changes until you approve it.",
+            )
+            .first(),
         )
         .toBeVisible();
-      // What the server lets the person do, and no more.
+      // What the server lets the person do with each, and no more.
       const actionsOf = (row: HTMLElement | undefined) =>
         [...(row?.querySelectorAll<HTMLElement>("[data-held-action]") ?? [])].map(
           (button) => button.dataset.heldAction,
         );
       expect(actionsOf(rows[0])).toEqual(["apply", "discard", "saveAsNew"]);
-      expect(actionsOf(rows[1])).toEqual(["apply", "discard"]);
-      expect(actionsOf(rows[2])).toEqual(["discard"]);
+      expect(actionsOf(rows[2])).toEqual(["discard", "saveAsNew"]);
+      expect(actionsOf(rows[3])).toEqual(["apply", "discard"]);
       await expect.element(screen.getByRole("button", { name: "Keep my version" })).toBeVisible();
+      // A rename shows the name the file has now and the one it would get.
+      expect(rows[3]?.textContent).toContain("draft.txt");
+      expect(rows[3]?.textContent).toContain("final.txt");
 
+      // Nothing is asked of the server until the person opens a change.
+      expect(server.previewsAsked).toEqual([]);
+      await press(screen.getByRole("button", { name: "Show the change" }).first());
+      await vi.waitFor(() =>
+        expect(screen.container.querySelectorAll("[data-held-line]").length).toBe(4),
+      );
+      expect(server.previewsAsked).toEqual(["wait-lease"]);
       // The preview holds the person's real values, and each line reads its own way.
-      await press(screen.getByRole("button", { name: "Show the change" }));
       const lines = [...screen.container.querySelectorAll<HTMLElement>("[data-held-line]")];
       expect(lines.map((line) => [line.dataset.heldLine, line.textContent?.slice(1)])).toEqual([
         ["same", "Clause 3"],
@@ -550,22 +606,76 @@ describe("changes that wait for the person", () => {
         input: {
           threadId: threadRef.threadId,
           action: "resolve",
-          ids: ["h1", "h2"],
+          ids: ["wait-lease", "wait-claim", "wait-rename"],
           resolution: "apply",
         },
       });
       // The server's list comes back shorter, and the chat says what was done.
       serverSays(copyStatus({ held: [waiting.held[2]!] }));
       await expect.element(screen.getByText("1 change is waiting for you")).toBeVisible();
-      await expect.element(screen.getByText("2 changes settled")).toBeVisible();
+      await expect.element(screen.getByText("3 changes settled")).toBeVisible();
       await expect
         .element(screen.getByText(/claim\.md.*: your AI's version is now in your folder\./))
         .toBeVisible();
     },
   );
 
+  it("saves the AI's version beside the person's own, and says what a file that is not text cannot show", async () => {
+    setServer(waiting);
+    server.previews = { "wait-scan": { before: null, after: null, truncated: false } };
+    await using screen = await renderChat();
+    const scan = screen.container.querySelectorAll<HTMLElement>("[data-held-change]")[2];
+    scan?.querySelector<HTMLElement>("[data-held-show]")?.click();
+    await expect
+      .element(screen.getByText("This change cannot be shown as text. Open the file to see it."))
+      .toBeVisible();
+    scan?.querySelector<HTMLElement>("[data-held-action=saveAsNew]")?.click();
+    await vi.waitFor(() =>
+      expect(server.update).toHaveBeenCalledExactlyOnceWith({
+        environmentId,
+        input: {
+          threadId: threadRef.threadId,
+          action: "resolve",
+          ids: ["wait-scan"],
+          resolution: "saveAsNew",
+        },
+      }),
+    );
+    await expect
+      .element(
+        screen.getByText(/scan\.pdf.*: your AI's version was saved as a new file beside yours\./),
+      )
+      .toBeVisible();
+  });
+
+  it("says plainly when an approved change was not made because the file changed since", async () => {
+    setServer(copyStatus({ held: [held({ id: "wait-claim", path: "notes/claim.md" })] }));
+    // The person saved the file meanwhile: the server writes nothing and holds it again.
+    const again = copyStatus({
+      held: [held({ id: "wait-claim", path: "notes/claim.md", reason: "changedUnderneath" })],
+    });
+    server.update.mockImplementation(async () => {
+      serverSays(again);
+      return AsyncResult.success(again);
+    });
+    await using screen = await renderChat();
+    await press(screen.getByRole("button", { name: "Use the AI's version" }));
+    await expect
+      .element(
+        screen.getByText(
+          "1 change was not made: something changed in your folder since. It is still waiting, and now says why.",
+        ),
+      )
+      .toBeVisible();
+    // The row now gives the new reason, and nothing is reported as done.
+    await expect
+      .element(screen.getByText(/This file was changed in your folder after your AI got its copy/))
+      .toBeVisible();
+    expect(screen.getByText(/is now in your folder/).query()).toBeNull();
+  });
+
   it("asks before throwing the AI's version away, and says it was discarded", async () => {
-    setServer(copyStatus({ held: [held({ id: "h1", path: "notes/claim.md" })] }));
+    setServer(copyStatus({ held: [held({ id: "wait-claim", path: "notes/claim.md" })] }));
     await using screen = await renderChat();
     await press(screen.getByRole("button", { name: "Discard the AI's version" }));
     await expect
@@ -588,7 +698,7 @@ describe("changes that wait for the person", () => {
       input: {
         threadId: threadRef.threadId,
         action: "resolve",
-        ids: ["h1"],
+        ids: ["wait-claim"],
         resolution: "discard",
       },
     });
@@ -604,7 +714,7 @@ describe("changes that wait for the person", () => {
   });
 
   it("says why a change could not be settled, and leaves it waiting", async () => {
-    setServer(copyStatus({ held: [held({ id: "h1", path: "notes/claim.md" })] }));
+    setServer(copyStatus({ held: [held({ id: "wait-claim", path: "notes/claim.md" })] }));
     server.update.mockResolvedValue(
       AsyncResult.failure(Cause.fail({ _tag: "WorkingCopyError", reason: "busy" })),
     );
@@ -621,7 +731,7 @@ describe("changes that wait for the person", () => {
   });
 
   it("updates a second view of the chat when the first one applies a change", async () => {
-    setServer(copyStatus({ held: [held({ id: "h1", path: "notes/claim.md" })] }));
+    setServer(copyStatus({ held: [held({ id: "wait-claim", path: "notes/claim.md" })] }));
     // The server applies it, and tells every view of the chat through its change stream.
     server.update.mockImplementation(async () => {
       serverSays(copyStatus());

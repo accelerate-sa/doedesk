@@ -205,7 +205,19 @@ export function useChatCopyComposer(input: {
   const settle = async (changes: ReadonlyArray<HeldChange>, action: HeldAction) => {
     setHeldProblem(null);
     const outcome = await actions.settle(changes, action);
-    if (!outcome.ok) setHeldProblem(copyRefusalSentence(outcome.failure, resolve));
+    if (!outcome.ok) {
+      setHeldProblem(copyRefusalSentence(outcome.failure, resolve));
+      return;
+    }
+    // Asked for and not done: the row now says why it waits, and this says it was not done.
+    if (outcome.stillWaiting.length > 0) {
+      setHeldProblem(
+        gt(
+          "{count, plural, one {{count} change was not made: something changed in your folder since. It is still waiting, and now says why.} other {{count} changes were not made: something changed in your folder since. They are still waiting, and now say why.}}",
+          { count: outcome.stillWaiting.length },
+        ),
+      );
+    }
   };
 
   const guardSend = () => {
