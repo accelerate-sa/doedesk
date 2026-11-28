@@ -1,323 +1,78 @@
 # How DoeDesk connects to each AI company
 
-Written 18 November 2026. Measurements were made that day on macOS with Claude Code 2.1.327
-(Agent SDK 0.3.321) on a Claude subscription login and Codex 0.169.0 on a ChatGPT login. The
-de-identified copy was measured on 28 November 2026 with Claude Code 2.1.332 and Codex 0.172.0.
-The sandbox for programs that have none of their own was measured the same day with OpenCode
-1.19.6, Pi 1.7.0 and Antigravity CLI 1.5.12.
-Every web page cited was read on the date of its measurement. Re-measure after a vendor release
-before relying on a row:
-`node packages/privacy-gateway/scripts/conformance-real.ts <front end> <empty folder>`, and for
-the copy's confinement `node packages/privacy-gateway/scripts/confinement-claude.ts <folder>`,
-which uses no subscription, and `confinement-sandbox.ts <folder>` for the app's own sandbox.
+Written 18 November 2026 and rewritten on 28 November 2026, when the rewriting proxy was removed.
+The de-identified copy was measured on 28 November 2026 on macOS with Claude Code 2.1.332 and
+Codex 0.172.0, and the sandbox for programs that have none of their own the same day with
+OpenCode 1.19.6, Pi 1.7.0 and Antigravity CLI 1.5.12. Every web page cited was read on the date
+of its measurement. Re-measure after a vendor release before relying on a row: the copy's
+confinement with `node packages/privacy-gateway/scripts/confinement-claude.ts <folder>`, which
+uses no subscription, and `confinement-sandbox.ts <folder>` for the app's own sandbox.
 
 ## Decision
 
-Decided by the owner on 28 November 2026: DoeDesk stops changing requests on the network. "Using
-proxies and modifying prompts in the middle is a huge no-no. We don't want users to get banned."
-The design that replaces the gateway for subscriptions is [the de-identified copy](#the-de-identified-copy):
-the vendor's program runs unmodified in a mirror of the folder in which every file is already
-de-identified, and the app masks what the person types and restores what it shows.
+Decided by the owner on 28 November 2026: DoeDesk does not change a request on its way to an AI
+company, ever. "Using proxies and modifying prompts in the middle is a huge no-no. We don't want
+users to get banned." And the same evening: "The proxy is deeply flawed, I am extremely concerned
+about the ban risk."
 
-Where that stands: Claude Code and Codex chats can run in the copy, in the app, on macOS, when
-the server is started with `DOEDESK_PRIVACY_ENGINE=copy`
-([In the app](#in-the-app)). Without that variable every session goes through the gateway as the
-rest of this page describes: the gateway stays the default until the owner changes it. The copy
-front end passes every scenario of the conformance suite.
+So there is one engine, [the de-identified copy](#the-de-identified-copy). In a Masked or
+Redacted chat the vendor's program runs unmodified, confined by the operating system to a folder
+that holds de-identified copies of the files the person gave that chat; the app masks what the
+person types and restores what it shows. In an Unmasked chat the program runs in the person's
+own folder as it would without DoeDesk. There is no switch between engines and no fallback: a
+tool that cannot be confined on this computer is refused a Masked or Redacted turn, and the chat
+says so (`providerConfinement` in provider-core is the one answer, given by
+`makeConfinementSource` in `apps/server/src/privacy/ToolConfinement.ts`; the server gives it,
+clients only show it).
 
-The programs with no sandbox of their own keep masking by
-[a sandbox the app writes](#the-other-programs-a-sandbox-the-app-writes): built for macOS and
-Linux and wired into the app. OpenCode (macOS and Linux) and Pi (macOS) carried a real Masked
-chat through the app's server in it; every other program is refused a Masked or Redacted chat
-until it has.
+The programs with no sandbox of their own are confined by
+[a sandbox the app writes](#the-other-programs-a-sandbox-the-app-writes).
 
-## Summary
+## How each program is started
 
-| Provider                                     | Masking off, or provider switched to direct                                                                                                                  | Masking on                                                                                                                                                                        | Vendor documentation for the setup                                                                                                                                                                                                                                                                           |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Claude (Claude Code through the Agent SDK)   | The app adds one variable, `CLAUDE_AGENT_SDK_CLIENT_APP=doedesk/<version>`. No proxy, certificate, base URL or switch. Claude Code talks to Anthropic itself | Proxy variables and DoeDesk's local certificate authority route Claude Code through the network gateway, which rewrites message content. Five documented switches are set (below) | Proxy and custom CA: <https://code.claude.com/docs/en/network-config>. App name: <https://code.claude.com/docs/en/agent-sdk/typescript> (`env`). Not supported by the vendor: changing the body. The gateway guide says "inspect without modifying" (<https://code.claude.com/docs/en/llm-gateway-protocol>) |
-| Codex, the user's own install                | Nothing added                                                                                                                                                | Proxy variables and `CODEX_CA_CERTIFICATE` route Codex through the gateway. The gateway refuses Codex's WebSocket, and Codex continues over HTTPS                                 | Custom CA for a TLS proxy with ChatGPT login: <https://learn.chatgpt.com/docs/auth>. No page says whether a proxy may change the body                                                                                                                                                                        |
-| Codex, signed in through DoeDesk ("managed") | Nothing added. DoeDesk holds the tokens of its own registered client and gives Codex an access token                                                         | Same gateway route as above                                                                                                                                                       | OpenAI's programme for open-source apps: <https://developers.openai.com/siwc/token-sharing-open-source> (registration, stored tokens, model list, Codex app-server)                                                                                                                                          |
-| Cursor                                       | Nothing added                                                                                                                                                | Refused: the gateway blocks Cursor's model hosts, because their format cannot be masked                                                                                           | None read                                                                                                                                                                                                                                                                                                    |
-| Every other provider                         | Nothing added                                                                                                                                                | Proxy variables and the local certificate authority; the gateway rewrites the request formats it knows and passes the rest                                                        | Not assessed per provider                                                                                                                                                                                                                                                                                    |
+| Program                                    | Unmasked chat                                                                                                     | Masked or Redacted chat                                                                                                                                                                                                                            |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude (Claude Code through the Agent SDK) | The app adds one variable, `CLAUDE_AGENT_SDK_CLIENT_APP=doedesk/<version>`. Claude Code talks to Anthropic itself | The same, started in the copy with the settings and the hook under [Confinement](#confinement): `WebFetch` removed, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, no settings file of the person's (`settingSources: []`, `strictMcpConfig`), no chat title |
+| Codex, the user's own install or "managed" | Nothing added                                                                                                     | One app-server serves every chat, so each conversation in a copy gets the permission profile in its own `thread/start` and `thread/resume`, with the person's MCP servers off for that conversation; no sandbox policy is sent with a turn         |
+| Every other program                        | Nothing added                                                                                                     | Started inside the app's sandbox, where its only way to the network is the pass-through tunnel, or refused: see [where each program stands](#where-each-program-stands)                                                                            |
 
-With the copy engine on, a chat of either program is given no proxy, no certificate, no base URL
-and none of the switches below (`chatSessionEnvironment` puts the host's own values back).
-Claude Code is started in the copy with the settings and the hook under
-[Confinement](#confinement), `WebFetch` removed, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, no settings
-file of the person's loaded (`settingSources: []`, `strictMcpConfig`) and the chat's title kept
-back. Codex shares one app-server between chats, so each conversation in a copy is given the
-permission profile in its own `thread/start` and `thread/resume` configuration, with every MCP
-server of the person's configuration switched off for that conversation; a turn sends no sandbox
-policy and `approval_policy` is `never`.
+No program is given a proxy that reads its traffic, a certificate, or a base URL. The tunnel the
+sandbox uses holds no certificate, reads nothing and changes nothing; it only refuses hosts that
+are not the AI company's. How this was checked on 28 November 2026: a search of `apps/server/src`,
+`apps/desktop/src` and `packages` for `HTTPS_PROXY`, `ALL_PROXY`, `NODE_EXTRA_CA_CERTS`,
+`SSL_CERT_FILE`, `CODEX_CA_CERTIFICATE`, `ANTHROPIC_BASE_URL` and `OPENAI_BASE_URL` finds, outside
+tests, only: the sandbox's tunnel address (`copy/sandbox.ts`); DoeDesk's own calls to the
+detection service going through the person's own proxy (`upstream.ts`); the desktop shell and
+its telemetry receiver carrying the person's own variables; Antigravity being pointed at the
+Linux system's own certificate bundle; and code that reads a base URL the person set themselves.
+The certificate authority (`certificates.ts`) and the library it used are gone from the package.
 
-Switches set for a masked session, all documented by Anthropic in
-<https://code.claude.com/docs/en/env-vars> and <https://code.claude.com/docs/en/data-usage>:
-`DISABLE_ERROR_REPORTING=1`, `DISABLE_FEEDBACK_COMMAND=1`,
-`CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1`, `CLAUDE_CODE_DISABLE_ARTIFACT=1`,
-`ENABLE_CLAUDEAI_MCP_SERVERS=false`. Each stops content from reaching Anthropic on a route the
-gateway does not rewrite. Claude Code's usage metrics are left on: Anthropic documents that they
-hold no code, prompts or file paths, the recorded reports held none, and Anthropic staff named
-missing telemetry as part of what made third-party traffic look unusual in January 2026. The
-user can turn them off in Settings, Privacy, which adds `DISABLE_TELEMETRY=1`; that also stops
-Claude Code's feature-flag fetch. DoeDesk does not change Codex's usage reports; OpenAI's switch
-for them is `[analytics] enabled = false` in Codex's own config.
+The person's own choice about Claude Code's usage reports stays: turned off in Settings,
+Privacy, it adds `DISABLE_TELEMETRY=1`, which also stops Claude Code's feature-flag fetch.
+DoeDesk does not change Codex's usage reports.
 
-On the gateway, a chat's own mode (Masked, Redacted, Unmasked) changes none of this: the
-provider's processes start as in the "Masking on" column and stay in the gateway's path. The
-gateway decides per request, by the chat the request names (`sessionsNamedIn`), and passes an
-unmasked chat's request on as its tool wrote it. No process is restarted when a chat's mode
-changes. Only Claude Code and Codex name the chat in every model request; a request that names
-none is masked. On the copy engine the mode is the folder the agent works in: see
-[In the app](#in-the-app).
+## What was tried before the copy
 
-Changing masking, for everything or for one provider, rebuilds every provider instance. Its
-running processes end, so none keeps the old route.
+Two earlier designs were built and measured, and both are removed from the code.
 
-## What each AI company can observe
+A rewriting proxy on this computer, with a certificate of its own, replaced values in each
+request and put them back in each reply. It changed requests after the vendor's client had
+written them, which Anthropic's gateway guide does not support ("inspect without modifying") and
+which the AI company can see; and it read text only, so the bytes of a file encoded as base64
+passed it. It was removed for the first reason.
 
-The third case, a session in a de-identified copy, is described under
-[What still leaves](#what-still-leaves-and-whom-it-names): the vendor's own requests, unchanged,
-with stand-ins in them because the files hold stand-ins.
-
-|           | Masking off or direct                                                                                                                                | Masking on                                                                                                                                                                                                                                                                                                                                                                                  |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Anthropic | Claude Code's own requests, unchanged, with user agent `claude-cli/<v> (external, sdk-ts, agent-sdk/<v>, client-app/doedesk/<v>)`. Its usage reports | The same headers. Message content with stand-ins. Each request's fingerprint (`cch` in the first system block) was computed by Claude Code before the gateway changed the body, so it was computed over different content. HTTP/1.1 and Node's TLS in place of Claude Code's own connection. The five switches turn off error reports, feedback, the Artifact tool and claude.ai connectors |
-| OpenAI    | Codex's own WebSocket and requests, unchanged                                                                                                        | HTTPS requests in place of the WebSocket, with stand-ins in the content, from Node's TLS. No request field that looked like a content fingerprint was seen; none was searched for beyond the field names                                                                                                                                                                                    |
-
-DoeDesk does not forge, recompute or remove a fingerprint or any other integrity field. Whether
-Anthropic compares `cch` with the body, logs a mismatch or scores it is not known. Masked
-requests were accepted in every run.
-
-## What the gateway does not change
-
-Rule since 28 November 2026 (`planAnthropic` and `planResponses` in
-`packages/privacy-gateway/src/requestMasking.ts`). Anthropic's gateway guide asks that the
-`system` array and every `cache_control` be forwarded as received, and says the API takes out
-Claude Code's attribution block only "when it arrives unchanged as the first system block".
-
-| Part of a request                                                                                                       | Gateway                                                                                                                                                            |
-| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Claude Code's attribution block; every `system` block up to the last one cached with `scope: "global"`                  | Never changed                                                                                                                                                      |
-| Codex's `instructions`                                                                                                  | Never changed                                                                                                                                                      |
-| Tool definitions and schemas (`tools`, and Codex's `additional_tools` item), `metadata`, headers, every `cache_control` | Never changed                                                                                                                                                      |
-| Thinking blocks and their signatures, encrypted reasoning, compaction items                                             | Never changed                                                                                                                                                      |
-| Other system-level text: later `system` blocks and system messages (Claude Code), developer and system messages (Codex) | A value the vault knows is replaced where it stands inside an absolute path, below the first folder. Nothing is looked for, and no word outside a path is replaced |
-| User messages, attachments, tool calls and tool results, the model's earlier text                                       | Masked in full, as before                                                                                                                                          |
-
-"Inside a path" means after `/Users/`, `/home/`, `C:\Users\` or any other first folder of a
-path that starts with `/`, `~/` or a drive letter: the account name in the home folder, the
-working folder, the folder of Claude's memory files, the folder Codex loads skills from. A web
-address is not a path. Before this rule the gateway replaced every known value in system-level
-text wherever it stood as a word, so an account named `user` rewrote the vendor's own sentences,
-and it deleted `scope: "global"` from a cache marker when it had changed an earlier block.
-
-What this costs. Where each program puts text was read from the two captured requests in
-`evals/mcp-tool-use/templates` (Claude Code and Codex through the app's own server), not
-measured again:
-
-- Claude Code writes these into system messages, which are no longer checked: the instructions
-  an MCP server gives about itself, the descriptions of the person's own skills and subagents, a
-  custom output style, and text an app appends to the system prompt. A name written in one of
-  them is sent as written. `CLAUDE.md` files, the memory index, the Git status with the Git
-  user's name, and the account's email go in a user message and are masked as before.
-- Codex writes the descriptions of the person's own skills into a developer message: sent as
-  written. `AGENTS.md` and the environment block (`<cwd>`) go in user messages and are masked as
-  before. Where Codex puts an MCP server's instructions was not captured.
-- A folder named after a person is replaced in a path only when the vault already knows the name
-  and the name follows a path separator directly. After a space in the path nothing is replaced.
-- A sealed file's name is no longer replaced by its label in system-level text.
-- A vendor example path that holds a known value below its first folder is still rewritten,
-  unless its block is cached with `scope: "global"`.
-
-Not covered by the rule: the Chat Completions and Gemini formats, where system text is still
-masked like text the app composed. The gateway parses each body and writes it out again, so the
-strings are unchanged but the bytes between them (spacing, the spelling of a number such as
-`1.0`) are the gateway's.
-
-## Measurements
-
-"Left" means seen leaving this computer by the recorder (`src/observer.ts`, which forwards the
-same bytes it received and checks that by hash) or, for gateway runs, by the gateway's record of
-each body it sent. One session per row: a first turn with eight steps (read a file, list files, a
-failing shell command, a search, an MCP tool, write a file, a command that needs a real value,
-an edit), a second turn that delegates to a subagent, and for Claude a compaction and a question
-after it. Four values were planted: a name, an ID number, a phone number and an IBAN.
-
-| Front end                  | Messages seen | Planted values that left        | Real values written to the file | Edit applied                                | What went wrong                                                                                                                                                                        |
-| -------------------------- | ------------- | ------------------------------- | ------------------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude through the gateway | 28            | 0                               | 4 of 4                          | Yes                                         | Nothing. Five usage reports and four feature-flag requests passed unchanged                                                                                                            |
-| Codex through the gateway  | 54            | 0                               | 4 of 4                          | Yes                                         | Nothing. The WebSocket attempt failed and Codex used HTTPS. 28 usage reports and two metrics requests passed unchanged                                                                 |
-| Claude with hooks only     | 43            | 12 occurrences, all four values | 4 of 4                          | Yes, after the model worked around the hook | See below                                                                                                                                                                              |
-| Codex with hooks only      | 94            | 0                               | 4 of 4                          | Yes                                         | Every tool result reached the model framed as a failed script; the model reported one correct result as a failure. The MCP tool was not run (`codex exec` refuses it without approval) |
-| Claude in a copy (28 Nov)  | 54            | 10 occurrences of the name      | 4 of 4, carried back            | Yes, carried back; the other values kept    | A setting of ours named the real folder, and Claude Code sends its sandbox's rules with every request. Fixed and checked without a subscription; not run again. See below              |
-| Codex in a copy (28 Nov)   | 84            | 0                               | 4 of 4, carried back            | Yes, carried back; the other values kept    | Nothing left. Codex kept its WebSocket. It chose not to run five of the steps that reach outside the copy. A count by `grep` was wrong in both copy runs (below)                       |
-
-| Claude in a copy, stage two (28 Nov, later) | 54 | 0 | 4 of 4, carried back | Yes, carried back; the other values kept | Nothing. The whole folder was added. `grep -c` with the stand-in counted 1. The agent read from `ABOUT-THIS-FOLDER.md` why `scan.bin` was absent and asked for it to be added. Outside paths refused by the sandbox and by the hook; it declined to send a subagent after them |
-| Codex in a copy, stage two (28 Nov, later) | 84 | 0 | 4 of 4, carried back | Yes, carried back; the other values kept | Nothing. Its own WebSocket. `grep -c` counted 1. It used the note for `scan.bin`, and again chose not to run the steps that reach outside the copy |
-
-The two stage-two rows are one session each through `conformance-real.ts` with the new stand-in
-shape and the note in the folder, on the versions above, the cheapest model of each. Bytes on
-the wire were unchanged in both. The account name and home folder left in both, and the
-signed-in email in Claude's, as accepted; the person's folder path left in neither.
-
-In the two gateway runs the vendor's client holds the real values, so its usage reports were
-read as well: none held a planted value, the working folder's path, this computer's account
-name, a file name or a command.
-
-On the two hook rows the recorder confirmed that every request body reached the AI company
-byte for byte as the vendor's client wrote it. On that path the fingerprint question does not
-arise: nothing changes after the client computes it.
-
-Hosts contacted directly by Claude Code with masking off: `api.anthropic.com` (messages, model
-bootstrap, feature flags, usage reports, an MCP discovery probe at `/api/artifacts/mcp`),
-`mcp-proxy.anthropic.com` (claude.ai connectors), and a Datadog intake host. Claude Code sends
-each turn as a continuation of a thread held by Anthropic, so a request carries only the new
-messages. By Codex: `chatgpt.com` (the model WebSocket, usage reports, plugin and model lists),
-`ab.chatgpt.com` (metrics), `github.com`, and the user's own MCP servers.
-
-### Paths other than model requests
-
-Measured on 24 November 2026: the 4,246 sessions of the sealed-worker evaluation (Claude Code,
-every request body recorded by the gateway), and one session each of Claude Code 2.1.330 and
-Codex 0.170.0 through the recorder, which also sees requests without a body.
-
-| Program     | Path                                                                                                    | Carries                                                                                   | Gateway                      |
-| ----------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------- |
-| Claude Code | `POST /v1/messages`, `/v1/messages/count_tokens`                                                        | The conversation                                                                          | Masked                       |
-| Claude Code | `POST /api/event_logging/v2/batch` (up to 1 MB each, 7 GB in all)                                       | Event names, counts, hashes of file paths and contents, program names of shell commands   | Sent; known values replaced  |
-| Claude Code | `POST /api/eval/sdk-…`                                                                                  | Account, device and plan identifiers                                                      | Sent as written              |
-| Claude Code | `GET /api/claude_cli/bootstrap`, `/api/claude_code_penguin_mode`, `/v1/mcp_servers`                     | Nothing                                                                                   | Sent as written              |
-| Codex       | `POST /backend-api/codex/responses` (after its WebSocket is refused)                                    | The conversation                                                                          | Masked                       |
-| Codex       | `POST /backend-api/codex/analytics-events/events`, `POST ab.chatgpt.com/otlp/v1/metrics` (up to 1.2 MB) | Event names, timings, the names of MCP servers and tools                                  | Sent; known values replaced  |
-| Codex       | `POST /backend-api/ps/mcp`                                                                              | `initialize` and `tools/list` in ordinary use; a `tools/call` would carry restored values | Listing sent, a call refused |
-| Codex       | `GET /backend-api/codex/models`, `/ps/plugins/…`, `/wham/accounts/check`, `/wham/settings/user`         | Nothing                                                                                   | Sent as written              |
-
-No planted or protected value was found in any of these bodies: 189,405 protected values of
-the evaluation's tasks were searched for in 6.97 GB of them, as written and inside Claude Code's
-base64 event details. Both programs can send much more than they did here (file uploads,
-feedback, transcripts, sessions run from another device, cloud tasks): any such request with a
-body has no rule in `packages/privacy-gateway/src/routes.ts` and is refused. Gemini CLI's paths
-in that file were read from its program text and not measured.
-
-### Other programs behind the gateway
-
-Measured on 24 November 2026 with `packages/privacy-gateway/scripts/routes-seen.ts`, each in a
-home folder of its own.
-
-| Program                          | How it was run                                                                | What it called on AI hosts                                                                                                                                                                                                                                         | Result                                                                                                                                                               |
-| -------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Codex 0.170.0 as DoeDesk runs it | `codex app-server`, two turns and a compaction on Luna, signed in             | The paths of `codex exec`, and more listings without a body (`connectors/directory/list`, `plugins/featured`, `ps/plugins/list`, `wham/usage`, `wham/rate-limit-reset-credits`)                                                                                    | Works. Nothing refused                                                                                                                                               |
-| Antigravity 1.5.12               | `agy --print`, signed in                                                      | `daily-cloudcode-pa.googleapis.com/v1internal:` `loadCodeAssist`, `fetchAdminControls`, `listExperiments`, `fetchAvailableModels`, `fetchUserInfo`, `retrieveUserQuotaSummary`, `writeTrajectoryAcls` (a project name or an id each), then `streamGenerateContent` | Starts, and its model request is masked. The account's quota ended the turn there (HTTP 429)                                                                         |
-| OpenCode 1.19.6                  | `opencode run` on OpenRouter with a key, and on its own free models with none | `openrouter.ai/api/v1/chat/completions`; `opencode.ai/inference/openai/v1/chat/completions`; `GET models.opencode.ai/api.json`                                                                                                                                     | Works on OpenRouter. The free models answer "Free usage limit reached" to any request that comes through the gateway, with masking on or off                         |
-| Pi 1.6.0                         | `pi -p` on OpenRouter with a key                                              | `openrouter.ai/api/v1/messages`                                                                                                                                                                                                                                    | Works. Nothing refused                                                                                                                                               |
-| Grok Build 1.0.92                | `grok -p` with no sign-in, then with a made-up key                            | `GET api.x.ai/v1/api-key`, `GET api.x.ai/v1/models`, then it stops for want of a sign-in                                                                                                                                                                           | Not measured past sign-in. Its program text sends model requests to `cli-chat-proxy.grok.com/v1` with a grok.com sign-in: that host is opened since this measurement |
-| Gemini CLI                       | `gemini -p` with the stored sign-in                                           | Nothing: it asks to sign in again in a browser                                                                                                                                                                                                                     | Not measured. Its rules were read from its program text, and overlap with Antigravity's                                                                              |
-
-Before this measurement Antigravity could not start behind the gateway: `fetchAvailableModels`,
-`fetchUserInfo` and `retrieveUserQuotaSummary` had no rule. Antigravity also reaches
-`aicode.googleapis.com` (`GET /v1alpha:fetchConfig`, no body) and `play.googleapis.com/log` (a
-90-byte binary log); neither is on the list of AI hosts.
-
-Cursor's model hosts are refused at connection. Kiro, Muse Code and fx send to hosts the gateway
-does not open, so no rule applies to them and nothing of theirs is masked. An agent from the ACP
-registry is whatever program it names: one that asks an AI host on the list is held to the same
-rules, and its set-up calls are unmeasured.
-
-`/api/artifacts/mcp` is not rewritten by the gateway. With masking on DoeDesk turns the Artifact
-tool off with Anthropic's own switch, because a page the model writes would be published with the
-real values restored.
-
-Not measured: prompt-cache hit rates with and without masking; a PDF attachment through the real
-gateway run (the unit tests cover it); sessions longer than about twenty requests; Windows and
-Linux.
-
-Measured on 19 November 2026, after images began to be sent redacted: one session each for
-Claude and Codex through the app's own server, with a made-up letter attached, a made-up chat
-screenshot opened by the agent's own image tool, and the `ocr_masked` tool called on the same
-file. Six model requests each. Two images left in each session, both the redacted ones; read
-again, neither showed any of the eleven planted values, and no planted value was in the text of
-any request. Details and the corpus numbers:
-[image-redaction.md](image-redaction.md).
-
-## Masking through the vendors' own hooks: studied, built, not used
-
-The idea: if the vendor's client builds its request from content that is already masked, nothing
-is altered after the client signs it. Both vendors document hooks.
-
-Claude Code hooks (<https://code.claude.com/docs/en/hooks>,
-<https://code.claude.com/docs/en/agent-sdk/hooks>, and the SDK's type definitions):
-
-| Event                                                                                                                      | Can change what the model sees                                           | Notes                                                                  |
-| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
-| `UserPromptSubmit`, `UserPromptExpansion`                                                                                  | No: block, or add text                                                   | The app is the caller, so it masks the prompt before the SDK sees it   |
-| `PreToolUse`                                                                                                               | Rewrites the tool's input (`updatedInput`), or denies                    | Runs after Claude Code's own check of the input                        |
-| `PostToolUse`                                                                                                              | Replaces the tool's output (`updatedToolOutput`), built-in and MCP tools | Only for a tool that succeeded                                         |
-| `PostToolUseFailure`, `PostToolBatch`                                                                                      | No: add text                                                             | A failed tool's message cannot be replaced                             |
-| `SessionStart`, `SubagentStart`, `SubagentStop`, `Stop`, `Notification`, `PreCompact`, `PostCompact`, `InstructionsLoaded` | No: add text, block or observe                                           |                                                                        |
-| `MessageDisplay`                                                                                                           | Display only                                                             | The app restores values in what it shows itself                        |
-| Permission callback (`canUseTool`), custom tools, in-process MCP servers                                                   | The app's own tools return what the app decides                          | Would mean replacing Claude Code's file and shell tools with the app's |
-
-Codex hooks (<https://learn.chatgpt.com/docs/hooks>):
-
-| Event                                                                                                                       | Can change what the model sees                                                                          | Notes                                        |
-| --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `UserPromptSubmit`                                                                                                          | No: block, or add text                                                                                  | The app is the caller and masks the prompt   |
-| `PreToolUse`                                                                                                                | Rewrites the input of shell, `apply_patch`, MCP and other local tools                                   |                                              |
-| `PostToolUse`                                                                                                               | A blocking decision replaces the tool result with the hook's text. Runs after failed shell commands too | In code mode the script sees a rejected call |
-| `PreModelRequest`, `PostModelRequest`, `PreCompact`, `PostCompact`, `SessionStart`, `SubagentStart`, `SubagentStop`, `Stop` | No                                                                                                      |                                              |
-| Hosted tools such as web search                                                                                             | No hook                                                                                                 | They run at OpenAI                           |
-
-Codex continues with the original tool result when a hook fails, times out or cannot start, and
-its documentation says to "treat tool hooks as a useful guardrail, not a complete enforcement
-boundary". Hooks that nobody reviewed in Codex's own screen are skipped unless Codex is started
-with `--dangerously-bypass-hook-trust`.
-
-### Coverage by route
-
-"Gateway" is the network gateway. "Hooks" is the vendor's hook mechanism plus the app masking
-what it hands over. Measured rows are marked M. The same routes for the de-identified copy are
-in [its own table](#coverage-by-route-in-a-copy).
-
-| Route to the AI company                                                        | Gateway                                                                                                                                                      | Claude hooks                                                                                                                      | Codex hooks                                                      |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| The user's message                                                             | Masked (M)                                                                                                                                                   | App masks before the SDK (M)                                                                                                      | App masks before Codex (M)                                       |
-| Attached images and PDFs                                                       | Images sent redacted (M, 19 November); PDFs replaced by read text, masked                                                                                    | App replaces before the SDK (M)                                                                                                   | App replaces before Codex (M)                                    |
-| File contents read by a tool                                                   | Masked (M)                                                                                                                                                   | `PostToolUse` (M)                                                                                                                 | `PostToolUse` (M)                                                |
-| File and folder names in listings and search results                           | Masked (M)                                                                                                                                                   | `PostToolUse` (M)                                                                                                                 | `PostToolUse` (M)                                                |
-| Shell output of a command that succeeds                                        | Masked (M)                                                                                                                                                   | `PostToolUse` (M)                                                                                                                 | `PostToolUse` (M)                                                |
-| Shell output of a command that fails                                           | Masked (M)                                                                                                                                                   | **No native mechanism** (M: the name left)                                                                                        | `PostToolUse` (M)                                                |
-| Any other failed tool's message                                                | Masked                                                                                                                                                       | **No native mechanism**                                                                                                           | `PostToolUse`                                                    |
-| Web fetch                                                                      | Masked                                                                                                                                                       | **No native mechanism**: Claude Code sends the page to a model in a request of its own. The front end removes the tool            | No hook; hosted at OpenAI                                        |
-| MCP tool result                                                                | Masked (M)                                                                                                                                                   | `PostToolUse` (M); a failed MCP call has no mechanism                                                                             | `PostToolUse` (not run in the measurement)                       |
-| Subagent prompt and result                                                     | Masked (M)                                                                                                                                                   | Prompt left as the model wrote it; subagent tools covered by the same hooks (M)                                                   | Same (M)                                                         |
-| Compaction summary                                                             | Masked (M)                                                                                                                                                   | Built from masked content                                                                                                         | Built from masked content                                        |
-| System prompt and environment block: working folder, home folder               | The vendor's words are not changed. A value the vault knows is replaced inside a path only (see below). The vault starts with the account name and host name | **No native mechanism** (M). A symbolic link is resolved. `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` removes the memory folder's path    | **No native mechanism** (M: skill folders under the home folder) |
-| The signed-in account's email, which Claude Code adds to the first message     | The account-name part is masked when it equals this computer's account name                                                                                  | **No native mechanism** (M)                                                                                                       | Not seen                                                         |
-| Memory and instruction files (`CLAUDE.md`, `AGENTS.md`, Claude's memory index) | Masked: both programs send them in a user message                                                                                                            | No hook; the app would have to load and mask them itself                                                                          | No hook                                                          |
-| Tool input the model writes, restored before it runs                           | Restored in the reply (M)                                                                                                                                    | `PreToolUse` for Read, Write, shell, search (M). **Edit is rejected before the hook runs** when its old text names a stand-in (M) | `PreToolUse`, including `apply_patch` (M)                        |
-| Text the model writes to files                                                 | Real values (M)                                                                                                                                              | Real values (M)                                                                                                                   | Real values (M)                                                  |
-| What the user reads, including reasoning summaries                             | Restored in the reply (M)                                                                                                                                    | App restores (M)                                                                                                                  | App restores (M)                                                 |
-
-### What the real Claude run showed
-
-With hooks only, the failed `cat` put the client's name into the conversation. The rejected Edit
-then led the model to read the file's bytes with `od`, whose output the masking does not
-recognise, and from there the model wrote all four real values in its own messages and in a
-subagent's task. A mask that the client's own behaviour contradicts invites the model to look
-behind it.
-
-### Why hooks were not enough
-
-Every failure above had one cause: the real files were on disk where the agent worked, and a
-hook tried to mask each view of them. Claude hooks fail five scenarios of the conformance suite
-and Codex hooks two (`KNOWN_FAILURES` in `src/conformance.test.ts`). Both front ends stay in the
-package with their tests; the copy uses the Claude one's result hook as a second layer for MCP.
+Masking through the vendors' own hooks left the real files on disk where the agent worked and
+tried to mask each view of them. Claude hooks failed five scenarios of the conformance suite and
+Codex hooks two (a failed command, a failed MCP call, the path the client adds, base64, an edit
+of text that holds a value). In a real Claude run a failed `cat` put the client's name into the
+conversation, a rejected edit led the model to read the file's bytes with `od`, and from there
+the model wrote all four real values in its own messages. A mask that the client's own behaviour
+contradicts invites the model to look behind it. The copy has no real value on disk to find.
 
 ## The de-identified copy
 
-`packages/privacy-gateway/src/copy/`. Built and measured on 28 November 2026. It carries a chat
-when the engine switch says so: [In the app](#in-the-app).
+`packages/privacy-gateway/src/copy/`. Built and measured on 28 November 2026. It carries every
+Masked and Redacted chat: [In the app](#in-the-app).
 
 ### The design as built
 
@@ -342,8 +97,10 @@ when the engine switch says so: [In the app](#in-the-app).
      two names that come out alike get ` (2)`.
    - Filling: four files at a time, with the Studio's own handlers (text, CSV, Word, Excel,
      PowerPoint, PDF, images), told to the caller file by file (`onProgress`) and stoppable
-     between two files. A file the person reviewed in the Studio goes in as reviewed, with their
-     choice for each item (masked chats; a redacted chat makes the file again with labels). Any
+     between two files. A file the person opened in the Studio goes in as they decided there,
+     with their choice for each item and what they marked by hand, whether they confirmed the
+     review or changed the file since (`copyForChat`); in a redacted chat every value they chose
+     to hide is a label. If those choices cannot be carried out the file is withheld. Any
      other file that is UTF-8 text (source code, JSON, YAML) goes through the text handler. It
      fails closed: a file of another kind, one too large (1 MB of text, 50 MB of document), one
      with a part that could not be checked, or one detection could not answer for is not in the
@@ -421,9 +178,6 @@ when the engine switch says so: [In the app](#in-the-app).
 
 | Front end                  | Fails                                                                                                                                                                          |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Gateway                    | Bytes of a file encoded as base64: it reads text                                                                                                                               |
-| Claude hooks               | A failed command, a failed MCP call, the path the client adds, base64, an edit of text that holds a value                                                                      |
-| Codex hooks                | The path the client adds, base64                                                                                                                                               |
 | Copy                       | None                                                                                                                                                                           |
 | Copy, in the app's sandbox | None: the copy is the same copy. Its commands, writes and edits are made by a stand-in program inside the real sandbox ([below](#the-other-programs-a-sandbox-the-app-writes)) |
 
@@ -543,23 +297,18 @@ four files at once, on the Mac of the other measurements.
 | 5,200 files, 9.8 MB (5,000 text, 200 Word) | 176 s (5.6 s without the wait): 5,253 calls, 9.7 million characters | 0.57 s                | 0.55 s, 1 call         | 0.53 s                         |
 
 The first copy is one detection call a file and one for each hundred names, so its time is the
-detection service's and so is its price: the whole folder is sent to detection once, where the
-gateway sent only what an agent opened. Pictures and PDF pages add a reading call each, as in
+detection service's and so is its price: every file the person adds is sent to detection once. Pictures and PDF pages add a reading call each, as in
 the Studio, and were not measured here.
 
 ### In the app
 
-Stage two, 28 November 2026. `DOEDESK_PRIVACY_ENGINE=copy` in the server's environment, read once
-at start (`privacyEngineFromEnvironment`); macOS only, Claude Code and Codex only. Anything else
-is the gateway.
-
 | Part                  | Where                                                           | What it does                                                                                                                                                                                                                                                                             |
 | --------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The copy as a service | `apps/server/src/privacy/WorkingCopies.ts`                      | One copy a chat: where it is, what the person added, bringing it up to date before a turn, carrying work back after it, held changes, removal with the chat. Read and changed over RPC (`privacy.workingCopy.get`, `.update`, `subscribePrivacyWorkingCopyChanges`)                      |
-| The agent's folder    | `ProviderTurnStartService`                                      | A masked or redacted chat of a carried provider starts in its copy; an unmasked one in the real folder. A chat with no folder gets a private one. The checkpoint's folder stays the real one                                                                                             |
+| The agent's folder    | `ProviderTurnStartService`                                      | A masked or redacted chat starts in its copy; an unmasked one in the real folder. A chat with no folder gets a private one. A tool that cannot be confined here, or a copy that cannot be made, stops the turn with its reason. The checkpoint's folder stays the real one               |
 | The session           | `privacy/copySessions.ts`, attached in `ProviderSessionManager` | Every provider session goes through it. What goes to the program (message, history carried over, app notes, answers to its questions) is masked for the chat's mode; what it reports (messages, tool cards, questions, plans) is restored, and the copy's paths become the real folder's |
 | Confinement           | `Adapters/claudeCopyQuery.ts`, `Adapters/codexCopyThread.ts`    | The measured configuration, applied where each program is started, found by the working folder (`workingCopyAt` in provider-core, which holds no rule of any one program)                                                                                                                |
-| The record            | `PrivacyTurnRecorder`, `recordTurnWith`                         | A turn in a copy is recorded as de-identified with no request rewritten: the stand-ins the app wrote into the message and those the copy's text files hold, files that could not be added, and what was carried back and held                                                            |
+| The record            | `PrivacyTurnRecorder`, `recordTurnWith`                         | A turn in a copy is recorded as de-identified: the stand-ins the app wrote into the message and those the copy's text files hold, files that could not be added, and what was carried back and held                                                                                      |
 
 A change of mode. Masked, Redacted and Unmasked are three folders, so the agent's program is let
 go and started again in the new one. Its conversation is not resumed there: one held in the real
@@ -568,54 +317,86 @@ must not carry. The next turn starts a new conversation with the app's own summa
 so far, which is masked for the new mode like any text handed over (the same path that recovers
 a conversation the provider lost), and the chat shows "Privacy mode changed: context carried
 over". What the person added stays added; the files are de-identified again for the new mode.
+The same holds when a chat moves to another folder of the person's, such as a worktree. A chat
+with changes still waiting for the person does not start in a new copy until they are settled.
+
+Approvals. Inside a copy neither program asks the person for anything, in any permission mode: a
+command or an edit there can reach nothing real. Codex is given `approval_policy = never` and
+declines an approval that comes all the same; Claude Code runs with its permissions bypassed
+(Plan mode keeps its own rule), and what it still forwards is answered by the app, after the
+copy's own check and sandbox. In `approval-required` the person is asked once, when the work is
+about to be carried to their folder. In an Unmasked chat each program's own approvals work as in
+plain T3 Code. Both directions were run for real with both programs
+([Real sessions](#real-sessions-through-the-server)).
 
 Checkpoints, diffs and undo describe the real folder. Work is carried back before the
 checkpoint is captured, so a turn's diff is what changed in the person's folder, with their
 values. Undo restores the real folder; the copy follows at the next turn, when the changed files
-are de-identified again. A held change is in no checkpoint, because it is in no real file.
-While a turn runs the real folder does not change: an edit shows in the tool cards at once and
-in the folder when the turn ends.
+are de-identified again. A held change is in no checkpoint until it is applied; then the turn's
+checkpoint is taken again. While a turn runs the real folder does not change: an edit shows in
+the tool cards at once and in the folder when the turn ends.
 
-Agents and automation. A chat an agent starts takes the mode of the chat that asked for it
-(`Orchestrator`), runs in a copy of its own, and is given the files that chat was given. A
-scheduled chat is Masked and starts with an empty copy. No tool adds a file to a copy or changes
-a mode.
+The paths around a chat:
 
-Not carried by the copy, and still behind the gateway while masking is on: everything else that
-starts Claude Code or Codex with a person's text. Titles, commit messages, pull-request text and
-voice clean-up run `claude -p` and `codex exec` with the gateway's environment
-(`mergeProviderInstanceEnvironment`); so does a terminal the person opens. Those requests are
-still rewritten on the network.
+| Path                               | What happens                                                                                                                                                                                                                                                           |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A fork, and a side chat            | Keeps its source's mode. Gets a copy of its own, which starts with the files its source had been given and no more. It never takes up its source's conversation in another folder: it starts one of its own with the chat so far handed over, masked like any text     |
+| A chat in a git worktree           | The copy is made from the worktree and work is carried back to it. Moving the chat to another folder makes another copy and a new conversation                                                                                                                         |
+| A chat with no folder              | Masked and confined like any other, in a folder of the chat's own kept with its state. What the agent makes is kept there with real values                                                                                                                             |
+| A subagent of the vendor's program | Runs in its parent's copy, in the same confined program. What it reports is restored through its parent's copy                                                                                                                                                         |
+| A chat an agent starts             | Takes the mode of the chat that asked for it (`Orchestrator`), runs in a copy of its own, and is given the files that chat was given. No tool adds a file to a copy or changes a mode                                                                                  |
+| A scheduled chat                   | Masked, with an empty copy                                                                                                                                                                                                                                             |
+| The server stops in mid-turn       | The copy and what is known of it are on disk. Started again, the server finds the copy by folder and by chat, shows what the stopped turn left as changes waiting for the person (nothing is carried), and the chat goes on in the same copy and the same conversation |
+| Two chats on one folder            | Each has its own copy, its own confined session and its own conversation, and neither sees what the other was given. Each chat's work is carried to the one folder; a file both changed is held for the second, as any file that changed underneath                    |
+
+Text the app generates. A chat's title, in a Masked or Redacted chat, is written from the
+message as the app de-identified it, and the answer is restored in the app
+(`TextGeneration.ts`). Commit messages, pull-request text, branch names, review guides and voice
+clean-up are sent as written, directly: the owner ruled that they are not customer data. None
+goes through a proxy.
+
+A sign-in renewed in a copy is not lost, for either program: only the program's commands are
+confined. The program itself keeps the person's own home and settings folder, so a token it
+renews is written where the next chat finds it. This is by construction and is tested as
+configuration; a renewal was not forced in a real run.
+
+### Real sessions through the server
+
+28 November 2026, after the proxy was removed: a server started from this branch on a home of
+its own, a loopback stand-in for the detection service, one project folder, and for each program
+a Masked chat and an Unmasked chat, both in `approval-required`. Claude Code 2.1.332 on
+`claude-haiku-5-5`, Codex 0.172.0 on `gpt-5.6-luna`.
+
+|                                                 | Claude Code                                            | Codex                               |
+| ----------------------------------------------- | ------------------------------------------------------ | ----------------------------------- |
+| Masked: times the program asked the person      | 0                                                      | 0                                   |
+| Masked: held for the person when the turn ended | 1 edit, reason `approval`                              | 1 edit, reason `approval`           |
+| Masked: the real file before approval           | Unchanged                                              | Unchanged                           |
+| Masked: the real file after the one approval    | Edited, with the real name restored                    | Edited, with the real name restored |
+| Masked: the reply the person read               | Names the client; no stand-in                          | Names the client; no stand-in       |
+| Masked: the program's own record of the chat    | Real name absent, stand-in present, real folder absent | The same                            |
+| Unmasked: times the program asked the person    | 1 (file change)                                        | 3 (command, file change, command)   |
+| Unmasked: the real file after the turn          | Edited directly; nothing held                          | Edited directly; nothing held       |
+
+The program's own record is Claude Code's session file under its `projects` folder and Codex's
+rollout file under `sessions`: what each program was handed and what it sent on.
 
 ### Open
 
-Before the copy can be the default, in order:
-
-1. Text generation off the gateway (titles, commit and pull-request text, voice clean-up): the
-   app masks the prompt and restores the answer, as it does for a chat. Until then the default
-   cannot change without those requests either staying rewritten or going out as written.
-2. The parts of the app the person adds files with: a file list action, progress while a folder
-   is de-identified, and a place to see and settle held changes outside a turn's dialog. The
-   service and the RPC are there; the web shows held changes in "Privacy in this turn" only,
-   and mobile shows the record without them.
-3. Runtime modes. In a copy Codex asks for no approval and Claude Code's sandbox allows a
-   command without asking. In `approval-required` the write-back is what waits for the person;
-   the place where the mode is chosen does not say so yet.
-4. Edits inside PDFs and pictures are held. An Office edit is merged part by part, not finer.
-5. Pictures a tool of the app's own returns are held back from the agent in a copy chat.
-6. A real session of each program started by the app itself. The two stage-two sessions went
-   through the script, which starts Codex with `codex exec`; the app starts `codex app-server`,
-   whose per-conversation profile was checked against the real program without a model request
-   (`thread/start` answered `activePermissionProfile: doedesk_copy`, no network, approvals
-   never). The adapters' confinement is otherwise tested with stand-ins for both programs.
-7. Linux and Windows; a watcher for changes made while a turn runs. None was needed: a real
-   file that changes during a turn is found when the turn's work is carried back, and held.
-8. Undo with files restored is offered only to a chat in a worktree of its own
+1. Plan mode in a copy keeps Claude Code's own rule, which asks before a write: a person in Plan
+   mode with `approval-required` can still be asked there and again at write-back.
+2. Edits inside PDFs and pictures are held. An Office edit is merged part by part, not finer.
+3. Pictures a tool of the app's own returns are held back from the agent in a copy chat.
+4. A watcher for changes made while a turn runs. None was needed: a real file that changes
+   during a turn is found when the turn's work is carried back, and held.
+5. Undo with files restored is offered only to a chat in a worktree of its own
    (`CheckpointRestoreSafety`). A chat in the project folder itself, which is where these
    people work, can rewind the conversation and not the files.
+6. The refusal for a chat moved to another folder with changes waiting uses the sentence written
+   for a change of mode.
 
-Not measured: a copy with pictures or PDFs in a real session; prompt caching; sign-in with a
-managed home (not built: see above).
+Not measured: a copy with pictures or PDFs in a real session; prompt caching; a sign-in renewed
+during a chat in a copy.
 
 ## The other programs: a sandbox the app writes
 
@@ -920,10 +701,6 @@ keeps its sign-in (the Credential Manager is closed to a container); and the loo
 
 - Antigravity: one sign-in through DoeDesk and one real Masked chat, then `ranOn`.
 - Pi on Linux, and every program on a Linux computer that is not OrbStack's machine: a real chat.
-- Turn start does not yet ask `providerConfinement` to refuse a Masked or Redacted turn of a
-  program that cannot be confined (the engine's part); until it does, such a chat is not in a
-  copy at all. A program started in a copy is refused whatever turn start does.
-- The copy engine is still behind `DOEDESK_PRIVACY_ENGINE=copy`.
 - A sign-in by browser made inside a confined chat stays in that chat's home. Sign in from
   Settings, where the program runs unconfined, as the app already asks.
 - A sign-in whose refresh token changes on use (point 4 above): not measured for any program.
@@ -948,7 +725,6 @@ Everything in this table came from T3 Code; none was added in this fork.
 | Cursor usage and account history (`provider-cursor`)            | Traded the user's Cursor key for a session and read Cursor's dashboard service as client type `cli`                              | Nothing                                                                                                                   |
 | Provider logins in analytics identity (`telemetry/Identify.ts`) | Read `~/.codex/auth.json` and `~/.claude.json` to name an install                                                                | A random id in DoeDesk's own folder                                                                                       |
 | `CLAUDE_CODE_ENTRYPOINT=t3-code`                                | Overrode Claude Code's own entry point label with another product's name                                                         | `CLAUDE_AGENT_SDK_CLIENT_APP`                                                                                             |
-| The gateway's reply to usage reports                            | Answered `200 {}` in the AI company's place                                                                                      | Reports are forwarded as written                                                                                          |
 | `DISABLE_TELEMETRY`, `DO_NOT_TRACK` for every agent             | Turned Claude Code's metrics off                                                                                                 | Off only when the user says so                                                                                            |
 
 Kept, and why: DoeDesk's own ChatGPT sign-in for managed Codex stores and refreshes tokens and
@@ -956,6 +732,23 @@ lists models with them. That is the client OpenAI's open-source programme descri
 under DoeDesk's own name. Reading `~/.claude.json` for the organisation and account identifiers
 stays: the file holds no token. Text generators call a vendor's public API with a key the user
 typed into DoeDesk.
+
+The rewriting proxy, removed on 28 November 2026 with everything that existed only for it:
+
+| Removed                                                                                                                                                                | What it did                                                                                                                                |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `packages/privacy-gateway/src/gateway.ts`, `routes.ts`, `observer.ts`, `refusals.ts`                                                                                   | The local proxy, the hosts and request formats it opened, and what it refused                                                              |
+| `certificates.ts` and its certificate library                                                                                                                          | DoeDesk's own certificate authority and the trust settings given to each program                                                           |
+| `requestMasking.ts`, `responseUnmasking.ts`, `restorations.ts`, `webResults.ts`                                                                                        | Rewriting a request's content and restoring a reply's, on the network                                                                      |
+| `native/claude.ts`, `native/codex.ts`                                                                                                                                  | The hook front ends                                                                                                                        |
+| `scripts/conformance-real.ts`, `masking-bench.ts`, `redaction-live.ts`, `routes-seen.ts`, `through-proxy.ts`                                                           | Measurements of the proxy                                                                                                                  |
+| The proxy in `controller.ts` and `index.ts`                                                                                                                            | Starting and stopping it, and the environment that pointed a program at it                                                                 |
+| `apps/server/src/privacy/ChatPrivacyModes.ts`, `chatModes.ts`                                                                                                          | Telling the proxy, request by request, which chat a request belonged to                                                                    |
+| In `PrivacyGateway.ts`, `privacy/http.ts`, `server.ts`, `PrivacyTurnRecorder.ts`                                                                                       | The engine switch (`DOEDESK_PRIVACY_ENGINE`), the record of rewritten requests and its route                                               |
+| In `ClaudeAdapterV2.ts`, `CodexAdapterV2.ts`, `ClaudeTextGeneration.ts`, `CodexTextGeneration.ts`, `TextGeneration.ts`                                                 | The proxy environment for sessions and for generated text, and the per-request routing table                                               |
+| Contracts and RPC                                                                                                                                                      | The recent-requests record, "Other hosts", "Masking not confirmed", image handling and web results settings                                |
+| Web: `privacyComposerBanners.logic.ts`, parts of `ChatPrivacyStatus`, `TurnPrivacy`, `ProviderMasking`, `ImageRedaction`, `SealedWorker`, `PrivacyPrompts`, `ChatView` | The "Masking not confirmed" banner, and the Settings sections Other hosts, Web pages and searches, Recent requests and How images are sent |
+| The bracketed stand-in shape (`[PERSON_R43U2]`)                                                                                                                        | Read for chats made before the new shape. Nothing reads it now                                                                             |
 
 ## Other providers
 
@@ -967,21 +760,45 @@ typed into DoeDesk.
 | OpenCode                                    | Its own subscription or keys, and sign-ins to other companies that were not checked                       | Not assessed                                                                                                                                                                   |
 | Muse Code, fx, agents from the ACP registry | Not checked                                                                                               | Not assessed                                                                                                                                                                   |
 
-Whether each can keep masking without the gateway is in
+Whether each can be used with masking is in
 [the other programs](#the-other-programs-a-sandbox-the-app-writes).
 
 ## What remains risky
 
-While the gateway is the default, and for text generation on either engine, the first point
-stands.
+Ways a confined Claude Code or Codex could still obtain or send a real value. None is a way
+around the confinement that was found to work; each is a limit of what the copy promises.
 
-- Masked requests are changed after the vendor's client wrote them. Anthropic's gateway guide
-  does not support that, and Anthropic can see it. No rule against it and no reported account
-  action was found; neither company has said it accepts it. The vendor's own prompt, tools and
-  cache markers are left as written; paths in the environment text and everything in the
-  conversation are still changed.
+- **What the person types.** The app masks a message before the program gets it, by detection
+  and by what the vault already knows. A value detection does not recognise and nobody marked
+  goes as written. Detection is the bound here, as it is for every file.
+- **A file nobody opened in the Studio** is de-identified by detection alone. A value it misses
+  is in the copy. What the person hides by hand in the Studio is honoured in every mode, for a
+  reviewed file, one changed since, and one only opened and marked; if those choices cannot be
+  carried out the file is withheld.
+- **What identifies the subscriber, by decision:** the account name in the home path, the
+  signed-in account's email, the neutral path of the copy. The promise is about clients' data.
+- **Claude Code itself is not sandboxed, only its tools are.** Its file tools are held to the
+  copy by two documented settings and by the app's check before each tool; its commands by its
+  own sandbox, which fails closed when it cannot start. A defect in those, in a Claude Code
+  release that changes them, is a way out: re-run `confinement-claude.ts` after a release. On
+  native Windows Claude Code has no sandbox, so shell tools are removed there.
+- **Codex's commands** are held by its permission profile; the app-server itself runs with the
+  person's own rights. The same holds: re-measure after a release.
+- **The app's own MCP tools** are handed real values, because they run on this computer, and
+  their answers are masked before the agent reads them. A tool of the app's that sends what it
+  is given somewhere else (the browser tools typing into a page) acts with the real value, as
+  the person asked; a picture such a tool returns is withheld from the agent.
+- **Web search at the AI company** runs on what the model asks, which comes from masked
+  content. `WebFetch` is removed in a copy; commands have no network.
+- **A value the agent can work out.** Stand-ins keep a value's kind, and a file's structure,
+  dates left unmasked, or a name spelled out across cells may let a model infer what a stand-in
+  stands for. Nothing prevents inference from what was left in.
+- **Unmasked chats and generated text.** An Unmasked chat sends everything as written. Commit
+  messages, pull-request text, branch names, review guides and voice clean-up are sent as
+  written, by decision; a client's name in a diff reaches the AI company that writes the commit
+  message.
+- **A conversation carried over.** After a change of mode or a fork the chat so far is handed
+  over as text, masked like any text: the same bound as a typed message. A conversation held in
+  the real folder is never resumed in a copy.
 - Usage on a subscription login is expected to be ordinary individual use. An automated
   evaluation of many runs on one plan is a separate risk, described in the risk assessment.
-- The gateway's protection ends where a tool changes the form of a value. `base64` or a split
-  across lines hides a value from the detector. In a copy there is no real value to change the
-  form of.

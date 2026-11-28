@@ -8,8 +8,8 @@ Written 28 November 2026. Numbers are from that day. Re-measure after a change t
 In a Masked or Redacted chat everything DoeDesk's own browser tools (`preview_*`,
 `t3_preview_list`) hand an agent is de-identified in the tool handler, before the result exists
 anywhere an agent's program can read it. Nothing on the network is involved: the tool returns
-what `makeBrowserDeidentifier` gives it. It uses the gateway's detector and vault, so a value has
-the stand-in it has everywhere else, and it does not need the gateway in the path of any request.
+what `makeBrowserDeidentifier` gives it. It uses the same detector and vault as a chat's copy, so
+a value has the stand-in it has everywhere else. Nothing stands in the path of any request.
 
 The browser runs where the tab is: in this server's headless Chromium, or in a desktop app
 connected to it. De-identification always runs on the server the chat runs on, where the vault
@@ -60,9 +60,8 @@ agent can call to add to one.
 
 Which site showed which value is kept in memory only.
 
-While the network gateway is still in a provider's path, it restores stand-ins in a tool call's
-input before the tool runs, so the handler receives values and this rule has nothing to decide.
-The rule governs wherever a stand-in reaches the tool as written.
+A stand-in reaches the tool as the agent wrote it: nothing restores a tool call's input before
+the handler runs, so this rule decides every time.
 
 In a Redacted chat nothing is restored. An input that holds `[REDACTED]` or a stand-in is
 refused with one fixed message that says to act by ref or to tell the person.

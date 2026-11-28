@@ -1,25 +1,23 @@
 # Privacy gateway
 
-Masks personal details in what an agent sends to an AI company and restores them in what comes
-back. One core decides what is masked; four front ends call it.
+The package keeps its name; nothing in it stands between an AI tool and its AI company any more.
+It de-identifies what an AI tool is given and restores what a person reads. One core decides
+what is masked; the copy is the one way it reaches a chat.
 
-| Part                                                            | File                                                                        | Used for a user's sessions                                      |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| Core: detection, vault, stand-ins, restoration, refusal wording | `src/core.ts`, `src/pseudonymizer.ts`, `src/vault.ts`, `src/attachments.ts` | Yes                                                             |
-| Network gateway front end                                       | `src/gateway.ts`, `src/requestMasking.ts`, `src/responseUnmasking.ts`       | Yes, for every provider                                         |
-| Claude Code hooks front end                                     | `src/native/claude.ts`                                                      | No. See its `CLAUDE_UNCOVERED_ROUTES`                           |
-| Codex hooks front end                                           | `src/native/codex.ts`                                                       | No. See its `CODEX_UNCOVERED_ROUTES`                            |
-| De-identified copy front end                                    | `src/copy/`                                                                 | Claude Code and Codex chats, with `DOEDESK_PRIVACY_ENGINE=copy` |
-| Recorder for tests and measurements                             | `src/observer.ts`                                                           | Never                                                           |
+| Part                                                            | File                                                                        |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Core: detection, vault, stand-ins, restoration, refusal wording | `src/core.ts`, `src/pseudonymizer.ts`, `src/vault.ts`, `src/attachments.ts` |
+| The de-identified copy, its confinement and its write-back      | `src/copy/`                                                                 |
+| De-identifying one file, for the Studio and for the copy        | `src/deidentify/`, `src/redaction/`                                         |
+| Sealed documents and the worker                                 | `src/worker/`                                                               |
+| The built-in browser's tools                                    | `src/browser.ts`                                                            |
 
 A stand-in is written `DOE_PERSON_FBJD2` (`src/placeholders.ts`): letters, digits and `_`, so it
-means itself in a pattern, a shell and a file name. The shape before, `[PERSON_FBJD2]`, is still
-read.
+means itself in a pattern, a shell and a file name.
 
-`src/conformance.test.ts` runs the same scenarios against all four front ends.
-`scripts/conformance-real.ts` runs them against the real Claude Code and Codex. Results, the
-reasons the two hook front ends are not used, and the decision to leave the network gateway are
-in [docs/operations/provider-connections.md](../../docs/operations/provider-connections.md).
+`src/conformance.test.ts` runs the scenarios against the copy. Results, what was tried before
+it and why the rewriting proxy was removed are in
+[docs/operations/provider-connections.md](../../docs/operations/provider-connections.md).
 
 ## The de-identified copy
 
@@ -83,75 +81,11 @@ starts its program. Things that are easy to get wrong there:
 operating system; run it on Linux and after a macOS release. `scripts/confinement-tool.ts` runs
 a real program against every way out with a stand-in for the model.
 
-`scripts/routes-seen.ts <folder> -- <command>` runs any program behind the gateway and lists
-every host, method and path it called with what the gateway did. A body with no rule stays on
-this computer and is written to `<folder>/bodies.ndjson`: read it there before giving its path
-a rule in `src/routes.ts`, and run the script again when a provider's program is updated.
+## Detection
 
-## What the network gateway touches
-
-The gateway is in a provider's path only while masking is on and the user has not switched that
-provider to direct. Otherwise the provider's process is given nothing: no proxy variable, no
-certificate, no switch (`controller.ts`, `environmentFor`).
-
-### Connections
-
-| What                                                                       | What the gateway does                                                                                                                                                                                                      |
-| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A host on the inspected list (`DEFAULT_INSPECTED_HOSTS`)                   | Ends TLS with a certificate from the local authority, speaks HTTP/1.1 to the client, opens its own TLS connection to the host                                                                                              |
-| A host on the blocked list (`DEFAULT_BLOCKED_HOSTS`, Cursor's model hosts) | Refuses the connection with `403`: their format cannot be masked                                                                                                                                                           |
-| Any other host                                                             | Passes the bytes through unread, or refuses it with `403` under the rule for other hosts (`EgressPolicy`: any, listed only, none). Sign-in hosts always pass. With sealed documents the rule is never looser than the list |
-| A WebSocket upgrade to an inspected host                                   | Refuses it with `426`. Codex then uses HTTPS (measured)                                                                                                                                                                    |
-
-### Requests on an inspected host
-
-| Part                                                                                                                                                                                 | What the gateway does                                                                                                                          |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Paths `…/v1/messages`, `…/v1/messages/count_tokens`, `…/responses`, `…/responses/compact`, `…/chat/completions`, Gemini `:generateContent`, `:streamGenerateContent`, `:countTokens` | Rewrites the body as described below                                                                                                           |
-| Text in another JSON shape: `…/responses/input_tokens`, `…/embeddings`, `…/moderations`, legacy `…/completions`, Gemini `:embedContent`                                              | Checks every string in the body like a tool's result (`json-text`)                                                                             |
-| Usage reports: Claude Code `/api/event_logging/…`, Codex analytics events and metrics, Gemini CLI metrics                                                                            | Sends them. Measured to hold no text of the session; a value the vault knows is still replaced, also inside Claude Code's base64 event details |
-| Sign-in, feature flags, quota and settings (the short list in `src/routes.ts`), and any request with no body                                                                         | Forwards it as written. The gateway never answers in the AI company's place                                                                    |
-| JSON-RPC to apps the AI company hosts (Codex `/backend-api/ps/mcp`)                                                                                                                  | Lets the program list them; refuses a call, which would carry restored values                                                                  |
-| Any other request with a body (file and batch uploads, feedback, transcripts, session sync, anything new)                                                                            | Refuses it with `400` and records it: nothing is forwarded unread                                                                              |
-| Text of user messages and tool results                                                                                                                                               | Checked by the detector; each value found becomes a stand-in such as `DOE_PERSON_FBJD2`                                                        |
-| Assistant text, tool call input, system prompt                                                                                                                                       | Only values already in the vault become stand-ins. The vault starts with this computer's account name and host name                            |
-| Images                                                                                                                                                                               | Sent redacted: a black box over each value with its stand-in on it, then a text legend. See below                                              |
-| PDFs, and images when the user chose masked text or the image cannot be redacted                                                                                                     | Replaced by one text block: the text read from them, then masked, or a note that the file was withheld                                         |
-| Tool definitions, model, parameters, `cache_control`, IDs, signed thinking, encrypted reasoning, the attribution block                                                               | Not changed                                                                                                                                    |
-| `cache_control` `scope: "global"` on a system block                                                                                                                                  | Removed from the first system block masking changed onward: the provider refuses a globally cached prefix it does not know                     |
-| The body as a whole                                                                                                                                                                  | Parsed and written again as JSON, uncompressed                                                                                                 |
-| Header `content-length`                                                                                                                                                              | Set to the new body's length                                                                                                                   |
-| Header `content-encoding`                                                                                                                                                            | Removed, because the body is sent uncompressed                                                                                                 |
-| Header `accept-encoding`                                                                                                                                                             | Set to `identity`, so that the reply can be read                                                                                               |
-| Headers `connection`, `keep-alive`, `proxy-*`, `te`, `trailer`, `transfer-encoding`, `upgrade`                                                                                       | Dropped: they belong to one connection                                                                                                         |
-| Every other header, including `user-agent`, `authorization`, `x-api-key`, `anthropic-*`, `x-claude-code-*`, `x-stainless-*`, `openai-*`                                              | Forwarded unchanged. Node writes header names in lower case. Nothing is added                                                                  |
-
-A request that cannot be checked is not sent: the gateway answers `400` with
-`describeMaskingFailure`'s sentence in the provider's error shape. A detection call that could not
-be reached, or was answered 408, 425, 429 or 5xx, is tried again after 0.5, 1.5 and 4 seconds
-first (`detect.ts`, `RETRY_WAITS_MS`).
-
-A text in which a tool printed characters apart (`od -c`, `hexdump -c`, `sed 's/./& /g'`) is
-checked as it reads put back together, and each value found is replaced where its characters
-stand (`separated.ts`). Hexadecimal, base64 and other encodings are not read.
-
-The result of a web search, and of a web fetch whose address is plainly public, is the one kind
-of tool result that is not checked by the detector: only values already in the vault are replaced
-in it, unless the person switches the check on. `webResults.ts` holds the rules and why each
-fails closed.
-
-The gateway's own connections go through the proxy the person had configured, and trust the
-certificates they had added (`upstream.ts`). An agent's process still gets only the gateway.
-That covers requests to AI hosts (one tunnel each, closed with the reply), tunnels to other
-hosts, and the calls to detection, reading, the worker and DoeDesk Cloud, which use
-`fetchThrough` because Node's `fetch` ignores the proxy variables. A proxy that refuses, asks
-for a sign-in or does not answer in 30 seconds is a recorded refusal; nothing falls back to a
-direct connection. `scripts/through-proxy.ts` checks this in any runtime, and is run in
-Electron's Node as well: the packaged app's server runs there.
-
-A request that is handed its connection must be handed no agent. With `agent: false` Node builds
-an agent of its own that ignores `createConnection` and connects straight to the host, and the
-tunnel sits unused.
+DoeDesk's own calls (detection, the reading service, the worker) go through the proxy the person
+had configured and trust the certificates they had added (`upstream.ts`). An AI tool's process
+is given none of this.
 
 ### Names of files and paths
 
@@ -216,22 +150,6 @@ On the way back the name is given as it was spelled: a stand-in's value is "Khal
 the path wrote `Khalid_Al_Otaibi`, and a tool has to be run with the path. The names met are
 kept in memory with their stand-ins for that, the newest four thousand.
 
-### Replies
-
-| Part                                                | What the gateway does                                                                                                                                                                                            |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Event streams and JSON bodies of rewritten requests | Stand-ins become the real values again. A stand-in split across two chunks is held until it is whole. A stand-in for a value of a sealed document is restored in the assistant's text only, never in a tool call |
-| Signed thinking, encrypted reasoning, IDs           | Not changed                                                                                                                                                                                                      |
-| Replies to requests that were not rewritten         | Passed through unread                                                                                                                                                                                            |
-
-### What the AI company can observe
-
-The gateway does not forge, recompute or remove any integrity field. Claude Code writes a
-fingerprint of the request into the first system block before the gateway changes the body, so a
-masked request carries a fingerprint that was computed over different content. The connection
-also differs from the vendor's own: HTTP/1.1, Node's TLS, lower-case header names, an
-uncompressed body, and for Codex HTTPS in place of its WebSocket.
-
 ### Images
 
 `src/redaction/` turns an image into the image that is sent. It opens the file as plain pixels
@@ -250,8 +168,7 @@ The rules, the measurements behind each number in `DEFAULT_REDACTION_POLICY`, wh
 and what is not covered at all (faces, signatures) are in
 [docs/operations/image-redaction.md](../../docs/operations/image-redaction.md).
 `src/redaction/fixtures/` holds recorded answers of the real reading and detection services for
-made-up documents; `scripts/redaction-corpus.ts` records them and `scripts/redaction-live.ts`
-checks real provider sessions.
+made-up documents; `scripts/redaction-corpus.ts` records them.
 
 ## De-identifying files
 
@@ -295,38 +212,24 @@ Three things to know before wiring it in:
 `src/worker/` holds what `ask_documents` and `fill_sealed` do: the encrypted store, the worker
 client (Chat Completions or Responses, any OpenAI-compatible address), the checks of each answer
 against the document, the interpreter for the agent's programs, the sealing of values, the count
-of answers given in clear and the record of them. The gateway's part is small:
-
-- A text that holds wording of a sealed document is not sent: a tool result is replaced whole
-  by a note, and what the person typed loses only the copied passage (`withholdSealedText`).
-- Assistant text in which sealed values were restored is put back as the model wrote it when
-  the client sends it again (`Restorations`).
-- With `secondPass` on, the worker also reads each new text before it is masked and names
-  reference numbers and places for the detector's result to include.
+of answers given in clear and the record of them. A sealed file is never in a copy; a text
+that holds wording of a sealed document is not handed to an agent (`withholdSealedText`).
 
 The decisions and their reasons are in `docs/internals/sealed-documents.md`.
 
 ## What a turn is told
 
-`src/turns.ts` adds up, chat by chat, what the gateway did: requests rewritten and refused, the
-distinct stand-ins it wrote, attachments covered, read or withheld. It reads these from the
-record each request already produces; no text is checked a second time for it. A request is tied
-to a chat by the name the provider's own program puts in it (`sessionsNamedIn`); a request that
-names none is counted apart and marked as such. The server takes a chat's share when a run ends
-(`takeTurn`) and keeps counts by kind on the run. The stand-ins of the last 500 turns are kept in
-`turns.json` beside the vault, so the app can show each beside its value; that file holds no
-value. Nothing here says what the gateway missed, and no screen may word it as if it did.
-
-## Switches set for a masked session
-
-`MASKED_SESSION_SWITCHES` in `src/index.ts` is the whole list. Each is a documented Claude Code
-variable that stops content from reaching Anthropic on a route the gateway does not rewrite.
-Usage metrics stay on unless the user turns them off in Settings, which adds
-`DISABLE_TELEMETRY=1`.
+`src/turns.ts` adds up, chat by chat, what the app did for a turn in a copy: messages not handed
+over because they could not be checked, the distinct stand-ins in what the agent was given (its
+message and the copy's files), files that could not be put in the copy, and whether the chat was
+redacted. The server takes a chat's share when a run ends (`takeTurn`). The stand-ins of the
+last 500 turns are kept in `turns.json` beside the vault, so the app can show each beside its
+value; that file holds no value. Nothing here says what detection missed, and no screen may word
+it as if it did.
 
 ## Evaluation switches
 
-`DOEDESK_EVAL_OCR_ONLY`, `DOEDESK_EVAL_SENT_BODIES_FILE`, `DOEDESK_EVAL_EVENTS_FILE`,
-`DOEDESK_EVAL_WORKER_FILE`, `DOEDESK_EVAL_HOSTS_FILE`, `DOEDESK_EVAL_WORKER_UNCHECKED`,
-`DOEDESK_EVAL_WORKER_FREETEXT` and `DOEDESK_EVAL_SEALED_ASK_FREELY` are read
-by the server at start, never from settings. The files they name hold confidential text.
+`DOEDESK_EVAL_EVENTS_FILE`, `DOEDESK_EVAL_WORKER_FILE`, `DOEDESK_EVAL_WORKER_UNCHECKED`,
+`DOEDESK_EVAL_WORKER_FREETEXT`, `DOEDESK_EVAL_BROWSER_AT_SOURCE` and
+`DOEDESK_EVAL_SEALED_ASK_FREELY` are read by the server at start, never from settings. The files
+they name hold confidential text.
