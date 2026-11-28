@@ -424,6 +424,7 @@ function StudioBody({
             {preview.type === "office" ? (
               <OfficeDeidentifyView
                 client={client}
+                file={file}
                 layer={layer}
                 media={preview.media}
                 onChanges={apply}
@@ -431,6 +432,7 @@ function StudioBody({
                 onSelect={onSelectedId}
                 onSlide={(slide) => setLocation({ ...location, slide })}
                 openMedia={location.media}
+                outline={preview.outline}
                 parts={preview.parts}
                 selectedId={selectedId}
                 slide={location.slide}

@@ -13,6 +13,8 @@ import {
   type DeidentifyInspectRequest,
   type DeidentifyLayer,
   type DeidentifyLayerChange,
+  type DeidentifyOfficeLayoutPiece,
+  type DeidentifyOfficeLayoutRequest,
   type DeidentifyOfficePart,
   type DeidentifyPolicy,
   type DeidentifyPolicyRequest,
@@ -38,6 +40,8 @@ import {
   LayerStore,
   manualItem,
   type NormalizedPoint,
+  type OfficeLayout,
+  openOfficeLayout,
   previewPageSizes,
   previewPicture,
   type PreviewPicture,
@@ -45,6 +49,7 @@ import {
   PreviewPlaceError,
   readOfficeDocument,
   readSpreadsheet,
+  readSpreadsheetLooks,
   removeLayerItem,
   setDefaultMode,
   setItemAction,
@@ -74,6 +79,10 @@ import * as PrivacyGateway from "./PrivacyGateway.ts";
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 /** A long sheet is shown by its first rows: the whole of it is still searched and rewritten. */
 const SHEET_PREVIEW_ROWS = 2000;
+/** Pages sent in one answer: a long document is read a screen or two at a time. */
+const LAYOUT_PAGES_AT_ONCE = 8;
+/** Layouts kept ready: the file in front of a person, and the ones they just left. */
+const LAYOUTS_KEPT = 3;
 const WORKSPACE_FILE_LIMIT = 2000;
 const WORKSPACE_DEPTH_LIMIT = 12;
 /** Each file may ask the reading service about every page: a few at a time is enough. */
@@ -159,6 +168,13 @@ export class DeidentificationService extends Context.Service<
     readonly updateLayer: (
       input: DeidentifyUpdateRequest,
     ) => Effect.Effect<DeidentifyLayer, DeidentificationError>;
+    /**
+     * A piece of how a Word or PowerPoint file is laid out: some of its pages, a header or
+     * footer, one slide. The file is only read, and nothing is searched.
+     */
+    readonly officeLayout: (
+      input: DeidentifyOfficeLayoutRequest,
+    ) => Effect.Effect<DeidentifyOfficeLayoutPiece, DeidentificationError>;
     /** One page or picture, as it is or as the copy would show it. The file is only read. */
     readonly preview: (input: {
       readonly file: DeidentifyFileRef;
@@ -517,6 +533,21 @@ const make = Effect.gen(function* () {
     return settled;
   };
 
+  /** A file's layout is read once and asked for page by page: it is kept by what the file holds. */
+  const layouts = new Map<string, Promise<OfficeLayout>>();
+  const layoutOf = (source: SourceFile): Promise<OfficeLayout> => {
+    const key = `${NodePath.extname(source.path).toLowerCase()}:${hashOfFile(source.bytes)}`;
+    const kept = layouts.get(key);
+    layouts.delete(key);
+    const layout = kept ?? openOfficeLayout(source);
+    layouts.set(key, layout);
+    if (kept === undefined) {
+      void layout.catch(() => layouts.delete(key));
+      for (const oldest of [...layouts.keys()].slice(0, -LAYOUTS_KEPT)) layouts.delete(oldest);
+    }
+    return layout;
+  };
+
   const previewOf = async (
     file: DeidentifyFileRef,
     source: SourceFile,
@@ -542,26 +573,65 @@ const make = Effect.gen(function* () {
       case "csv":
       case "xlsx": {
         const sheets = await readSpreadsheet(source);
+        // How the cells look is for the eye only: a workbook whose styles cannot be read is
+        // still shown, as the plain grid it would be without them.
+        const looks = await readSpreadsheetLooks(source).catch(() => new Map<string, never>());
         return {
           type: "sheets",
-          sheets: sheets.map((sheet) => ({
-            name: sheet.name,
-            columnCount: sheet.rows.reduce((most, row) => Math.max(most, row.cells.length), 0),
-            rows: sheet.rows.slice(0, SHEET_PREVIEW_ROWS),
-            rowCount: sheet.rows.length,
-          })),
+          sheets: sheets.map((sheet) => {
+            const look = looks.get(sheet.name);
+            return {
+              name: sheet.name,
+              columnCount: sheet.rows.reduce((most, row) => Math.max(most, row.cells.length), 0),
+              rows: sheet.rows.slice(0, SHEET_PREVIEW_ROWS).map((row) => {
+                const dressed = look?.rows.get(row.index);
+                return dressed === undefined
+                  ? row
+                  : { ...row, styles: dressed.styles, shown: dressed.shown };
+              }),
+              rowCount: sheet.rows.length,
+              ...(look === undefined
+                ? {}
+                : {
+                    look: {
+                      rtl: look.rtl,
+                      widths: look.widths,
+                      merges: look.merges,
+                      styles: look.styles,
+                    },
+                  }),
+            };
+          }),
         };
       }
       case "docx":
       case "pptx": {
         const document = await readOfficeDocument(source, context);
+        // A file whose layout cannot be read is still reviewed, as its text.
+        const outline = await layoutOf(source).then(
+          (layout) => layout.outline,
+          () => undefined,
+        );
+        // Slides are numbered as they are shown, which the names of their parts need not follow.
+        const shownAs = new Map<string, number>();
+        if (outline?.type === "slides") {
+          outline.slides.forEach((slide, index) => {
+            shownAs.set(slide.part, index + 1);
+            if (slide.notes !== null) shownAs.set(slide.notes, index + 1);
+          });
+        }
         return {
           type: "office",
-          parts: document.parts.map((part) => ({
-            name: part.name,
-            ...officeRoleOf(part.name),
-            text: part.text,
-          })),
+          ...(outline === undefined ? {} : { outline }),
+          parts: document.parts.map((part) => {
+            const role = officeRoleOf(part.name);
+            return {
+              name: part.name,
+              ...role,
+              number: shownAs.get(part.name) ?? role.number,
+              text: part.text,
+            };
+          }),
           media: document.media.map((media) => ({
             part: media.part,
             name: NodePath.basename(media.part),
@@ -785,6 +855,22 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const officeLayout: DeidentificationService["Service"]["officeLayout"] = Effect.fn(
+    "DeidentificationService.officeLayout",
+  )(function* (input) {
+    const place = yield* located(input.file);
+    return yield* attempt(async () => {
+      const layout = await layoutOf(readSource(place));
+      const piece = await layout.piece(
+        input.want.type === "pages"
+          ? { ...input.want, count: Math.min(input.want.count, LAYOUT_PAGES_AT_ONCE) }
+          : input.want,
+      );
+      if (piece === undefined) throw refuse("invalid");
+      return { ok: true as const, ...piece };
+    });
+  });
+
   const preview: DeidentificationService["Service"]["preview"] = Effect.fn(
     "DeidentificationService.preview",
   )(function* (input) {
@@ -935,6 +1021,7 @@ const make = Effect.gen(function* () {
   return DeidentificationService.of({
     inspect,
     updateLayer,
+    officeLayout,
     preview,
     exportCopy,
     reveal,

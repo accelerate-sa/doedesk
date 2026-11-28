@@ -1,0 +1,782 @@
+{
+  "name": "contracts/service-agreement.docx",
+  "parts": [
+    {
+      "name": "word/comments.xml",
+      "text": "Ask Huda Al-Qahtani whether weekly is enough: huda.alqahtani@najdharbor.example.com\n"
+    },
+    {
+      "name": "word/document.xml",
+      "text": "SERVICE AGREEMENT\nThis Agreement is made on 14 March 2026 between Najd Harbor Logistics Co. (“the Company”), represented by Ms. Huda Al-Qahtani, and Mr. Tariq Bensalem, national ID 1098765432, of 12 Palm Street, Riyadh (“the Contractor”).\nScope of services\nThe Contractor will survey the Company’s coastal routes and deliver a written route study.\nThe study covers the ports of Jubail and Yanbu.\nFieldwork is reported weekly to Mariam Haddad.\nThe Contractor keeps the Company’s records confidential for five years.\nFees and payment\nThe Company pays the fees below by bank transfer. Payments were to go to Mariam Haddad. Late payment carries no interest.\nMilestone\tAmount (SAR)\tPaid to\nSigning of this Agreement\t45,000.00\tTariq Bensalem, IBAN SA0080000000608010167519\nDelivery of the route study\t60,000.00\nFinal acceptance\t30,000.00\tMariam Haddad, IBAN SA0045000000123456789012\nTotal\t135,000.00\tPayable within 30 days of each invoice\nAll amounts exclude VAT. Queries to huda.alqahtani@najdharbor.example.com\nThe Contractor provides:\na tax registration certificate;\nproof of professional insurance.\nConfidential: prepared for Tariq Bensalem only\nConfidential: prepared for Tariq Bensalem only\n\nSignatures\nSigned in Riyadh in two originals, one for each party.\nFor the Company Huda Al-Qahtani Chief Financial Officer\tThe Contractor Tariq Bensalem Mobile 0551234567\n"
+    },
+    {
+      "name": "word/footer1.xml",
+      "text": "Najd Harbor Logistics Co. · King Fahd Road, Riyadh · huda.alqahtani@najdharbor.example.com\t\tPage  PAGE 1\n"
+    },
+    {
+      "name": "word/footnotes.xml",
+      "text": "\n As shown on the national ID that Tariq Bensalem presented at signing.\n"
+    },
+    {
+      "name": "word/header1.xml",
+      "text": "  Najd Harbor Logistics Co.\t\tAgreement NHL-2026-0418\n"
+    }
+  ],
+  "media": [
+    { "part": "word/media/logo.png", "width": 240, "height": 240 },
+    { "part": "word/media/signature.png", "width": 360, "height": 120 }
+  ],
+  "outline": {
+    "type": "pages",
+    "pages": [
+      {
+        "width": 595.3,
+        "height": 841.9,
+        "places": [
+          { "part": "word/document.xml", "start": 0, "end": 1192 },
+          { "part": "word/header1.xml", "start": 0, "end": 53 },
+          { "part": "word/footer1.xml", "start": 0, "end": 105 },
+          { "part": "word/footnotes.xml", "start": 0, "end": 72 },
+          { "part": "word/comments.xml", "start": 0, "end": 84 }
+        ]
+      },
+      {
+        "width": 595.3,
+        "height": 841.9,
+        "places": [
+          { "part": "word/document.xml", "start": 1192, "end": 1362 },
+          { "part": "word/header1.xml", "start": 0, "end": 53 },
+          { "part": "word/footer1.xml", "start": 0, "end": 105 }
+        ]
+      }
+    ],
+    "loose": []
+  },
+  "pieces": [
+    {
+      "want": { "type": "pages", "from": 0, "count": 4 },
+      "piece": {
+        "styles": [
+          { "font": "Cambria", "size": 20, "bold": true, "color": "#1f3864" },
+          { "font": "Calibri", "size": 11 },
+          { "font": "Calibri", "size": 11, "bold": true },
+          { "font": "Calibri", "size": 11, "position": "super" },
+          { "font": "Cambria", "size": 14, "bold": true, "color": "#1f3864" },
+          { "font": "Calibri", "size": 11, "italic": true },
+          { "font": "Calibri", "size": 11, "bold": true, "color": "#ffffff" },
+          { "font": "Calibri", "size": 9 },
+          { "font": "Calibri", "size": 9, "color": "#595959" },
+          { "font": "Calibri", "size": 14, "bold": true, "color": "#1f3864" }
+        ],
+        "content": {
+          "type": "pages",
+          "pages": [
+            {
+              "index": 0,
+              "part": "word/document.xml",
+              "width": 595.3,
+              "height": 841.9,
+              "margin": {
+                "top": 85.05,
+                "end": 72,
+                "bottom": 72,
+                "start": 72,
+                "header": 28.35,
+                "footer": 28.35
+              },
+              "header": "word/header1.xml",
+              "footer": "word/footer1.xml",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "align": "center",
+                  "before": 6,
+                  "after": 12,
+                  "line": 1.0791666666666666,
+                  "style": 0,
+                  "inlines": [{ "type": "text", "start": 0, "end": 17, "style": 0 }]
+                },
+                {
+                  "type": "paragraph",
+                  "align": "justify",
+                  "after": 8,
+                  "line": 1.0791666666666666,
+                  "style": 1,
+                  "inlines": [
+                    { "type": "text", "start": 18, "end": 66, "style": 1 },
+                    { "type": "text", "start": 66, "end": 91, "style": 2 },
+                    { "type": "text", "start": 91, "end": 128, "style": 1 },
+                    { "type": "text", "start": 128, "end": 143, "style": 2 },
+                    { "type": "text", "start": 143, "end": 153, "style": 1 },
+                    { "type": "text", "start": 153, "end": 167, "style": 2 },
+                    { "type": "text", "start": 167, "end": 191, "style": 1 },
+                    { "type": "static", "text": "1", "style": 3 },
+                    { "type": "text", "start": 191, "end": 238, "style": 1 }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "before": 12,
+                  "after": 4,
+                  "line": 1.0791666666666666,
+                  "style": 4,
+                  "inlines": [{ "type": "text", "start": 239, "end": 256, "style": 4 }]
+                },
+                {
+                  "type": "paragraph",
+                  "indent": { "start": 36, "end": 0, "first": -18 },
+                  "after": 8,
+                  "line": 1.0791666666666666,
+                  "marker": { "text": "1.", "style": 1 },
+                  "style": 1,
+                  "inlines": [{ "type": "text", "start": 257, "end": 347, "style": 1 }]
+                },
+                {
+                  "type": "paragraph",
+                  "indent": { "start": 72, "end": 0, "first": -18 },
+                  "after": 8,
+                  "line": 1.0791666666666666,
+                  "marker": { "text": "(a)", "style": 1 },
+                  "style": 1,
+                  "inlines": [{ "type": "text", "start": 348, "end": 395, "style": 1 }]
+                },
+                {
+                  "type": "paragraph",
+                  "indent": { "start": 72, "end": 0, "first": -18 },
+                  "after": 8,
+                  "line": 1.0791666666666666,
+                  "marker": { "text": "(b)", "style": 1 },
+                  "style": 1,
+                  "inlines": [
+                    { "type": "text", "start": 396, "end": 428, "style": 1 },
+                    { "type": "text", "start": 428, "end": 441, "style": 1 },
+                    { "type": "text", "start": 441, "end": 442, "style": 1 },
+                    { "type": "static", "text": "[1]", "style": 3 }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "indent": { "start": 36, "end": 0, "first": -18 },
+                  "after": 8,
+                  "line": 1.0791666666666666,
+                  "marker": { "text": "2.", "style": 1 },
+                  "style": 1,
+                  "inlines": [{ "type": "text", "start": 443, "end": 514, "style": 1 }]
+                },
+                {
+                  "type": "paragraph",
+                  "before": 12,
+                  "after": 4,
+                  "line": 1.0791666666666666,
+                  "style": 4,
+                  "inlines": [{ "type": "text", "start": 515, "end": 531, "style": 4 }]
+                },
+                {
+                  "type": "paragraph",
+                  "after": 8,
+                  "line": 1.0791666666666666,
+                  "style": 1,
+                  "inlines": [
+                    { "type": "text", "start": 532, "end": 582, "style": 1 },
+                    { "type": "text", "start": 582, "end": 620, "style": 1, "deleted": true },
+                    { "type": "text", "start": 620, "end": 653, "style": 5 }
+                  ]
+                },
+                {
+                  "type": "table",
+                  "columns": [160, 95, 196.3],
+                  "rows": [
+                    {
+                      "cells": [
+                        {
+                          "fill": "#1f3864",
+                          "borders": {
+                            "top": { "width": 0.5, "color": "#8ea9db" },
+                            "bottom": { "width": 0.5, "color": "#8ea9db" },
+                            "start": { "width": 0.5, "color": "#8ea9db" },
+                            "end": { "width": 0.5, "color": "#8ea9db" }
+                          },
+                          "padding": [3, 5.4, 3, 5.4],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 6,
+                              "inlines": [{ "type": "text", "start": 654, "end": 663, "style": 6 }]
+                            }
+                          ]
+                        },
+                        {
+                          "fill": "#1f3864",
+                          "borders": {
+                            "top": { "width": 0.5, "color": "#8ea9db" },
+                            "bottom": { "width": 0.5, "color": "#8ea9db" },
+                            "start": { "width": 0.5, "color": "#8ea9db" },
+                            "end": { "width": 0.5, "color": "#8ea9db" }
+                          },
+                          "padding": [3, 5.4, 3, 5.4],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "align": "end",
+                              "line": 1,
+                              "style": 6,
+                              "inlines": [{ "type": "text", "start": 664, "end": 676, "style": 6 }]
+                            }
+                          ]
+                        },
+                        {
+                          "fill": "#1f3864",
+                          "borders": {
+                            "top": { "width": 0.5, "color": "#8ea9db" },
+                            "bottom": { "width": 0.5, "color": "#8ea9db" },
+                            "start": { "width": 0.5, "color": "#8ea9db" },
+                            "end": { "width": 0.5, "color": "#8ea9db" }
+                          },
+                          "padding": [3, 5.4, 3, 5.4],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 6,
+                              "inlines": [{ "type": "text", "start": 677, "end": 684, "style": 6 }]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "cells": [
+                        {
+                          "fill": "#d9e2f3",
+                          "borders": {
+                            "top": { "width": 0.5, "color": "#8ea9db" },
+                            "bottom": { "width": 0.5, "color": "#8ea9db" },
+                            "start": { "width": 0.5, "color": "#8ea9db" },
+                            "end": { "width": 0.5, "color": "#8ea9db" }
+                          },
+                          "padding": [3, 5.4, 3, 5.4],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 685, "end": 710, "style": 1 }]
+                            }
+                          ]
+                        },
+                        {
+                          "fill": "#d9e2f3",
+                          "borders": {
+                            "top": { "width": 0.5, "color": "#8ea9db" },
+                            "bottom": { "width": 0.5, "color": "#8ea9db" },
+                            "start": { "width": 0.5, "color": "#8ea9db" },
+                            "end": { "width": 0.5, "color": "#8ea9db" }
+                          },
+                          "padding": [3, 5.4, 3, 5.4],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "align": "end",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 711, "end": 720, "style": 1 }]
+                            }
+                          ]
+                        },
+                        {
+                          "fill": "#d9e2f3",
+                          "borders": {
+                            "top": { "width": 0.5, "color": "#8ea9db" },
+                            "bottom": { "width": 0.5, "color": "#8ea9db" },
+                            "start": { "width": 0.5, "color": "#8ea9db" },
+                            "end": { "width": 0.5, "color": "#8ea9db" }
+                          },
+                          "padding": [3, 5.4, 3, 5.4],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 721, "end": 766, "style": 1 }]
+                            }
+                          ],
+                          "rowSpan": 2
+                        }
+                      ]
+                    },
+                    {
+                      "cells": [
+                        {
+                          "borders": {
+                            "top": { "width": 0.5, "color": "#8ea9db" },
+                            "bottom": { "width": 0.5, "color": "#8ea9db" },
+                            "start": { "width": 0.5, "color": "#8ea9db" },
+                            "end": { "width": 0.5, "color": "#8ea9db" }
+                          },
+                          "padding": [3, 5.4, 3, 5.4],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 767, "end": 794, "style": 1 }]
+                            }
+                          ]
+                        },
+                        {
+                          "borders": {
+                            "top": { "width": 0.5, "color": "#8ea9db" },
+                            "bottom": { "width": 0.5, "color": "#8ea9db" },
+                            "start": { "width": 0.5, "color": "#8ea9db" },
+                            "end": { "width": 0.5, "color": "#8ea9db" }
+                          },
+                          "padding": [3, 5.4, 3, 5.4],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "align": "end",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 795, "end": 804, "style": 1 }]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "cells": [
+                        {
+                          "fill": "#d9e2f3",
+                          "borders": {
+                            "top": { "width": 0.5, "color": "#8ea9db" },
+                            "bottom": { "width": 0.5, "color": "#8ea9db" },
+                            "start": { "width": 0.5, "color": "#8ea9db" },
+                            "end": { "width": 0.5, "color": "#8ea9db" }
+                          },
+                          "padding": [3, 5.4, 3, 5.4],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 805, "end": 821, "style": 1 }]
+                            }
+                          ]
+                        },
+                        {
+                          "fill": "#d9e2f3",
+                          "borders": {
+                            "top": { "width": 0.5, "color": "#8ea9db" },
+                            "bottom": { "width": 0.5, "color": "#8ea9db" },
+                            "start": { "width": 0.5, "color": "#8ea9db" },
+                            "end": { "width": 0.5, "color": "#8ea9db" }
+                          },
+                          "padding": [3, 5.4, 3, 5.4],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "align": "end",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 822, "end": 831, "style": 1 }]
+                            }
+                          ]
+                        },
+                        {
+                          "fill": "#d9e2f3",
+                          "borders": {
+                            "top": { "width": 0.5, "color": "#8ea9db" },
+                            "bottom": { "width": 0.5, "color": "#8ea9db" },
+                            "start": { "width": 0.5, "color": "#8ea9db" },
+                            "end": { "width": 0.5, "color": "#8ea9db" }
+                          },
+                          "padding": [3, 5.4, 3, 5.4],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 832, "end": 876, "style": 1 }]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "cells": [
+                        {
+                          "borders": {
+                            "top": { "width": 0.5, "color": "#8ea9db" },
+                            "bottom": { "width": 0.5, "color": "#8ea9db" },
+                            "start": { "width": 0.5, "color": "#8ea9db" },
+                            "end": { "width": 0.5, "color": "#8ea9db" }
+                          },
+                          "padding": [3, 5.4, 3, 5.4],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 877, "end": 882, "style": 2 }]
+                            }
+                          ]
+                        },
+                        {
+                          "borders": {
+                            "top": { "width": 0.5, "color": "#8ea9db" },
+                            "bottom": { "width": 0.5, "color": "#8ea9db" },
+                            "start": { "width": 0.5, "color": "#8ea9db" },
+                            "end": { "width": 0.5, "color": "#8ea9db" }
+                          },
+                          "padding": [3, 5.4, 3, 5.4],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "align": "end",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 883, "end": 893, "style": 2 }]
+                            }
+                          ]
+                        },
+                        {
+                          "borders": {
+                            "top": { "width": 0.5, "color": "#8ea9db" },
+                            "bottom": { "width": 0.5, "color": "#8ea9db" },
+                            "start": { "width": 0.5, "color": "#8ea9db" },
+                            "end": { "width": 0.5, "color": "#8ea9db" }
+                          },
+                          "padding": [3, 5.4, 3, 5.4],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 894, "end": 932, "style": 1 }]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "cells": [
+                        {
+                          "span": 3,
+                          "fill": "#f2f2f2",
+                          "borders": {
+                            "top": { "width": 0.5, "color": "#8ea9db" },
+                            "bottom": { "width": 0.5, "color": "#8ea9db" },
+                            "start": { "width": 0.5, "color": "#8ea9db" },
+                            "end": { "width": 0.5, "color": "#8ea9db" }
+                          },
+                          "padding": [3, 5.4, 3, 5.4],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "align": "center",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [
+                                { "type": "text", "start": 933, "end": 969, "style": 1 },
+                                { "type": "text", "start": 969, "end": 1006, "style": 1 }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                { "type": "paragraph", "line": 1.0791666666666666, "style": 1, "inlines": [] },
+                {
+                  "type": "paragraph",
+                  "after": 8,
+                  "line": 1.0791666666666666,
+                  "style": 1,
+                  "inlines": [{ "type": "text", "start": 1007, "end": 1031, "style": 1 }]
+                },
+                {
+                  "type": "paragraph",
+                  "indent": { "start": 36, "end": 0, "first": -18 },
+                  "after": 8,
+                  "line": 1.0791666666666666,
+                  "marker": { "text": "•", "style": 1 },
+                  "style": 1,
+                  "inlines": [{ "type": "text", "start": 1032, "end": 1063, "style": 1 }]
+                },
+                {
+                  "type": "paragraph",
+                  "indent": { "start": 36, "end": 0, "first": -18 },
+                  "after": 8,
+                  "line": 1.0791666666666666,
+                  "marker": { "text": "•", "style": 1 },
+                  "style": 1,
+                  "inlines": [{ "type": "text", "start": 1064, "end": 1096, "style": 1 }]
+                },
+                {
+                  "type": "paragraph",
+                  "after": 8,
+                  "line": 1.0791666666666666,
+                  "style": 1,
+                  "inlines": [
+                    { "type": "text", "start": 1144, "end": 1190, "style": 1, "quiet": "copy" }
+                  ]
+                },
+                {
+                  "type": "box",
+                  "width": 180,
+                  "fill": "#fff2cc",
+                  "border": { "width": 0.75, "color": "#bf9000" },
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "align": "center",
+                      "line": 1.0791666666666666,
+                      "style": 1,
+                      "inlines": [{ "type": "text", "start": 1097, "end": 1143, "style": 2 }]
+                    }
+                  ]
+                }
+              ],
+              "notes": [
+                {
+                  "part": "word/footnotes.xml",
+                  "kind": "footnote",
+                  "mark": "1",
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "line": 1,
+                      "style": 7,
+                      "inlines": [{ "type": "text", "start": 1, "end": 71, "style": 7 }]
+                    }
+                  ]
+                },
+                {
+                  "part": "word/comments.xml",
+                  "kind": "comment",
+                  "mark": "1",
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "after": 8,
+                      "line": 1.0791666666666666,
+                      "style": 1,
+                      "inlines": [{ "type": "text", "start": 0, "end": 83, "style": 1 }]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "index": 1,
+              "part": "word/document.xml",
+              "width": 595.3,
+              "height": 841.9,
+              "margin": {
+                "top": 85.05,
+                "end": 72,
+                "bottom": 72,
+                "start": 72,
+                "header": 28.35,
+                "footer": 28.35
+              },
+              "header": "word/header1.xml",
+              "footer": "word/footer1.xml",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "before": 12,
+                  "after": 4,
+                  "line": 1.0791666666666666,
+                  "style": 4,
+                  "inlines": [{ "type": "text", "start": 1192, "end": 1202, "style": 4 }]
+                },
+                {
+                  "type": "paragraph",
+                  "after": 8,
+                  "line": 1.0791666666666666,
+                  "style": 1,
+                  "inlines": [{ "type": "text", "start": 1203, "end": 1257, "style": 1 }]
+                },
+                {
+                  "type": "table",
+                  "columns": [225.65, 225.65],
+                  "rows": [
+                    {
+                      "cells": [
+                        {
+                          "padding": [0, 5.4, 0, 5.4],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "after": 8,
+                              "line": 1.0791666666666666,
+                              "style": 1,
+                              "inlines": [
+                                { "type": "text", "start": 1258, "end": 1273, "style": 2 }
+                              ]
+                            },
+                            {
+                              "type": "paragraph",
+                              "after": 8,
+                              "line": 1.0791666666666666,
+                              "style": 1,
+                              "inlines": [
+                                {
+                                  "type": "picture",
+                                  "media": "word/media/signature.png",
+                                  "width": 150,
+                                  "height": 50
+                                }
+                              ]
+                            },
+                            {
+                              "type": "paragraph",
+                              "after": 8,
+                              "line": 1.0791666666666666,
+                              "style": 1,
+                              "inlines": [
+                                { "type": "text", "start": 1274, "end": 1289, "style": 1 }
+                              ]
+                            },
+                            {
+                              "type": "paragraph",
+                              "after": 8,
+                              "line": 1.0791666666666666,
+                              "style": 1,
+                              "inlines": [
+                                { "type": "text", "start": 1290, "end": 1313, "style": 1 }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "padding": [0, 5.4, 0, 5.4],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "after": 8,
+                              "line": 1.0791666666666666,
+                              "style": 1,
+                              "inlines": [
+                                { "type": "text", "start": 1314, "end": 1328, "style": 2 }
+                              ]
+                            },
+                            {
+                              "type": "paragraph",
+                              "after": 8,
+                              "line": 1.0791666666666666,
+                              "style": 1,
+                              "inlines": []
+                            },
+                            {
+                              "type": "paragraph",
+                              "after": 8,
+                              "line": 1.0791666666666666,
+                              "style": 1,
+                              "inlines": [
+                                { "type": "text", "start": 1329, "end": 1343, "style": 1 }
+                              ]
+                            },
+                            {
+                              "type": "paragraph",
+                              "after": 8,
+                              "line": 1.0791666666666666,
+                              "style": 1,
+                              "inlines": [
+                                { "type": "text", "start": 1344, "end": 1361, "style": 1 }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "notes": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "want": { "type": "part", "part": "word/header1.xml" },
+      "piece": {
+        "styles": [
+          { "font": "Cambria", "size": 20, "bold": true, "color": "#1f3864" },
+          { "font": "Calibri", "size": 11 },
+          { "font": "Calibri", "size": 11, "bold": true },
+          { "font": "Calibri", "size": 11, "position": "super" },
+          { "font": "Cambria", "size": 14, "bold": true, "color": "#1f3864" },
+          { "font": "Calibri", "size": 11, "italic": true },
+          { "font": "Calibri", "size": 11, "bold": true, "color": "#ffffff" },
+          { "font": "Calibri", "size": 9 },
+          { "font": "Calibri", "size": 9, "color": "#595959" },
+          { "font": "Calibri", "size": 14, "bold": true, "color": "#1f3864" }
+        ],
+        "content": {
+          "type": "blocks",
+          "part": "word/header1.xml",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "line": 1,
+              "borders": { "bottom": { "width": 1.5, "color": "#1f3864" } },
+              "spread": true,
+              "style": 1,
+              "inlines": [
+                { "type": "picture", "media": "word/media/logo.png", "width": 34, "height": 34 },
+                { "type": "text", "start": 0, "end": 27, "style": 9 },
+                { "type": "tab" },
+                { "type": "tab" },
+                { "type": "text", "start": 29, "end": 52, "style": 8 }
+              ]
+            },
+            { "type": "paragraph", "line": 1, "style": 1, "inlines": [] }
+          ]
+        }
+      }
+    },
+    {
+      "want": { "type": "part", "part": "word/footer1.xml" },
+      "piece": {
+        "styles": [
+          { "font": "Cambria", "size": 20, "bold": true, "color": "#1f3864" },
+          { "font": "Calibri", "size": 11 },
+          { "font": "Calibri", "size": 11, "bold": true },
+          { "font": "Calibri", "size": 11, "position": "super" },
+          { "font": "Cambria", "size": 14, "bold": true, "color": "#1f3864" },
+          { "font": "Calibri", "size": 11, "italic": true },
+          { "font": "Calibri", "size": 11, "bold": true, "color": "#ffffff" },
+          { "font": "Calibri", "size": 9 },
+          { "font": "Calibri", "size": 9, "color": "#595959" },
+          { "font": "Calibri", "size": 14, "bold": true, "color": "#1f3864" }
+        ],
+        "content": {
+          "type": "blocks",
+          "part": "word/footer1.xml",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "line": 1,
+              "borders": { "top": { "width": 0.5, "color": "#a6a6a6" } },
+              "spread": true,
+              "style": 8,
+              "inlines": [
+                { "type": "text", "start": 0, "end": 90, "style": 8 },
+                { "type": "tab" },
+                { "type": "tab" },
+                { "type": "text", "start": 92, "end": 97, "style": 8 },
+                { "type": "text", "start": 97, "end": 103, "style": 8, "quiet": "code" },
+                { "type": "text", "start": 103, "end": 104, "style": 8 }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

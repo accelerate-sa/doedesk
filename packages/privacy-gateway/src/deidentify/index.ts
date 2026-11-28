@@ -231,11 +231,25 @@ export type {
 } from "./layer.ts";
 export type { DeidentifyContext, FormatHandler, SourceFile } from "./formats/shared.ts";
 export { UnreadableDocumentError } from "./formats/shared.ts";
-export { CSV_SHEET, readSpreadsheet } from "./formats/spreadsheet.ts";
+export { CSV_SHEET, readSpreadsheet, readSpreadsheetLooks } from "./formats/spreadsheet.ts";
 export type { SheetModel } from "./formats/spreadsheet.ts";
+export type { SheetCellStyle, SheetLook } from "./formats/spreadsheetLook.ts";
+export type {
+  OfficeBlock,
+  OfficeLayout,
+  OfficeLayoutPiece,
+  OfficeLayoutWant,
+  OfficeOutline,
+  OfficePage,
+  OfficeParagraph,
+  OfficeShape,
+  OfficeSlide,
+  OfficeTable,
+} from "./formats/officeLayout.ts";
 export { openPdf, PagePdfBuilder, UnreadablePdfError } from "./pdfPages.ts";
 export {
   previewContextOf,
+  openOfficeLayout,
   previewPageSizes,
   previewPicture,
   PreviewPlaceError,

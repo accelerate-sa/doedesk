@@ -15,6 +15,10 @@
     "./providers": {
       "types": "./src/providers/index.ts",
       "import": "./src/providers/index.ts"
+    },
+    "./fixtures": {
+      "types": "./src/deidentify/officeFixtures.ts",
+      "import": "./src/deidentify/officeFixtures.ts"
     }
   },
   "scripts": {

@@ -321,6 +321,18 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
       transparent calc(var(--chat-composer-attachment-overlap) + 10px)
     );
   --color-zinc-25: oklch(99.2% 0 0);
+  /* A document's page is white paper whatever the app's theme: what is drawn on it (a mark, a
+     margin note, a box for a picture) keeps one colour in light and dark. */
+  --color-paper-mark: #fcd34d;
+  --color-paper-mark-line: #d97706;
+  --color-paper-stand-in: #fef3c7;
+  --color-paper-stand-in-ink: #451a03;
+  --color-paper-note: #fffbeb;
+  --color-paper-tint: #f5f5f5;
+  --color-paper-rule: #d4d4d4;
+  --color-paper-faint: #737373;
+  --color-paper-struck: #b91c1c;
+  --color-paper-focus: #2563eb;
   --animate-skeleton: skeleton 2.4s infinite;
   /* Duty-cycled indicator animations: long holds with stepped ramps, so the
      compositor updates discrete frames instead of every vsync. */

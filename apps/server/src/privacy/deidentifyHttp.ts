@@ -4,6 +4,7 @@ import {
   DeidentifyFileRef,
   DeidentifyFileRequest,
   DeidentifyInspectRequest,
+  DeidentifyOfficeLayoutRequest,
   DeidentifyPolicyRequest,
   DeidentifyScanRequest,
   DeidentifyUpdateRequest,
@@ -91,6 +92,16 @@ const routesOf = (service: Deidentification.DeidentificationService["Service"]) 
         Effect.map((layer) => json({ ok: true, layer })),
         Effect.catch(refused),
       );
+    }),
+  );
+
+  const layoutRoute = route(
+    "POST",
+    "/layout",
+    Effect.gen(function* () {
+      const body = yield* bodyAs(DeidentifyOfficeLayoutRequest);
+      if (Option.isNone(body)) return invalid;
+      return yield* service.officeLayout(body.value).pipe(Effect.map(json), Effect.catch(refused));
     }),
   );
 
@@ -230,6 +241,7 @@ const routesOf = (service: Deidentification.DeidentificationService["Service"]) 
   return Layer.mergeAll(
     inspectRoute,
     updateRoute,
+    layoutRoute,
     previewRoute,
     exportRoute,
     revealRoute,

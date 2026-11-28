@@ -4,11 +4,19 @@ import type {
   DeidentifyItem,
   DeidentifyLayer,
   DeidentifyLayerChange,
+  DeidentifySheetCellStyle,
   DeidentifySheetPreview,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
-import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type MouseEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
@@ -63,6 +71,31 @@ const headTone = (action: DeidentifyAction | undefined): string =>
     : action === "redact"
       ? "bg-foreground text-background"
       : "bg-muted/60 text-muted-foreground hover:bg-accent hover:text-foreground";
+
+const COLOR = /^#[0-9a-f]{6}$/u;
+
+/**
+ * A cell as its workbook dresses it. A filled cell brings its own ink with it; a cell that is
+ * not filled keeps the app's, so a dark theme never draws dark blue on black.
+ */
+const cellLook = (style: DeidentifySheetCellStyle | undefined): CSSProperties => {
+  if (style === undefined) return {};
+  const fill = style.fill !== undefined && COLOR.test(style.fill) ? style.fill : undefined;
+  const ink = style.color !== undefined && COLOR.test(style.color) ? style.color : undefined;
+  return {
+    backgroundColor: fill,
+    color: fill === undefined ? undefined : (ink ?? "#000000"),
+    fontWeight: style.bold === true ? 600 : undefined,
+    fontStyle: style.italic === true ? "italic" : undefined,
+    textAlign: style.align,
+  };
+};
+
+/** A column's width as the sheet states it in characters, as CSS pixels a person can read in. */
+const columnWidth = (characters: number | null | undefined): number | undefined =>
+  characters === null || characters === undefined
+    ? undefined
+    : Math.max(56, Math.min(480, Math.round(characters * 7 + 16)));
 
 /** One cell's text, with the values found inside it marked or stood in for. */
 function CellText({
@@ -158,6 +191,18 @@ export function SpreadsheetDeidentifyView({
     columns: sheet.columnCount,
   });
   const headers = sheet.rows.find((row) => row.index === 0)?.cells ?? [];
+  const { look } = sheet;
+  // Where cells are merged, the first shows over all of them and the rest are not drawn.
+  const merged = new Map<string, { readonly rows: number; readonly columns: number }>();
+  const covered = new Set<string>();
+  for (const merge of look?.merges ?? []) {
+    merged.set(`${merge.row}:${merge.column}`, merge);
+    for (let row = merge.row; row < merge.row + merge.rows; row += 1) {
+      for (let column = merge.column; column < merge.column + merge.columns; column += 1) {
+        if (row !== merge.row || column !== merge.column) covered.add(`${row}:${column}`);
+      }
+    }
+  }
   const pick = editable ? (picked?.pick ?? null) : null;
 
   const place = (event: MouseEvent<HTMLElement>, next: Pick) => {
@@ -218,6 +263,7 @@ export function SpreadsheetDeidentifyView({
           <table
             className="border-separate border-spacing-0 bg-background text-xs"
             data-slot="deidentify-sheet"
+            dir={look?.rtl === true ? "rtl" : undefined}
           >
             <thead className="sticky top-0 z-[2]">
               <tr>
@@ -226,6 +272,7 @@ export function SpreadsheetDeidentifyView({
                   const mark = marks.columns.get(column);
                   const name = headers[column] ?? "";
                   const letter = columnLetter(column);
+                  const width = columnWidth(look?.widths[column]);
                   return (
                     <th className="border-e border-b p-0 font-normal" key={column} scope="col">
                       <button
@@ -240,6 +287,7 @@ export function SpreadsheetDeidentifyView({
                         data-item-ids={mark?.id}
                         disabled={!editable}
                         onClick={(event) => place(event, { kind: "column", column })}
+                        style={width === undefined ? undefined : { minWidth: width, width }}
                         type="button"
                       >
                         <span className="opacity-60">{letter}</span>
@@ -279,24 +327,39 @@ export function SpreadsheetDeidentifyView({
                       </button>
                     </th>
                     {columns.map((column) => {
+                      if (covered.has(`${row.index}:${column}`)) return null;
+                      const span = merged.get(`${row.index}:${column}`);
                       const text = row.cells[column] ?? "";
                       const whole = markAt(marks, row.index, column);
                       const inside = stretchesAt(marks, row.index, column);
                       const chosen =
                         pick?.kind === "cells" && isInRange(pick.range, row.index, column);
+                      // A number is shown as its format writes it, unless a value inside it is
+                      // marked: a mark counts into the value itself.
+                      const written = inside.length === 0 ? (row.shown?.[column] ?? null) : null;
+                      const tinted = whole !== undefined && view === "original";
+                      const width =
+                        span === undefined ? columnWidth(look?.widths[column]) : undefined;
                       return (
                         <td
                           aria-selected={chosen}
                           className={cn(
                             "h-7 max-w-64 truncate border-e border-b px-2 aria-selected:outline-2 aria-selected:-outline-offset-2 aria-selected:outline-ring",
                             editable && "cursor-cell",
-                            whole !== undefined && view === "original" && cellTone(whole.action),
+                            tinted && cellTone(whole.action),
                           )}
+                          colSpan={span?.columns}
                           data-action={whole?.action}
                           data-cell={`${row.index}:${column}`}
                           data-item-ids={[whole, ...inside].map((item) => item?.id ?? "").join(" ")}
                           dir="auto"
                           key={column}
+                          rowSpan={span?.rows}
+                          style={{
+                            // A mark's own tint is what the cell says while the file is shown.
+                            ...(tinted ? {} : cellLook(look?.styles[row.styles?.[column] ?? 0])),
+                            maxWidth: width,
+                          }}
                           onClick={(event) => {
                             if (!editable) return;
                             const at = { row: row.index, column };
@@ -309,7 +372,12 @@ export function SpreadsheetDeidentifyView({
                             });
                           }}
                         >
-                          <CellText stretches={inside} text={text} view={view} whole={whole} />
+                          <CellText
+                            stretches={inside}
+                            text={written ?? text}
+                            view={view}
+                            whole={whole}
+                          />
                         </td>
                       );
                     })}
