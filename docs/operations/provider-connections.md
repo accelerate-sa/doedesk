@@ -362,23 +362,37 @@ when the engine switch says so: [In the app](#in-the-app).
    has it, character for character, and only what the agent wrote is restored from the vault, so
    a value spelled another way and a redacted value both survive an edit beside them. A new text
    file is written with its stand-ins restored, under its restored name. A new Word, Excel or
-   PowerPoint file is carried over with the stand-ins in its XML parts restored, and held when
-   one is left that the markup splits or the vault does not know. A deleted file is deleted and
-   a moved one moved, when the real file is still the one the copy was made from. Held, with
-   the real file untouched and a record the app lists (`heldChanges`, each with a reason and
-   whether the person may carry it out as it is): a file changed underneath; an edited Word,
-   Excel, PowerPoint, PDF or image file; a new PDF or picture in a masked chat; a redacted value
-   the agent wrote in a new place; a name that cannot be restored; an edit of an attached file;
-   more than twenty deletions that are over half the copy. The person settles a held change
-   (`resolveHeld`): take the agent's version, where that loses nothing, or discard it, after
-   which the copy is made again from their own file. In Redacted there is nothing to restore:
-   an edit beside a redacted value keeps the value, and a new file that says `[REDACTED]` says
-   exactly that.
+   PowerPoint file is carried over with the stand-ins in its XML parts restored. A deleted file
+   is deleted and a moved one moved, when the real file is still the one the copy was made from.
 
-   Why an edited Office file is held and not written back: its copy has pictures that were
-   painted over, values that were redacted, cells whose shared strings were blanked, and one
-   stand-in for values the file spells several ways. The agent's version restores none of
-   those, and no part-by-part merge like the one for text exists yet.
+   A chat in the `approval-required` mode carries nothing when the turn ends: every change is
+   held for the person, who approves all or one by one (`resolveHeld`). A change applied after
+   its turn is put into that turn's checkpoint (`CheckpointCaptureService.recapture`). In the
+   other modes a change is held only when it cannot be carried exactly, or would write over
+   something: the real file changed, was removed or was replaced since the copy was made; a new
+   file's name is taken; the file is open in Office, read-only or unreachable; a PDF or picture
+   was made or edited; an Office merge was refused; a redacted value was written in a new
+   place; a name cannot be restored; an attached file's copy was edited; a link was made; a
+   path leads out of the folder through a link; most of the copy was deleted, or the copy lost
+   its note. The reasons and the sentence for each are `HELD_SENTENCES`. The person takes the
+   agent's version where that loses nothing, discards it, or saves it as a new file beside
+   their own. A held change stays held through later turns until it is settled.
+
+   An edited Office file is merged from three files: the person's, the copy as it was handed
+   over (kept under `base/` in the chat's state folder) and the copy as the agent left it. A
+   part the agent did not change is the person's own, byte for byte, so painted pictures,
+   blanked strings and scrubbed properties never reach the real file. A part the agent changed
+   is taken with its stand-ins restored, and only when the product's own readers find the copy
+   of that part equal to the person's once stand-ins are restored; a part that had values
+   removed, as every part with a name in it has in a redacted chat, is refused, and so is a
+   changed picture that had been painted. A workbook's sheets and its table of strings are one
+   part for this. Not merged finer than a part: an edit of a part in a redacted chat is held
+   even when it is far from any removed value.
+
+   Each file is written under a temporary name beside its place and moved there, after the move
+   is written to `journal.jsonl`; `recoverWriteBack` finishes the record after a stop. A turn
+   that was running when the server stopped has its work held as `interrupted` at the next
+   start.
 
 5. **What does not come from files.** A command's network: none, by the sandbox of both
    programs (measured). Web fetch: removed for Claude Code, which sends the page to a model in
@@ -576,18 +590,20 @@ Before the copy can be the default, in order:
    service and the RPC are there; the web shows held changes in "Privacy in this turn" only,
    and mobile shows the record without them.
 3. Runtime modes. In a copy Codex asks for no approval and Claude Code's sandbox allows a
-   command without asking; the chat's own mode (approval required, auto-accept edits) is not
-   what protects the real folder there, since nothing reaches it before writing back. Either
-   say so where the mode is chosen, or hold writing back for the person's word in those modes.
-4. Edits inside Word, Excel and PowerPoint files, PDFs and pictures: held today.
+   command without asking. In `approval-required` the write-back is what waits for the person;
+   the place where the mode is chosen does not say so yet.
+4. Edits inside PDFs and pictures are held. An Office edit is merged part by part, not finer.
 5. Pictures a tool of the app's own returns are held back from the agent in a copy chat.
 6. A real session of each program started by the app itself. The two stage-two sessions went
    through the script, which starts Codex with `codex exec`; the app starts `codex app-server`,
    whose per-conversation profile was checked against the real program without a model request
    (`thread/start` answered `activePermissionProfile: doedesk_copy`, no network, approvals
    never). The adapters' confinement is otherwise tested with stand-ins for both programs.
-7. Linux and Windows; a watcher for changes made while a turn runs; copies of chats deleted
-   while the server was not running are not swept at start.
+7. Linux and Windows; a watcher for changes made while a turn runs. None was needed: a real
+   file that changes during a turn is found when the turn's work is carried back, and held.
+8. Undo with files restored is offered only to a chat in a worktree of its own
+   (`CheckpointRestoreSafety`). A chat in the project folder itself, which is where these
+   people work, can rewind the conversation and not the files.
 
 Not measured: a copy with pictures or PDFs in a real session; prompt caching; sign-in with a
 managed home (not built: see above).

@@ -1,12 +1,13 @@
 /**
  * Measures what making a de-identified copy of a folder costs, with no network: a stand-in
  * detection service answers after a fixed wait, as in `masking-bench.ts`. Made-up files only.
- * `node scripts/copy-bench.ts <empty folder> [--text 24] [--office 4] [--latency 120]`
+ * `node scripts/copy-bench.ts <empty folder> [--text 24] [--office 4] [--latency 120] [--kilobytes 2]`
+ * `--kilobytes` is the size of each text file: `--text 3000 --kilobytes 100` is a 300 MB folder.
  */
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import { syncCopy } from "../src/copy/copy.ts";
+import { folderBytes, syncCopy } from "../src/copy/copy.ts";
 import { writeBack } from "../src/copy/writeBack.ts";
 import { docxOf, paragraph } from "../src/deidentify/testkit.ts";
 import { combineDetectors, type Detector, patternDetector } from "../src/detect.ts";
@@ -25,6 +26,7 @@ if (process.argv[2] === undefined) {
 const textFiles = argument("text", 24);
 const officeFiles = argument("office", 4);
 const latency = argument("latency", 120);
+const kilobytes = argument("kilobytes", 2);
 
 const FIRST = ["Marta", "Jan", "Ewa", "Piotr", "Anna", "Tomasz", "Zofia", "Adam"];
 const LAST = ["Kowalczyk", "Nowak", "Wisniewska", "Lewandowski", "Zielinska", "Kaminski"];
@@ -45,7 +47,7 @@ for (let index = 0; index < textFiles; index += 1) {
   const who = person(index);
   put(
     `matters/${String(index % 50).padStart(2, "0")}/${who.replace(" ", "_")}_note_${index}.txt`,
-    `Client: ${who}\nPhone: +48 601 ${String(100 + (index % 900))} ${String(100 + ((index * 3) % 900))}\n${filler.repeat(25)}\n`,
+    `Client: ${who}\nPhone: +48 601 ${String(100 + (index % 900))} ${String(100 + ((index * 3) % 900))}\n${filler.repeat(Math.max(1, Math.round((kilobytes * 1000) / filler.length)))}\n`,
   );
 }
 for (let index = 0; index < officeFiles; index += 1) {
@@ -95,7 +97,12 @@ const taken = (): { calls: number; characters: number } => {
   return now;
 };
 
-const first = await timed(() => syncCopy(options));
+let progressReports = 0;
+const first = await timed(() =>
+  syncCopy({ ...options, onProgress: () => void (progressReports += 1) }),
+);
+const megabytesOf = (folder: string): number => Number((folderBytes(folder) / 1e6).toFixed(2));
+const disk = { copy: megabytesOf(options.copyRoot), kept: megabytesOf(options.stateDir) };
 const firstCost = taken();
 const again = await timed(() => syncCopy(options));
 const againCost = taken();
@@ -115,7 +122,16 @@ console.log(
       files: textFiles + officeFiles,
       megabytes: Number((bytes / 1e6).toFixed(2)),
       detectionWaitMs: latency,
-      firstCopy: { ms: first.ms, ...firstCost, mirrored: first.value.mirrored },
+      firstCopy: {
+        ms: first.ms,
+        ...firstCost,
+        mirrored: first.value.mirrored,
+        withheld: first.value.withheld.length,
+        progressReports,
+      },
+      // `kept` is the manifest and the Office files as handed over, which cost nothing where
+      // the disk clones files.
+      diskMegabytes: disk,
       syncWithNothingChanged: { ms: again.ms, ...againCost },
       syncAfterOneFileChanged: { ms: afterEdit.ms, ...afterEditCost },
       writeBackWithNothingToCarry: { ms: back.ms },

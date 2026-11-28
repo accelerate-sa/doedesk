@@ -3785,6 +3785,7 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.privacyWorkingCopyGet]: (input) => workingCopies.status(input.threadId),
         [WS_METHODS.privacyWorkingCopyUpdate]: (input) => workingCopies.update(input),
+        [WS_METHODS.privacyWorkingCopyHeldPreview]: (input) => workingCopies.heldPreview(input),
         [WS_METHODS.subscribePrivacyWorkingCopyChanges]: (_input) =>
           // A folder being added changes the count once a file.
           workingCopies.changes.pipe(Stream.debounce(Duration.millis(SEALED_CHANGE_DEBOUNCE_MS))),
