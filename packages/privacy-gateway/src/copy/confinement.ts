@@ -12,6 +12,7 @@ import { maskClaudeToolResult } from "./claudeToolResults.ts";
 import { placeholderPattern } from "../placeholders.ts";
 import { type Pseudonymizer, REDACTED_LABEL, standInsWritten } from "../pseudonymizer.ts";
 import type { CopyMode } from "./copy.ts";
+import { windowsFileSystem } from "./windowsFiles.ts";
 
 /**
  * The de-identified copy front end: the vendor's program runs in the copy, unmodified, and is
@@ -78,7 +79,8 @@ export const assertConfinable = (
   if (isUnder(resolved(place.work), real) || isUnder(real, resolved(place.work))) {
     throw new CopyPlaceError("The copy and the folder it was made from lie inside one another.");
   }
-  if (contained) return;
+  // On Windows a program is confined by a container alone, wherever the person's folder lies.
+  if (contained || windowsFileSystem) return;
   if (![home, ...CLOSED_ROOTS].some((root) => isUnder(root, real))) {
     throw new CopyPlaceError(
       "This folder lies outside the home folder and the usual places for files, where an agent cannot be kept from the real files. Move it under the home folder to work on it with masking.",
