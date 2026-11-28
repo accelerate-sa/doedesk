@@ -133,6 +133,17 @@ export const presentAsChrome = async (
   if (identity) await cdp.send("Emulation.setUserAgentOverride", identity);
 };
 
+// From a volume other than the system's (an external disk), macOS Chrome cannot start its GPU
+// process: the first frame or screenshot kills the whole browser. The GPU thread still runs in-process.
+const gpuProcessUnusable = async (platform: NodeJS.Platform, executable: string) => {
+  if (platform !== "darwin") return false;
+  const device = (path: string) => NodeFSP.stat(path).then((stats) => stats.dev);
+  return Promise.all([device(executable), device("/")]).then(
+    ([browser, system]) => browser !== system,
+    () => false,
+  );
+};
+
 export class ServerBrowserContexts {
   private readonly options: Options;
   private readonly contexts = new Map<string, Promise<BrowserContext>>();
@@ -151,6 +162,7 @@ export class ServerBrowserContexts {
     const env = this.options.env ?? process.env;
     // A page's override never reaches its workers, so the browser itself must name Chrome.
     const userAgent = chromeUserAgent(this.options.chrome);
+    const inProcessGpu = await gpuProcessUnusable(this.options.chrome.platform, executable);
     return {
       executable,
       env,
@@ -159,6 +171,7 @@ export class ServerBrowserContexts {
         "--force-device-scale-factor=2",
         "--disable-blink-features=AutomationControlled",
         ...(userAgent ? [`--user-agent=${userAgent}`] : []),
+        ...(inProcessGpu ? ["--in-process-gpu"] : []),
       ],
       ignoreDefaultArgs: ["--enable-automation"],
       headless: true,
