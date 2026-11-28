@@ -6,7 +6,6 @@ import * as Path from "effect/Path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import {
-  chatSessionEnvironment,
   mergeProviderInstanceEnvironment,
   providerRequestsMasked,
   setChatsRunInCopies,
@@ -165,35 +164,37 @@ describe("mergeProviderInstanceEnvironment", () => {
   );
 });
 
-describe("chatSessionEnvironment", () => {
-  it("takes the gateway off a chat's program where chats run in copies, and nowhere else", () => {
-    const overlay = { HTTPS_PROXY: "http://127.0.0.1:4141", NODE_USE_ENV_PROXY: "1" };
-    setProviderEnvironmentOverlay(() => overlay);
-    const host = { PATH: "/usr/bin", HTTPS_PROXY: "http://person.proxy:8080" };
-    const started = { ...host, ...overlay, OWN: "kept" };
-    try {
-      // The gateway carries the chat: its program keeps the route it was given.
-      expect(chatSessionEnvironment(started, "codex", host)).toBe(started);
-      expect(providerRequestsMasked("codex")).toBe(true);
+describe("a provider whose chats run in copies", () => {
+  it.effect("is started with nothing of the gateway, whatever starts it", () =>
+    Effect.gen(function* () {
+      const overlay = { HTTPS_PROXY: "http://127.0.0.1:4141", NODE_USE_ENV_PROXY: "1" };
+      setProviderEnvironmentOverlay(() => overlay);
+      const host = { PATH: "/usr/bin", HTTPS_PROXY: "http://person.proxy:8080" };
+      const started = (provider?: string) =>
+        mergeProviderInstanceEnvironment(
+          [{ name: "OWN", value: "kept", sensitive: false }],
+          host,
+          provider,
+        ).pipe(
+          Effect.provideService(HostProcess.Platform, "darwin"),
+          Effect.provideService(HostProcess.HomeDirectory, "/Users/ada"),
+        );
+      try {
+        expect(yield* started("codex")).toEqual({ ...host, ...overlay, OWN: "kept" });
+        expect(providerRequestsMasked("codex")).toBe(true);
 
-      setChatsRunInCopies((provider) => provider === "codex");
-      // No proxy, no switch: the person's own proxy is back, and a variable they had not set
-      // is gone. Another provider is still routed.
-      expect(chatSessionEnvironment(started, "codex", host)).toEqual({
-        PATH: "/usr/bin",
-        HTTPS_PROXY: "http://person.proxy:8080",
-        OWN: "kept",
-      });
-      expect(providerRequestsMasked("codex")).toBe(false);
-      expect(chatSessionEnvironment(started, "claudeAgent", host)).toBe(started);
-      // A value the instance's own configuration set over the overlay's is the person's.
-      expect(
-        chatSessionEnvironment({ ...started, HTTPS_PROXY: "http://instance:1" }, "codex", host)
-          .HTTPS_PROXY,
-      ).toBe("http://instance:1");
-    } finally {
-      setChatsRunInCopies(() => false);
-      setProviderEnvironmentOverlay(undefined);
-    }
-  });
+        setChatsRunInCopies((provider) => provider === "codex");
+        // No proxy, no switch: the person's own proxy stays as they set it.
+        expect(yield* started("codex")).toEqual({ ...host, OWN: "kept" });
+        expect(yield* mergeProviderInstanceEnvironment(undefined, host, "codex")).toEqual(host);
+        expect(providerRequestsMasked("codex")).toBe(false);
+        // Another provider, and a process of no named provider, are still routed.
+        expect(yield* started("claudeAgent")).toEqual({ ...host, ...overlay, OWN: "kept" });
+        expect(yield* started()).toEqual({ ...host, ...overlay, OWN: "kept" });
+      } finally {
+        setChatsRunInCopies(() => false);
+        setProviderEnvironmentOverlay(undefined);
+      }
+    }),
+  );
 });

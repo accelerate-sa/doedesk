@@ -39,6 +39,11 @@ const DEFAULT_TEST_MODEL_SELECTION = createModelSelection(
   "gpt-5.4-mini",
 );
 
+import {
+  setAppTextMasking,
+  setChatsRunInCopies,
+} from "@t3tools/provider-core/server/instanceEnvironment";
+
 const layerCodexTextGenerationTest = ServerConfig.ServerConfig.layerTest(process.cwd(), {
   prefix: "t3code-codex-text-generation-test-",
 }).pipe(Layer.provideMerge(NodeServices.layer));
@@ -58,6 +63,8 @@ interface FakeCodexInput {
   stdinMustNotContain?: string;
   mcpServers?: ReadonlyArray<{ name: string; enabled: boolean }> | number;
   requiredCwd?: string;
+  forbidCwd?: string;
+  forbidEnv?: string;
   requireInstructions?: string;
   requireMcpServersOff?: ReadonlyArray<string>;
   requireOriginator?: string;
@@ -76,6 +83,8 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
     stdinMustNotContain: input.stdinMustNotContain ?? null,
     mcpServers: input.mcpServers ?? [],
     requiredCwd: input.requiredCwd ?? null,
+    forbidCwd: input.forbidCwd ?? null,
+    forbidEnv: input.forbidEnv ?? null,
     requireInstructions: input.requireInstructions ?? null,
     requireMcpServersOff: input.requireMcpServersOff ?? [],
     requireOriginator: input.requireOriginator ?? null,
@@ -171,6 +180,8 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         '  fail("Error: Failed to open last message file: Not a directory (os error 20)", 15);',
         "}",
         'if (check.requiredCwd !== null && process.cwd() !== check.requiredCwd) fail("cannot inspect checkout", 10);',
+        'if (check.forbidCwd !== null && NodeFS.realpathSync(process.cwd()) === NodeFS.realpathSync(check.forbidCwd)) fail("ran in the project folder", 16);',
+        'if (check.forbidEnv !== null && process.env[check.forbidEnv] !== undefined) fail(check.forbidEnv + " was set", 17);',
         'if (check.requireInstructions !== null && !instructions.includes(check.requireInstructions)) fail("missing writer task", 11);',
         "if (check.requireArg !== null && !originalArgs.includes(` ${check.requireArg} `)) {",
         '  fail("missing arg: " + check.requireArg, 8);',
@@ -264,6 +275,55 @@ function withFakeCodexEnv<A, E, R>(
 }
 
 it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
+  it.effect(
+    "where chats run in copies, masks the prompt itself and starts in an empty folder",
+    () =>
+      Effect.gen(function* () {
+        setChatsRunInCopies((provider) => provider === "codex");
+        setAppTextMasking((provider) =>
+          provider === "codex"
+            ? {
+                mask: (text) =>
+                  Promise.resolve(text.replaceAll("Layla Haddad", "DOE_PERSON_R43U2")),
+                restore: (value) =>
+                  JSON.parse(
+                    JSON.stringify(value).replaceAll("DOE_PERSON_R43U2", "Layla Haddad"),
+                  ) as typeof value,
+              }
+            : undefined,
+        );
+        yield* withFakeCodexEnv(
+          {
+            output: JSON.stringify({ subject: "Add invoice for DOE_PERSON_R43U2", body: "" }),
+            stdinMustContain: "DOE_PERSON_R43U2",
+            stdinMustNotContain: "Layla Haddad",
+            // Codex's shell reads the system's files and the empty folder: the copy's profile.
+            requireArg: 'default_permissions="doedesk_copy"',
+            forbidArg: "read-only",
+            forbidCwd: process.cwd(),
+          },
+          (textGeneration) =>
+            Effect.gen(function* () {
+              const generated = yield* textGeneration.generateCommitMessage({
+                cwd: process.cwd(),
+                branch: "main",
+                stagedSummary: "M invoices.csv",
+                stagedPatch: "+Layla Haddad,4200",
+                modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+              });
+              expect(generated.subject).toBe("Add invoice for Layla Haddad");
+            }),
+        );
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            setAppTextMasking(() => undefined);
+            setChatsRunInCopies(() => false);
+          }),
+        ),
+      ),
+  );
+
   it.effect.each(["exec", "mcp list"] as const)(
     "kills a stalled %s CLI when its request is interrupted",
     (command) =>

@@ -213,13 +213,16 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     modelSelection,
     investigate,
     attachments,
+    appMasked,
   }: TextGenerationOperations.Request<S>): Effect.fn.Return<
     S["Type"],
     TextGenerationError,
     S["DecodingServices"] | Scope.Scope
   > {
+    // Loads no settings file or instruction file of the person's: see `isolated` below.
+    const isolated = investigate !== undefined || appMasked === true;
     const workingDirectory =
-      operation === "generateThreadTitle"
+      operation === "generateThreadTitle" || appMasked === true
         ? yield* fileSystem
             .makeTempDirectoryScoped({ prefix: "t3code-claude-title-" })
             .pipe(
@@ -277,7 +280,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       ),
     );
     const settings = {
-      ...(investigate
+      ...(isolated
         ? investigationSettings(
             yield* readClaudeUserSettings(claudeSettings, workingDirectory, claudeEnvironment).pipe(
               Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -297,7 +300,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       "Failed to encode Claude CLI settings.",
     );
     // The user's settings can hold credentials; a file keeps them out of the process list.
-    const settingsArgument = investigate
+    const settingsArgument = isolated
       ? yield* fileSystem
           .makeTempFileScoped({ prefix: "t3code-claude-settings-", suffix: ".json" })
           .pipe(
@@ -354,7 +357,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
                 CLAUDE_INVESTIGATION_DENIED,
               ]
             : ["--tools", ""]),
-          ...(investigate ? ["--setting-sources", ""] : []),
+          ...(isolated ? ["--setting-sources", ""] : []),
           "--disable-slash-commands",
           ...(noSessionPersistence ? [NO_SESSION_PERSISTENCE] : []),
           // managed-mcp.json already isolates servers and makes Claude reject this flag.
@@ -365,7 +368,10 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         { env: claudeEnvironment },
       );
       const command = ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-        env: claudeEnvironment,
+        // The memory folder holds the person's own notes, which nothing here masks.
+        env: appMasked
+          ? { ...claudeEnvironment, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }
+          : claudeEnvironment,
         cwd: workingDirectory,
         shell: spawnCommand.shell,
         stdin: {
@@ -491,7 +497,11 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
 
   return TextGenerationOperations.fromRunner(
     "ClaudeTextGeneration",
-    <S extends Schema.Top>(request: TextGenerationOperations.Request<S>) =>
-      Effect.scoped(runClaudeJson(request)),
+    TextGenerationOperations.withAppMasking(
+      "claudeAgent",
+      "Claude Code",
+      <S extends Schema.Top>(request: TextGenerationOperations.Request<S>) =>
+        Effect.scoped(runClaudeJson(request)),
+    ),
   );
 });

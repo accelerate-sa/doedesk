@@ -1,5 +1,8 @@
 import {
   type AskAnswer,
+  makeMaskingCore,
+  maskForCopy,
+  MaskingRefusedError,
   type PrivacyAccountInput,
   type PrivacyAccountResult,
   type PrivacyAskInput,
@@ -36,6 +39,8 @@ import {
 } from "@t3tools/contracts";
 import { setGatewayRefusalSource } from "@t3tools/provider-core/server/failure";
 import {
+  type AppTextMasking,
+  setAppTextMasking,
   setChatsRunInCopies,
   setProviderEnvironmentOverlay,
   setSealedFolderLookup,
@@ -492,6 +497,29 @@ export const privacyEngineFromEnvironment = (
   return (driver) => copy && COPY_DRIVERS.has(driver);
 };
 
+/**
+ * How the app masks text it hands to a provider's program itself, outside any chat: with
+ * stand-ins, as in a masked chat, whatever the mode of the chat the text came from. It fails
+ * closed, like a copy: text that cannot be checked is not handed over.
+ */
+export const appTextMaskingWith = (
+  controller: Pick<PrivacyController, "deidentifyContext">,
+): AppTextMasking => ({
+  mask: async (text) => {
+    const context = controller.deidentifyContext();
+    if (context === undefined) {
+      throw new MaskingRefusedError("DoeDesk did not send this: masking is not ready.");
+    }
+    return (await maskForCopy(context.pseudonymizer, "masked", text)).text;
+  },
+  restore: (value) => {
+    const context = controller.deidentifyContext();
+    return context === undefined
+      ? value
+      : makeMaskingCore({ pseudonymizer: context.pseudonymizer }).restore(value);
+  },
+});
+
 /** For tests of code that only tells the gateway which chat a provider conversation belongs to. */
 export const layerTest = Layer.mock(PrivacyGateway)({
   chatModes: Effect.sync(makeChatModes),
@@ -744,6 +772,16 @@ export const make = Effect.fn("PrivacyGateway.make")(function* (stateDirectory: 
   );
   setProviderEnvironmentOverlay(controller.environmentFor);
   setChatsRunInCopies(carriedByCopy);
+  const textMasking = appTextMaskingWith(controller);
+  setAppTextMasking((driver) => {
+    const status = controller.status();
+    // Masking off, or off for this provider, is plain: the text goes as the person wrote it.
+    return carriedByCopy(driver) &&
+      status.mode !== "off" &&
+      !status.directProviders.includes(driver)
+      ? textMasking
+      : undefined;
+  });
   setGatewayRefusalSource(controller.refusingNow);
   setSealedValuesInUse(() => controller.workerOffered());
   setSealedFilesSource((project, cwd) => ({

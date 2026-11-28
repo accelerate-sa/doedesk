@@ -371,11 +371,18 @@ export const codexCopyArguments = (
   if (programFolders.some((folder) => isUnder(folder, resolved(place.real)))) {
     throw new CopyPlaceError("The folder lies where the agent's own programs are installed.");
   }
+  return codexProfileArguments(place.temp, programFolders);
+};
+
+const codexProfileArguments = (
+  temp: string,
+  programFolders: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
   const filesystem = [
     '":minimal"="read"',
     '":slash_tmp"="deny"',
     ...programFolders.map((folder) => `${toml(folder)}="read"`),
-    `${toml(place.temp)}="write"`,
+    `${toml(temp)}="write"`,
     '":workspace_roots"={"."="write"}',
   ].join(", ");
   return [
@@ -388,6 +395,16 @@ export const codexCopyArguments = (
     'approval_policy="never"',
   ];
 };
+
+/**
+ * The copy's profile for a Codex run that is given no folder of the person's at all: the app
+ * masked the text it hands over, and the run starts in an empty folder. Its commands read the
+ * system's own files and that folder, and nothing of the person's.
+ */
+export const codexEmptyFolderArguments = (
+  folder: { readonly temp: string },
+  programFolders: ReadonlyArray<string>,
+): ReadonlyArray<string> => codexProfileArguments(folder.temp, programFolders);
 
 /** Environment for a Codex session in the copy. */
 export const codexCopyEnvironment = (place: CopyPlace): Readonly<Record<string, string>> => ({

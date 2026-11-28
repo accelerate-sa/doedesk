@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { startPrivacyController } from "@t3tools/privacy-gateway";
+import { Pseudonymizer, startPrivacyController, Vault } from "@t3tools/privacy-gateway";
 import {
   mergeProviderInstanceEnvironment,
   providerRequestsMasked,
@@ -14,6 +14,7 @@ import * as Stream from "effect/Stream";
 import { codexAppServerArgs } from "../provider/codexLaunchArgs.ts";
 import { mergeClaudeProcessEnvironment } from "../provider/Drivers/ClaudeHome.ts";
 import {
+  appTextMaskingWith,
   copySessionName,
   evaluationOptionsFromEnvironment,
   makeSealedChanges,
@@ -335,4 +336,38 @@ describe("privacyEngineFromEnvironment", () => {
     expect(privacyEngineFromEnvironment(asked, "linux")("claudeAgent")).toBe(false);
     expect(privacyEngineFromEnvironment(asked, "win32")("codex")).toBe(false);
   });
+});
+
+describe("appTextMaskingWith", () => {
+  it.effect("hands over stand-ins, gives the person the values back, and fails closed", () =>
+    Effect.gen(function* () {
+      const name = "Marta Kowalczyk";
+      const pseudonymizer = new Pseudonymizer(new Vault(), {
+        detect: (texts) =>
+          Promise.resolve(
+            texts.map((text) => {
+              const at = text.indexOf(name);
+              return at === -1
+                ? []
+                : [{ start: at, end: at + name.length, kind: "PERSON" as const }];
+            }),
+          ),
+      });
+      const masking = appTextMaskingWith({ deidentifyContext: () => ({ pseudonymizer }) });
+      const masked = yield* Effect.promise(() => masking.mask(`Invoice for ${name}`));
+      expect(masked).toMatch(/^Invoice for DOE_PERSON_[A-Z2-9]{5}$/u);
+      const standIn = masked.slice("Invoice for ".length);
+      expect(masking.restore({ title: `Invoice: ${standIn}`, tags: [standIn] })).toEqual({
+        title: `Invoice: ${name}`,
+        tags: [name],
+      });
+
+      // Masking is not set up: the text is not handed over.
+      const unready = appTextMaskingWith({ deidentifyContext: () => undefined });
+      const refused = yield* Effect.flip(
+        Effect.tryPromise({ try: () => unready.mask(`Invoice for ${name}`), catch: String }),
+      );
+      expect(refused).toContain("did not send");
+    }),
+  );
 });

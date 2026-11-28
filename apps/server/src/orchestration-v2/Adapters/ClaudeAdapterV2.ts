@@ -236,7 +236,6 @@ import {
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import {
-  chatSessionEnvironment,
   providerRequestsMasked,
   sealedFolderWriteRefusal,
   sealedValuesInUse,
@@ -1826,11 +1825,7 @@ export const layerQueryRunner: Layer.Layer<
         ...sdkOptions,
         ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),
         env: {
-          ...chatSessionEnvironment(
-            sdkOptions.env ?? hostEnvironment,
-            CLAUDE_PROVIDER,
-            hostEnvironment,
-          ),
+          ...(sdkOptions.env ?? hostEnvironment),
           // The CLI would re-run a failed request by itself, then run the resume prompt as a second turn.
           ...(input.resume && !endsOnFailedRequest
             ? {

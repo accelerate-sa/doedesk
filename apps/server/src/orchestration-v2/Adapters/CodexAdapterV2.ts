@@ -139,7 +139,6 @@ import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEve
 import { codexAppServerArgs, resolveCodexLaunchArgs } from "../../provider/codexLaunchArgs.ts";
 import {
   mergeProviderInstanceEnvironment,
-  chatSessionEnvironment,
   providerRequestsMasked,
   sealedValuesInUse,
 } from "@t3tools/provider-core/server/instanceEnvironment";
@@ -2049,7 +2048,7 @@ export const layerAppServerClientFactory: Layer.Layer<
       open: Effect.fn("CodexAdapterV2.open")(function* (input) {
         const scope = yield* Scope.Scope;
         const environment = {
-          ...codexAppServerEnvironment(chatSessionEnvironment(input.environment, CODEX_PROVIDER)),
+          ...codexAppServerEnvironment(input.environment),
           ...(input.settings.homePath ? { CODEX_HOME: input.settings.homePath } : {}),
         };
         for (const folder of codexProgramFolders(

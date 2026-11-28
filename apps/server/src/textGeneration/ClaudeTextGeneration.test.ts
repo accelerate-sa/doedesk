@@ -22,6 +22,11 @@ import * as TextGeneration from "./TextGeneration.ts";
 import { sanitizeThreadTitle } from "@t3tools/provider-core/server/textGenerationUtils";
 import { makeClaudeTextGeneration } from "./ClaudeTextGeneration.ts";
 import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
+import {
+  setAppTextMasking,
+  setChatsRunInCopies,
+  setProviderEnvironmentOverlay,
+} from "@t3tools/provider-core/server/instanceEnvironment";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
 const layerClaudeTextGenerationTest = ServerConfig.ServerConfig.layerTest(process.cwd(), {
@@ -65,6 +70,8 @@ function withFakeClaudeEnv<A, E, R>(
     expectedTools?: string;
     argsMustNotContain?: string;
     stdinMustContain?: string;
+    stdinMustNotContain?: string;
+    envMustNotHave?: string;
     imageRejection?: string;
     imageAttemptLog?: string;
     configDirMustBe?: string;
@@ -91,6 +98,8 @@ function withFakeClaudeEnv<A, E, R>(
       T3_FAKE_CLAUDE_ARGS_MUST_CONTAIN: input.argsMustContain,
       T3_FAKE_CLAUDE_ARGS_MUST_NOT_CONTAIN: input.argsMustNotContain,
       T3_FAKE_CLAUDE_STDIN_MUST_CONTAIN: input.stdinMustContain,
+      T3_FAKE_CLAUDE_STDIN_MUST_NOT_CONTAIN: input.stdinMustNotContain,
+      T3_FAKE_CLAUDE_ENV_MUST_NOT_HAVE: input.envMustNotHave,
       T3_FAKE_CLAUDE_IMAGE_REJECTION: input.imageRejection,
       T3_FAKE_CLAUDE_IMAGE_ATTEMPT_LOG: input.imageAttemptLog,
       T3_FAKE_CLAUDE_CWD_MUST_NOT_BE: input.cwdMustNotBe,
@@ -403,6 +412,69 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
           }),
       );
     }).pipe(Effect.scoped),
+  );
+
+  it.effect("where chats run in copies, masks the prompt itself and is routed nowhere", () =>
+    Effect.gen(function* () {
+      // The gateway is running for other providers: its route would be laid over this process.
+      setProviderEnvironmentOverlay(() => ({ DOEDESK_TEST_GATEWAY_ROUTE: "http://127.0.0.1:1" }));
+      setChatsRunInCopies((provider) => provider === "claudeAgent");
+      setAppTextMasking((provider) =>
+        provider === "claudeAgent"
+          ? {
+              mask: (text) => Promise.resolve(text.replaceAll("Layla Haddad", "DOE_PERSON_R43U2")),
+              restore: (value) =>
+                JSON.parse(
+                  JSON.stringify(value).replaceAll("DOE_PERSON_R43U2", "Layla Haddad"),
+                ) as typeof value,
+            }
+          : undefined,
+      );
+      const settingsLog = `${yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()}/settings.json`;
+      return yield* withFakeClaudeEnv(
+        {
+          output: JSON.stringify({
+            structured_output: { subject: "Add invoice for DOE_PERSON_R43U2", body: "" },
+          }),
+          stdinMustContain: "DOE_PERSON_R43U2",
+          stdinMustNotContain: "Layla Haddad",
+          envMustNotHave: "DOEDESK_TEST_GATEWAY_ROUTE",
+          argsMustContain: "--setting-sources",
+          cwdMustNotBe: process.cwd(),
+          settingsLog,
+        },
+        (textGeneration) =>
+          Effect.gen(function* () {
+            const generated = yield* textGeneration.generateCommitMessage({
+              cwd: process.cwd(),
+              branch: "main",
+              stagedSummary: "M invoices.csv",
+              stagedPatch: "+Layla Haddad,4200",
+              modelSelection: {
+                instanceId: ProviderInstanceId.make("claudeAgent"),
+                model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+              },
+            });
+            // The person reads the real name; the program was given the stand-in.
+            expect(generated.subject).toBe("Add invoice for Layla Haddad");
+
+            // A review guide reads real files with the program's own tools: nothing masks those.
+            const refused = yield* Effect.flip(
+              textGeneration.generateReviewGuide(reviewGuideInput),
+            );
+            expect(refused.detail).toContain("cannot be masked");
+          }),
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.ensuring(
+        Effect.sync(() => {
+          setAppTextMasking(() => undefined);
+          setChatsRunInCopies(() => false);
+          setProviderEnvironmentOverlay(undefined);
+        }),
+      ),
+    ),
   );
 
   it.effect("runs Claude text generation with the configured CLAUDE_CONFIG_DIR", () =>
