@@ -2,7 +2,9 @@ import type { DeidentifyAction } from "@t3tools/contracts";
 import { T, useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
+import { LtrRun } from "~/components/LtrRun";
 import { Button } from "~/components/ui/button";
+import { cutAtLtrRuns, groupByLtrRun, ltrRunsIn } from "~/lib/ltrRuns";
 import { cn } from "~/lib/utils";
 
 import { ActionControl, markTone, StandIn } from "./DeidentifyControls";
@@ -129,50 +131,70 @@ export function MarkedText({
       onMouseUp={readSelection}
       ref={container}
     >
-      {segmentsOf(text.length, spans).map((segment) => {
-        const slice = text.slice(segment.start, segment.end);
-        const { item } = segment;
-        if (item === undefined || (!editable && item.action === "keep")) {
+      {groupByLtrRun(
+        cutAtLtrRuns(
+          segmentsOf(text.length, spans).map((segment) => ({ ...segment, from: segment.start })),
+          ltrRunsIn(text),
+        ),
+      ).map((group) => {
+        const drawn = group.cuts.map(({ piece: segment }) => {
+          const slice = text.slice(segment.start, segment.end);
+          const { item } = segment;
+          if (item === undefined || (!editable && item.action === "keep")) {
+            return (
+              <span data-offset={segment.start} key={segment.start}>
+                {slice}
+              </span>
+            );
+          }
+          if (!editable) {
+            // What stands in a value's place is drawn once, where the value starts.
+            return segment.start === segment.from ? (
+              <StandIn item={item} key={segment.start} />
+            ) : null;
+          }
           return (
-            <span data-offset={segment.start} key={segment.start}>
+            <mark
+              aria-label={itemLabel(item, m)}
+              aria-pressed={item.id === selectedId}
+              className={cn(
+                "cursor-pointer rounded-xs bg-transparent text-inherit data-[selected=true]:ring-2 data-[selected=true]:ring-ring data-[selected=true]:ring-inset",
+                markTone(item.action),
+              )}
+              data-action={item.action}
+              data-item-id={item.id}
+              data-offset={segment.start}
+              data-selected={item.id === selectedId}
+              key={segment.start}
+              onClick={(event) => {
+                const frame = container.current;
+                if (frame === null || window.getSelection()?.isCollapsed === false) return;
+                onSelect(item.id);
+                setPicked(null);
+                setChosen({
+                  id: item.id,
+                  ...below(frame, event.currentTarget.getBoundingClientRect()),
+                });
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+                event.currentTarget.click();
+              }}
+              role="button"
+              tabIndex={0}
+            >
               {slice}
-            </span>
+            </mark>
           );
-        }
-        if (!editable) return <StandIn item={item} key={segment.start} />;
-        return (
-          <mark
-            aria-label={itemLabel(item, m)}
-            aria-pressed={item.id === selectedId}
-            className={cn(
-              "cursor-pointer rounded-xs bg-transparent text-inherit data-[selected=true]:ring-2 data-[selected=true]:ring-ring data-[selected=true]:ring-inset",
-              markTone(item.action),
-            )}
-            data-action={item.action}
-            data-item-id={item.id}
-            data-offset={segment.start}
-            data-selected={item.id === selectedId}
-            key={segment.start}
-            onClick={(event) => {
-              const frame = container.current;
-              if (frame === null || window.getSelection()?.isCollapsed === false) return;
-              onSelect(item.id);
-              setPicked(null);
-              setChosen({
-                id: item.id,
-                ...below(frame, event.currentTarget.getBoundingClientRect()),
-              });
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" && event.key !== " ") return;
-              event.preventDefault();
-              event.currentTarget.click();
-            }}
-            role="button"
-            tabIndex={0}
-          >
-            {slice}
-          </mark>
+        });
+        const first = group.cuts[0]?.piece.start;
+        return group.run === null ? (
+          drawn
+        ) : (
+          <LtrRun data-offset={first} key={`run:${first}`} run={group.run}>
+            {drawn}
+          </LtrRun>
         );
       })}
       {editable && selected !== undefined && chosen?.id === selected.item.id ? (

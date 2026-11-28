@@ -3,6 +3,11 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { type Detector, type DetectorProblem, DetectorUnavailableError } from "./detect.ts";
+import {
+  type BrowserChatMode,
+  type BrowserDeidentifier,
+  makeBrowserDeidentifier,
+} from "./browser.ts";
 import type { ChatRouting, EgressPolicy, GatewayOptions, GatewayRecord } from "./gateway.ts";
 import { fetchThrough, readHostNetwork } from "./upstream.ts";
 import {
@@ -590,6 +595,15 @@ export interface PrivacyController {
    * agent's reading tool returns. Nothing unmasked is returned on any path.
    */
   readonly readMasked: (bytes: Buffer, mediaType: string) => Promise<PrivacyReadMaskedResult>;
+  /**
+   * How the browser tools answer a chat: the mode its results are de-identified in and what does
+   * it. Undefined when they answer as written: privacy is off, the chat is unmasked, or its
+   * provider is switched to direct, which the chat shows as Unmasked.
+   */
+  readonly browserFor: (
+    provider: string | undefined,
+    chatMode: ChatPrivacyMode | undefined,
+  ) => { readonly mode: BrowserChatMode; readonly tools: BrowserDeidentifier } | undefined;
   /** What was sent in place of recent images and documents, newest first. */
   readonly redactions: () => ReadonlyArray<RedactionRecord>;
   readonly redactionFile: (id: string, part: "image" | "text") => RedactionFile | undefined;
@@ -686,8 +700,9 @@ export interface PrivacyController {
   ) => Promise<FolderCopies>;
   /**
    * Seals a file that came as a copy. Where the folder holds the file itself, that file is sealed
-   * where it lies (`original`); otherwise the copy is, and `readable` names what stays in the
-   * folder for an agent to open. Without `root` the copy is sealed and nothing is looked for.
+   * where it lies (`original`); otherwise the copy is, and `readable` names what stays readable.
+   * Without `root` nothing is looked for. `madeFrom` is the file a changed copy (a picture made
+   * smaller) came from: the folder is searched by that file's bytes and name.
    */
   readonly sealAttached: (
     project: string,
@@ -695,6 +710,7 @@ export interface PrivacyController {
     name: string,
     bytes: Buffer,
     label?: SealLabelChoice,
+    madeFrom?: { readonly name: string; readonly sha256: string; readonly size: number },
   ) => Promise<
     (Extract<SealFileResult, { ok: true }> & FolderCopies) | Extract<SealFileResult, { ok: false }>
   >;
@@ -847,6 +863,11 @@ export interface PrivacyEvaluationOptions {
   readonly workerUnchecked?: boolean | undefined;
   /** Agents get a tool that returns the worker's own words about each document, unchecked. */
   readonly workerFreeText?: boolean | undefined;
+  /**
+   * Browser tools follow the chat's own mode even when its provider is switched to direct. For
+   * measuring de-identification at the source with no request rewritten on the network.
+   */
+  readonly browserAtSource?: boolean | undefined;
 }
 
 const ATTACHMENTS_ONLY_WARNING =
@@ -1372,6 +1393,14 @@ export const startPrivacyController = async (
     problem = `The privacy gateway could not start: ${String(cause)}`;
   }
   const maskingGateway = gateway;
+  const browser =
+    gateway === undefined
+      ? undefined
+      : makeBrowserDeidentifier({
+          pseudonymizer: gateway.pseudonymizer,
+          redactor: () => (reader?.readLayout === undefined ? undefined : redactor),
+          onResult: (entry) => logEvent({ type: "browser", ...entry }),
+        });
   let deidentification:
     | { readonly readLayout: Reader["readLayout"]; readonly context: DeidentifyContext }
     | undefined;
@@ -2478,7 +2507,16 @@ export const startPrivacyController = async (
     sealFile: sealFileInPlace,
     attachedFileInFolder: (root, name, sha256, size) =>
       findFolderCopies(root, { name, sha256, size }, sameFileName),
-    sealAttached: async (project, root, name, bytes, label) => {
+    sealAttached: async (project, root, name, bytes, label, madeFrom) => {
+      // A picture the app made smaller has other bytes than its file: the file is found by its own.
+      const source =
+        root === null || madeFrom === undefined
+          ? undefined
+          : (await findFolderCopies(root, madeFrom, sameFileName)).original;
+      if (source !== undefined) {
+        const result = await sealFileInPlace(project, source, label);
+        return result.ok ? { ...result, original: source, readable: [], complete: true } : result;
+      }
       const copies =
         root === null
           ? { readable: [], complete: true }
@@ -2875,6 +2913,14 @@ export const startPrivacyController = async (
         };
       }
       return deidentification.context;
+    },
+    browserFor: (provider, chatMode) => {
+      if (browser === undefined || config.mode === "off" || chatMode === "unmasked") {
+        return undefined;
+      }
+      const direct = provider !== undefined && config.directProviders?.includes(provider) === true;
+      if (direct && evaluation.browserAtSource !== true) return undefined;
+      return { mode: chatMode ?? "masked", tools: browser };
     },
     readMasked: async (bytes, mediaType) => {
       if (

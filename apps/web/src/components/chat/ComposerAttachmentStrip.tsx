@@ -55,6 +55,7 @@ import {
 } from "./ExpandedImagePreview";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { sealTooltip } from "../privacy/ComposerFileActions";
+import { FileName } from "../FileName";
 import { sealableImage } from "../privacy/sealedFiles.logic";
 import type { SealSuggestion } from "../privacy/sealSuggestion.logic";
 import { useSealSuggestions } from "../privacy/useSealSuggestions";
@@ -579,13 +580,13 @@ export function ComposerAttachmentFileList({
             <button
               type="button"
               disabled={needsReattach}
-              dir="auto"
               className="file-name min-w-0 max-w-64 truncate rounded-sm text-start outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
               onClick={() => onPreviewFile(file.id)}
             >
-              {file.name}
+              <FileName name={file.name} />
             </button>
-            <span className="shrink-0 text-xs text-secondary-label tabular-nums">
+            {/* dir="auto": a size keeps its order ("38 KB") in a right-to-left row. */}
+            <span className="shrink-0 text-xs text-secondary-label tabular-nums" dir="auto">
               {needsReattach ? (
                 canReattachFile ? (
                   gt("Attach again")

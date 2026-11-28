@@ -1740,6 +1740,36 @@ describe("what a provider is told about a sealed file", () => {
     expect(
       await controller.attachedFileInFolder(project, "elsewhere.txt", sha(other), other.length),
     ).toEqual({ readable: [], complete: true });
+
+    // A scan the app made smaller before sending no longer has its file's bytes. It comes with
+    // what it was made from, and that file is the one sealed: the copy alone would leave the
+    // scan in the folder for an agent to open.
+    // A text file stands in for the picture: what is tested is which file is sealed.
+    const scan = NodePath.join(project, "scans", "id-card.txt");
+    NodeFS.mkdirSync(NodePath.dirname(scan), { recursive: true });
+    NodeFS.writeFileSync(scan, "The scan as the scanner wrote it.");
+    const past = new Date("2026-11-01T09:00:00.000Z");
+    NodeFS.utimesSync(scan, past, past);
+    const scanBytes = NodeFS.readFileSync(scan);
+    const madeFrom = { name: "id-card.txt", sha256: sha(scanBytes), size: scanBytes.length };
+    const smaller = letter("The same scan, made smaller to send.");
+    const fromScan = await controller.sealAttached(
+      "p",
+      project,
+      "id-card.txt",
+      smaller,
+      undefined,
+      madeFrom,
+    );
+    expect(fromScan).toMatchObject({ ok: true, original: scan, readable: [] });
+    expect(NodeFS.existsSync(scan)).toBe(false);
+    // Made from a file that is not in the folder: the copy is sealed, as it is with no source.
+    const gone = await controller.sealAttached("p", project, "id-card.txt", smaller, undefined, {
+      ...madeFrom,
+      sha256: sha(letter("A scan kept somewhere else.")),
+    });
+    expect(gone).toMatchObject({ ok: true, readable: [] });
+    expect(gone.ok && gone.original).toBeUndefined();
   });
 
   it("says a turn started while a file that was unsealed could be opened again", async () => {

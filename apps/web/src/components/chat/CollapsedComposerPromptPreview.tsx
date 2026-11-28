@@ -13,7 +13,7 @@ import {
   QuoteIcon,
   TerminalIcon,
 } from "lucide-react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { splitPromptIntoComposerSegments } from "~/composer-editor-mentions";
 import { composerFileNeedsReattach } from "~/composerDraftStore";
@@ -23,6 +23,8 @@ import type {
 } from "../composerContextPresentation";
 import { ContextChip, ContextChipLabel } from "../ContextChip";
 import { ContextChipShell } from "../contextChipParts";
+import { SealedFileName } from "../privacy/SealedFileName";
+import { sealedHandlesIn } from "../privacy/sealedFiles.logic";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { SkillChipIcon } from "./SkillInlineText";
 
@@ -62,15 +64,40 @@ export function CollapsedComposerPromptPreview(props: {
   prompt: string;
   skills: ReadonlyArray<ServerProviderSkill>;
   contextRecords: ComposerDraftContextRecords;
+  /** The project's sealed files by handle: each is shown by its name, as the editor shows it. */
+  sealedFileNames?: ReadonlyMap<string, string>;
   theme: Theme;
 }) {
+  const sealedNames = props.sealedFileNames;
+  const withSealedNames = (text: string, at: number): ReactNode => {
+    const mentions =
+      sealedNames === undefined || sealedNames.size === 0
+        ? []
+        : sealedHandlesIn(text).filter((mention) => sealedNames.has(mention.handle));
+    if (mentions.length === 0) return text;
+    const pieces: Array<ReactNode> = [];
+    let cursor = 0;
+    for (const mention of mentions) {
+      pieces.push(
+        text.slice(cursor, mention.start),
+        <SealedFileName
+          key={`${at}:${mention.start}`}
+          handle={mention.handle}
+          name={sealedNames?.get(mention.handle) ?? mention.handle}
+        />,
+      );
+      cursor = mention.end;
+    }
+    pieces.push(text.slice(cursor));
+    return pieces;
+  };
   let offset = 0;
   return splitPromptIntoComposerSegments(props.prompt).map((segment) => {
     const key = offset;
     offset += segment.type === "text" ? segment.text.length : segment.source.length;
     switch (segment.type) {
       case "text":
-        return segment.text;
+        return withSealedNames(segment.text, key);
       // The editor's model chip is a popover trigger, which cannot nest in the row's button.
       case "model":
         return segment.source;

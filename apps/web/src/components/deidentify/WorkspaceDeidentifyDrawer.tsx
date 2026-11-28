@@ -7,6 +7,7 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { FolderSearchIcon, ScanSearchIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 
+import { FileName } from "~/components/FileName";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
@@ -17,6 +18,7 @@ import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
 import { type DeidentifyClient, liveDeidentifyClient } from "~/privacy/deidentifyClient";
 
+import { FoundCount } from "./DeidentifyControls";
 import { DeidentifyStudioDialog } from "./DeidentifyStudioDialog";
 import { FAILURE_LABELS, FAMILY_ICONS, STATUS_DOTS, STATUS_LABELS } from "./deidentifyLabels";
 import { matchesFilter, type QueueFilter } from "./deidentifyModel";
@@ -56,8 +58,8 @@ function FileRow({ file, onOpen }: { file: DeidentifyWorkspaceFile; onOpen: () =
       >
         <Icon className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm" dir="auto">
-            {file.path.slice(slash + 1)}
+          <span className="file-name block truncate text-sm">
+            <FileName name={file.path.slice(slash + 1)} />
           </span>
           {folder === "" ? null : (
             <span className="block truncate text-muted-foreground text-xs" dir="ltr">
@@ -65,11 +67,7 @@ function FileRow({ file, onOpen }: { file: DeidentifyWorkspaceFile; onOpen: () =
             </span>
           )}
         </span>
-        {file.itemCount > 0 ? (
-          <span className="rounded-full bg-warning/20 px-1.5 text-warning-foreground text-xs tabular-nums">
-            {file.itemCount}
-          </span>
-        ) : null}
+        {file.itemCount > 0 ? <FoundCount count={file.itemCount} /> : null}
         <SharedTooltipTrigger
           label={status}
           render={

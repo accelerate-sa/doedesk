@@ -131,8 +131,20 @@ export function composerImageSourceKey(file: File): string {
   );
 }
 
+// The file itself, kept for as long as the image made from it is: sealing looks for that file in
+// the folder, and the image's own bytes are no longer the file's. A picked or dropped file is
+// read from disk when asked for; a pasted one stays in memory until its image is let go.
+const composerImageSources = new WeakMap<File, File>();
+
 export function rememberComposerImageSource(source: File, prepared: File): void {
-  if (prepared !== source) composerImageSourceKeys.set(prepared, composerImageSourceKey(source));
+  if (prepared === source) return;
+  composerImageSourceKeys.set(prepared, composerImageSourceKey(source));
+  composerImageSources.set(prepared, source);
+}
+
+/** The file an attached image was made from, when it was made smaller or converted to send. */
+export function composerImageSourceFile(prepared: File): File | undefined {
+  return composerImageSources.get(prepared);
 }
 
 function isDngFile(file: Pick<File, "name" | "type">): boolean {

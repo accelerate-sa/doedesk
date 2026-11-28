@@ -29,7 +29,7 @@ it.each([
   ["en", "Sealed files: your AI can look up facts, not read them whole or use them in commands."],
   [
     "ar",
-    "ملفات مختومة: يمكن للذكاء الاصطناعي استخراج معلومات منها، دون قراءتها كاملة أو استخدامها في الأوامر.",
+    "ملفات مقفلة: يمكن للذكاء الاصطناعي استخراج معلومات منها، دون قراءتها كاملة أو استخدامها في الأوامر.",
   ],
   // Too long for the line: cut, with the close button still beside it.
   ["en", `Sealed files: ${"your AI can look up facts, not read them whole. ".repeat(4)}`.trim()],

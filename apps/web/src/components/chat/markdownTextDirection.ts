@@ -1,3 +1,4 @@
+import { LTR_RUN_NOWRAP_LENGTH, ltrRunsIn } from "~/lib/ltrRuns";
 import { LETTER, RTL_LETTER, textDirection } from "~/textDirection";
 
 type HastNode = {
@@ -50,10 +51,50 @@ function isolateInlineCode(node: HastNode): void {
 }
 
 /**
- * Gives each top-level block the direction of its own words, so an Arabic or
- * Hebrew reply reads right to left beside English ones. Lines inside a list or
- * quote follow it, keeping markers and rules on one side. Inline code is left
- * out of the count and isolated left to right, so its punctuation stays put.
+ * Wraps the left-to-right values of a right-to-left block (a phone number, an IBAN, a date)
+ * so each keeps its order and stays on one line. Code is already apart, and a link keeps its
+ * own text whole for what reads it.
+ */
+function isolateLtrValues(node: HastNode): void {
+  if (!node.children || node.tagName === "code" || node.tagName === "pre" || node.tagName === "a") {
+    return;
+  }
+  node.children = node.children.flatMap((child) => {
+    if (child.type !== "text") {
+      isolateLtrValues(child);
+      return [child];
+    }
+    const value = child.value ?? "";
+    const runs = ltrRunsIn(value, true);
+    if (runs.length === 0) return [child];
+    const pieces: HastNode[] = [];
+    let cursor = 0;
+    for (const run of runs) {
+      if (run.start > cursor) pieces.push({ type: "text", value: value.slice(cursor, run.start) });
+      pieces.push({
+        type: "element",
+        tagName: "bdi",
+        properties: {
+          dir: "ltr",
+          dataLtrRun: "",
+          ...(run.end - run.start <= LTR_RUN_NOWRAP_LENGTH
+            ? { className: ["whitespace-nowrap"] }
+            : {}),
+        },
+        children: [{ type: "text", value: value.slice(run.start, run.end) }],
+      });
+      cursor = run.end;
+    }
+    if (cursor < value.length) pieces.push({ type: "text", value: value.slice(cursor) });
+    return pieces;
+  });
+}
+
+/**
+ * Gives each top-level block the direction of its own words, so an Arabic or Hebrew reply
+ * reads right to left beside English ones; lines inside a list or quote follow it. Inline code
+ * is left out of the count and isolated left to right, and so is each left-to-right value in a
+ * right-to-left block.
  */
 export function rehypeTextDirection() {
   return (tree: HastNode) => {
@@ -68,6 +109,7 @@ function blockTextDirections(tree: HastNode) {
     if (block.type !== "element" || block.tagName === "pre") continue;
     const dir = scriptOf(block) === "rtl" ? textDirection(proseText(block)) : scriptOf(block);
     if (dir) block.properties = { ...block.properties, dir };
+    if (dir === "rtl") isolateLtrValues(block);
   }
 }
 

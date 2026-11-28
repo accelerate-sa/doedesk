@@ -341,6 +341,8 @@ class Redaction {
   readonly #neverMask: ReadonlyArray<string>;
   readonly #mode: DeidentificationMode;
   readonly #known: ReadonlyArray<KnownValue>;
+  /** What the picture's covered codes hold: a number is often printed again under its bars. */
+  codeValues: ReadonlyArray<KnownValue> = [];
   reads = 0;
   /** The text of the first reading: the image's own text, before any box. */
   firstText: string | undefined;
@@ -467,7 +469,7 @@ class Redaction {
     }
     // A value is hidden everywhere or it is not hidden: what was found once on the page, and
     // what the rest of its file holds, wherever else it stands here.
-    const values = [...this.#known, ...candidates];
+    const values = [...this.#known, ...this.codeValues, ...candidates];
     texts.forEach((mapped, index) =>
       consider(mapped, otherOccurrences(mapped.text, values, located[index] ?? []), index > 1),
     );
@@ -494,8 +496,9 @@ class Redaction {
       const mark = this.valueMark(candidate.kind, candidate.surface, candidate.token);
       for (const word of open) marks.set(word, mark);
     }
-    // Identifiers the vault knows, however the image spaces or groups them.
-    this.#knownCompact(texts, marks);
+    // Identifiers the vault knows, and this picture's own, however the image spaces or groups
+    // them. Redacting writes nothing to the vault, so the picture's values are given here.
+    this.#knownCompact(texts, marks, values);
     for (const line of seen.lines) {
       for (const index of line) {
         const word = page.words[index] as Word;
@@ -588,26 +591,50 @@ class Redaction {
     });
   }
 
-  #knownCompact(texts: ReadonlyArray<MappedText>, marks: Map<number, Mark>): void {
-    const entries = this.#options.pseudonymizer.vault
-      .entries()
-      .flatMap((entry) =>
-        entry.surfaces.map((surface) => ({
-          mark: this.valueMark(entry.kind, entry.value, entry.token),
-          compact: compactOf(surface),
-        })),
-      )
-      .filter((entry) => entry.compact.length >= MIN_COMPACT_LENGTH && /\d{4}/.test(entry.compact));
-    if (entries.length === 0) return;
+  #knownCompact(
+    texts: ReadonlyArray<MappedText>,
+    marks: Map<number, Mark>,
+    values: ReadonlyArray<KnownValue>,
+  ): void {
+    // Long enough, and with a run of digits: a short number would match every amount on the page.
+    const identifier = (compact: string): boolean =>
+      compact.length >= MIN_COMPACT_LENGTH && /\d{4}/.test(compact);
+    // A stand-in is made for a value only where it is found: a mark is not made before then.
+    const once = (make: () => Mark): (() => Mark) => {
+      let made: Mark | undefined;
+      return () => (made ??= make());
+    };
+    const entries = new Map<string, () => Mark>();
+    for (const entry of this.#options.pseudonymizer.vault.entries()) {
+      for (const surface of entry.surfaces) {
+        const compact = compactOf(surface);
+        if (identifier(compact) && !entries.has(compact)) {
+          entries.set(
+            compact,
+            once(() => this.valueMark(entry.kind, entry.value, entry.token)),
+          );
+        }
+      }
+    }
+    for (const value of values) {
+      const compact = compactOf(value.surface);
+      if (identifier(compact) && !entries.has(compact)) {
+        entries.set(
+          compact,
+          once(() => this.valueMark(value.kind, value.surface)),
+        );
+      }
+    }
+    if (entries.size === 0) return;
     for (const mapped of texts) {
       const compact = compactText(mapped);
-      for (const entry of entries) {
-        let from = compact.text.indexOf(entry.compact);
+      for (const [value, mark] of entries) {
+        let from = compact.text.indexOf(value);
         while (from !== -1) {
-          for (const word of wordsIn(compact, from, from + entry.compact.length)) {
-            if (!marks.has(word)) marks.set(word, entry.mark);
+          for (const word of wordsIn(compact, from, from + value.length)) {
+            if (!marks.has(word)) marks.set(word, mark());
           }
-          from = compact.text.indexOf(entry.compact, from + 1);
+          from = compact.text.indexOf(value, from + 1);
         }
       }
     }
@@ -896,6 +923,8 @@ interface Kept {
   readonly text: string | undefined;
   /** Where the page's decoded codes are, in the pixels the reader saw. */
   readonly codes: ReadonlyArray<ReadonlyArray<Point>>;
+  /** What the covered codes hold, looked for in the page's words. */
+  readonly codeValues: ReadonlyArray<KnownValue>;
   readonly signature: string;
   readonly result: RedactionResult;
 }
@@ -1021,6 +1050,9 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
         : [],
     );
 
+    work.codeValues = codes
+      .filter(isCovered)
+      .map((code) => ({ kind: code.inspection.kind, surface: code.text }));
     const marks = await work.marks(
       page,
       () => true,
@@ -1208,7 +1240,14 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
           },
         };
         return {
-          kept: { page, text: work.firstText, codes: codesAsRead, signature, result },
+          kept: {
+            page,
+            text: work.firstText,
+            codes: codesAsRead,
+            codeValues: work.codeValues,
+            signature,
+            result,
+          },
           result,
         };
       }
@@ -1263,6 +1302,7 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
           const work = new Redaction(options, policy, neverMask, mode, known);
           if (before !== undefined) {
             // A value learned since the last turn may be in this picture, unrecognised then.
+            work.codeValues = before.codeValues;
             const marks = await work.marks(
               before.page,
               () => true,

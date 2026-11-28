@@ -2,6 +2,7 @@ import type { DeidentifyMode } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { CheckIcon, TriangleAlertIcon } from "lucide-react";
 
+import { FileName } from "~/components/FileName";
 import {
   Dialog,
   DialogAction,
@@ -13,14 +14,15 @@ import {
 } from "~/components/ui/dialog";
 import { Spinner } from "~/components/ui/spinner";
 
+import { FoundCount } from "./DeidentifyControls";
 import { DeidentifyStudioDialog } from "./DeidentifyStudioDialog";
 import type { PreSendController, PreSendEntry } from "./usePreSendDeidentification";
 
 function WaitingRow({ entry }: { entry: PreSendEntry }) {
   return (
     <li className="flex items-center gap-2 py-1.5" data-status={entry.status}>
-      <span className="min-w-0 flex-1 truncate text-sm" dir="auto">
-        {entry.name}
+      <span className="file-name min-w-0 flex-1 truncate text-sm">
+        <FileName name={entry.name} />
       </span>
       {entry.status === "scanning" ? <Spinner /> : null}
       {entry.status === "failed" ? (
@@ -28,9 +30,7 @@ function WaitingRow({ entry }: { entry: PreSendEntry }) {
       ) : null}
       {entry.status === "reviewed" ? <CheckIcon className="size-4 text-success" /> : null}
       {entry.itemCount > 0 && entry.status !== "reviewed" ? (
-        <span className="rounded-full bg-warning/20 px-1.5 text-warning-foreground text-xs tabular-nums">
-          {entry.itemCount}
-        </span>
+        <FoundCount count={entry.itemCount} />
       ) : null}
     </li>
   );

@@ -29,16 +29,31 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as PrivacyGateway from "../../../privacy/PrivacyGateway.ts";
+import * as ProviderInstanceRegistry from "../../../provider/ProviderInstanceRegistry.ts";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
   ThreadManagementService.ThreadManagementService,
   PreviewAutomationBroker.PreviewAutomationBroker,
+  PrivacyGateway.PrivacyGateway,
+  ProviderInstanceRegistry.ProviderInstanceRegistry,
 ];
 
 const PreviewToolFailure = Schema.Union([PreviewAutomationError, OrchestratorMcpFailure]);
 
-const presentationFields = { toolIcon: Schema.optional(ToolActivityIcon) };
+/** Set in a Masked or Redacted chat when something in the result was replaced. */
+const privacyFields = {
+  privacy: Schema.optional(
+    Schema.String.annotate({
+      description: "How personal values in this result were replaced, and what that allows.",
+    }),
+  ),
+};
+
+const presentationFields = { toolIcon: Schema.optional(ToolActivityIcon), ...privacyFields };
+
+const PreviewStatusResult = Schema.Struct({ ...PreviewAutomationStatus.fields, ...privacyFields });
 
 const PreviewActionResult = Schema.Struct(presentationFields);
 
@@ -61,7 +76,7 @@ const PreviewStatusTool = Tool.make("preview_status", {
   description:
     "Report preview tab state: owner, pending dialog, URL, title, loading, viewport, and size. `tabs` lists this thread's tabs. `profiles` lists logins for `preview_open`. Read any listed tab. Act only on your tab, or an unclaimed tab with no human in control.",
   parameters: PreviewAutomationTabTargetInput,
-  success: PreviewAutomationStatus,
+  success: PreviewStatusResult,
   failure: PreviewToolFailure,
   dependencies,
 })
@@ -82,7 +97,7 @@ const PreviewOpenTool = browserTool(
       (fields) => ({ ...fields, target: Schema.optional(EnvironmentPortTarget) }),
       { unsafePreserveChecks: true },
     ),
-    success: PreviewAutomationStatus,
+    success: PreviewStatusResult,
     failure: PreviewToolFailure,
     dependencies,
   })
@@ -95,7 +110,7 @@ const PreviewDialogTool = browserTool(
     description:
       "Accept or dismiss the dialog `preview_status` reports. Pass `promptText` to accept a prompt. Needs your own tab, or an unclaimed one. Desktop hosts may not support this.",
     parameters: PreviewAutomationDialogInput,
-    success: PreviewAutomationStatus,
+    success: PreviewStatusResult,
     failure: PreviewToolFailure,
     dependencies,
   }).annotate(Tool.Title, "Resolve browser dialog"),
@@ -106,7 +121,7 @@ const PreviewNavigateTool = safeBrowserTool(
     description:
       "Navigate the chosen tab. Pass `url` for a website, or `target:{kind:'environment-port',port}` for a dev server. Exactly one of `url` and `target`.",
     parameters: PreviewAutomationNavigateInput,
-    success: PreviewAutomationStatus,
+    success: PreviewStatusResult,
     failure: PreviewToolFailure,
     dependencies,
   }).annotate(Tool.Title, "Navigate browser preview"),
@@ -159,7 +174,10 @@ export const PreviewSnapshotTool = safeBrowserTool(
         }),
       ),
     }),
-    success: Schema.Union([PreviewAutomationSnapshot, PreviewAutomationSnapshotMetadata]),
+    success: Schema.Union([
+      Schema.Struct({ ...PreviewAutomationSnapshot.fields, ...privacyFields }),
+      Schema.Struct({ ...PreviewAutomationSnapshotMetadata.fields, ...privacyFields }),
+    ]),
     failure: PreviewToolFailure,
     dependencies,
   }).annotate(Tool.Title, "Inspect browser page"),

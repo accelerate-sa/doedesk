@@ -318,6 +318,38 @@ describe("sealing a file", () => {
     });
     expect(useSealPrompt.getState().open).toBe(false);
 
+    // A scan made smaller to send has other bytes than its file. The folder is searched for the
+    // file it was made from, and the copy that is sent to be sealed says which file that is.
+    client.changeSealedDocuments.mockClear();
+    requestSeal({
+      projectId: "p",
+      name: "id-card.png",
+      file: new File(["smaller"], "id-card.png"),
+      source: new File(["as scanned"], "id-card.png"),
+    });
+    const scanned = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("as scanned"));
+    const madeFrom = {
+      sha256: [...new Uint8Array(scanned)]
+        .map((byte) => byte.toString(16).padStart(2, "0"))
+        .join(""),
+      size: 10,
+    };
+    await vi.waitFor(() =>
+      expect(client.changeSealedDocuments).toHaveBeenCalledWith({
+        action: "add",
+        projectId: "p",
+        name: "id-card.png",
+        data: btoa("smaller"),
+        madeFrom: { name: "id-card.png", ...madeFrom },
+      }),
+    );
+    expect(client.changeSealedDocuments).toHaveBeenCalledWith({
+      action: "inspectCopy",
+      projectId: "p",
+      name: "id-card.png",
+      ...madeFrom,
+    });
+
     // Two files in the folder could be the one: the copy alone is sealed, and both are named.
     const twice = { original: null, readable: ["a/report.txt", "b/report.txt"], complete: true };
     client.changeSealedDocuments.mockImplementation(async (request: { action: string }) =>

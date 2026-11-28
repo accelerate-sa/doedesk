@@ -90,6 +90,7 @@ import {
   TimelineRowTimestamp,
 } from "./TimelineRowParts";
 import { UserMessageContextReferenceChip } from "./UserMessageContextChips";
+import { FileName } from "../FileName";
 import {
   resolvePreviewAnnotationImage,
   userMessageFileLabel,
@@ -133,7 +134,7 @@ function UserFileCard({
           ) : (
             <>
               {!pastedText && `${extension} · `}
-              {formatBytes(file.sizeBytes)}
+              <bdi>{formatBytes(file.sizeBytes)}</bdi>
             </>
           )}
         </span>
@@ -1027,18 +1028,15 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                         theme={ctx.resolvedTheme}
                       />
                       <span className="min-w-0 flex-1">
-                        <span
-                          dir={pastedText ? undefined : "auto"}
-                          className={cn("block truncate", !pastedText && "file-name")}
-                        >
-                          {label}
+                        <span className={cn("block truncate", !pastedText && "file-name")}>
+                          {pastedText ? label : <FileName name={label} />}
                         </span>
                         {file.downloadable === false || pastedText ? (
                           <span className="block text-xs text-muted-foreground tabular-nums">
                             {file.downloadable === false ? (
                               <T>Sending…</T>
                             ) : (
-                              formatBytes(file.sizeBytes)
+                              <bdi>{formatBytes(file.sizeBytes)}</bdi>
                             )}
                           </span>
                         ) : null}
@@ -1093,8 +1091,8 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                       kind="file"
                       theme={ctx.resolvedTheme}
                     />
-                    <span dir="auto" className="file-name min-w-0 flex-1 truncate">
-                      {attachment.name}
+                    <span className="file-name min-w-0 flex-1 truncate">
+                      <FileName name={attachment.name} />
                     </span>
                   </div>
                 ))}

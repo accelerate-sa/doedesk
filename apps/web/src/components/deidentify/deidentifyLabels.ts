@@ -18,6 +18,8 @@ import { getActiveLocale, type MessageResolver } from "~/i18n/messages";
 
 import { columnLetter } from "./deidentifyModel";
 
+export { REDACTED_SHOWN } from "~/privacy/redactedShown";
+
 /** What a found value is, in the app's language. The server's own label is English. */
 const KIND_LABELS: Readonly<Record<string, string>> = {
   PERSON: msg("Name", { $context: "a person's name" }),
@@ -157,6 +159,25 @@ export const itemLabel = (item: DeidentifyItem, resolve: MessageResolver): strin
   if (item.origin === "code") return codeLabel(item, resolve) ?? item.label;
   const known = KIND_LABELS[item.kind];
   return known === undefined ? item.label : resolve(known);
+};
+
+const NUMBERED = msg("{label} {number}");
+
+/**
+ * What stands for a masked value where the copy is shown before one has been made: its kind
+ * and its number among the file's values of that kind, so two people are not both "Name".
+ */
+export const numberedLabel = (
+  item: DeidentifyItem,
+  numbered: { readonly kind: string; readonly number: number } | undefined,
+  resolve: MessageResolver,
+): string => {
+  if (numbered === undefined) return itemLabel(item, resolve);
+  const known = KIND_LABELS[numbered.kind];
+  return resolve(NUMBERED, {
+    label: known === undefined ? item.label : resolve(known),
+    number: numbered.number,
+  });
 };
 
 export const FAMILY_ICONS: Readonly<Record<DeidentifyFamily, LucideIcon>> = {

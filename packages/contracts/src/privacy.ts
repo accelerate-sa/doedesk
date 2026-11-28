@@ -904,6 +904,18 @@ export const PrivacySealedRequest = Schema.Union([
     name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(255)),
     /** The file's bytes in base64. */
     data: Schema.String,
+    /**
+     * The file these bytes were made from, when the app changed them before sending: a picture
+     * made smaller. The project's folder is searched for that file, which is the one to seal.
+     */
+    madeFrom: Schema.optionalKey(
+      Schema.Struct({
+        name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(255)),
+        /** SHA-256 of the file's bytes, in hexadecimal. */
+        sha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+        size: Schema.Number,
+      }),
+    ),
     ...NeutralLabel,
   }),
   /** Seals a file that is on the server's own disk. With `move`, it also leaves its folder. */

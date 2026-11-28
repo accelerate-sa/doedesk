@@ -154,6 +154,10 @@ import {
 } from "./composerAttachmentInsertion";
 import type { ComposerDraftContextRecords } from "./composerContextPresentation";
 import { ComposerMentionSealAction } from "./privacy/ComposerFileActions";
+import {
+  ComposerSealedFilesExtension,
+  composerSealedFilesKey,
+} from "./privacy/composerSealedFiles";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 export interface ComposerPromptEditorHandle {
@@ -186,6 +190,8 @@ export interface ComposerPromptEditorProps {
     | ((fragment: ComposerContextClipboardFragment) => ReadonlyMap<string, string>)
     | undefined;
   skills: ReadonlyArray<ServerProviderSkill>;
+  /** The project's sealed files by handle: each is shown by its name where the text says its handle. */
+  sealedFileNames?: ReadonlyMap<string, string> | undefined;
   disabled: boolean;
   placeholder: string;
   /** Rendered after the placeholder text, such as a key hint. */
@@ -916,6 +922,7 @@ function createComposerExtensions(richText: boolean) {
     ComposerCitationExtension,
     ComposerContextReferenceExtension,
     ComposerChipSelectionExtension,
+    ComposerSealedFilesExtension,
     ...(richText
       ? [
           ComposerMarkdownSourceExtension,
@@ -1010,6 +1017,7 @@ function ComposerPromptEditorTiptapInner(
     buildContextClipboardFragment,
     importContextFragment,
     skills,
+    sealedFileNames,
     disabled,
     placeholder,
     ariaLabel,
@@ -1854,6 +1862,16 @@ function ComposerPromptEditorTiptapInner(
     isKnownModel,
     value,
   ]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the mounted ProseMirror editor the sealed files' names, which it draws as decorations outside React
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || sealedFileNames === undefined) return;
+    editor.view.dispatch(
+      editor.state.tr
+        .setMeta(composerSealedFilesKey, sealedFileNames)
+        .setMeta("addToHistory", false),
+    );
+  }, [editor, sealedFileNames]);
 
   // Reconcile loaded or switched provider skills and models without rebuilding citation node views.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- replaces skill and model chip nodes in the Tiptap document when the provider skill or model list loads or changes

@@ -498,6 +498,7 @@ export const layer = HttpApiBuilder.group(
                 file.name,
                 file.bytes,
                 choice(request.neutralLabel),
+                request.madeFrom,
               );
               if (sealed.ok) {
                 handle = sealed.document.handle;
