@@ -582,9 +582,9 @@ describe("DeidentificationService", () => {
           ServerConfig.ServerConfig.layerTest(stateDir, { prefix: "deidentify-claim-" }),
           Layer.succeed(Deidentification.DeidentificationService, service),
           Layer.succeed(DocumentText.DocumentText, {
-            ensure: () => Effect.succeed(null),
+            ensure: () => Effect.undefined,
           }),
-        );
+        ).pipe(Layer.provide(NodeServices.layer));
         // Point ServerConfig.attachmentsDir at the fixture's attachmentsDir.
         const configLayer = Layer.succeed(ServerConfig.ServerConfig, {
           ...(yield* ServerConfig.ServerConfig.pipe(Effect.provide(claimEnv))),
@@ -598,7 +598,8 @@ describe("DeidentificationService", () => {
             Layer.mergeAll(
               configLayer,
               Layer.succeed(Deidentification.DeidentificationService, service),
-              Layer.succeed(DocumentText.DocumentText, { ensure: () => Effect.succeed(null) }),
+              Layer.succeed(DocumentText.DocumentText, { ensure: () => Effect.undefined }),
+              NodeServices.layer,
             ),
           ),
         );
