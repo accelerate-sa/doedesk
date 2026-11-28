@@ -44,7 +44,11 @@ describe("evaluationOptionsFromEnvironment", () => {
       otherHostsPath: undefined,
       workerUnchecked: false,
       workerFreeText: false,
+      browserAtSource: false,
     });
+    expect(evaluationOptionsFromEnvironment({ DOEDESK_EVAL_BROWSER_AT_SOURCE: "1" })).toMatchObject(
+      { browserAtSource: true },
+    );
     // A switch that weakens the worker is enough to turn evaluation on, and "0" is not.
     expect(
       evaluationOptionsFromEnvironment({ DOEDESK_EVAL_WORKER_UNCHECKED: "0" }),

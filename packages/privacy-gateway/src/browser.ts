@@ -74,8 +74,57 @@ const MAX_REGION_CHARACTERS = 3500;
 /** Characters of page pieces remembered with their de-identified form. */
 const MAX_REMEMBERED_CHARACTERS = 8_000_000;
 
-/** `decoded`: the piece as an address is read, where that differs from how it is written. */
-type Part = string | { readonly piece: string; readonly decoded?: string };
+/**
+ * `decoded`: the piece as an address is read, where that differs from how it is written.
+ * `packed`: runs of the piece that are base64 for readable text, with that text.
+ */
+type Part =
+  | string
+  | {
+      readonly piece: string;
+      readonly decoded?: string;
+      readonly packed?: ReadonlyArray<{ readonly run: string; readonly text: string }>;
+    };
+
+const BASE64_RUN = /[A-Za-z0-9+/_-]{16,}={0,2}/g;
+
+/** The text a run is base64 for, when it is readable text. */
+const unpacked = (run: string): string | undefined => {
+  // A word or a path is letters only; base64 of text mixes cases and digits.
+  if (run.length < 16 || !/[a-z]/.test(run) || !/[A-Z]/.test(run) || !/[0-9]/.test(run)) {
+    return undefined;
+  }
+  const text = Buffer.from(run.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+  if (text.length < 8 || text.includes("\uFFFD")) return undefined;
+  const readable = text.match(/[\p{L}\p{N}\p{P}\p{Zs}=&+$]/gu)?.length ?? 0;
+  return readable / text.length < 0.95 ? undefined : (decodedOf(text) ?? text);
+};
+
+/**
+ * A site can carry a value in its address as base64 (Magento: `filter/<base64 of "email=…">`).
+ * A run that decodes to readable text is checked as that text and covered whole when it holds a
+ * value. `/` is a base64 character and a path separator: the longest readable stretch is taken.
+ */
+const packedIn = (
+  piece: string,
+): ReadonlyArray<{ readonly run: string; readonly text: string }> => {
+  if (piece.length < 16) return [];
+  const found: Array<{ run: string; text: string }> = [];
+  for (const [stretch] of piece.matchAll(BASE64_RUN)) {
+    const segments = stretch.split("/");
+    for (let first = 0; first < segments.length; first += 1) {
+      for (let last = Math.min(segments.length, first + 8) - 1; last >= first; last -= 1) {
+        const run = segments.slice(first, last + 1).join("/");
+        const text = unpacked(run);
+        if (text === undefined) continue;
+        found.push({ run, text });
+        first = last;
+        break;
+      }
+    }
+  }
+  return found;
+};
 
 const ENCODED = /%[0-9A-Fa-f]{2}|[?&=][^\s]*\+/;
 
@@ -113,7 +162,12 @@ const partsOfLine = (line: string, parts: Array<Part>): void => {
   const start = line.indexOf(core);
   if (start > 0) parts.push(line.slice(0, start));
   const decoded = decodedOf(core);
-  parts.push(decoded === undefined ? { piece: core } : { piece: core, decoded });
+  const packed = packedIn(core);
+  parts.push({
+    piece: core,
+    ...(decoded === undefined ? {} : { decoded }),
+    ...(packed.length === 0 ? {} : { packed }),
+  });
   if (start + core.length < line.length) parts.push(line.slice(start + core.length));
 };
 
@@ -446,18 +500,27 @@ export const makeBrowserDeidentifier = (
           pieces += 1;
           if (!remembered.has(part.piece)) unmet.add(part.piece);
           if (part.decoded !== undefined && !remembered.has(part.decoded)) unmet.add(part.decoded);
+          for (const { text } of part.packed ?? []) if (!remembered.has(text)) unmet.add(text);
         }
       }
       newPieces = unmet.size;
       regions = await check([...unmet]);
       let replaced = 0;
+      let covered = 0;
       for (const slot of slots) {
         let text = "";
         for (const part of slot.parts) {
           if (typeof part === "string") text += part;
           else {
             const read = part.decoded === undefined ? undefined : current(part.decoded);
-            text += read !== undefined && read !== part.decoded ? read : current(part.piece);
+            let written = read !== undefined && read !== part.decoded ? read : current(part.piece);
+            for (const packed of part.packed ?? []) {
+              if (current(packed.text) !== packed.text) {
+                written = written.replaceAll(packed.run, REDACTED_LABEL);
+                covered += 1;
+              }
+            }
+            text += written;
           }
         }
         const tokens = standInsIn(text);
@@ -472,6 +535,7 @@ export const makeBrowserDeidentifier = (
         slot.write(mode === "redacted" ? redactStandIns(text) : text);
       }
       for (const rebuild of rebuilt) rebuild();
+      replaced += covered;
       const milliseconds = performance.now() - started;
       totals.results += 1;
       totals.milliseconds += milliseconds;
@@ -543,7 +607,9 @@ export const makeBrowserDeidentifier = (
       return value;
     };
     if (tokens.length > 0) {
-      const url = typeof raw.url === "string" ? raw.url.trim() : undefined;
+      const target = isRecord(raw.target) ? raw.target : undefined;
+      const address = raw.url ?? (target?.kind === "url" ? target.url : undefined);
+      const url = typeof address === "string" ? address.trim() : undefined;
       const navigating = operation === "navigate" || operation === "open";
       // An address a page showed, opened as it was shown, is a link followed: nothing is added to it.
       const followsLink =

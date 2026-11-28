@@ -71,6 +71,16 @@ in them. This applies to `https` pages on public host names only. A page on your
 page fetched with a sign-in, and the results of every other tool are checked in full. To have web
 results checked in full as well, switch on **Settings → Privacy → Web pages and searches**.
 
+### The built-in browser
+
+A page an agent opens in DoeDesk's own browser can be full of other people's details: a CRM, a
+webmail inbox, an admin console. What the browser tools hand the agent is de-identified in the
+chat's mode before the agent's program ever holds it, in every mode of connection and for every
+AI tool: stand-ins in a masked chat, `[REDACTED]` in a redacted one. In a masked chat the agent
+types a stand-in and the real value goes into the page, on the site it was read from or on your
+own computer or network. See [Built-in browser](./browser.md#in-a-masked-or-redacted-chat) for
+the rule and its limits.
+
 ## Choosing how a chat is sent
 
 Not all work is confidential. Beside the message box, each chat has three modes:

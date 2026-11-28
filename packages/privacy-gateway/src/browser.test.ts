@@ -164,6 +164,22 @@ describe("browser results", () => {
     expect(Object.values(value)).toContain(3);
   });
 
+  it("covers a value a page packed into its address as base64", async () => {
+    const { browser } = setup();
+    const packed = Buffer.from("created_at[locale]=en_US&email=emma.lopez@example.com").toString(
+      "base64",
+    );
+    const plain = Buffer.from("created_at[locale]=en_US&detail=disappointed1").toString("base64");
+    const { value } = await check(browser, {
+      url: `http://shop.internal/admin/review/index/filter/${packed}/form_key/hAgpsRzolafbLLyB/`,
+      title: `http://shop.internal/admin/review/index/filter/${plain}/`,
+    });
+    expect(value.url).toBe(
+      "http://shop.internal/admin/review/index/filter/[REDACTED]/form_key/hAgpsRzolafbLLyB/",
+    );
+    expect(value.title).toContain(plain);
+  });
+
   it("writes [REDACTED] and no stand-in in a redacted chat", async () => {
     const { browser } = setup();
     const { value } = await check(browser, snapshot(), "redacted");
@@ -286,6 +302,22 @@ describe("browser inputs", () => {
       { mode: "masked", destination: destination(undefined) },
     );
     expect(opened.kind).toBe("refused");
+
+    const targeted = await browser.input(
+      "navigate",
+      { target: { kind: "url", url: `https://www.search.example/?q=${standIn}` } },
+      { mode: "masked", destination: destination(undefined) },
+    );
+    expect(targeted.kind).toBe("refused");
+    const devServer = await browser.input(
+      "navigate",
+      { target: { kind: "environment-port", port: 3000, path: `/people?name=${standIn}` } },
+      { mode: "masked", destination: destination(undefined) },
+    );
+    expect(devServer).toMatchObject({
+      kind: "ok",
+      input: { target: { path: "/people?name=Emma Lopez" } },
+    });
 
     const scripted = await browser.input(
       "evaluate",

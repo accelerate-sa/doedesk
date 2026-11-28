@@ -23,6 +23,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
+import * as ServerConfig from "../../../config.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PrivacyGateway from "../../../privacy/PrivacyGateway.ts";
 import * as ProviderInstanceRegistry from "../../../provider/ProviderInstanceRegistry.ts";
@@ -55,9 +56,9 @@ const snapshot = {
  * One chat of the given mode, with a browser host that answers each operation from `answers`.
  * The detector is the app's own local one, so an email is found and nothing leaves the test.
  */
-const chat = <A, E>(
+const chat = <A, E, R>(
   mode: ChatPrivacyMode,
-  body: (requests: ReadonlyArray<PreviewAutomationRequest>) => Effect.Effect<A, E, never>,
+  body: (requests: ReadonlyArray<PreviewAutomationRequest>) => Effect.Effect<A, E, R>,
   options: {
     readonly failing?: boolean;
     readonly answers?: Partial<Record<string, unknown>>;
@@ -103,10 +104,8 @@ const chat = <A, E>(
       });
     }).pipe(Effect.forkScoped);
     yield* Deferred.await(connected);
-    return yield* body(requests) as Effect.Effect<A, E, never>;
+    return yield* body(requests);
   }).pipe(
-    Effect.provide(McpToolAccess.HandlersLayer.layer(layerStandard)),
-    Effect.provide(McpToolAccess.HandlersLayer.layer(layerSnapshot)),
     Effect.provideService(McpInvocationContext.McpInvocationContext, {
       environmentId: EnvironmentId.make("environment-1"),
       requestNamespace: "provider-session-1",
@@ -121,6 +120,8 @@ const chat = <A, E>(
     }),
     Effect.provide(
       Layer.mergeAll(
+        McpToolAccess.HandlersLayer.layer(layerStandard),
+        McpToolAccess.HandlersLayer.layer(layerSnapshot),
         PreviewAutomationBroker.layer,
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadShell: (threadId) =>
@@ -138,7 +139,8 @@ const chat = <A, E>(
                 : { mode: chatMode, tools },
             ),
         }),
-      ).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-preview-privacy-" }),
+      ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
     ),
     Effect.scoped,
   );
