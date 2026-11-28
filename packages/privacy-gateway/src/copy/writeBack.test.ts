@@ -890,7 +890,7 @@ describe("the folders an AI tool keeps for itself in the copy", () => {
     const held = await w.back("approval");
     expect(held.held.map((change) => change.real)).toEqual(["letter.txt"]);
 
-    const applied = await w.back("direct");
+    const applied = await w.back();
     expect(NodeFS.existsSync(NodePath.join(w.real, ".claude"))).toBe(false);
     expect(NodeFS.existsSync(NodePath.join(w.real, ".codex"))).toBe(false);
     expect([...applied.applied, ...applied.held].map((change) => change.real)).not.toContain(
