@@ -109,6 +109,14 @@ export const chatFilesOf = (status: WorkingCopyStatus): ChatFiles => {
   };
 };
 
+/**
+ * How many files the AI has in this chat: each folder counts for the files of it that were
+ * given, and what is only chosen for a chat not yet sent counts once, its files not yet read.
+ */
+export const filesGivenCount = (files: ChatFiles): number =>
+  files.rows.reduce((count, row) => count + (row.state === "chosen" ? 1 : row.files), 0) +
+  files.attached;
+
 /** Why a file the person added is not given to the AI, in a few words. */
 export const LEFT_OUT_REASONS: Readonly<Record<WorkingCopyWithheldReason, string>> = {
   unsupported: msg("this kind of file cannot be de-identified"),

@@ -293,9 +293,10 @@ describe("the files the AI can see in a chat", () => {
       setServer(given, folder);
       using _direction = pageDirection(dir);
       await using _screen = await renderChat();
-      // Four things given and two attachments: the control says how many.
+      // Twelve files of a folder, one file by itself and two attachments: the control counts
+      // what the AI has, not the file that was left out or the one that is gone.
       const control = page.getByRole("button", {
-        name: "What your AI can see in this chat: 6 files",
+        name: "What your AI can see in this chat: 15 files",
       });
       await press(control);
       await expect

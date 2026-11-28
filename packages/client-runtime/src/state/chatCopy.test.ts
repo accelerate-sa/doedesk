@@ -6,6 +6,7 @@ import {
   chatFileNote,
   chatFilesOf,
   confinableProviders,
+  filesGivenCount,
   confinementInChat,
   confinementRefusalOf,
   firstMessageIsEmptyHanded,
@@ -396,6 +397,8 @@ describe("a chat that has not been sent", () => {
       "Reviewed by you",
       "3 files, 1 left out",
     ]);
+    // The count is of files the AI has, a folder counting for what it holds.
+    expect(filesGivenCount(files)).toBe(204);
   });
 });
 

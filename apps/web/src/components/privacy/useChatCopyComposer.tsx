@@ -2,6 +2,7 @@ import {
   appliableChanges,
   chatFilesOf,
   copyRefusalSentence,
+  filesGivenCount,
   firstMessageIsEmptyHanded,
   type HeldAction,
   type HeldChange,
@@ -358,7 +359,7 @@ export function useChatCopyComposer(input: {
     at: entry.at,
   }));
 
-  const given = (files?.rows.length ?? 0) + (files?.attached ?? 0) + pending.length;
+  const given = (files === null ? 0 : filesGivenCount(files)) + pending.length;
   const filesControl = deidentified ? (
     <ComposerControl
       aria-label={gt(

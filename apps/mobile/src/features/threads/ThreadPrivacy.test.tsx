@@ -302,7 +302,8 @@ it("shows above the message box what waits, what the AI can see, and a tool that
   });
   using view = await mount(notices());
   expect(view.container.textContent).toContain("1 change is waiting for you");
-  expect(view.container.textContent).toContain("Your AI can see 2 files in this chat");
+  // Twelve files of the folder and one attachment: what the AI has, not the things given.
+  expect(view.container.textContent).toContain("Your AI can see 13 files in this chat");
   await view.press("Review");
   expect(onOpenPrivacy).toHaveBeenCalledOnce();
   expect(view.container.textContent).not.toContain("cannot be used in a Masked or Redacted chat");

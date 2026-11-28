@@ -1,6 +1,7 @@
 import {
   chatFilesOf,
   confinementInChat,
+  filesGivenCount,
   notConfinableSentence,
   toolConfinementOf,
   UNMASKED_CONSENT,
@@ -51,7 +52,7 @@ export function ChatCopyNotices(props: {
     sendHeldByConfinement({ status: null, confinement, mode: props.mode });
   const files = status === null ? null : chatFilesOf(status);
   const waiting = status?.held.length ?? 0;
-  const given = files === null ? 0 : files.rows.length + files.attached;
+  const given = files === null ? 0 : filesGivenCount(files);
 
   const sendUnmasked = () =>
     Alert.alert(gt("Send this chat unmasked?"), m(UNMASKED_CONSENT), [
