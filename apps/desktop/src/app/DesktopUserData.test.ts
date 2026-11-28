@@ -138,3 +138,28 @@ it.effect("retries on the next launch when a GPU cache cannot be removed", () =>
     assert.deepStrictEqual(writes, []);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect("keeps the browser profile in a home the person named, on every system", () =>
+  Effect.gen(function* () {
+    for (const platform of ["win32", "darwin", "linux"] as const) {
+      assert.equal(
+        yield* resolveUserDataPath({
+          appDataDirectory: "/app-data",
+          isDevelopment: false,
+          platform,
+          profileInHome: "/elsewhere/home/browser-profile",
+        }),
+        "/elsewhere/home/browser-profile",
+      );
+    }
+    const path = yield* Path.Path;
+    assert.equal(
+      yield* resolveUserDataPath({
+        appDataDirectory: "/app-data",
+        isDevelopment: false,
+        platform: "darwin",
+      }),
+      path.join("/app-data", "doedesk"),
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
