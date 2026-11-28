@@ -181,6 +181,11 @@ export interface HeldChange {
   readonly appliable: boolean;
   /** True when the agent's version may be saved as a new file beside the person's own. */
   readonly savable: boolean;
+  /**
+   * The person's own text at the place that could not be carried, where one place is the
+   * reason: the paragraph or the cell that had a value removed. It holds their real values.
+   */
+  readonly where?: string;
 }
 
 export interface CopyOptions {
@@ -337,6 +342,21 @@ export const sweepCopyPlaces = (
     }
   }
   return removed;
+};
+
+/**
+ * Windows: removes the copy root once no chat has a place in it. What is left then is the
+ * agent's program files, copied in for the containers and copied again when next needed.
+ * Elsewhere the root is shared by every DoeDesk on the computer and stays.
+ */
+export const removeUnusedCopyRoot = (root: string, windows: boolean = windowsFileSystem): void => {
+  if (!windows) return;
+  try {
+    if (NodeFS.readdirSync(root).some((name) => name !== "tools")) return;
+    NodeFS.rmSync(root, { recursive: true, force: true });
+  } catch {
+    // No root, or a program file a chat that just started is running from: nothing to remove.
+  }
 };
 
 /** The bytes under a folder, for telling a person what the copies take. Links are not followed. */

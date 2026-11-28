@@ -287,6 +287,15 @@ jobs:
           fi
           node scripts/doedesk-check-release.ts payload --resources "$resources" \
             --update-repository "$T3CODE_DESKTOP_UPDATE_REPOSITORY" --fonts "$DOEDESK_BRAND_FONTS_DIR"
+          # Without the launcher no Masked chat can run on Windows: never ship without it.
+          if [[ "${{ inputs.platform }}" == "win" ]]; then
+            launcher="$resources/resource-monitor/doedesk-confine.exe"
+            if [[ "$(head -c 2 "$launcher" 2>/dev/null)" != "MZ" ]]; then
+              echo "::error::The packaged Windows app has no doedesk-confine.exe beside the resource monitor."
+              exit 1
+            fi
+            ls -l "$launcher"
+          fi
 
       # A build can package fine and still not open. This launches the shipped AppImage.
       - name: Launch check

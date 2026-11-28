@@ -109,6 +109,7 @@ export {
   onDisk,
   readManifest,
   removeCopy,
+  removeUnusedCopyRoot,
   sweepCopyPlaces,
   syncCopy,
 } from "./copy/copy.ts";

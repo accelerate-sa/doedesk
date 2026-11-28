@@ -233,6 +233,14 @@ impl Policy {
         {
             return refuse("the environment lacks SystemRoot");
         }
+        // Measured: without it Windows starts nothing in a container (error 203).
+        if !self
+            .environment
+            .keys()
+            .any(|name| name.eq_ignore_ascii_case("LOCALAPPDATA"))
+        {
+            return refuse("the environment lacks LOCALAPPDATA");
+        }
         for pipe in &self.pipes {
             container_name(&pipe.name)?;
             parse_endpoint(&pipe.endpoint)?;
@@ -301,7 +309,7 @@ mod tests {
             "write": ["C:\\ProgramData\\DoeDesk\\copies\\a1\\work", "C:\\ProgramData\\DoeDesk\\copies\\a1\\home"],
             "closed": ["C:\\Users\\Sara", "D:\\Clients\\Case 12"],
             "cwd": "C:\\ProgramData\\DoeDesk\\copies\\a1\\work",
-            "environment": { "SystemRoot": "C:\\Windows", "PATH": "C:\\Windows\\System32" },
+            "environment": { "SystemRoot": "C:\\Windows", "PATH": "C:\\Windows\\System32", "LOCALAPPDATA": "C:\\l" },
         });
         change(&mut value);
         Policy::parse(&value.to_string())
@@ -461,7 +469,7 @@ mod tests {
     #[test]
     fn inherits_only_named_variables_and_never_one_the_policy_sets() {
         let policy = policy(|value| {
-            value["environment"] = serde_json::json!({ "SystemRoot": "C:\\Windows", "CLAUDE_CONFIG_DIR": "C:\\chat\\h" });
+            value["environment"] = serde_json::json!({ "SystemRoot": "C:\\Windows", "LOCALAPPDATA": "C:\\l", "CLAUDE_CONFIG_DIR": "C:\\chat\\h" });
             value["inherits"] = serde_json::json!(["CLAUDE_*", "ANTHROPIC_API_KEY"]);
         })
         .expect("accepted");
@@ -498,10 +506,13 @@ mod tests {
     fn writes_the_environment_sorted_and_ended_twice() {
         let policy = policy(|value| {
             value["environment"] =
-                serde_json::json!({ "b": "2", "SystemRoot": "C:\\Windows", "A": "1" });
+                serde_json::json!({ "b": "2", "SystemRoot": "C:\\Windows", "A": "1", "LOCALAPPDATA": "C:\\l" });
         })
         .expect("accepted");
         let block = String::from_utf16(&policy.environment_block(std::iter::empty())).unwrap();
-        assert_eq!(block, "A=1\0b=2\0SystemRoot=C:\\Windows\0\0");
+        assert_eq!(
+            block,
+            "A=1\0b=2\0LOCALAPPDATA=C:\\l\0SystemRoot=C:\\Windows\0\0"
+        );
     }
 }
