@@ -43,6 +43,7 @@ import {
   REDACTED_LABEL,
   removeCopy,
   resolveHeld,
+  removeUnusedCopyRoot,
   sweepCopyPlaces,
   syncCopy,
   writeBack,
@@ -1233,7 +1234,10 @@ const make = Effect.gen(function* () {
       // Folders this server made that no chat uses any more: a copy made anew left one behind
       // when the server stopped in between.
       const inUse = new Set([...states.values()].flatMap((state) => state.work ?? []));
-      yield* Effect.sync(() => sweepCopyPlaces(sources.copyRoot, owner, inUse));
+      yield* Effect.sync(() => {
+        sweepCopyPlaces(sources.copyRoot, owner, inUse);
+        removeUnusedCopyRoot(sources.copyRoot);
+      });
       return removed;
     },
   );
@@ -1249,6 +1253,7 @@ const make = Effect.gen(function* () {
           states.delete(threadId);
           redactedByChat.delete(threadId);
           NodeFS.rmSync(folderOf(threadId), { recursive: true, force: true });
+          removeUnusedCopyRoot(sources.copyRoot);
         }),
       );
       changed(threadId);

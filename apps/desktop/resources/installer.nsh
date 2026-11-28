@@ -30,6 +30,18 @@
   Pop $0
 !macroend
 
+; Removing the app removes the de-identified copies its chats worked in: the folder
+; <system drive>\DoeDesk-<mark>, named as `neutralCopyRoot` names it (the first eight characters
+; of the SHA-256 of the lower-cased `domain\user`). An update runs this uninstaller too, and
+; keeps them.
+!macro customUnInstall
+  ${IfNot} ${isUpdated}
+    nsExec::ExecToStack `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -C "$$a = ($$env:USERDOMAIN + [char]92 + $$env:USERNAME).ToLowerInvariant(); $$h = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($$a))).Replace('-', '').ToLowerInvariant().Substring(0, 8); $$r = $$env:SystemDrive + [char]92 + 'DoeDesk-' + $$h; if (Test-Path -LiteralPath $$r) { Remove-Item -LiteralPath $$r -Recurse -Force }"`
+    Pop $0
+    Pop $1
+  ${EndIf}
+!macroend
+
 !macro customInstall
   !ifndef DO_NOT_CREATE_START_MENU_SHORTCUT
     ${IfNot} ${FileExists} "$newStartMenuLink"
