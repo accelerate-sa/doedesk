@@ -7,8 +7,7 @@ import { Button } from "~/components/ui/button";
 import { cutAtLtrRuns, groupByLtrRun, ltrRunsIn } from "~/lib/ltrRuns";
 import { cn } from "~/lib/utils";
 
-import { ActionControl, markTone, StandIn } from "./DeidentifyControls";
-import { itemLabel } from "./deidentifyLabels";
+import { ActionControl, keepBarInside, markName, markTone, StandIn } from "./DeidentifyControls";
 import { segmentsOf, type TextSpan } from "./deidentifyModel";
 
 interface Floating {
@@ -155,13 +154,14 @@ export function MarkedText({
           }
           return (
             <mark
-              aria-label={itemLabel(item, m)}
+              aria-label={markName(item, m)}
               aria-pressed={item.id === selectedId}
               className={cn(
                 "cursor-pointer rounded-xs bg-transparent text-inherit data-[selected=true]:ring-2 data-[selected=true]:ring-ring data-[selected=true]:ring-inset",
                 markTone(item.action),
               )}
               data-action={item.action}
+              data-covered={item.action === "redact" ? "" : undefined}
               data-item-id={item.id}
               data-offset={segment.start}
               data-selected={item.id === selectedId}
@@ -203,9 +203,12 @@ export function MarkedText({
           contentEditable={false}
           data-testid="deidentify-span-actions"
           dir="ltr"
+          key={`${chosen.id}:${chosen.left}:${chosen.top}`}
+          ref={keepBarInside}
           style={{ left: chosen.left, top: chosen.top }}
         >
           <ActionControl
+            worded
             action={selected.item.action}
             onAction={(action) => onAction(selected.item.id, action)}
             {...(selected.item.source === "manual"
@@ -227,10 +230,13 @@ export function MarkedText({
           className="absolute z-10 flex items-center gap-1 rounded-lg border bg-popover p-1 font-sans shadow-md"
           data-testid="deidentify-selection-actions"
           dir="ltr"
+          key={`${picked.left}:${picked.top}`}
           onMouseUp={(event) => event.stopPropagation()}
+          ref={keepBarInside}
           style={{ left: picked.left, top: picked.top }}
         >
           <ActionControl
+            worded
             action={null}
             actions={SELECTION_ACTIONS}
             onAction={(action) => mark(action, false)}
