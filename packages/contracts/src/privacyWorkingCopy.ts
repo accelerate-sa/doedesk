@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { ThreadId } from "./baseSchemas.ts";
+import { ProjectId, ThreadId } from "./baseSchemas.ts";
 import { ServerProviderConfinementReason } from "./server.ts";
 
 /**
@@ -81,15 +81,40 @@ export const WorkingCopyHeldChange = Schema.Struct({
 });
 export type WorkingCopyHeldChange = typeof WorkingCopyHeldChange.Type;
 
-/** One thing the person added: a file, or a folder with all it holds. */
+/**
+ * One thing the person added: a file, or a folder with all it holds. The chat's whole folder is
+ * the item whose `path` is the empty string.
+ */
 export const WorkingCopyItem = Schema.Struct({
   path: Schema.String,
   kind: Schema.Literals(["file", "folder", "missing"]),
   /** Files of it that are in the copy, and those that could not be put there. */
   files: Schema.Number,
   withheld: Schema.Number,
+  /**
+   * Of `files`, those made from a review the person confirmed in the De-identification Studio.
+   * The rest were checked by detection, with whatever the person marked by hand.
+   */
+  reviewed: Schema.optional(Schema.Number),
 });
 export type WorkingCopyItem = typeof WorkingCopyItem.Type;
+
+/** A held change the person settled: what it was, what they chose, and when. */
+export const WorkingCopySettledChange = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literals(["edited", "created", "deleted", "renamed", "link"]),
+  /** The file in the person's folder, as in the held change. */
+  path: Schema.NullOr(Schema.String),
+  from: Schema.NullOr(Schema.String),
+  /** Why it had been held. */
+  reason: WorkingCopyHeldReason,
+  resolution: Schema.Literals(["apply", "discard", "saveAsNew"]),
+  /** `saveAsNew`: the path, in the person's folder, of the new file the AI's version became. */
+  savedAs: Schema.NullOr(Schema.String),
+  /** When it was settled, as an ISO time. */
+  at: Schema.String,
+});
+export type WorkingCopySettledChange = typeof WorkingCopySettledChange.Type;
 
 export const WorkingCopyStatus = Schema.Struct({
   threadId: ThreadId,
@@ -109,6 +134,13 @@ export const WorkingCopyStatus = Schema.Struct({
   approval: Schema.Boolean,
   /** Set while files are being de-identified: how many of those that need it are done. */
   progress: Schema.NullOr(Schema.Struct({ done: Schema.Number, total: Schema.Number })),
+  /** The held changes the person settled last, newest first. At most 50; gone with the chat. */
+  settled: Schema.optional(Schema.Array(WorkingCopySettledChange)),
+  /**
+   * True for a chat that has not been sent yet: `items` is what the person chose for it, and
+   * nothing has been read or de-identified. Each file is checked when the first message is sent.
+   */
+  draft: Schema.optional(Schema.Boolean),
 });
 export type WorkingCopyStatus = typeof WorkingCopyStatus.Type;
 
@@ -119,10 +151,24 @@ const Paths = Schema.Array(Schema.String.check(Schema.isMaxLength(4096))).check(
   Schema.isMaxLength(500),
 );
 
-/** `add` and `remove` take paths in the person's folder. `resolve` settles held changes. */
+/**
+ * `add` and `remove` take paths in the person's folder; `.` is the whole folder. `resolve`
+ * settles held changes. `projectId` is for a chat that has not been sent yet: the id the chat
+ * will be launched with, and the project it will belong to. It is ignored for a chat that exists.
+ */
 export const WorkingCopyUpdateRequest = Schema.Union([
-  Schema.Struct({ threadId: ThreadId, action: Schema.Literal("add"), paths: Paths }),
-  Schema.Struct({ threadId: ThreadId, action: Schema.Literal("remove"), paths: Paths }),
+  Schema.Struct({
+    threadId: ThreadId,
+    action: Schema.Literal("add"),
+    paths: Paths,
+    projectId: Schema.optional(ProjectId),
+  }),
+  Schema.Struct({
+    threadId: ThreadId,
+    action: Schema.Literal("remove"),
+    paths: Paths,
+    projectId: Schema.optional(ProjectId),
+  }),
   Schema.Struct({
     threadId: ThreadId,
     action: Schema.Literal("resolve"),
@@ -167,6 +213,8 @@ export const WorkingCopyRefusalReason = Schema.Literals([
   "busy",
   /** Changes of the agent's still wait for the person, and the step asked for would lose them. */
   "heldChanges",
+  /** The chat would move to another folder while changes of the agent's still wait. */
+  "heldChangesFolder",
   /** The held change asked about is not held any more. */
   "settled",
   "failed",
@@ -202,6 +250,8 @@ export class WorkingCopyError extends Schema.TaggedError<WorkingCopyError>()("Wo
         return "Your AI is working in this chat's copy right now. Try again when its turn has ended.";
       case "heldChanges":
         return "Changes your AI made in this chat are still waiting for you. Apply or discard them first: changing the privacy mode starts a new copy, and they would be lost.";
+      case "heldChangesFolder":
+        return "Changes your AI made in this chat are still waiting for you. Apply or discard them first: moving this chat to another folder starts a new copy, and they would be lost.";
       case "settled":
         return "This change is not waiting any more.";
       case "failed":
