@@ -1,6 +1,8 @@
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeReadline from "node:readline";
 
 import JSZip from "jszip";
 import { describe, expect, it } from "vite-plus/test";
@@ -18,9 +20,10 @@ import {
   maskForCopy,
 } from "./confinement.ts";
 import { makeCopyDisplay } from "./display.ts";
-import { type CopyMode, NOTICE_FILE, readManifest, syncCopy } from "./copy.ts";
+import { type CopyMode, newCopyPlace, NOTICE_FILE, readManifest, syncCopy } from "./copy.ts";
 import { applySegments, restoreEdit, segmentsBetween } from "./merge.ts";
 import { heldChanges, resolveHeld, writeBack } from "./writeBack.ts";
+import { windowsCopyName, windowsFileSystem } from "./windowsFiles.ts";
 
 const NAME = "Marta Kowalczyk";
 const PHONE = "+48 601 234 567";
@@ -721,4 +724,122 @@ describe("what the person reads of a chat in a copy", () => {
       /nothing left this device\. Detection is offline\./u,
     );
   });
+});
+
+describe("Windows file handling", () => {
+  it.each([
+    ["CON.txt", "_CON.txt"],
+    ["NUL", "_NUL"],
+    ["com¹.log", "_com¹.log"],
+    ["مستند  ", "_مستند"],
+    ["مستند.", "_مستند"],
+    ["مستند.docx", "مستند.docx"],
+    ["report.txt:stream", "_report.txt_stream"],
+  ])("turns the name %s into %s", (name, expected) => {
+    expect(windowsCopyName(name)).toBe(expected);
+  });
+
+  it("brings CRLF text back with its stand-in restored", async () => {
+    using w = world();
+    w.put("مستند.txt", `For ${NAME}\r\nFirst line\r\n`);
+    await w.sync();
+    const masked = w.inCopy(w.copyOf("مستند.txt"));
+    expect(masked).not.toContain(NAME);
+    expect(masked.match(/\r\n/gu)).toHaveLength(2);
+    NodeFS.writeFileSync(
+      NodePath.join(w.copy, w.copyOf("مستند.txt")),
+      masked.replace("First", "Second"),
+    );
+    expect((await w.back()).held).toEqual([]);
+    expect(w.inReal("مستند.txt")).toBe(`For ${NAME}\r\nSecond line\r\n`);
+  });
+
+  // Only Windows creates and enforces a DACL here.
+  it.skipIf(!windowsFileSystem)(
+    "creates a private copy root and refuses a pre-existing inherited ACL",
+    () => {
+      using w = world();
+      const root = NodePath.join(w.root, "private");
+      expect(NodeFS.statSync(newCopyPlace(root).work).isDirectory()).toBe(true);
+      expect(NodeFS.statSync(newCopyPlace(root).work).isDirectory()).toBe(true);
+      expect(() => newCopyPlace(w.real)).toThrow(/only your Windows account/u);
+      expect(NodeFS.readdirSync(w.real)).toEqual([]);
+    },
+  );
+
+  // The lookup must run against a case-insensitive Windows volume.
+  it.skipIf(!windowsFileSystem)("copies one long Arabic path for multiple casings", async () => {
+    using w = world();
+    const folder = `ملفات-${"directory/".repeat(25)}`;
+    const path = `${folder}Record.txt`;
+    w.put(path, `For ${NAME}`);
+    expect(NodePath.join(w.real, path).length).toBeGreaterThan(260);
+    await syncCopy({ ...w.options, selection: [path, path.toUpperCase()] });
+    expect(w.tree()).toEqual([path]);
+    expect(w.inCopy(path)).not.toContain(NAME);
+  });
+
+  // Read-only attributes and exclusive share modes are Windows filesystem behavior.
+  it.skipIf(!windowsFileSystem)(
+    "holds edits while the original is read-only or exclusively open",
+    async () => {
+      using w = world();
+      w.put("تقرير.txt", `For ${NAME}\r\n`);
+      await w.sync();
+      const real = NodePath.join(w.real, "تقرير.txt");
+      const copy = NodePath.join(w.copy, w.copyOf("تقرير.txt"));
+      const restored = `Edited for ${NAME}\r\n`;
+      const edit = w.inCopy(w.copyOf("تقرير.txt")).replace("For", "Edited for");
+      NodeFS.writeFileSync(copy, edit);
+      NodeFS.chmodSync(real, 0o444);
+      try {
+        const report = await w.back();
+        expect(report.applied).toEqual([]);
+        expect(report.held).toMatchObject([{ kind: "edited", reason: "notFollowed" }]);
+        expect(w.inReal("تقرير.txt")).toBe(`For ${NAME}\r\n`);
+        expect(NodeFS.statSync(real).mode & 0o200).toBe(0);
+      } finally {
+        NodeFS.chmodSync(real, 0o644);
+      }
+      const source = `
+      $ErrorActionPreference = 'Stop'
+      $file = [IO.File]::Open($env:TEST_LOCK_FILE, 'Open', 'ReadWrite', 'None')
+      try {
+        [Console]::WriteLine('locked')
+        [void][Console]::ReadLine()
+      } finally { $file.Dispose() }
+    `;
+      const lock = NodeChildProcess.spawn(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-EncodedCommand",
+          Buffer.from(source, "utf16le").toString("base64"),
+        ],
+        {
+          env: { ...process.env, TEST_LOCK_FILE: real },
+          stdio: ["pipe", "pipe", "inherit"],
+        },
+      );
+      const closed = new Promise<void>((resolve, reject) => {
+        lock.once("close", () => resolve());
+        lock.once("error", reject);
+      });
+      const lines = NodeReadline.createInterface({ input: lock.stdout });
+      try {
+        const started = new Promise<string>((resolve) => lines.once("line", resolve));
+        expect(await Promise.race([started, closed])).toBe("locked");
+        expect((await w.back()).held).toMatchObject([{ kind: "edited", reason: "notFollowed" }]);
+        expect(NodeFS.readdirSync(w.real)).toEqual(["تقرير.txt"]);
+        expect(NodeFS.readFileSync(copy, "utf8")).toBe(edit);
+      } finally {
+        lines.close();
+        lock.stdin.end();
+        await closed;
+      }
+      expect((await w.back()).applied).toEqual([{ kind: "edited", real: "تقرير.txt" }]);
+      expect(w.inReal("تقرير.txt")).toBe(restored);
+    },
+  );
 });

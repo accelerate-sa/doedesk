@@ -62,7 +62,7 @@ interface Fixture {
 
 const withService = <A, E>(
   use: (fixture: Fixture) => Effect.Effect<A, E, Scope.Scope>,
-  options: { readonly ready?: boolean } = {},
+  options: { readonly ready?: boolean; readonly platform?: NodeJS.Platform } = {},
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -75,6 +75,7 @@ const withService = <A, E>(
     const sources = Layer.succeed(WorkingCopies.WorkingCopySources, {
       stateDir: NodePath.join(root, "state"),
       copyRoot: NodePath.join(root, "c"),
+      platform: options.platform ?? "darwin",
       attachmentsDir: NodePath.join(root, "attachments"),
       carries: (driver) => Effect.succeed(driver === "claudeAgent" || driver === "codex"),
       context: Effect.succeed(options.ready === false ? undefined : context),
@@ -100,6 +101,22 @@ const withService = <A, E>(
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
 describe("WorkingCopies", () => {
+  it.effect("refuses protected turns on Windows before falling back to the real folder", () =>
+    withService(
+      Effect.fn(function* ({ place, copies }) {
+        for (const driver of ["claudeAgent", "codex", "opencode"]) {
+          for (const mode of ["masked", "redacted"] as const) {
+            const error = yield* Effect.flip(place(mode, driver));
+            assert.strictEqual(error.reason, "windowsSandboxUnavailable");
+          }
+        }
+        assert.isUndefined(copies.ofThread(THREAD));
+        assert.isUndefined(yield* place("unmasked"));
+      }),
+      { platform: "win32" },
+    ),
+  );
+
   it.effect("gives a masked chat an empty copy and leaves an unmasked one in its folder", () =>
     withService(
       Effect.fn(function* ({ copies, place, real }) {

@@ -22,6 +22,7 @@ import {
 } from "./copy.ts";
 import { holdsStandIn, restoreEdit, segmentsBetween } from "./merge.ts";
 import { isOfficePackage, restoreOfficePackage } from "./office.ts";
+import { windowsCopyName, windowsFileSystem } from "./windowsFiles.ts";
 
 /**
  * Carries what an agent did in the copy to the real folder: an edited text file, a new one, a
@@ -105,8 +106,50 @@ const writeReal = (path: string, bytes: Buffer | string, mode?: number): void =>
     NodePath.dirname(path),
     `.doedesk-${process.pid}-${Date.now()}.tmp`,
   );
-  NodeFS.writeFileSync(pending, bytes, mode === undefined ? {} : { mode });
-  NodeFS.renameSync(pending, path);
+  if (!windowsFileSystem) {
+    NodeFS.writeFileSync(pending, bytes, mode === undefined ? {} : { mode });
+    NodeFS.renameSync(pending, path);
+    return;
+  }
+  const temp = NodeFS.openSync(pending, "wx");
+  let replaced = false;
+  try {
+    try {
+      NodeFS.writeFileSync(temp, bytes);
+    } finally {
+      NodeFS.closeSync(temp);
+    }
+    NodeFS.renameSync(pending, path);
+    replaced = true;
+  } finally {
+    if (!replaced) NodeFS.unlinkSync(pending);
+  }
+};
+
+const pathKey = (path: string): string => (windowsFileSystem ? path.toUpperCase() : path);
+
+const blockedOnWindows = (cause: unknown): boolean =>
+  windowsFileSystem &&
+  ["EACCES", "EPERM", "EBUSY"].includes((cause as NodeJS.ErrnoException | undefined)?.code ?? "");
+
+const readReal = (path: string): Buffer | undefined => {
+  try {
+    return NodeFS.readFileSync(path);
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw cause;
+  }
+};
+
+const canChange = (path: string): boolean => {
+  if (!windowsFileSystem) return true;
+  try {
+    return (NodeFS.statSync(path).mode & 0o200) !== 0;
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === "ENOENT") return true;
+    if (blockedOnWindows(cause)) return false;
+    throw cause;
+  }
 };
 
 const isDocument = (path: string): boolean => {
@@ -130,7 +173,7 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
   const applied: Array<AppliedChange> = [];
   const held: Array<HeldChange> = [];
   const conflicts = new Set(manifest.conflicts);
-  const byCopy = new Map(manifest.entries.map((entry) => [entry.copy, entry]));
+  const byCopy = new Map(manifest.entries.map((entry) => [pathKey(entry.copy), entry]));
   const entries = new Map(manifest.entries.map((entry) => [entry.real, entry]));
   if (!NodeFS.existsSync(copyRoot)) {
     throw new CopyMissingError(
@@ -138,7 +181,7 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
     );
   }
   const inCopy = listCopy(copyRoot);
-  const present = new Set(inCopy.map((file) => file.copy));
+  const present = new Set(inCopy.map((file) => pathKey(file.copy)));
 
   /** Holds a change, unless the person said to carry this one out: then `false`, and it goes on. */
   const hold = (
@@ -181,12 +224,17 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
     let real = "";
     for (const [index, part] of parts.entries()) {
       const prefix = known === "" ? part : `${known}/${part}`;
-      const entry = index < parts.length - 1 ? byCopy.get(prefix) : undefined;
+      const entry = index < parts.length - 1 ? byCopy.get(pathKey(prefix)) : undefined;
       if (entry !== undefined && entry.kind === "folder" && !entry.real.startsWith(":")) {
         real = entry.real;
       } else {
         const name = manifest.mode === "masked" ? unmask(part) : part;
-        if (holdsStandIn(name) || holdsRedaction(name)) return undefined;
+        if (
+          holdsStandIn(name) ||
+          holdsRedaction(name) ||
+          (windowsFileSystem && windowsCopyName(name) !== name)
+        )
+          return undefined;
         real = real === "" ? name : `${real}/${name}`;
       }
       known = prefix;
@@ -199,7 +247,7 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
       entry.kind === "file" &&
       entry.withheld === undefined &&
       entry.attached !== true &&
-      !present.has(entry.copy),
+      !present.has(pathKey(entry.copy)),
   );
   const renamedFrom = new Map<string, CopyEntry>();
   const mirrored = manifest.entries.filter(
@@ -214,15 +262,31 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
     for (let depth = 1; depth < copyParts.length; depth += 1) {
       const copyFolder = copyParts.slice(0, depth).join("/");
       const realFolder = realParts.slice(0, depth).join("/");
-      if (!byCopy.has(copyFolder) && !entries.has(realFolder)) {
+      if (!byCopy.has(pathKey(copyFolder)) && !entries.has(realFolder)) {
         entries.set(realFolder, { real: realFolder, copy: copyFolder, kind: "folder" });
       }
     }
   };
 
+  const applyFile = (
+    kind: HeldChange["kind"],
+    copy: string,
+    real: string,
+    op: () => void,
+  ): boolean => {
+    try {
+      op();
+      return true;
+    } catch (cause) {
+      if (!blockedOnWindows(cause)) throw cause;
+      hold(kind, copy, "notFollowed", real);
+      return false;
+    }
+  };
+
   for (const file of inCopy) {
     const copyFile = onDisk(copyRoot, file.copy);
-    const entry = byCopy.get(file.copy);
+    const entry = byCopy.get(pathKey(file.copy));
     if (file.link) {
       if (entry?.kind !== "link") hold("link", file.copy, "linkOut");
       continue;
@@ -236,7 +300,17 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
         continue;
       }
       const realFile = onDisk(realRoot, entry.real);
-      const realBytes = NodeFS.existsSync(realFile) ? NodeFS.readFileSync(realFile) : undefined;
+      let realBytes: Buffer | undefined;
+      if (!canChange(realFile)) {
+        hold("edited", file.copy, "notFollowed", entry.real);
+        continue;
+      }
+      if (
+        !applyFile("edited", file.copy, entry.real, () => {
+          realBytes = readReal(realFile);
+        })
+      )
+        continue;
       const changed = realBytes === undefined || hashOfFile(realBytes) !== entry.realHash;
       if (changed) {
         conflicts.add(entry.real);
@@ -274,7 +348,8 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
         text = restored.text;
       }
       const mode = NodeFS.existsSync(realFile) ? NodeFS.statSync(realFile).mode & 0o777 : 0o644;
-      writeReal(realFile, text, mode);
+      if (!applyFile("edited", file.copy, entry.real, () => writeReal(realFile, text, mode)))
+        continue;
       entries.set(entry.real, stamped(entry.real, entry.copy, Buffer.from(text), bytes));
       conflicts.delete(entry.real);
       applied.push({ kind: "edited", real: entry.real });
@@ -301,14 +376,30 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
     );
     if (moved !== undefined) {
       const from = onDisk(realRoot, moved.real);
-      if (NodeFS.existsSync(from) && hashOfFile(NodeFS.readFileSync(from)) === moved.realHash) {
+      const move = () => {
+        const original = readReal(from);
+        if (original === undefined || hashOfFile(original) !== moved.realHash) return false;
+        if (!canChange(from)) {
+          hold("created", file.copy, "notFollowed", real);
+          return true;
+        }
         NodeFS.mkdirSync(NodePath.dirname(realFile), { recursive: true });
         NodeFS.renameSync(from, realFile);
         renamedFrom.set(moved.real, moved);
         entries.delete(moved.real);
-        entries.set(real, stamped(real, file.copy, NodeFS.readFileSync(realFile), bytes));
+        entries.set(real, stamped(real, file.copy, original, bytes));
         noteFolders(file.copy, real);
         applied.push({ kind: "renamed", real, from: moved.real });
+        return true;
+      };
+      let handled = false;
+      if (
+        !applyFile("created", file.copy, real, () => {
+          handled = move();
+        }) ||
+        handled
+      ) {
+        renamedFrom.set(moved.real, moved);
         continue;
       }
     }
@@ -327,7 +418,8 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
         hold("created", file.copy, "newDocument", real);
         continue;
       }
-      writeReal(realFile, restored, mode);
+      if (!applyFile("created", file.copy, real, () => writeReal(realFile, restored, mode)))
+        continue;
       entries.set(real, stamped(real, file.copy, restored, bytes));
       noteFolders(file.copy, real);
       applied.push({ kind: "created", real });
@@ -335,7 +427,7 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
     }
     // In a redacted chat a label the agent wrote is only a word: there is nothing behind it.
     const written = manifest.mode === "masked" ? unmask(text) : text;
-    writeReal(realFile, written, mode);
+    if (!applyFile("created", file.copy, real, () => writeReal(realFile, written, mode))) continue;
     entries.set(real, stamped(real, file.copy, Buffer.from(written), bytes));
     noteFolders(file.copy, real);
     applied.push({ kind: "created", real });
@@ -348,7 +440,18 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
       entries.delete(entry.real);
       continue;
     }
-    if (hashOfFile(NodeFS.readFileSync(realFile)) !== entry.realHash) {
+    let realBytes: Buffer | undefined;
+    if (!canChange(realFile)) {
+      hold("deleted", entry.copy, "notFollowed", entry.real);
+      continue;
+    }
+    if (
+      !applyFile("deleted", entry.copy, entry.real, () => {
+        realBytes = readReal(realFile);
+      })
+    )
+      continue;
+    if (realBytes === undefined || hashOfFile(realBytes) !== entry.realHash) {
       conflicts.add(entry.real);
       // Never appliable: deleting a file the person has since changed needs their own hand.
       held.push({
@@ -362,7 +465,13 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
       continue;
     }
     if (manyGone && hold("deleted", entry.copy, "manyDeleted", entry.real)) continue;
-    NodeFS.rmSync(realFile);
+    if (
+      !applyFile("deleted", entry.copy, entry.real, () => {
+        if (windowsFileSystem) NodeFS.unlinkSync(realFile);
+        else NodeFS.rmSync(realFile);
+      })
+    )
+      continue;
     entries.delete(entry.real);
     conflicts.delete(entry.real);
     applied.push({ kind: "deleted", real: entry.real });
@@ -414,10 +523,10 @@ export const resolveHeld = async (
       force: new Set(chosen.filter((change) => change.appliable).map((change) => change.id)),
     });
   }
-  const byCopy = new Map(manifest.entries.map((entry) => [entry.copy, entry]));
+  const byCopy = new Map(manifest.entries.map((entry) => [pathKey(entry.copy), entry]));
   const entries = new Map(manifest.entries.map((entry) => [entry.real, entry]));
   for (const change of chosen) {
-    const entry = byCopy.get(change.copy);
+    const entry = byCopy.get(pathKey(change.copy));
     NodeFS.rmSync(onDisk(options.copyRoot, change.copy), { force: true });
     // Without its hash the entry is no longer "the agent's edit": the next sync remakes the file.
     if (entry !== undefined && entry.kind === "file") {

@@ -62,6 +62,7 @@ export class WorkingCopySources extends Context.Service<
     readonly stateDir: string;
     /** Where copies are made. Its path names no account, client or project. */
     readonly copyRoot: string;
+    readonly platform: NodeJS.Platform;
     readonly attachmentsDir: string;
     /** True for a provider whose masked and redacted chats run in a copy. */
     readonly carries: (driver: string) => Effect.Effect<boolean>;
@@ -312,6 +313,9 @@ const make = Effect.gen(function* () {
 
   const placeFor: WorkingCopies["Service"]["placeFor"] = Effect.fn("WorkingCopies.placeFor")(
     function* (input) {
+      if (input.mode !== "unmasked" && sources.platform === "win32") {
+        return yield* fail(input.threadId, "windowsSandboxUnavailable");
+      }
       const wanted =
         input.mode === "unmasked" || !(yield* sources.carries(input.driver)) ? null : input.mode;
       // A chat with no folder still has its messages masked and its agent confined: what the
@@ -844,6 +848,7 @@ export const layerSources = Layer.effect(
     return WorkingCopySources.of({
       stateDir: NodePath.join(config.stateDir, "privacy", "copies"),
       copyRoot: neutralCopyRoot(platform, environment),
+      platform,
       attachmentsDir: config.attachmentsDir,
       carries: privacy.carriedByCopy,
       context: privacy.deidentifyContext,

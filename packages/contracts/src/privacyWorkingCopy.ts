@@ -97,6 +97,7 @@ export const WorkingCopyRefusalReason = Schema.Literals([
   "inactive",
   /** The folder lies where an agent cannot be kept from the real files. */
   "notConfinable",
+  "windowsSandboxUnavailable",
   /** Privacy is not set up, so nothing can be checked for personal data. */
   "notReady",
   /** Detection could not be reached. */
@@ -118,6 +119,8 @@ export class WorkingCopyError extends Schema.TaggedError<WorkingCopyError>()("Wo
         return "This chat works in your own folder, so there is no de-identified copy to change.";
       case "notConfinable":
         return "This folder lies outside your home folder, where your AI cannot be kept from the real files. Move it under your home folder to work on it with de-identification, or switch this chat to Unmasked.";
+      case "windowsSandboxUnavailable":
+        return "DoeDesk cannot keep this AI inside its masked working folder on Windows; use a supported AI or switch this chat to Unmasked.";
       case "notReady":
         return "DoeDesk privacy is not set up yet, so files cannot be checked for personal data. Open Settings, then Privacy.";
       case "unavailable":
