@@ -46,6 +46,7 @@ const HEADLINE_ICONS = {
   redacted: ShieldCheckIcon,
   nothingFound: ShieldCheckIcon,
   notSent: ShieldAlertIcon,
+  copy: ShieldCheckIcon,
   unmasked: ShieldOffIcon,
 } as const;
 
@@ -66,6 +67,9 @@ const badgeText = (
       });
     case "notSent":
       return gt("Held · {count}", { count: headline.count });
+    case "copy":
+      // The chat's own word, and no number: the turn's count leaves out Office and PDF files.
+      return resolve(headline.redacted ? CHAT_MODE_LABELS.redacted : CHAT_MODE_LABELS.masked);
     case "unmasked":
       // The chat's own word for it, so the turn and the control beside the message box agree.
       return resolve(CHAT_MODE_LABELS.unmasked);
@@ -92,6 +96,8 @@ const headlineText = (headline: TurnPrivacyHeadline, gt: Translate): string => {
         "{count, plural, one {{count} request held: DoeDesk could not check it} other {{count} requests held: DoeDesk could not check them}}",
         { count: headline.count },
       );
+    case "copy":
+      return gt("Your AI worked on a de-identified copy");
     case "unmasked":
       return gt("Sent as written, without de-identification");
   }
@@ -153,7 +159,10 @@ export function TurnPrivacyLine({
   const headline = turnPrivacyHeadline(record);
   if (headline === null) return null;
   const Icon = HEADLINE_ICONS[headline.kind];
-  const calm = headline.kind === "replaced" || headline.kind === "nothingFound";
+  const calm =
+    headline.kind === "replaced" ||
+    headline.kind === "nothingFound" ||
+    (headline.kind === "copy" && !headline.redacted);
   const asked = sealedFiles === undefined ? 0 : sealedFiles.askedCount;
   const sentence =
     sealedFiles === undefined || asked === 0

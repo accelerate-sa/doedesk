@@ -95,7 +95,7 @@ const setup = (privacy: PrivacyStatus, record?: PrivacyTurnRecord) => {
 };
 
 describe("the badge under a turn and its detail", () => {
-  it("counts what was replaced and shows a real value only once asked", async () => {
+  it("says a turn ran in a copy, and shows a real value only once asked", async () => {
     setup(status(), MASKED);
     client.fetchTurnValues.mockResolvedValue([
       { token: "DOE_PERSON_FBJD2", kind: "PERSON", value: "Khalid Al-Otaibi", sealed: false },
@@ -105,10 +105,12 @@ describe("the badge under a turn and its detail", () => {
       <TurnPrivacyLine threadRef={threadRef} runId={runId} environmentId={environmentId} />,
     );
     const badge = screen.getByRole("button", {
-      name: "2 values de-identified before your AI saw them",
+      name: "Your AI worked on a de-identified copy",
     });
-    // The badge is an outcome and a count; the sentence is its name and its tooltip.
-    await expect.element(badge).toHaveTextContent("De-identified · 2");
+    // The badge is the chat's own word and no number: the turn's count leaves out what was
+    // replaced in Word, Excel, PowerPoint and PDF files. The sentence is its name and tooltip.
+    await expect.element(badge).toHaveTextContent("Masked");
+    expect(badge.element().textContent).not.toMatch(/\d/u);
     await press(badge);
     await expect.element(screen.getByText("Privacy in this turn")).toBeInTheDocument();
     // Counts by kind are on the turn; the values are not read until the person asks.
@@ -168,10 +170,10 @@ describe("the badge under a turn and its detail", () => {
     // DOC_2 was unsealed since, so the badge knows it by its handle; the turn's record has its name.
     const badge = screen.getByRole("button", {
       // Each name is kept left to right inside the sentence, whichever way the sentence runs.
-      name: `2 values de-identified before your AI saw them · 2 sealed files asked: ${fileNameInText("lease.pdf")}, ${fileNameInText("DOC_2")} · 1 answer reached your AI as it is`,
+      name: `Your AI worked on a de-identified copy · 2 sealed files asked: ${fileNameInText("lease.pdf")}, ${fileNameInText("DOC_2")} · 1 answer reached your AI as it is`,
     });
     // On the badge the sealed files are a lock and their number; the names are on hover.
-    await expect.element(badge).toHaveTextContent("De-identified · 22");
+    await expect.element(badge).toHaveTextContent("Masked2");
     expect(screen.container.querySelector("[data-turn-sealed-asked]")?.textContent).toBe("2");
     await press(badge);
     await expect.element(screen.getByText("Sara_AlDossari_payroll.csv")).toBeInTheDocument();

@@ -256,8 +256,17 @@ describe("turnPrivacyHeadline", () => {
   it.each([
     [masked(), { kind: "replaced", count: 3 }],
     [masked({ replaced: [] }), { kind: "nothingFound" }],
-    // A turn in a de-identified copy rewrites no request.
-    [masked({ replaced: [], copy: { files: 2, carried: 1, held: 0 } }), { kind: "nothingFound" }],
+    // A turn in a de-identified copy leads with that, not with a count: the count leaves out
+    // what was replaced in Word, Excel, PowerPoint and PDF files.
+    [
+      masked({ replaced: [], copy: { files: 2, carried: 1, held: 0 } }),
+      { kind: "copy", redacted: false },
+    ],
+    [masked({ copy: { files: 2, carried: 0, held: 1 } }), { kind: "copy", redacted: false }],
+    [
+      masked({ removed: true, copy: { files: 2, carried: 0, held: 0 } }),
+      { kind: "copy", redacted: true },
+    ],
     [masked({ removed: true }), { kind: "redacted", count: 3 }],
     // A message that could not be checked was not handed to the AI.
     [masked({ replaced: [], refused: 2 }), { kind: "notSent", count: 2 }],
