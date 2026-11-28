@@ -196,6 +196,7 @@ import {
 import * as ServerConfig from "../../config.ts";
 import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
+import * as PrivacyGateway from "../../privacy/PrivacyGateway.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -1659,10 +1660,12 @@ export const layerQueryRunner: Layer.Layer<
   | Path.Path
   | PortScanner.PortDiscovery
   | ProviderEventLoggers.ProviderEventLoggers
+  | PrivacyGateway.PrivacyGateway
 > = Layer.effect(
   ClaudeAgentSdkQueryRunner,
   Effect.gen(function* () {
     const random = yield* SecureRandom.SecureRandom;
+    const chats = yield* (yield* PrivacyGateway.PrivacyGateway).chatModes;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const path = yield* Path.Path;
     const { native: nativeEventLogger } = yield* ProviderEventLoggers.ProviderEventLoggers;
@@ -1762,6 +1765,9 @@ export const layerQueryRunner: Layer.Layer<
       );
       // Send MCP credentials over stdin to keep them out of SDK argv and inherited command environments.
       const { mcpServers, ...sdkOptions } = input.options;
+      // Before the process exists: the gateway places a session's first request by this id.
+      const session = sdkOptions.sessionId ?? sdkOptions.resume;
+      if (session !== undefined) chats.name(input.threadId, [session]);
       // Jobs the agent starts inherit the thread, so port discovery can attribute their servers.
       let resumeSessionAt = sdkOptions.resumeSessionAt;
       let endsOnFailedRequest = false;
@@ -2035,6 +2041,12 @@ export const layerQueryRunner: Layer.Layer<
                 conversationMissing = true;
               }
             }),
+          ),
+          // After /clear the CLI moves to a session of its own choosing and says so here.
+          Stream.tap((message) =>
+            message.type === "system" && message.subtype === "init"
+              ? Effect.sync(() => chats.name(input.threadId, [message.session_id]))
+              : Effect.void,
           ),
           // The result waits for the turn's last tree read, so a session closed on it keeps that job.
           Stream.tap((message) =>

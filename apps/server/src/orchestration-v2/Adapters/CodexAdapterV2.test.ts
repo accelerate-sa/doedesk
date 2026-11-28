@@ -77,6 +77,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as ModelManifest from "../../provider/ModelManifest.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
+import { makeChatModes } from "../../privacy/chatModes.ts";
 import { resolveProviderCompatibility } from "../../provider/providerCompatibility.ts";
 import * as CodexAdapterV2 from "./CodexAdapterV2.ts";
 import { withCodexReplayChildMetadata } from "./CodexAdapterV2.testkit.ts";
@@ -956,6 +957,136 @@ function withReplayRequestId(
     : entry;
 }
 
+describe("CodexAdapterV2 chat privacy mode", () => {
+  it.effect.each(["unmasked", "redacted"] as const)(
+    "tells the gateway whose thread it is before Codex can call a model: %s",
+    (mode) =>
+      Effect.gen(function* () {
+        const scenario = `chat-mode-${mode}`;
+        const nativeThreadId = `native-${scenario}`;
+        const resumedNativeThreadId = `native-resumed-${scenario}`;
+        const threadId = ThreadId.make(`thread-${scenario}`);
+        const resumedThreadId = ThreadId.make(`thread-resumed-${scenario}`);
+        const chats = makeChatModes();
+        chats.setMode(threadId, mode);
+        chats.setMode(resumedThreadId, mode);
+        // What the gateway would answer for a model request Codex sent as soon as it was asked.
+        const asked: Array<readonly [string, ReturnType<typeof chats.modeOf>]> = [];
+        const resumeSent = yield* Deferred.make<void>();
+        const input = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+        const preamble = withConfigReadBeforeTurnStart(
+          codexReplayPreamble({ nativeThreadId, nativeTurnId: `turn-${scenario}`, prompt: "work" }),
+        );
+        const client = yield* CodexClient.make(
+          Stdio.make({
+            args: Effect.succeed([]),
+            stdin: Stream.fromQueue(input),
+            stdout: () =>
+              Sink.forEach((chunk: string | Uint8Array) =>
+                Effect.gen(function* () {
+                  const frame = JSON.parse(
+                    typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk),
+                  ) as {
+                    readonly id?: number;
+                    readonly method: string;
+                    readonly params?: { readonly threadId?: string };
+                  };
+                  if (frame.method === "turn/start" || frame.method === "thread/resume") {
+                    asked.push([frame.method, chats.modeOf([frame.params?.threadId ?? ""])]);
+                  }
+                  if (frame.method === "thread/resume") {
+                    yield* Deferred.succeed(resumeSent, undefined);
+                  }
+                  const response = preamble.find(
+                    (entry) =>
+                      entry.type === "emit_inbound" &&
+                      entry.label === frame.method &&
+                      Predicate.isObject(entry.frame) &&
+                      "id" in entry.frame,
+                  );
+                  if (response?.type === "emit_inbound" && Predicate.isObject(response.frame)) {
+                    yield* Queue.offer(
+                      input,
+                      new TextEncoder().encode(
+                        JSON.stringify({ ...response.frame, id: frame.id }) + "\n",
+                      ),
+                    );
+                  }
+                }),
+              ),
+            stderr: () => Sink.drain,
+          }),
+        );
+        const adapter = yield* CodexAdapterV2.makeCodexAdapterV2({
+          chatModes: chats,
+          instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+          settings: DEFAULT_CODEX_SETTINGS,
+          environment: {},
+          clientFactory: { open: () => Effect.succeed(client) },
+          digest: yield* Digest.Digest,
+          fileSystem: yield* FileSystem.FileSystem,
+          idAllocator: yield* IdAllocator.IdAllocatorV2,
+          serverConfig: yield* ProviderReplayHarness.makeReplayServerConfig(scenario).pipe(
+            Effect.orDie,
+          ),
+        });
+        const runtime = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make(`session-${scenario}`),
+          modelSelection: CODEX_TEST_MODEL_SELECTION,
+          runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+        });
+        const providerThread = yield* runtime.ensureThread({
+          threadId,
+          modelSelection: CODEX_TEST_MODEL_SELECTION,
+          runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+        });
+        yield* runtime.startTurn(
+          makeCodexTestTurnInput({
+            threadId,
+            providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make(`attempt-${scenario}`),
+            text: "work",
+          }),
+        );
+        // Codex continues an active goal right after a resume, with no turn/start from the server.
+        yield* runtime
+          .resumeThread({
+            threadId: resumedThreadId,
+            providerThread: {
+              ...providerThread,
+              appThreadId: resumedThreadId,
+              nativeThreadRef: {
+                driver: CodexAdapterV2.CODEX_DRIVER_KIND,
+                nativeId: resumedNativeThreadId,
+                strength: "strong",
+              },
+            },
+          })
+          .pipe(Effect.ignore, Effect.forkScoped);
+        yield* Deferred.await(resumeSent);
+
+        assert.deepEqual(asked, [
+          ["turn/start", mode],
+          ["thread/resume", mode],
+        ]);
+        // A thread nobody named is still masked by the gateway.
+        assert.isUndefined(chats.modeOf([`native-unknown-${scenario}`]));
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+});
+
 describe("CodexAdapterV2 process exit", () => {
   it.effect.each([
     { exit: "numeric", active: false },
@@ -1018,6 +1149,7 @@ describe("CodexAdapterV2 process exit", () => {
         Effect.succeed(terminationError),
       );
       const adapter = yield* CodexAdapterV2.makeCodexAdapterV2({
+        chatModes: makeChatModes(),
         instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
         settings: DEFAULT_CODEX_SETTINGS,
         environment: {},
@@ -1186,6 +1318,7 @@ describe("CodexAdapterV2 session initialize", () => {
       );
       let initializeRequests = 0;
       const adapter = yield* CodexAdapterV2.makeCodexAdapterV2({
+        chatModes: makeChatModes(),
         instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
         settings: DEFAULT_CODEX_SETTINGS,
         environment: {},
@@ -1794,6 +1927,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           ),
       };
       const adapter = yield* CodexAdapterV2.makeCodexAdapterV2({
+        chatModes: makeChatModes(),
         instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
         settings: DEFAULT_CODEX_SETTINGS,
         environment: {},

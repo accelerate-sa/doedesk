@@ -69,6 +69,7 @@ import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEve
 import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistryHydration from "./ProviderInstanceRegistryHydration.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
+import * as PrivacyGateway from "../privacy/PrivacyGateway.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettingsModule from "../serverSettings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -4452,6 +4453,7 @@ it.layer(
               Layer.provide(
                 Layer.mergeAll(
                   PortScanner.layerTest,
+                  PrivacyGateway.layerTest,
                   ProviderInstallationGate.layer,
                   SqlitePersistence.layerMemory,
                 ),
@@ -4578,6 +4580,7 @@ it.layer(
               Layer.provide(
                 Layer.mergeAll(
                   PortScanner.layerTest,
+                  PrivacyGateway.layerTest,
                   ProviderInstallationGate.layer,
                   SqlitePersistence.layerMemory,
                 ),
@@ -4721,6 +4724,7 @@ it.layer(
           Layer.provide(
             Layer.mergeAll(
               PortScanner.layerTest,
+              PrivacyGateway.layerTest,
               ProviderInstallationGate.layer,
               SqlitePersistence.layerMemory,
             ),

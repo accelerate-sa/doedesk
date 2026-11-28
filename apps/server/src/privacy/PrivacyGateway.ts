@@ -424,6 +424,9 @@ export const evaluationOptionsFromEnvironment = (
     : undefined;
 };
 
+/** For tests of code that only tells the gateway which chat a provider conversation belongs to. */
+export const layerTest = Layer.mock(PrivacyGateway)({ chatModes: Effect.sync(makeChatModes) });
+
 /**
  * Evaluation only (`DOEDESK_EVAL_SEALED_ASK_FREELY=1`): agents get `ask_documents` without the
  * instruction to ask the minimum, to measure what that instruction changes.
