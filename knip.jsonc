@@ -191,6 +191,9 @@
       "entry": [
         "scripts/conformance-real.ts",
         "scripts/confinement-claude.ts",
+        "scripts/confinement-sandbox.ts",
+        "scripts/confinement-tool.ts",
+        "scripts/copy-live-tool.ts",
         "scripts/copy-bench.ts",
         "scripts/planted-mcp-server.mjs",
         "scripts/redaction-corpus.ts",

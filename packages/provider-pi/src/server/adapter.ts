@@ -1,3 +1,4 @@
+import { confinedSpawn } from "@t3tools/provider-core/server/confinement";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeUtil from "node:util";
 import { AgentScope } from "@t3tools/shared/AgentScope";
@@ -551,12 +552,30 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             sessionPath,
             runtimeMode: input.runtimePolicy.runtimeMode,
           });
-          const scopedLaunch = yield* agentScope.wrap({
+          // In a chat's de-identified copy Pi starts confined to it, or does not start.
+          const confined = yield* confinedSpawn(cwd, {
+            driver: PI_PROVIDER,
             command: options.settings.binaryPath || "pi",
             args: launch.args,
+            env: launch.env,
+            model: input.modelSelection.model,
+          }).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterOpenSessionError({
+                  driver: PI_PROVIDER,
+                  providerSessionId: input.providerSessionId,
+                  cause,
+                }),
+            ),
+          );
+          const launchEnv = confined?.env ?? launch.env;
+          const scopedLaunch = yield* agentScope.wrap({
+            command: confined?.command ?? (options.settings.binaryPath || "pi"),
+            args: confined?.args ?? launch.args,
             name: "pi",
             threadId: input.threadId,
-            env: launch.env,
+            env: launchEnv,
           });
           // Finalizers run in reverse order: reap detached work after terminating Pi.
           const scopeUnit = scopedLaunch.unit;
@@ -568,8 +587,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           const connection = yield* makePiRpcConnection({
             command: scopedLaunch.command,
             args: scopedLaunch.args,
-            cwd,
-            env: launch.env,
+            cwd: confined?.cwd ?? cwd,
+            env: launchEnv,
           });
           // Its tools carry T3CODE_THREAD_ID, so port discovery must scan while Pi runs.
           const trackAgent = host.trackAgent;
@@ -2989,11 +3008,18 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         });
         return yield* Effect.scoped(
           Effect.gen(function* () {
-            const forkConnection = yield* makePiRpcConnection({
+            const forkArgs = [...forkLaunch.args, "--fork", sourceFile];
+            const confinedFork = yield* confinedSpawn(cwd, {
+              driver: PI_PROVIDER,
               command: options.settings.binaryPath || "pi",
-              args: [...forkLaunch.args, "--fork", sourceFile],
-              cwd,
+              args: forkArgs,
               env: forkLaunch.env,
+            });
+            const forkConnection = yield* makePiRpcConnection({
+              command: confinedFork?.command ?? (options.settings.binaryPath || "pi"),
+              args: confinedFork?.args ?? forkArgs,
+              cwd: confinedFork?.cwd ?? cwd,
+              env: confinedFork?.env ?? forkLaunch.env,
             });
             yield* Stream.fromQueue(forkConnection.events).pipe(
               Stream.runDrain,

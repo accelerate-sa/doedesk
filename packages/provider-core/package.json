@@ -191,6 +191,10 @@
       "types": "./src/server/usageLimits.ts",
       "import": "./src/server/usageLimits.ts"
     },
+    "./server/confinement": {
+      "types": "./src/server/confinement.ts",
+      "import": "./src/server/confinement.ts"
+    },
     "./server/workingCopy": {
       "types": "./src/server/workingCopy.ts",
       "import": "./src/server/workingCopy.ts"

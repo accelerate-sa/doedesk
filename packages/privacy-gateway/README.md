@@ -49,6 +49,27 @@ measurements are in the operations document above; these are easy to get wrong:
 a stand-in for the model on this computer: no subscription is used. Run it after a Claude Code
 release. `scripts/copy-bench.ts <folder>` measures what a copy costs to make and to keep.
 
+A program with no sandbox of its own to set (OpenCode, Pi, Antigravity and the rest) is confined
+by one the app writes: `startConfined` in `src/copy/confined.ts` over `confinedCommand` in
+`src/copy/sandbox.ts`, Seatbelt on macOS and bubblewrap on Linux, with `startTunnel` as its only
+way to the network. A provider reaches it through `confinedSpawn` in provider-core, where it
+starts its program. Things that are easy to get wrong there:
+
+- **A program is added by describing it**, in `src/copy/tools.ts`. No per-program code. It is
+  offered to nobody until a real chat of it has run through the server on that operating system
+  (`scripts/copy-live-tool.ts`) and the system is named in its `ranOn`.
+- **The home folder is never opened.** The program gets a home of the chat's own. Its sign-in
+  and what the app hands it are copied in, one way, at each start; nothing is copied back.
+- **Nothing the app serves a confined program may open a file or run a command for it.** The
+  app is outside the sandbox. `AcpSessionRuntime` offers a confined agent no files and no
+  terminal for that reason.
+- **The tunnel passes bytes and holds no certificate.** It must never parse, log or change what
+  passes; its tests prove a TLS session through it ends at the vendor.
+
+`scripts/confinement-sandbox.ts <folder>` runs a hostile stand-in against the sandbox of this
+operating system; run it on Linux and after a macOS release. `scripts/confinement-tool.ts` runs
+a real program against every way out with a stand-in for the model.
+
 `scripts/routes-seen.ts <folder> -- <command>` runs any program behind the gateway and lists
 every host, method and path it called with what the gateway did. A body with no rule stays on
 this computer and is written to `<folder>/bodies.ndjson`: read it there before giving its path
