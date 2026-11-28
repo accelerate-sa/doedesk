@@ -46,7 +46,7 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
     // The app's own settings for it (permissions, the app's MCP server) and its server password.
     keeps: ["OPENCODE_*"],
     signIn: [".local/share/opencode/auth.json"],
-    ranOn: ["darwin"],
+    ranOn: ["darwin", "linux"],
   },
   pi: {
     name: "pi",
@@ -64,8 +64,9 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
   },
   antigravity: {
     name: "antigravity",
-    // Read from the program's own text, not measured: no real chat was run. The first one fixes
-    // this list, and until then `ranOn` is empty and no chat is offered.
+    // Read from the program's own text, not measured. The real program was started confined by
+    // the app up to "authenticate"; no chat was run, since its sign-in here is in the Keychain.
+    // The first real chat fixes this list, and until then `ranOn` is empty and none is offered.
     hosts: [
       "cloudcode-pa.googleapis.com",
       "oauth2.googleapis.com",
@@ -92,6 +93,7 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
     ],
     // The profile the app keeps for it, sign-in included, outside the person's own `~/.gemini`.
     carries: ["GEMINI_HOME"],
+    folderOptions: ["--gemini-dir"],
     ranOn: [],
   },
 };

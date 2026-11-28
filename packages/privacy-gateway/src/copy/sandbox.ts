@@ -47,6 +47,8 @@ export interface ConfinedTool {
    * copied into the home made for the program and the option is pointed at the copy.
    */
   readonly fileOptions?: ReadonlyArray<string>;
+  /** The same for an option whose value is a folder of the program's own, as `carries` is. */
+  readonly folderOptions?: ReadonlyArray<string>;
   /**
    * Where the program keeps its sign-in under the person's home folder, as files. Each is copied
    * to the same place in the home made for it. A program whose sign-in is in the Keychain has

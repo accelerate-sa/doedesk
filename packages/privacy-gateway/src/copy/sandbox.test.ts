@@ -376,11 +376,19 @@ describe("what a program is started with", () => {
         carries: ["TOOL_HOME"],
         signIn: [".tool/auth.json", ".tool/absent.json"],
         fileOptions: ["--extension"],
+        folderOptions: ["--profile"],
       },
       place: { work: at("chat/work"), temp: at("chat/t"), real: "/Users/person/case" },
       program: {
         command: "/bin/sh",
-        args: ["--extension", at("app/extension.ts"), "--other", at("app/extension.ts")],
+        args: [
+          "--profile",
+          at("profile"),
+          "--extension",
+          at("app/extension.ts"),
+          "--other",
+          at("app/extension.ts"),
+        ],
         environment: {
           TOOL_HOME: at("profile"),
           TOOL_KEY: "key",
@@ -403,7 +411,9 @@ describe("what a program is started with", () => {
     );
     // The link led to the person's home folder: it is not in the copy of the profile.
     expect(NodeFS.existsSync(NodePath.join(profile, "skills"))).toBe(false);
-    const [, extension = "", , other] = started.args.slice(-4);
+    const [, named, , extension = "", , other] = started.args.slice(-6);
+    // The option and the variable name one folder, and get one copy of it.
+    expect(named).toBe(profile);
     expect(extension.startsWith(home)).toBe(true);
     expect(NodeFS.readFileSync(extension, "utf8")).toBe("the app's extension");
     expect(other).toBe(at("app/extension.ts"));

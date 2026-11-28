@@ -208,13 +208,23 @@ export const startConfined = async (input: {
   NodeFS.rmSync(sockets, { recursive: true, force: true });
   NodeFS.mkdirSync(sockets, { mode: 0o700 });
 
+  // One copy of a folder, however often it is named: by a variable, by an option, or both.
+  const folders = new Map<string, string>();
+  const carriedFolder = (folder: string): string => {
+    const known = folders.get(folder);
+    if (known !== undefined) return known;
+    const target = NodePath.join(home, ".carried", `${folders.size}-${NodePath.basename(folder)}`);
+    carryFolder(folder, target);
+    const copy = NodeFS.realpathSync(target);
+    folders.set(folder, copy);
+    return copy;
+  };
+  const isFolder = (path: string | undefined): path is string =>
+    path !== undefined && NodeFS.existsSync(path) && NodeFS.statSync(path).isDirectory();
   const carried: Record<string, string> = {};
   for (const name of tool.carries ?? []) {
     const folder = program.environment[name];
-    if (folder === undefined || !NodeFS.existsSync(folder)) continue;
-    const target = NodePath.join(home, `.${name.toLowerCase()}`);
-    carryFolder(folder, target);
-    carried[name] = NodeFS.realpathSync(target);
+    if (isFolder(folder)) carried[name] = carriedFolder(folder);
   }
   for (const file of tool.signIn ?? []) {
     const source = NodePath.join(host.home, file);
@@ -228,7 +238,11 @@ export const startConfined = async (input: {
   // A file the app hands the program by an option lies in the app's own folders.
   const options = tool.fileOptions ?? [];
   const given = new Map<string, string>();
+  const folderOptions = tool.folderOptions ?? [];
   const args = program.args.map((arg, at) => {
+    if (at > 0 && folderOptions.includes(program.args[at - 1] ?? "") && isFolder(arg)) {
+      return carriedFolder(arg);
+    }
     if (at === 0 || !options.includes(program.args[at - 1] ?? "")) return arg;
     if (!NodeFS.existsSync(arg) || !NodeFS.statSync(arg).isFile()) return arg;
     const target = NodePath.join(home, ".given", `${at}-${NodePath.basename(arg)}`);
