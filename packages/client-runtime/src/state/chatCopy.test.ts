@@ -203,6 +203,12 @@ describe("heldPreviewLines", () => {
     expect(heldPreviewLines({ before: "gone", after: null })).toEqual([
       { kind: "removed", text: "gone" },
     ]);
+    // The line break that ends a file is not shown as an empty last line.
+    expect(heldPreviewLines({ before: "a\nb\n", after: "a\nc\n" })).toEqual([
+      { kind: "same", text: "a" },
+      { kind: "removed", text: "b" },
+      { kind: "added", text: "c" },
+    ]);
     // A Word file, or a change that leaves the text as it was.
     expect(heldPreviewLines({ before: null, after: null })).toBeNull();
     expect(heldPreviewLines({ before: "same", after: "same" })).toBeNull();

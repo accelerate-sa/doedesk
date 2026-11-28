@@ -274,6 +274,7 @@ export function ChatPrivacyStatus({
   projectId,
   driver,
   confinement,
+  toolName,
   compact,
   onOpenFiles,
 }: {
@@ -285,6 +286,8 @@ export function ChatPrivacyStatus({
   readonly driver: ProviderDriverKind;
   /** Whether the computer the chat runs on can de-identify that provider's tool. */
   readonly confinement: ToolConfinement;
+  /** That tool, by the name the person picked it under. */
+  readonly toolName: string;
   /** Icon only, where the composer is narrow. */
   readonly compact: boolean;
   /** Opens the list of files the AI has in this chat. */
@@ -330,6 +333,7 @@ export function ChatPrivacyStatus({
     providerWords(driver, providerClients.get(driver)?.label ?? driver),
     resolve,
   );
+  const sentenceWords = { ...words, tool: toolName };
   const label = labelOf(state, gt, resolve);
   // Sent as written: tinted, so it is seen before Send. Held back: nothing leaves, so only the icon.
   const exposed = state.kind === "notMasked";
@@ -366,7 +370,7 @@ export function ChatPrivacyStatus({
               <ChatModeOptions control={offered} locked={locked} onChoose={choose} />
             )}
             {[
-              ...sentencesOf(state, words, confinement, gt, resolve, threadRef !== null),
+              ...sentencesOf(state, sentenceWords, confinement, gt, resolve, threadRef !== null),
               // Who reads this folder's sealed files, said only where there are some.
               ...(status !== null && state.kind === "masked" && state.sealed > 0
                 ? sealedReaderSentences(status, resolve)

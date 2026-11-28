@@ -1,7 +1,7 @@
 import type { ToolConfinement } from "@t3tools/client-runtime/state/chat-copy";
 import type { ChatModeControl } from "@t3tools/client-runtime/state/thread-privacy";
 import type { ChatPrivacyMode, PrivacyStatus, WorkingCopyStatus } from "@t3tools/contracts";
-import { EnvironmentId, ProviderDriverKind, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import * as Cause from "effect/Cause";
 import { AsyncResult, type Atom } from "effect/reactivity";
@@ -170,7 +170,7 @@ function Chat(props: ChatProps) {
     control: props.control ?? CHOOSE,
     status: props.status === undefined ? privacy() : props.status,
     confinement: props.confinement ?? CONFINABLE,
-    driver: ProviderDriverKind.make("opencode"),
+    toolName: "OpenCode",
     firstMessage: !sent,
     prompt,
     attachments: [],
@@ -438,12 +438,30 @@ describe("a first message that gives the AI no file", () => {
       .toHaveValue(
         "summarise the settlement [Settlement.docx](Settlement.docx) [Correspondence](./Correspondence) ",
       );
+    // Asked for again from the list, nothing the message already names is added twice.
+    await press(screen.getByRole("button", { name: /Files your AI can see in this chat/ }));
+    await press(page.getByRole("button", { name: "Add the whole folder" }));
+    expect(screen.container.querySelector("textarea")?.value).toBe(
+      "summarise the settlement [Settlement.docx](Settlement.docx) [Correspondence](./Correspondence) ",
+    );
     // The message now gives files: the notice is gone and Send goes through.
-    await expect
-      .element(screen.getByText(/Your AI has no files in this chat/))
-      .not.toBeInTheDocument();
-    await press(screen.getByRole("button", { name: "Send" }));
-    expect(onSent).toHaveBeenCalledOnce();
+    expect(screen.container.textContent).not.toContain("Your AI has no files in this chat");
+    // The message is rewritten without them: having added files once is not having been told.
+    await userEvent.fill(
+      page.getByRole("textbox", { name: "Message", includeHidden: true }),
+      "summarise it",
+    );
+    const send = () =>
+      screen.container.querySelectorAll("button").forEach((button) => {
+        if (button.textContent === "Send") button.click();
+      });
+    send();
+    expect(onSent).not.toHaveBeenCalled();
+    await vi.waitFor(() =>
+      expect(screen.container.textContent).toContain("Your AI has no files in this chat"),
+    );
+    send();
+    expect(onSent).toHaveBeenCalledExactlyOnceWith("summarise it");
   });
 
   it("never stops a general question: Send anyway goes, and it does not ask again", async () => {

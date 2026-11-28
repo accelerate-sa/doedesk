@@ -236,6 +236,7 @@ describe("the status beside the message box", () => {
       projectId={projectId}
       driver={ProviderDriverKind.make(driver)}
       confinement={confinement}
+      toolName={driver === "opencode" ? "OpenCode" : "Claude"}
       compact={compact}
       onOpenFiles={onOpenFiles}
     />

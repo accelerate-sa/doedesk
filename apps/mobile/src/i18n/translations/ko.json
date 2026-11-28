@@ -762,7 +762,7 @@
   "a3e6c14010e2f168": "{name}: your AI's version was discarded. Your file is unchanged.",
   "73d75adada7ddbe5": "Your AI's version was saved as a new file beside yours.",
   "fba3882f774b3905": "{name}: your AI's version was saved as a new file beside yours.",
-  "9b5d5bf8e907a6a6": "{count, plural, one {{count} change your AI made is still waiting for you. Deleting discards it; your folder stays as it is.} other {{count} changes your AI made are still waiting for you. Deleting discards them; your folder stays as it is.}}",
+  "7b0cd2ae13b8c423": "{count, plural, one {{count} change your AI made is still waiting for you. Deleting discards it; your folder stays as it is. Delete anyway?} other {{count} changes your AI made are still waiting for you. Deleting discards them; your folder stays as it is. Delete anyway?}}",
   "00006f5d80e5c495": "{tool} cannot be used in a Masked or Redacted chat yet: DoeDesk cannot keep it to the files you give a chat.",
   "434d14d9783eb8d5": "{tool} cannot be used in a Masked or Redacted chat yet: it has not been tested on the kind of computer this chat runs on.",
   "0566e655952d89da": "{tool} cannot be used in a Masked or Redacted chat on the operating system of the computer this chat runs on.",

@@ -3502,6 +3502,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     setIsComposerModelPickerOpen(true);
   };
   const openModelPickerStable = useStableCallback(openModelPicker);
+  // The name the person picked the tool under: what a sentence about it calls it.
+  const chosenToolName = selectedProviderEntry?.displayName ?? selectedProvider;
   const chatCopy = useChatCopyComposer({
     environmentId,
     threadRef: routeKind === "server" ? routeThreadRef : null,
@@ -3511,7 +3513,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     control: chatPrivacy.control,
     status: chatPrivacy.status,
     confinement: toolConfinement,
-    driver: selectedProvider,
+    toolName: chosenToolName,
     firstMessage: !threadHasStarted(activeThread),
     prompt,
     attachments: [...composerImages, ...composerFiles],
@@ -4311,6 +4313,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       projectId={activeProjectId}
                       driver={selectedProvider}
                       confinement={toolConfinement}
+                      toolName={chosenToolName}
                       compact={isComposerFooterCompact}
                       onOpenFiles={chatCopy.openFiles}
                     />

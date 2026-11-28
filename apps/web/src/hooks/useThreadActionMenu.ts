@@ -1,5 +1,4 @@
-import { deleteDiscardsWaitingSentence } from "@t3tools/client-runtime/state/chat-copy";
-import { useWaitingChangeCount } from "~/privacy/chatCopy";
+import { useWaitingChangesWarning } from "../privacy/waitingChanges";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/CustomSnoozeDialog";
@@ -102,7 +101,7 @@ export function useThreadActionMenu(input: {
   });
   const handleNewThread = useNewThreadHandler();
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
-  const waitingChangeCount = useWaitingChangeCount();
+  const waitingChangesWarning = useWaitingChangesWarning();
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const { copyToClipboard: copyPathToClipboard } = useCopyToClipboard<{ path: string }>({
@@ -342,18 +341,23 @@ export function useThreadActionMenu(input: {
           return;
         }
         case "delete": {
-          // Changes of the AI that still wait go with the chat: that is always said first.
-          const waiting = await waitingChangeCount(threadRef);
-          if (confirmThreadDelete || waiting > 0) {
+          if (confirmThreadDelete) {
             const confirmed = await settlePromise(() =>
               api.dialogs.confirm(
                 [
                   m(msg('Delete chat "{title}"?', { title: thread.title })),
                   m(msg("This permanently clears conversation history for this chat.")),
-                  ...(waiting > 0 ? [deleteDiscardsWaitingSentence(waiting, m)] : []),
                 ].join("\n"),
                 { variant: "destructive" },
               ),
+            );
+            if (confirmed._tag === "Failure" || !confirmed.value) return;
+          }
+          // Changes of the AI that still wait go with the chat: that is always asked about.
+          const waiting = await waitingChangesWarning([threadRef]);
+          if (waiting !== null) {
+            const confirmed = await settlePromise(() =>
+              api.dialogs.confirm(waiting, { variant: "destructive" }),
             );
             if (confirmed._tag === "Failure" || !confirmed.value) return;
           }

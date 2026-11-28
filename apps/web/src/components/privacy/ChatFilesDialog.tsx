@@ -28,7 +28,9 @@ import { Spinner } from "../ui/spinner";
 export interface PendingChatFile {
   readonly key: string;
   readonly name: string;
-  readonly kind: "mention" | "attachment";
+  /** The path in the chat's folder, for a file or folder the message names. */
+  readonly path: string | null;
+  readonly folder: boolean;
 }
 
 const SEARCH_LIMIT = 30;
@@ -142,7 +144,15 @@ export function ChatFilesDialog({
     { allowEmptyQuery: true },
     resolve,
   );
-  const given = new Set(files?.rows.map((row) => row.path) ?? []);
+  // Hidden entries, such as version history, are never given to the AI, so they are not offered.
+  const found = search.entries.filter(
+    (entry) => !entry.path.split("/").some((part) => part.startsWith(".")),
+  );
+  // What the AI has, and what the unsent message already names.
+  const given = new Set([
+    ...(files?.rows.map((row) => row.path) ?? []),
+    ...pending.flatMap((file) => (file.path === null ? [] : [file.path])),
+  ]);
   const wholeFolderGiven = files?.rows.some((row) => row.kind === "wholeFolder") === true;
 
   return (
@@ -219,7 +229,14 @@ export function ChatFilesDialog({
                   <ul className="-mx-1 flex max-h-40 flex-col overflow-y-auto">
                     {pending.map((file) => (
                       <li key={file.key} className={ROW_CLASS}>
-                        <FileIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                        {file.folder ? (
+                          <FolderIcon
+                            aria-hidden
+                            className="size-4 shrink-0 text-muted-foreground"
+                          />
+                        ) : (
+                          <FileIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                        )}
                         <span className="file-name min-w-0 truncate text-sm">
                           <FileName name={file.name} />
                         </span>
@@ -277,7 +294,7 @@ export function ChatFilesDialog({
                     className="-mx-1 flex max-h-48 flex-col overflow-y-auto"
                     data-chat-files-found
                   >
-                    {search.entries.map((entry) => {
+                    {found.map((entry) => {
                       const name = fileBasename(entry.path);
                       const added = given.has(entry.path) || wholeFolderGiven;
                       return (
@@ -321,7 +338,7 @@ export function ChatFilesDialog({
                       );
                     })}
                   </ul>
-                  {search.isPending ? null : search.entries.length === 0 ? (
+                  {search.isPending ? null : found.length === 0 ? (
                     <p className="text-muted-foreground text-sm">
                       {query.trim() === ""
                         ? gt("This folder has no files yet.")

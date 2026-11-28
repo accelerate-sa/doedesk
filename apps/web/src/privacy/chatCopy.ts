@@ -19,7 +19,6 @@ import { create } from "zustand";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 
 const NO_STATUS = Atom.make(AsyncResult.initial<WorkingCopyStatus, never>()).pipe(
   Atom.withLabel("privacy:no-chat-copy"),
@@ -66,25 +65,6 @@ export function useHeldPreview(
   );
   if (AsyncResult.isSuccess(result)) return { kind: "shown", preview: result.value };
   return AsyncResult.isFailure(result) ? { kind: "failed" } : { kind: "loading" };
-}
-
-/**
- * How many changes of a chat's AI still wait for the person, asked once of the computer the
- * chat runs on: before the chat is deleted, which discards them. Zero when it cannot say.
- */
-export function useWaitingChangeCount(): (threadRef: ScopedThreadRef) => Promise<number> {
-  const read = useAtomQueryRunner(serverEnvironment.privacyWorkingCopy, {
-    reportFailure: false,
-    reportDefect: false,
-    refresh: true,
-  });
-  return async (threadRef) => {
-    const result = await read({
-      environmentId: threadRef.environmentId,
-      input: { threadId: threadRef.threadId },
-    });
-    return result._tag === "Success" ? result.value.held.length : 0;
-  };
 }
 
 const chatKeyOf = (threadRef: ScopedThreadRef): string =>

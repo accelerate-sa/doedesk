@@ -1,5 +1,4 @@
-import { deleteDiscardsWaitingSentence } from "@t3tools/client-runtime/state/chat-copy";
-import { useWaitingChangeCount } from "~/privacy/chatCopy";
+import { useWaitingChangesWarning } from "../privacy/waitingChanges";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   parseScopedThreadKey,
@@ -367,7 +366,7 @@ export function useThreadActions() {
   });
   const sidebarThreadSortOrder = useClientSettings((settings) => settings.sidebarThreadSortOrder);
   const confirmThreadDelete = useClientSettings((settings) => settings.confirmThreadDelete);
-  const waitingChangeCount = useWaitingChangeCount();
+  const waitingChangesWarning = useWaitingChangesWarning();
   const confirmThreadUnpin = useClientSettings((settings) => settings.confirmThreadUnpin);
   const clearComposerDraftForThread = useComposerDraftStore((store) => store.clearDraftThread);
   const clearProjectDraftThreadById = useComposerDraftStore(
@@ -1033,9 +1032,7 @@ export function useThreadActions() {
     const localApi = readLocalApi();
     const resolved = resolveThreadTarget(target);
 
-    // Changes of the AI that still wait go with the chat: that is always said first.
-    const waiting = await waitingChangeCount(target);
-    if ((confirmThreadDelete || waiting > 0) && localApi) {
+    if (confirmThreadDelete && localApi) {
       const title = resolved?.thread.title ?? knownTitle ?? null;
       const confirmationResult = await settlePromise(() =>
         localApi.dialogs.confirm(
@@ -1044,7 +1041,6 @@ export function useThreadActions() {
               ? m(msg('Delete chat "this chat"?'))
               : m(msg('Delete chat "{title}"?', { title })),
             m(msg("This permanently clears conversation history for this chat.")),
-            ...(waiting > 0 ? [deleteDiscardsWaitingSentence(waiting, m)] : []),
           ].join("\n"),
           { variant: "destructive" },
         ),
@@ -1055,6 +1051,15 @@ export function useThreadActions() {
       if (!confirmationResult.value) {
         return AsyncResult.success(undefined);
       }
+    }
+    // Changes of the AI that still wait go with the chat: that is always asked about.
+    const waiting = localApi ? await waitingChangesWarning([target]) : null;
+    if (waiting !== null && localApi) {
+      const kept = await settlePromise(() =>
+        localApi.dialogs.confirm(waiting, { variant: "destructive" }),
+      );
+      if (kept._tag === "Failure") return kept;
+      if (!kept.value) return AsyncResult.success(undefined);
     }
 
     return deleteThread(target);

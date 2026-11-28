@@ -220,7 +220,11 @@ const PREVIEW_CONTEXT = 2;
 /** Above this many line pairs the two texts are not compared: the new text is shown whole. */
 const MAX_COMPARED = 400_000;
 
-const lines = (text: string): Array<string> => text.replace(/\r\n?/gu, "\n").split("\n");
+/** A text's lines. The line break that ends a file is not one more, empty line. */
+const lines = (text: string): Array<string> => {
+  const all = text.replace(/\r\n?/gu, "\n").split("\n");
+  return all.length > 1 && all.at(-1) === "" ? all.slice(0, -1) : all;
+};
 
 /** The lines of two texts as kept, added and removed, by their longest common run of lines. */
 const compareLines = (before: string, after: string): Array<HeldPreviewLine> => {
@@ -477,7 +481,7 @@ export const deleteDiscardsWaitingSentence = (
 ): string =>
   resolve(
     msg(
-      "{count, plural, one {{count} change your AI made is still waiting for you. Deleting discards it; your folder stays as it is.} other {{count} changes your AI made are still waiting for you. Deleting discards them; your folder stays as it is.}}",
+      "{count, plural, one {{count} change your AI made is still waiting for you. Deleting discards it; your folder stays as it is. Delete anyway?} other {{count} changes your AI made are still waiting for you. Deleting discards them; your folder stays as it is. Delete anyway?}}",
       { count },
     ),
   );

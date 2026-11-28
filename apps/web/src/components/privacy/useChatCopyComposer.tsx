@@ -20,7 +20,6 @@ import type {
   ChatPrivacyMode,
   EnvironmentId,
   PrivacyStatus,
-  ProviderDriverKind,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { collectComposerInlineTokens } from "@t3tools/shared/composerInlineTokens";
@@ -35,7 +34,6 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { providerWords, resolveProviderWords } from "~/doedesk/providerConnections";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { fileNameInText } from "~/lib/fileNameText";
 import {
@@ -52,7 +50,6 @@ import { projectEnvironment } from "~/state/projects";
 import { useEnvironmentQuery } from "~/state/query";
 import type { ComposerBannerStackItem } from "../chat/ComposerBannerStack";
 import { ComposerControl, ComposerControlIcon } from "../chat/ComposerControl";
-import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import { ChatFilesDialog, type PendingChatFile } from "./ChatFilesDialog";
 import { HeldChangesList } from "./HeldChanges";
@@ -76,8 +73,8 @@ export function useChatCopyComposer(input: {
   /** The privacy status of the computer the chat runs on. Null when it is not known here. */
   readonly status: PrivacyStatus | null;
   readonly confinement: ToolConfinement;
-  /** The driver kind of the AI tool the chat uses now. */
-  readonly driver: ProviderDriverKind;
+  /** The AI tool the chat uses now, by the name the person picked it under. */
+  readonly toolName: string;
   /** No message of this chat has been sent yet. */
   readonly firstMessage: boolean;
   readonly prompt: string;
@@ -134,16 +131,21 @@ export function useChatCopyComposer(input: {
   const mentions = collectComposerInlineTokens(`${input.prompt} `).flatMap((token) =>
     token.type === "mention" ? [token.value] : [],
   );
+  const folders = new Set(
+    (top.data?.entries ?? []).flatMap((entry) => (entry.kind === "directory" ? [entry.path] : [])),
+  );
   const pending: ReadonlyArray<PendingChatFile> = [
     ...mentions.map((path) => ({
       key: `mention:${path}`,
       name: fileBasename(path),
-      kind: "mention" as const,
+      path,
+      folder: folders.has(path),
     })),
     ...input.attachments.map((attachment) => ({
       key: `attachment:${attachment.id}`,
       name: attachment.name,
-      kind: "attachment" as const,
+      path: null,
+      folder: false,
     })),
   ];
   const emptyHanded = (acknowledged: boolean) =>
@@ -182,9 +184,13 @@ export function useChatCopyComposer(input: {
       void change(() => actions.add(paths));
       return;
     }
-    setFilesProblem(
-      input.onAddToMessage(paths) ? null : gt("The file could not be added to your message."),
-    );
+    // What the message already names is not named a second time.
+    const fresh = paths.filter((path) => !mentions.includes(path));
+    if (fresh.length === 0) return;
+    const added = input.onAddToMessage(fresh);
+    setFilesProblem(added ? null : gt("The file could not be added to your message."));
+    // The person acted on the notice: should the files go again, it is said again.
+    if (added) setEmptyHandedAsked(chatKey, false);
   };
   const addWholeFolder = () => {
     if (live) {
@@ -235,14 +241,7 @@ export function useChatCopyComposer(input: {
       id: "privacy-cannot-confine",
       variant: "warning",
       icon: <ShieldAlertIcon />,
-      title: notConfinableSentence(
-        confinement,
-        resolveProviderWords(
-          providerWords(input.driver, providerClients.get(input.driver)?.label ?? input.driver),
-          resolve,
-        ).tool,
-        resolve,
-      ),
+      title: notConfinableSentence(confinement, input.toolName, resolve),
       description: gt("Your message is not sent. Choose another AI tool, or send it Unmasked."),
       actions:
         input.onChooseTool === null && !canUnmask ? undefined : (
