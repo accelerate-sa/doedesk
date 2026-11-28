@@ -37,6 +37,10 @@ pub struct Policy {
     /// Folders the program reads and writes: the copy, its temp folder, its home.
     #[serde(default)]
     pub write: Vec<String>,
+    /// Folders above the granted ones that the program may see exist, and nothing in them.
+    /// PowerShell and others look at every folder on the way to their working folder.
+    #[serde(default)]
+    pub visible: Vec<String>,
     /// The person's own places. No grant may touch one, hold one, or lie in one.
     pub closed: Vec<String>,
     pub cwd: String,
@@ -194,6 +198,13 @@ impl Policy {
         for path in self.read.iter().chain(&self.write) {
             granted.push(check_grant(path, &closed)?);
         }
+        for path in &self.visible {
+            let seen = check_grant(path, &closed)?;
+            // Only a folder that leads to a granted one: seeing is for finding the way there.
+            if !granted.iter().any(|grant| grant.is_within(&seen)) {
+                return refuse(format!("a visible folder leads to nothing that is granted: {path}"));
+            }
+        }
         let cwd = DrivePath::parse(&self.cwd)?;
         if !granted.iter().any(|grant| cwd.is_within(grant)) {
             return refuse("the working folder is not among the granted folders");
@@ -300,6 +311,15 @@ mod tests {
         assert!(refused(|value| value["write"] = serde_json::json!([])).contains("no folder"));
         assert!(refused(|value| value.as_object_mut().unwrap().remove("closed").map(|_| ()).unwrap())
             .contains("closed"));
+    }
+
+    #[test]
+    fn a_visible_folder_must_lead_to_a_grant_and_stay_out_of_closed_places() {
+        policy(|value| value["visible"] = serde_json::json!(["C:\\ProgramData\\DoeDesk", "C:\\ProgramData\\DoeDesk\\copies\\a1"]))
+            .expect("accepted");
+        assert!(refused(|value| value["visible"] = serde_json::json!(["C:\\Elsewhere"])).contains("leads to nothing"));
+        assert!(refused(|value| value["visible"] = serde_json::json!(["C:\\Users"])).contains("stays closed"));
+        assert!(refused(|value| value["visible"] = serde_json::json!(["C:\\"])).contains("whole drive"));
     }
 
     #[test]

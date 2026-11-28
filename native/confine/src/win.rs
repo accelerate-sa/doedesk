@@ -31,6 +31,7 @@ use windows_sys::Win32::System::StationsAndDesktops::{
     OpenWindowStationW, SetProcessWindowStation, UOI_NAME,
 };
 use windows_sys::Win32::Storage::FileSystem::{
+    FILE_READ_ATTRIBUTES, FILE_TRAVERSE, SYNCHRONIZE,
     BY_HANDLE_FILE_INFORMATION, CreateFileW, DELETE, FILE_ATTRIBUTE_DIRECTORY,
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_DELETE_CHILD, FILE_FLAG_BACKUP_SEMANTICS,
     FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
@@ -50,7 +51,7 @@ use windows_sys::Win32::System::JobObjects::{
     JobObjectBasicUIRestrictions, JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
 use windows_sys::Win32::System::Threading::{
-    CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetCurrentProcess, OpenProcessToken, DeleteProcThreadAttributeList,
+    CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, ResumeThread, TerminateProcess, GetCurrentProcess, OpenProcessToken, DeleteProcThreadAttributeList,
     EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, INFINITE, InitializeProcThreadAttributeList,
     LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW,
     UpdateProcThreadAttribute, WaitForSingleObject,
@@ -58,7 +59,7 @@ use windows_sys::Win32::System::Threading::{
 
 use crate::cmdline::command_line;
 use crate::policy::{DrivePath, Policy, check_grant, parse_endpoint};
-use crate::{mcp, pipe};
+use crate::{mcp, nul, pipe};
 
 // From WinBase.h: the crate does not carry the composed attribute numbers.
 const PROC_THREAD_ATTRIBUTE_HANDLE_LIST: usize = 0x0002_0002;
@@ -75,6 +76,8 @@ const PROGRAMS_CAPABILITY: &str = "doedeskPrograms";
 
 const READ: u32 = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
 const WRITE: u32 = READ | FILE_GENERIC_WRITE | DELETE | FILE_DELETE_CHILD;
+/// That a folder exists, and the way through it: not its list, not its contents.
+const SEE: u32 = FILE_READ_ATTRIBUTES | FILE_TRAVERSE | SYNCHRONIZE;
 
 pub struct Failure {
     pub stage: &'static str,
@@ -257,10 +260,11 @@ unsafe fn already_granted(dacl: *const ACL, sid: PSID, access: u32, inheritance:
     }
 }
 
-/// Adds one allow entry for `sid` to a folder or a file, kept by everything inside a folder.
-fn grant(path: &str, directory: bool, sid: PSID, access: u32) -> Result<(), Failure> {
+/// Adds one allow entry for `sid` to a folder or a file, kept by everything inside a folder
+/// unless the entry is for the folder alone.
+fn grant(path: &str, inherited: bool, sid: PSID, access: u32) -> Result<(), Failure> {
     let name = wide(path);
-    let inheritance = if directory { SUB_CONTAINERS_AND_OBJECTS_INHERIT } else { NO_INHERITANCE };
+    let inheritance = if inherited { SUB_CONTAINERS_AND_OBJECTS_INHERIT } else { NO_INHERITANCE };
     // SAFETY: Win32 security calls on locals; what they allocate is freed before returning.
     unsafe {
         let mut dacl: *mut ACL = null_mut();
@@ -365,6 +369,14 @@ pub fn prepare(policy: &Policy) -> Result<Identity, Failure> {
             return fail("grant", format!("{path} is not a folder"));
         }
         grant(&full, directory, sid, access)?;
+    }
+    for path in &policy.visible {
+        let (full, directory) = resolved(path)?;
+        check_grant(&full, &closed).map_err(|refusal| Failure { stage: "grant", message: refusal.0 })?;
+        if !directory {
+            return fail("grant", format!("{path} is not a folder"));
+        }
+        grant(&full, false, container, SEE)?;
     }
     Ok(Identity { container, capabilities })
 }
@@ -599,6 +611,11 @@ pub fn run(policy: &Policy, identity: &Identity, program: &str, arguments: &[Str
         .map_err(|cause| Failure { stage: "pipe", message: format!("{}: {cause}", served.name) })?;
     }
     let job = make_job()?;
+    let account = account_sid()?;
+    let null_device = nul::serve(&account, &sid_text(identity.container))
+        .map_err(|cause| cause.to_string())
+        .and_then(|target| nul::DeviceMap::make(&target, &account, &sid_text(identity.container)))
+        .map_err(|message| Failure { stage: "null", message })?;
     let mut desktop = make_desktop(identity.container)?;
     let standard = [
         standard_handle(STD_INPUT_HANDLE)?,
@@ -668,7 +685,7 @@ pub fn run(policy: &Policy, identity: &Identity, program: &str, arguments: &[Str
             null(),
             null(),
             1,
-            EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
+            EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
             environment.as_ptr().cast(),
             wide(&policy.cwd).as_ptr(),
             &startup.StartupInfo,
@@ -679,6 +696,13 @@ pub fn run(policy: &Policy, identity: &Identity, program: &str, arguments: &[Str
         if created == 0 {
             return fail("start", format!("{program}: {error}"));
         }
+        // The program has not run yet: without its null device it is ended, not started.
+        let given = null_device.give(process.hProcess).and_then(|()| null_device.follow(job));
+        if let Err(message) = given {
+            TerminateProcess(process.hProcess, 1);
+            return fail("null", message);
+        }
+        ResumeThread(process.hThread);
         CloseHandle(process.hThread);
         let mut code = 1;
         if WaitForSingleObject(process.hProcess, INFINITE) != WAIT_OBJECT_0

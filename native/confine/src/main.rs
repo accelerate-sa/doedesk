@@ -11,6 +11,8 @@
 mod cmdline;
 mod mcp;
 #[cfg(windows)]
+mod nul;
+#[cfg(windows)]
 mod pipe;
 mod policy;
 #[cfg(windows)]
