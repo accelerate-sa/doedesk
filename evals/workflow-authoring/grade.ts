@@ -9,9 +9,11 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import WorkflowsMigration from "../../apps/server/src/persistence/Migrations/110_Workflows.ts";
+import WorkflowSkippedRunsMigration from "../../apps/server/src/persistence/Migrations/113_WorkflowSkippedRuns.ts";
 import WorkflowRunTagsMigration from "../../apps/server/src/persistence/Migrations/115_WorkflowRunTags.ts";
 import WorkflowMailSenderMigration from "../../apps/server/src/persistence/Migrations/117_WorkflowMailSender.ts";
 import WorkflowPoolsMigration from "../../apps/server/src/persistence/Migrations/118_WorkflowPools.ts";
@@ -77,9 +79,15 @@ const world = Effect.fn("gradeWorkflow.world")(function* (
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-workflow-eval-" });
-  const database = NodeSqliteClient.layer({ filename: path.join(directory, "state.sqlite") });
+  // The grader reopens the fixture database to replay a workflow, not to simulate power loss.
+  const database = Layer.effectDiscard(
+    Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe("PRAGMA synchronous = OFF")),
+  ).pipe(
+    Layer.provideMerge(NodeSqliteClient.layer({ filename: path.join(directory, "state.sqlite") })),
+  );
   yield* Effect.provide(
     WorkflowsMigration.pipe(
+      Effect.andThen(WorkflowSkippedRunsMigration),
       Effect.andThen(WorkflowRunTagsMigration),
       Effect.andThen(WorkflowMailSenderMigration),
       Effect.andThen(WorkflowPoolsMigration),
@@ -114,7 +122,7 @@ const world = Effect.fn("gradeWorkflow.world")(function* (
     }),
   });
   const engine = (loaded: ReadonlyArray<WorkflowDefinition>) =>
-    WorkflowEngine.layer(loaded).pipe(
+    WorkflowEngine.layer(loaded, undefined, { shardsPerGroup: 1 }).pipe(
       Layer.provide(Layer.succeed(WorkflowAgents, agents)),
       Layer.provide(database),
       Layer.provide(NodeCrypto.layer),
