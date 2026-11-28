@@ -1,8 +1,11 @@
 import {
   confinableTool,
+  inheritedByWindowsContainer,
   linuxSandbox,
   SandboxUnavailableError,
   startConfined,
+  startWindowsContainer,
+  WINDOWS_CONTAINER_TOOLS,
 } from "@t3tools/privacy-gateway";
 import {
   type ProviderConfinement,
@@ -10,6 +13,8 @@ import {
 } from "@t3tools/provider-core/server/confinement";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
 
@@ -20,7 +25,8 @@ const OWN_SANDBOX: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
  * The server's answer to "can this provider's program be kept inside a chat's copy on this
  * computer", and the start of one that can. Claude Code and Codex are confined by their own
  * sandboxes; every other program by the one the app writes, when it has a description and a real
- * chat of it was run on this operating system.
+ * chat of it was run on this operating system. On Windows no program has a sandbox of its own:
+ * one a real chat was run with starts whole in an AppContainer, by the app's launcher.
  */
 export const makeConfinementSource = (input: {
   readonly platform: string;
@@ -30,10 +36,20 @@ export const makeConfinementSource = (input: {
   readonly appPort: number;
   /** A Node.js for the Linux forwarder. */
   readonly node: string;
+  /** Windows: the app's launcher (`doedesk-confine.exe`), when this install carries it. */
+  readonly windowsLauncher?: string | undefined;
 }) => {
   let linux: ReturnType<typeof linuxSandbox> | undefined;
   const sandbox = () => (linux ??= linuxSandbox(input.environment));
   const of = (driver: string): ProviderConfinement => {
+    if (input.platform === "win32") {
+      if (WINDOWS_CONTAINER_TOOLS[driver] === undefined) {
+        return { confinable: false, reason: "operatingSystem" };
+      }
+      return input.windowsLauncher === undefined
+        ? { confinable: false, reason: "sandboxMissing" }
+        : { confinable: true };
+    }
     if (OWN_SANDBOX.has(driver)) {
       return input.platform === "darwin" || input.platform === "linux"
         ? { confinable: true }
@@ -57,8 +73,40 @@ export const makeConfinementSource = (input: {
         readonly env: NodeJS.ProcessEnv | undefined;
         readonly model?: string | undefined;
         readonly listenPorts?: ReadonlyArray<number>;
+        readonly mcp?:
+          | { readonly endpoint: string; readonly headers: Readonly<Record<string, string>> }
+          | undefined;
       },
     ) => {
+      if (input.platform === "win32") {
+        if (input.windowsLauncher === undefined) {
+          throw new SandboxUnavailableError(
+            "This DoeDesk install lacks the program that keeps an agent inside its copy on Windows. Install DoeDesk again.",
+          );
+        }
+        const started = startWindowsContainer({
+          driver: spawn.driver,
+          launcher: input.windowsLauncher,
+          place: { work: copy.work, temp: copy.temp, real: copy.real },
+          program: {
+            command: spawn.command,
+            args: spawn.args,
+            environment: spawn.env ?? input.environment,
+          },
+          home: input.home,
+          mcp: spawn.mcp,
+        });
+        return {
+          command: started.command,
+          args: started.args,
+          env: started.environment,
+          cwd: started.cwd,
+          ...(started.mcpServer === undefined ? {} : { mcpServer: started.mcpServer }),
+          inherited: (environment: Readonly<Record<string, string | undefined>>) =>
+            inheritedByWindowsContainer(spawn.driver, environment),
+          close: started.close,
+        };
+      }
       const tool = confinableTool(spawn.driver, input.platform);
       if (typeof tool === "string") {
         throw new SandboxUnavailableError(
@@ -96,16 +144,45 @@ export const makeConfinementSource = (input: {
   };
 };
 
+const LAUNCHER = "doedesk-confine.exe";
+
+/**
+ * The launcher as this install carries it: named by a variable, beside the resource monitor in a
+ * packaged app, or as `cargo` built it in a checkout.
+ */
+const windowsLauncher = Effect.gen(function* () {
+  const config = yield* ServerConfig.ServerConfig;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const environment = yield* HostProcess.Environment;
+  const source = path.resolve(import.meta.dirname, "../../../../native/confine/target");
+  const candidates = [
+    environment.DOEDESK_CONFINE_PATH,
+    config.resourceMonitorPath === undefined
+      ? undefined
+      : path.join(path.dirname(path.dirname(config.resourceMonitorPath)), "confine", LAUNCHER),
+    path.join(source, "x86_64-pc-windows-msvc", "release", LAUNCHER),
+    path.join(source, "x86_64-pc-windows-gnu", "release", LAUNCHER),
+  ];
+  for (const candidate of candidates) {
+    if (candidate === undefined || candidate === "") continue;
+    if (yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false))) return candidate;
+  }
+  return undefined;
+});
+
 /** Sets the answer for every provider. Run before any provider is set up. */
 export const start = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
+  const platform = yield* HostProcess.Platform;
   setConfinementSource(
     makeConfinementSource({
-      platform: yield* HostProcess.Platform,
+      platform,
       home: yield* HostProcess.HomeDirectory,
       environment: yield* HostProcess.Environment,
       appPort: config.port,
       node: process.execPath,
+      windowsLauncher: platform === "win32" ? yield* windowsLauncher : undefined,
     }),
   );
 });

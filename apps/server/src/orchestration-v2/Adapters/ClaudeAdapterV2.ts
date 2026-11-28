@@ -155,6 +155,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
+import * as Scope from "effect/Scope";
 import * as Fiber from "effect/Fiber";
 import * as Schedule from "effect/Schedule";
 import * as FileSystem from "effect/FileSystem";
@@ -237,7 +238,8 @@ import {
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import { sealedFolderWriteRefusal } from "@t3tools/provider-core/server/instanceEnvironment";
 import { workingCopyAt } from "@t3tools/provider-core/server/workingCopy";
-import { makeMaskingCore } from "@t3tools/privacy-gateway";
+import { claudeHomeInContainer, makeMaskingCore } from "@t3tools/privacy-gateway";
+import { confinedSpawn } from "@t3tools/provider-core/server/confinement";
 import {
   mcpToolPresentation,
   normalizeMcpText,
@@ -1785,8 +1787,9 @@ export const layerQueryRunner: Layer.Layer<
               core: makeMaskingCore({ pseudonymizer: copyContext.pseudonymizer }),
               platform,
               ownMcpServer: CLAUDE_T3_MCP_SERVER,
+              contained: platform === "win32" ? { home: claudeHomeInContainer(copy) } : undefined,
             });
-      const mcpServers = confined === undefined ? requestedMcpServers : confined.mcpServers;
+      const ownMcpServers = confined === undefined ? requestedMcpServers : confined.mcpServers;
       const sdkOptions = (
         confined === undefined ? requestedOptions : confined.options
       ) as typeof requestedOptions;
@@ -1850,6 +1853,44 @@ export const layerQueryRunner: Layer.Layer<
             };
       const unit = launch?.unit;
       const stopScope = unit === undefined ? undefined : () => void runFork(agentScope.stop(unit));
+      // Windows has no sandbox of Claude Code's own: in a copy the whole program starts in a
+      // container that holds the copy and nothing else, or it does not start.
+      const containerScope = yield* Scope.make();
+      const ownServer = ownMcpServers?.[CLAUDE_T3_MCP_SERVER];
+      const container =
+        copy === undefined || platform !== "win32"
+          ? undefined
+          : yield* confinedSpawn(copy.work, {
+              driver: "claudeAgent",
+              command: binaryPath ?? "",
+              args: [],
+              env: queryOptions.env,
+              mcp:
+                ownServer !== undefined && "url" in ownServer
+                  ? { endpoint: ownServer.url, headers: ownServer.headers ?? {} }
+                  : undefined,
+            }).pipe(
+              Effect.provideService(Scope.Scope, containerScope),
+              Effect.mapError((cause) => queryRunnerError(cause.message, "confine")),
+            );
+      if (copy !== undefined && platform === "win32" && container === undefined) {
+        return yield* queryRunnerError(
+          "This chat's AI cannot be kept inside its de-identified copy on this computer.",
+          "confine",
+        );
+      }
+      // A container reaches no server on this computer: the app's MCP server is a relay inside.
+      const mcpServers: typeof ownMcpServers =
+        container?.mcpServer === undefined || ownMcpServers === undefined
+          ? ownMcpServers
+          : {
+              ...ownMcpServers,
+              [CLAUDE_T3_MCP_SERVER]: {
+                type: "stdio",
+                command: container.mcpServer.command,
+                args: [...container.mcpServer.args],
+              },
+            };
       // Only a CLI that fails before its first message explains itself on
       // stderr. The known root refusal becomes a curated failure; any other
       // stderr can hold private text, so it stays out of turn failures.
@@ -1883,12 +1924,23 @@ export const layerQueryRunner: Layer.Layer<
             }
             return child;
           }
-          const child = SpawnWorker.spawnPiped(spawnOptions.command, spawnOptions.args, {
-            cwd: spawnOptions.cwd,
-            env: spawnOptions.env,
-            signal: spawnOptions.signal,
-            windowsHide: true,
-          });
+          const child =
+            container === undefined
+              ? SpawnWorker.spawnPiped(spawnOptions.command, spawnOptions.args, {
+                  cwd: spawnOptions.cwd,
+                  env: spawnOptions.env,
+                  signal: spawnOptions.signal,
+                  windowsHide: true,
+                })
+              : SpawnWorker.spawnPiped(container.command, [...container.args, ...spawnOptions.args], {
+                  cwd: container.cwd,
+                  env: { ...container.inherited?.(spawnOptions.env), ...container.env },
+                  signal: spawnOptions.signal,
+                  windowsHide: true,
+                });
+          if (container !== undefined) {
+            child.once("exit", () => runFork(Scope.close(containerScope, Exit.void)));
+          }
           child.stderr.setEncoding("utf8").on("data", (chunk: string) => options.stderr?.(chunk));
           return child;
         });

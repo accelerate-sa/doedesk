@@ -257,7 +257,12 @@ export const neutralCopyRoot = (
 ): string => {
   if (platform === "darwin") return "/Users/Shared/DoeDesk";
   if (platform === "win32") {
-    return NodePath.win32.join(environment.ProgramData ?? "C:\\ProgramData", "DoeDesk");
+    // At the top of the drive, where every folder above a copy is the app's own to open to a
+    // container: PowerShell looks at each on its way in, and one under ProgramData or the home
+    // folder cannot be shown to it. One folder for each account, named by nothing of theirs.
+    const account = `${environment.USERDOMAIN ?? ""}\\${environment.USERNAME ?? ""}`.toLowerCase();
+    const mark = NodeCrypto.createHash("sha256").update(account).digest("hex").slice(0, 8);
+    return NodePath.win32.join(`${environment.SystemDrive ?? "C:"}\\`, `DoeDesk-${mark}`);
   }
   return `/var/tmp/doedesk-${NodeOS.userInfo().uid}`;
 };
