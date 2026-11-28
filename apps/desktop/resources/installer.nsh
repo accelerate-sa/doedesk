@@ -48,12 +48,12 @@
       FindNext $0 $1
     ${Loop}
     FindClose $0
-    Pop $2
-    Pop $1
-    Pop $0
     nsExec::ExecToStack `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -C "$$a = ($$env:USERDOMAIN + [char]92 + $$env:USERNAME).ToLowerInvariant(); $$h = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($$a))).Replace('-', '').ToLowerInvariant().Substring(0, 8); $$r = $$env:SystemDrive + [char]92 + 'DoeDesk-' + $$h; if (Test-Path -LiteralPath $$r) { Remove-Item -LiteralPath $$r -Recurse -Force }"`
     Pop $0
     Pop $1
+    Pop $2
+    Pop $1
+    Pop $0
   ${EndIf}
 !macroend
 
