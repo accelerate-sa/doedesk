@@ -1,0 +1,186 @@
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import { describe, expect, it } from "vite-plus/test";
+
+import { neutralCopyRoot } from "./copy.ts";
+import { SandboxUnavailableError } from "./sandbox.ts";
+import {
+  claudeHomeInContainer,
+  inheritedByWindowsContainer,
+  WINDOWS_CONTAINER_TOOLS,
+  windowsContainerPolicy,
+} from "./windowsContainer.ts";
+
+const HOME = "C:\\Users\\Sara";
+const place = {
+  work: "C:\\DoeDesk-1a2b3c4d\\9f8e7d6c\\work",
+  temp: "C:\\DoeDesk-1a2b3c4d\\9f8e7d6c\\t",
+  real: "D:\\Clients\\Case 12",
+};
+const claude = WINDOWS_CONTAINER_TOOLS.claudeAgent!;
+const environment = {
+  SystemRoot: "C:\\WINDOWS",
+  USERPROFILE: HOME,
+  USERNAME: "Sara",
+  OneDrive: `${HOME}\\OneDrive - Firm`,
+  APPDATA: `${HOME}\\AppData\\Roaming`,
+  PATH: `${HOME}\\.local\\bin;C:\\Program Files\\Git\\cmd`,
+  ProgramFiles: "C:\\Program Files",
+};
+
+describe("what the launcher is told for a chat on Windows", () => {
+  const policy = windowsContainerPolicy({
+    tool: claude,
+    place,
+    home: HOME,
+    environment,
+    mcp: {
+      pipe: "doedesk-mcp-0011",
+      endpoint: "http://127.0.0.1:3773/mcp",
+      headers: { Authorization: "Bearer key" },
+    },
+  });
+
+  it("grants the copy, its temp folder, a home of the chat's own and the program files, and nothing else", () => {
+    expect(policy.write).toEqual([
+      place.work,
+      place.temp,
+      "C:\\DoeDesk-1a2b3c4d\\9f8e7d6c\\h",
+    ]);
+    expect(policy.read).toEqual(["C:\\DoeDesk-1a2b3c4d\\tools"]);
+    // The folders on the way to the copy are seen, not opened; the drive itself is not named.
+    expect(policy.visible).toEqual(["C:\\DoeDesk-1a2b3c4d", "C:\\DoeDesk-1a2b3c4d\\9f8e7d6c"]);
+    expect(policy.closed).toEqual([HOME, place.real]);
+    expect(policy.cwd).toBe(place.work);
+    expect(policy.lessPrivileged).toBe(true);
+    expect(policy.container).toBe("doedesk.chat.9f8e7d6c");
+  });
+
+  it("holds the internet and no capability for the local network or the person's libraries", () => {
+    expect(policy.capabilities).toEqual([
+      "internetClient",
+      "registryRead",
+      "lpacCom",
+      "lpacInstrumentation",
+    ]);
+  });
+
+  it("names the person's home, their account and their own programs nowhere in the environment", () => {
+    const written = JSON.stringify(policy.environment);
+    expect(written).not.toContain("Sara");
+    expect(written).not.toContain("OneDrive");
+    expect(written).not.toContain("Git");
+    expect(policy.environment.USERPROFILE).toBe("C:\\DoeDesk-1a2b3c4d\\9f8e7d6c\\h");
+    expect(policy.environment.TEMP).toBe(place.temp);
+    expect(policy.environment.PATH).toBe(
+      "C:\\WINDOWS\\System32;C:\\WINDOWS;C:\\WINDOWS\\System32\\Wbem;C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0",
+    );
+    expect(policy.environment.CLAUDE_CONFIG_DIR).toBe(claudeHomeInContainer(place));
+  });
+
+  it("answers for the app's MCP server on a pipe, with the key outside the program's reach", () => {
+    expect(policy.pipes).toEqual([
+      {
+        name: "doedesk-mcp-0011",
+        endpoint: "http://127.0.0.1:3773/mcp",
+        headers: { Authorization: "Bearer key" },
+      },
+    ]);
+    expect(JSON.stringify(policy.environment)).not.toContain("Bearer");
+    expect(windowsContainerPolicy({ tool: claude, place, home: HOME, environment }).pipes).toEqual(
+      [],
+    );
+  });
+
+  it("hands through the program's own variables and none that names a place of the person's", () => {
+    expect(
+      inheritedByWindowsContainer("claudeAgent", {
+        CLAUDE_CODE_ENTRYPOINT: "sdk-ts",
+        ANTHROPIC_API_KEY: "key",
+        T3CODE_THREAD_ID: "thread",
+        USERPROFILE: HOME,
+        OneDrive: environment.OneDrive,
+        PATH: environment.PATH,
+        unset: undefined,
+      }),
+    ).toEqual({
+      CLAUDE_CODE_ENTRYPOINT: "sdk-ts",
+      ANTHROPIC_API_KEY: "key",
+      T3CODE_THREAD_ID: "thread",
+    });
+    expect(inheritedByWindowsContainer("codex", { CLAUDE_CODE_ENTRYPOINT: "sdk-ts" })).toEqual({});
+  });
+});
+
+describe("Claude Code's sign-in for a container", () => {
+  const signedIn = (stored: unknown) => {
+    const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "sign-in-"));
+    NodeFS.mkdirSync(NodePath.join(home, ".claude"));
+    if (stored !== undefined) {
+      NodeFS.writeFileSync(
+        NodePath.join(home, ".claude", ".credentials.json"),
+        JSON.stringify(stored),
+      );
+    }
+    return {
+      home,
+      [Symbol.dispose]: () => NodeFS.rmSync(home, { recursive: true, force: true }),
+    };
+  };
+  const inside = NodePath.join(NodeOS.tmpdir(), "chat", "h");
+  const now = 1_800_000_000_000;
+
+  it("hands over the access token and never the token that renews it", () => {
+    using person = signedIn({
+      claudeAiOauth: { accessToken: "access", refreshToken: "renew", expiresAt: now + 3_600_000 },
+    });
+    const variables = claude.signIn({ home: person.home, inside, environment: {}, now });
+    expect(variables).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "access" });
+    expect(JSON.stringify(variables)).not.toContain("renew");
+  });
+
+  it("looks in the person's settings folder, not the one the container is given", () => {
+    using person = signedIn({ claudeAiOauth: { accessToken: "access", expiresAt: now + 3_600_000 } });
+    const environment = { CLAUDE_CONFIG_DIR: NodePath.join(inside, ".claude") };
+    expect(claude.signIn({ home: person.home, inside, environment, now })).toEqual({
+      CLAUDE_CODE_OAUTH_TOKEN: "access",
+    });
+  });
+
+  it("leaves a key the person set themselves as it is", () => {
+    using person = signedIn(undefined);
+    const environment = { ANTHROPIC_API_KEY: "key" };
+    expect(claude.signIn({ home: person.home, inside, environment, now })).toEqual({});
+  });
+
+  it("starts nothing without a sign-in, or with one that has run out", () => {
+    using nobody = signedIn(undefined);
+    expect(() => claude.signIn({ home: nobody.home, inside, environment: {}, now })).toThrow(
+      SandboxUnavailableError,
+    );
+    using late = signedIn({ claudeAiOauth: { accessToken: "access", expiresAt: now - 1 } });
+    expect(() => claude.signIn({ home: late.home, inside, environment: {}, now })).toThrow(
+      /renewed/u,
+    );
+  });
+});
+
+describe("where copies are made on Windows", () => {
+  it("is a folder at the top of the drive that names nobody, one for each account", () => {
+    const sara = neutralCopyRoot("win32", {
+      SystemDrive: "C:",
+      USERDOMAIN: "FIRM",
+      USERNAME: "Sara",
+    });
+    expect(sara).toMatch(/^C:\\DoeDesk-[0-9a-f]{8}$/u);
+    expect(sara.toLowerCase()).not.toContain("sara");
+    expect(neutralCopyRoot("win32", { SystemDrive: "C:", USERDOMAIN: "firm", USERNAME: "SARA" })).toBe(
+      sara,
+    );
+    expect(
+      neutralCopyRoot("win32", { SystemDrive: "C:", USERDOMAIN: "FIRM", USERNAME: "Omar" }),
+    ).not.toBe(sara);
+  });
+});

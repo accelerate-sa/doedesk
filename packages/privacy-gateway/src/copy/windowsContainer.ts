@@ -47,9 +47,9 @@ const claudeSignIn: WindowsContainerTool["signIn"] = ({ home, inside, environmen
   const named = environment.CLAUDE_CONFIG_DIR;
   const settings =
     named === undefined || named.toLowerCase().startsWith(inside.toLowerCase())
-      ? NodePath.win32.join(home, ".claude")
+      ? NodePath.join(home, ".claude")
       : named;
-  const file = NodePath.win32.join(settings, ".credentials.json");
+  const file = NodePath.join(settings, ".credentials.json");
   let token: unknown;
   let expires: unknown;
   try {

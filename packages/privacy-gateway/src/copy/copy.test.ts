@@ -618,8 +618,45 @@ describe("confinement", () => {
       "deny",
     );
     expect(await decide("win32", "Bash", { command: "dir" })).toBe("deny");
+    expect(await decide("win32", "PowerShell", { command: "dir" })).toBe("deny");
     expect(await decide("darwin", "mcp__other__read", {})).toBe("deny");
     expect(await decide("darwin", "mcp__office__lookup", {})).toBe("runs");
+  });
+});
+
+describe("a Claude Code session in a Windows container", () => {
+  it("keeps PowerShell, refuses Bash with the way round it, and keeps its record in the chat's home", async () => {
+    using w = world();
+    NodeFS.mkdirSync(w.copy);
+    const core = makeMaskingCore({ pseudonymizer: w.options.context.pseudonymizer });
+    const place = { work: w.copy, temp: NodePath.join(w.root, "t"), real: w.real };
+    const home = NodePath.join(w.root, "h", ".claude");
+    const session = claudeCopySession(core, place, { platform: "win32", contained: { home } });
+    const decide = async (tool_name: string, tool_input: unknown) => {
+      const answer = await session.hooks.PreToolUse[0]?.hooks[0]?.({
+        hook_event_name: "PreToolUse",
+        tool_name,
+        tool_input,
+      });
+      return answer?.hookSpecificOutput as
+        | { permissionDecision?: string; permissionDecisionReason?: string }
+        | undefined;
+    };
+    expect(await decide("PowerShell", { command: "Get-ChildItem" })).toBeUndefined();
+    const bash = await decide("Bash", { command: "ls" });
+    expect(bash?.permissionDecision).toBe("deny");
+    expect(bash?.permissionDecisionReason).toContain("PowerShell");
+    expect((await decide("Read", { file_path: NodePath.join(w.real, "x") }))?.permissionDecision).toBe(
+      "deny",
+    );
+    // Claude Code takes PowerShell away with Bash: neither is named here.
+    expect(session.disallowedTools).toEqual(["WebFetch"]);
+    expect(session.settings.sandbox.enabled).toBe(false);
+    expect(session.environment).toMatchObject({ CLAUDE_CONFIG_DIR: home });
+    // The same options on another system change nothing: the container is Windows' own.
+    const elsewhere = claudeCopySession(core, place, { platform: "darwin", contained: { home } });
+    expect(elsewhere.settings.sandbox.enabled).toBe(true);
+    expect(elsewhere.environment).not.toHaveProperty("CLAUDE_CONFIG_DIR");
   });
 });
 
