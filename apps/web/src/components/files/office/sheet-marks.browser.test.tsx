@@ -29,7 +29,7 @@ it("marks the cells that hold a known value, names the stand-in on hover, and cl
     `<worksheet><sheetData><row r="1">${text("A1", "Tenant")}${text("B1", "Khalid")}</row><row r="2">${text("A2", "Phone")}${text("B2", "Riyadh")}</row></sheetData></worksheet>`,
   );
   const bytes = await archive.generateAsync({ type: "arraybuffer" });
-  const matcher = makeKnownValueMatcher([{ token: "[PERSON_FBJD2]", surfaces: ["Khalid"] }]);
+  const matcher = makeKnownValueMatcher([{ token: "DOE_PERSON_FBJD2", surfaces: ["Khalid"] }]);
   const report = vi.fn();
   const marks = (on: boolean): FileValueMarksValue => ({
     on,
@@ -82,13 +82,13 @@ it("marks the cells that hold a known value, names the stand-in on hover, and cl
       clientY: box.top + 20 + 10,
     }),
   );
-  await expect.element(page.getByText("[PERSON_FBJD2]")).toBeVisible();
+  await expect.element(page.getByText("DOE_PERSON_FBJD2")).toBeVisible();
   await expect.element(page.getByText(/DoeDesk sends/)).toBeVisible();
 
   // Switched off: the sheet is as it was, without reopening the workbook.
   await screen.rerender(sheet(false));
   await vi.waitFor(() => expect(shade(1, 0)).toBe(255));
-  await expect.element(page.getByText("[PERSON_FBJD2]")).not.toBeInTheDocument();
+  await expect.element(page.getByText("DOE_PERSON_FBJD2")).not.toBeInTheDocument();
   expect(onDetails).toHaveBeenCalledTimes(1);
   expect(onError).not.toHaveBeenCalled();
 });

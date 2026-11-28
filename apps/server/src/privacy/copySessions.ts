@@ -1,0 +1,311 @@
+import { type ThreadId } from "@t3tools/contracts";
+import { partialPlaceholderStart } from "@t3tools/privacy-gateway";
+import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+
+import type * as WorkingCopies from "./WorkingCopies.ts";
+
+type Runtime = ProviderAdapter.ProviderAdapterV2SessionRuntime;
+type Event = ProviderAdapter.ProviderAdapterV2Event;
+type Copies = WorkingCopies.WorkingCopies["Service"];
+
+const threadOf = (value: unknown): string | undefined => {
+  const threadId = (value as { readonly threadId?: unknown } | null)?.threadId;
+  return typeof threadId === "string" ? threadId : undefined;
+};
+
+const MAX_REQUESTS = 256;
+const MAX_SUBAGENTS = 512;
+const MAX_SUBAGENT_DEPTH = 6;
+
+/**
+ * A provider session for chats that run in de-identified copies. What the person wrote is masked
+ * before the vendor's program gets it; what the program reported is restored before anyone reads
+ * it. A chat with no copy passes through untouched. The program's own requests are never seen.
+ */
+export const carryInCopies = (runtime: Runtime, copies: Copies): Runtime => {
+  /** The chat a question of the agent belongs to: the answer names only the question. */
+  const requestThreads = new Map<string, string>();
+  /**
+   * The chat a subagent of the vendor's program belongs to. It reports under a thread of its
+   * own, and works in its parent's copy.
+   */
+  const parents = new Map<string, string>();
+  const displayOf = (threadId: string | undefined) => {
+    let current = threadId;
+    for (let depth = 0; current !== undefined && depth < MAX_SUBAGENT_DEPTH; depth += 1) {
+      const display = copies.display(current);
+      if (display !== undefined) return display;
+      current = parents.get(current);
+    }
+    return undefined;
+  };
+
+  const shown = (event: Event): Event => {
+    switch (event.type) {
+      case "app_thread.created": {
+        const { lineage } = event.appThread;
+        if (lineage.relationshipToParent === "subagent" && lineage.parentThreadId !== null) {
+          parents.set(event.appThread.id, lineage.parentThreadId);
+          for (const oldest of parents.keys()) {
+            if (parents.size <= MAX_SUBAGENTS) break;
+            parents.delete(oldest);
+          }
+        }
+        const display = displayOf(event.appThread.id);
+        return display === undefined
+          ? event
+          : {
+              ...event,
+              appThread: { ...event.appThread, title: display.text(event.appThread.title) },
+            };
+      }
+      case "message.updated": {
+        const display = displayOf(event.message.threadId);
+        if (display === undefined) return event;
+        const text = display.text(event.message.text);
+        // The start of a stand-in at the end of a text still arriving is not shown half made.
+        const cut = event.message.streaming ? partialPlaceholderStart(text) : -1;
+        return {
+          ...event,
+          message: { ...event.message, text: cut < 0 ? text : text.slice(0, cut) },
+        };
+      }
+      case "turn_item.updated": {
+        const display = displayOf(event.turnItem.threadId);
+        return display === undefined ? event : { ...event, turnItem: display.deep(event.turnItem) };
+      }
+      case "runtime_request.updated": {
+        const threadId = threadOf(event.runtimeRequest) ?? event.threadId;
+        if (threadId === undefined) return event;
+        requestThreads.set(event.runtimeRequest.id, threadId);
+        for (const oldest of requestThreads.keys()) {
+          if (requestThreads.size <= MAX_REQUESTS) break;
+          requestThreads.delete(oldest);
+        }
+        const display = displayOf(threadId);
+        return display === undefined
+          ? event
+          : { ...event, runtimeRequest: display.deep(event.runtimeRequest) };
+      }
+      case "plan.updated": {
+        const display = displayOf(threadOf(event.plan));
+        return display === undefined ? event : { ...event, plan: display.deep(event.plan) };
+      }
+      case "subagent.updated": {
+        const display = displayOf(threadOf(event.subagent));
+        return display === undefined ? event : { ...event, subagent: display.deep(event.subagent) };
+      }
+      case "command_output.delta": {
+        const display = displayOf(event.threadId);
+        return display === undefined ? event : { ...event, chunk: display.text(event.chunk) };
+      }
+      case "prompt_suggestion.updated": {
+        const display = displayOf(event.threadId);
+        return display === undefined ? event : { ...event, text: display.text(event.text) };
+      }
+      default:
+        return event;
+    }
+  };
+
+  const refusedTurn = (
+    input: Pick<
+      ProviderAdapter.ProviderAdapterV2TurnInput,
+      "threadId" | "providerThread" | "runId"
+    >,
+    cause: unknown,
+  ) =>
+    new ProviderAdapter.ProviderAdapterTurnStartError({
+      driver: runtime.driver,
+      threadId: input.threadId,
+      providerThreadId: input.providerThread.id,
+      runId: input.runId,
+      cause,
+      refusedBeforePrompt: true,
+    });
+
+  /** A turn's input as the agent is given it. Unchanged for a chat with no copy. */
+  const handedOver = Effect.fn("copySessions.handedOver")(function* (
+    input: ProviderAdapter.ProviderAdapterV2TurnInput,
+  ) {
+    if (copies.ofThread(input.threadId) === undefined) return input;
+    // History the app carries over is masked like any text; only the person's own words can
+    // name a file or come with one.
+    const lead = Math.min(input.inlineContextLength ?? 0, input.message.text.length);
+    const context = yield* copies.maskText(input.threadId, input.message.text.slice(0, lead));
+    const prepared = yield* copies.prepareTurn({
+      threadId: input.threadId,
+      text: input.message.text.slice(lead),
+      attachments: input.message.attachments,
+      // A message an agent sent is no way to add a file: only what its own chat was given.
+      ...(input.message.createdBy === "user" || input.message.senderThreadId === undefined
+        ? {}
+        : { fromThreadId: input.message.senderThreadId }),
+    });
+    const appContext =
+      input.appContext === undefined
+        ? undefined
+        : yield* Effect.forEach(input.appContext, (entry) =>
+            Effect.map(copies.maskText(input.threadId, entry.text), (text) => ({ ...entry, text })),
+          );
+    return {
+      ...input,
+      message: { ...input.message, text: `${context}${prepared.text}`, attachments: [] },
+      ...(input.inlineContextLength === undefined ? {} : { inlineContextLength: context.length }),
+      ...(appContext === undefined ? {} : { appContext }),
+    };
+  });
+
+  const { compactThread, injectHistory, subscribeEvents } = runtime;
+  return {
+    ...runtime,
+    events: Stream.map(runtime.events, shown),
+    ...(subscribeEvents === undefined
+      ? {}
+      : {
+          subscribeEvents: Effect.map(subscribeEvents, (subscription) => ({
+            ...subscription,
+            events: Stream.map(subscription.events, shown),
+          })),
+        }),
+    ensureThread: (input) =>
+      runtime.ensureThread(input).pipe(
+        Effect.tap((thread) =>
+          Effect.sync(() => {
+            const nativeId = thread.nativeThreadRef?.nativeId;
+            const cwd = input.runtimePolicy.cwd;
+            if (nativeId != null && cwd !== null) {
+              copies.noteConversation(input.threadId, nativeId, cwd);
+            }
+          }),
+        ),
+      ),
+    startTurn: (input) =>
+      handedOver(input).pipe(
+        Effect.mapError((cause) => refusedTurn(input, cause)),
+        Effect.flatMap(runtime.startTurn),
+      ),
+    ...(compactThread === undefined
+      ? {}
+      : {
+          compactThread: (input: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+            handedOver(input).pipe(
+              Effect.mapError((cause) => refusedTurn(input, cause)),
+              Effect.flatMap(compactThread),
+            ),
+        }),
+    steerTurn: (input) =>
+      copies.ofThread(input.threadId) === undefined
+        ? runtime.steerTurn(input)
+        : copies
+            .prepareTurn({
+              threadId: input.threadId,
+              text: input.message.text,
+              attachments: input.message.attachments,
+            })
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapter.ProviderAdapterSteerRunError({
+                    driver: runtime.driver,
+                    providerThreadId: input.providerThread.id,
+                    providerTurnId: input.providerTurnId,
+                    cause,
+                  }),
+              ),
+              Effect.flatMap((prepared) =>
+                runtime.steerTurn({
+                  ...input,
+                  message: { ...input.message, text: prepared.text, attachments: [] },
+                }),
+              ),
+            ),
+    ...(injectHistory === undefined
+      ? {}
+      : {
+          injectHistory: (input: Parameters<NonNullable<Runtime["injectHistory"]>>[0]) => {
+            const threadId = input.providerThread.appThreadId;
+            if (threadId === null || copies.ofThread(threadId) === undefined) {
+              return injectHistory(input);
+            }
+            return Effect.all({
+              context: copies.maskText(threadId, input.context),
+              messages: Effect.forEach(input.messages, (message) =>
+                Effect.map(copies.maskText(threadId, message.text), (text) => ({
+                  ...message,
+                  text,
+                })),
+              ),
+            }).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapter.ProviderAdapterProtocolError({
+                    driver: runtime.driver,
+                    detail: "the conversation so far could not be checked for personal data",
+                    cause,
+                  }),
+              ),
+              Effect.flatMap((masked) => injectHistory({ ...input, ...masked })),
+            );
+          },
+        }),
+    respondToRuntimeRequest: (input) => {
+      const threadId = requestThreads.get(input.requestId);
+      if (threadId === undefined || copies.ofThread(threadId) === undefined) {
+        return runtime.respondToRuntimeRequest(input);
+      }
+      const masked = (text: string) => copies.maskText(threadId as ThreadId, text);
+      return Effect.all({
+        feedback: input.feedback === undefined ? Effect.undefined : masked(input.feedback),
+        answers:
+          input.answers === undefined
+            ? Effect.undefined
+            : Effect.forEach(Object.entries(input.answers), ([key, value]) =>
+                typeof value === "string"
+                  ? Effect.map(masked(value), (text) => [key, text] as const)
+                  : Array.isArray(value)
+                    ? Effect.map(
+                        Effect.forEach(value, (item: unknown) =>
+                          typeof item === "string" ? masked(item) : Effect.succeed(item),
+                        ),
+                        (items) => [key, items] as const,
+                      )
+                    : Effect.succeed([key, value] as const),
+              ).pipe(Effect.map((entries) => Object.fromEntries(entries))),
+      }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProviderAdapter.ProviderAdapterRuntimeRequestResponseError({
+              driver: runtime.driver,
+              requestId: input.requestId,
+              cause,
+            }),
+        ),
+        Effect.flatMap(({ feedback, answers }) =>
+          runtime.respondToRuntimeRequest({
+            ...input,
+            ...(feedback === undefined ? {} : { feedback }),
+            ...(answers === undefined ? {} : { answers }),
+          }),
+        ),
+      );
+    },
+    readThreadSnapshot: (input) =>
+      runtime.readThreadSnapshot(input).pipe(
+        Effect.map((snapshot) => {
+          const display = copies.display(input.providerThread.appThreadId ?? "");
+          return display === undefined
+            ? snapshot
+            : {
+                ...snapshot,
+                messages: snapshot.messages.map((message) => ({
+                  ...message,
+                  text: display.text(message.text),
+                })),
+              };
+        }),
+      ),
+  };
+};

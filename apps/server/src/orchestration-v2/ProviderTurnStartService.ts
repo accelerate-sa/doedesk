@@ -49,6 +49,7 @@ import {
   sealedFoldersBeforeTurn,
 } from "../privacy/agentWorkspaces.ts";
 import * as Deidentification from "../privacy/DeidentificationService.ts";
+import * as WorkingCopies from "../privacy/WorkingCopies.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
@@ -1012,8 +1013,56 @@ export const layer: Layer.Layer<
         });
         return;
       }
-      const resolvedRuntimePolicy = resolvedPolicy.success;
-      if (resolvedRuntimePolicy.cwd !== null) noteAgentWorkspace(resolvedRuntimePolicy.cwd);
+      // The person's own folder. The agent works there, or in a de-identified copy made for it.
+      const realCwd = resolvedPolicy.success.cwd;
+      if (realCwd !== null) noteAgentWorkspace(realCwd);
+      const workingCopies = yield* Effect.serviceOption(WorkingCopies.WorkingCopies);
+      const workingCopy = Option.isNone(workingCopies)
+        ? undefined
+        : yield* workingCopies.value
+            .placeFor({
+              threadId: projection.thread.id,
+              projectId: projection.thread.projectId,
+              real: realCwd,
+              mode: projection.thread.privacyMode ?? "masked",
+              driver: providerThread.driver,
+            })
+            .pipe(Effect.result);
+      if (workingCopy?._tag === "Failure") {
+        yield* settleStartFailure({
+          signal: "working-copy-unavailable",
+          title: "The de-identified copy could not be prepared",
+          error: workingCopy.failure,
+          message: workingCopy.failure.message,
+        });
+        return;
+      }
+      // In a copy the agent has one folder: the thread's other folders are not de-identified.
+      const { workspace: _otherFolders, ...policyInCopy } = resolvedPolicy.success;
+      const resolvedRuntimePolicy =
+        workingCopy?.success === undefined
+          ? resolvedPolicy.success
+          : { ...policyInCopy, cwd: workingCopy.success.work };
+      // A conversation started in another folder holds what that folder held: real values in the
+      // person's own, stand-ins in a masked copy. After a change of mode it is not resumed.
+      const conversationMoved =
+        Option.isSome(workingCopies) &&
+        providerThread.nativeThreadRef?.nativeId != null &&
+        workingCopies.value.conversationMoved(
+          projection.thread.id,
+          providerThread.nativeThreadRef.nativeId,
+          resolvedRuntimePolicy.cwd,
+        );
+      if (conversationMoved) {
+        // The program still running in the old folder is let go before one starts in the new.
+        yield* providerSessions
+          .detach({
+            providerSessionId: providerThread.providerSessionId,
+            threadId: projection.thread.id,
+            detail: "The chat's privacy mode changed, so its agent starts in another folder.",
+          })
+          .pipe(Effect.ignore);
+      }
       // A sealed folder holds nothing readable when an agent's turn starts, or the turn does not.
       const sealedFolderRefusal = yield* Effect.promise((signal) =>
         sealedFoldersBeforeTurn(projection.thread.id, projection.thread.projectId, signal),
@@ -1133,7 +1182,7 @@ export const layer: Layer.Layer<
         run,
         checkpointScope,
       });
-      const brokenNativeThread = providerThread.status === "error";
+      const brokenNativeThread = providerThread.status === "error" || conversationMoved;
       // Opened without the broken native id, a session that was not live starts fresh.
       const opensFreshSession =
         brokenNativeThread &&
@@ -1911,7 +1960,7 @@ export const layer: Layer.Layer<
               handoff.strategy === "manual_context",
           );
         const resumed = yield* Effect.result(
-          uncertainDelivery || nativeSessionLacksKeptTurns || rejectedHistory
+          uncertainDelivery || nativeSessionLacksKeptTurns || rejectedHistory || conversationMoved
             ? Effect.fail(
                 new ProviderAdapter.ProviderAdapterTurnStartError({
                   driver: session.driver,
@@ -1922,7 +1971,9 @@ export const layer: Layer.Layer<
                     ? "Uncertain native history injection"
                     : nativeSessionLacksKeptTurns
                       ? "Native session holds none of the kept conversation"
-                      : "Rejected native history",
+                      : conversationMoved
+                        ? "The conversation was held in another working folder"
+                        : "Rejected native history",
                 }),
               )
             : session.resumeThread({
@@ -1987,11 +2038,13 @@ export const layer: Layer.Layer<
             ? "uncertain_history_delivery"
             : nativeSessionLacksKeptTurns
               ? "native_session_lacks_kept_turns"
-              : rejectedHistory
-                ? "rejected_native_history"
-                : resumed._tag === "Success"
-                  ? "handoff_budget_exhausted"
-                  : "resume_failed",
+              : conversationMoved
+                ? "working_folder_changed"
+                : rejectedHistory
+                  ? "rejected_native_history"
+                  : resumed._tag === "Success"
+                    ? "handoff_budget_exhausted"
+                    : "resume_failed",
           errorTag: resumed._tag === "Failure" ? resumed.failure._tag : "ContextHandoffBudgetError",
         });
         const replacement = yield* loadFromProvider(
@@ -2065,7 +2118,10 @@ export const layer: Layer.Layer<
             placement: "run_start",
           }),
           status: "completed",
-          title: "Recovered context",
+          // After a change of mode the agent starts over in another folder, with this summary.
+          title: conversationMoved
+            ? "Privacy mode changed: context carried over"
+            : "Recovered context",
           startedAt: createdAt,
           completedAt: createdAt,
           updatedAt: createdAt,
@@ -2155,8 +2211,7 @@ export const layer: Layer.Layer<
       // What is sealed goes ahead of the prompt, so a turn in a project with sealed files is
       // started through the same delivery as one that carries context.
       const carriesSealedFiles =
-        !slashCommand &&
-        sealedFilesNote(projection.thread.projectId, resolvedRuntimePolicy.cwd) !== "";
+        !slashCommand && sealedFilesNote(projection.thread.projectId, realCwd) !== "";
       // Pending context turns the resume into a prompted turn, which needs no native resume. So
       // does a note about sealed files that this agent has not been sent.
       if (
@@ -2166,7 +2221,7 @@ export const layer: Layer.Layer<
         !carriesPendingContext &&
         !owesSealedFilesNote(
           providerThread.id,
-          sealedFilesNote(projection.thread.projectId, resolvedRuntimePolicy.cwd),
+          sealedFilesNote(projection.thread.projectId, realCwd),
         )
       ) {
         yield* settleStartFailure({
@@ -2408,9 +2463,7 @@ export const layer: Layer.Layer<
           // Read at each start, not kept with the thread: files are sealed and unsealed between
           // turns.
           const sealedFiles =
-            compact || slashCommand
-              ? ""
-              : sealedFilesNote(projection.thread.projectId, resolvedRuntimePolicy.cwd);
+            compact || slashCommand ? "" : sealedFilesNote(projection.thread.projectId, realCwd);
           // Like pending history, pending images need a prompt; native resume carries none. So
           // does a file sealed since this agent was last told what is sealed.
           const prompted =

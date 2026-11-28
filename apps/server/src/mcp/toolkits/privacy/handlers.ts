@@ -119,7 +119,7 @@ const handlers = {
         note:
           read.text.trim().length === 0
             ? "No text was found in the file."
-            : "Stand-ins such as [PERSON_FBJD2] hide personal data. Refer to a value by its stand-in.",
+            : "Stand-ins such as DOE_PERSON_FBJD2 hide personal data. Refer to a value by its stand-in.",
       };
     }),
   ),

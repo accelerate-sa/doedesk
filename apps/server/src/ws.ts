@@ -262,6 +262,7 @@ import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
 import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts";
 import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as PrivacyGateway from "./privacy/PrivacyGateway.ts";
+import * as WorkingCopies from "./privacy/WorkingCopies.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
@@ -1619,6 +1620,7 @@ export const layerWsRpc = (
       const processResourceMonitor = yield* ProcessResourceMonitor.ProcessResourceMonitor;
       const resourceTelemetry = yield* ResourceTelemetry.ResourceTelemetry;
       const privacyGateway = yield* PrivacyGateway.PrivacyGateway;
+      const workingCopies = yield* WorkingCopies.WorkingCopies;
       const relayClient = yield* RelayClient.RelayClient;
       // Webhook URLs start agents; expose them only to operate-scoped sessions while keeping tasks readable.
       const withVisibleWebhookUrls = (result: ScheduledTaskListResult): ScheduledTaskListResult =>
@@ -3781,6 +3783,11 @@ export const layerWsRpc = (
               Stream.concat(Stream.make(latest), changes),
             ),
           ),
+        [WS_METHODS.privacyWorkingCopyGet]: (input) => workingCopies.status(input.threadId),
+        [WS_METHODS.privacyWorkingCopyUpdate]: (input) => workingCopies.update(input),
+        [WS_METHODS.subscribePrivacyWorkingCopyChanges]: (_input) =>
+          // A folder being added changes the count once a file.
+          workingCopies.changes.pipe(Stream.debounce(Duration.millis(SEALED_CHANGE_DEBOUNCE_MS))),
         [WS_METHODS.subscribePrivacySealedChanges]: (_input) =>
           privacyGateway.sealedChanges.pipe(
             // A turn that asks many sealed questions changes the counts many times a second.

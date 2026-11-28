@@ -2,6 +2,7 @@ import type { OrchestrationV2DomainEvent, OrchestrationV2Run } from "@t3tools/co
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -9,6 +10,7 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as PrivacyGateway from "./PrivacyGateway.ts";
+import * as WorkingCopies from "./WorkingCopies.ts";
 
 const ENDED: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
   "completed",
@@ -47,10 +49,17 @@ export const make = Effect.gen(function* () {
         (thread) => thread.providerInstanceId === run.providerInstanceId,
       );
     if (providerThread === undefined) return;
+    // The record says what was carried back and what was held, so the carrying is done first.
+    const workingCopies = yield* Effect.serviceOption(WorkingCopies.WorkingCopies);
+    const copy = Option.isSome(workingCopies)
+      ? yield* workingCopies.value.finishTurn(run.threadId, run.id)
+      : undefined;
     const turn = yield* privacy.recordTurn({
       runId: run.id,
       threadId: run.threadId,
       driver: providerThread.driver,
+      chatMode: records.thread.privacyMode ?? "masked",
+      ...(copy === undefined ? {} : { copy }),
       completed: run.status === "completed",
       // Every provider conversation of this chat, so a helper the provider started is counted.
       sessions: records.providerThreads.flatMap((thread) =>

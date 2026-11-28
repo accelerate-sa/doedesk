@@ -532,7 +532,7 @@ export const PrivacyActivity = Schema.Struct({
 export type PrivacyActivity = typeof PrivacyActivity.Type;
 
 export const PrivacyVaultEntry = Schema.Struct({
-  /** What the model sees, such as `[PERSON_FBJD2]`. */
+  /** What the model sees, such as `DOE_PERSON_FBJD2`. */
   token: Schema.String,
   kind: Schema.String,
   /** The real value. Shown only on this device. */
@@ -558,7 +558,7 @@ export type PrivacyVault = typeof PrivacyVault.Type;
  */
 export const PrivacyVaultRequest = Schema.Struct({
   action: Schema.Literals(["stopMasking", "maskAgain"]),
-  /** The stand-in of the entry, such as `[ORG_PGCQH]`. */
+  /** The stand-in of the entry, such as `DOE_ORG_PGCQH`. */
   token: Schema.String.check(Schema.isMaxLength(32)),
 });
 export type PrivacyVaultRequest = typeof PrivacyVaultRequest.Type;
@@ -1158,6 +1158,14 @@ export const PrivacyTurnRecord = Schema.Union([
      * label, not as a stand-in, and nothing was put back in the reply.
      */
     removed: Schema.optionalKey(Schema.Boolean),
+    /**
+     * The chat ran in a de-identified copy: no request was rewritten, the agent worked on files
+     * that were de-identified before it saw them. `files`: files in the copy during the turn.
+     * `carried`: changes carried to the person's folder after it. `held`: changes that were not.
+     */
+    copy: Schema.optionalKey(
+      Schema.Struct({ files: Schema.Number, carried: Schema.Number, held: Schema.Number }),
+    ),
   }),
   /**
    * The turn was sent as written: masking off (`off`), off for its provider (`direct`), or the

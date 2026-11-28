@@ -123,7 +123,7 @@ it.effect("reads for a thread only what the agent could read without asking", ()
 
 it.effect("gives back a finished file's draft by name, and names the drafts there are", () =>
   Effect.gen(function* () {
-    const drafts = new Map([["letter.txt", "Total [AMOUNT_K2M4P] for {{DOC_1.party}}."]]);
+    const drafts = new Map([["letter.txt", "Total DOE_AMOUNT_K2M4P for {{DOC_1.party}}."]]);
     const privacy = {
       sealedDrafts: () => Effect.succeed([...drafts.keys()]),
       sealedDraft: (_project: string, name: string) => Effect.succeed(drafts.get(name)),
@@ -136,7 +136,7 @@ it.effect("gives back a finished file's draft by name, and names the drafts ther
     // A name with a folder is the file fill_sealed kept, as it keeps only the last part.
     expect(yield* read("out/letter.txt")).toEqual({
       name: "letter.txt",
-      template: "Total [AMOUNT_K2M4P] for {{DOC_1.party}}.",
+      template: "Total DOE_AMOUNT_K2M4P for {{DOC_1.party}}.",
       outputs: ["letter.txt"],
     });
     expect(yield* read("memo.txt")).toBe(

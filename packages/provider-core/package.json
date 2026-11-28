@@ -190,6 +190,10 @@
     "./server/usageLimits": {
       "types": "./src/server/usageLimits.ts",
       "import": "./src/server/usageLimits.ts"
+    },
+    "./server/workingCopy": {
+      "types": "./src/server/workingCopy.ts",
+      "import": "./src/server/workingCopy.ts"
     }
   },
   "scripts": {

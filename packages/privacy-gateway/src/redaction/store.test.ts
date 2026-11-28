@@ -19,7 +19,7 @@ describe("what was sent in place of an attachment", () => {
       kind: "image",
       outcome: "redacted",
       image,
-      text: "Owner [PERSON_FBJD2]",
+      text: "Owner DOE_PERSON_FBJD2",
       width: 800,
       height: 600,
       valueBoxes: 1,
@@ -36,7 +36,7 @@ describe("what was sent in place of an attachment", () => {
       mediaType: "image/png",
       fileName: `redacted-${record.id.slice(0, 8)}.png`,
     });
-    expect(store.read(record.id, "text")?.bytes.toString()).toBe("Owner [PERSON_FBJD2]");
+    expect(store.read(record.id, "text")?.bytes.toString()).toBe("Owner DOE_PERSON_FBJD2");
     expect(store.list()).toMatchObject([
       { id: record.id, hasImage: true, hasText: true, width: 800 },
     ]);

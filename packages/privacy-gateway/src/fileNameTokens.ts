@@ -1,3 +1,5 @@
+import { placeholderPattern, STAND_IN_PREFIX } from "./placeholders.ts";
+
 /**
  * Finds what is written like a file's name or a path in a text, so that the words a name joins
  * (`Sara_AlDossari_bank_letter.txt`) can be read apart. What marks one, and what is left alone,
@@ -144,6 +146,9 @@ const partsOfToken = (
  */
 export const fileNameTokens = (text: string): ReadonlyArray<NameToken> => {
   const tokens: Array<NameToken> = [];
+  // A stand-in ends a token, as its brackets did: it is no word of a name, and is not read again.
+  const standIns = text.includes(STAND_IN_PREFIX) ? [...text.matchAll(placeholderPattern())] : [];
+  let standIn = 0;
   let start = -1;
   let marked = false;
   let slashes = 0;
@@ -151,7 +156,14 @@ export const fileNameTokens = (text: string): ReadonlyArray<NameToken> => {
   const length = text.length;
   for (let index = 0; index <= length; index += 1) {
     const code = index === length ? 0x20 : text.charCodeAt(index);
-    const ends = code < 128 ? ENDS_TOKEN[code] === 1 : ENDS_TOKEN_BEYOND_ASCII.has(code);
+    let within = standIns[standIn];
+    while (within !== undefined && within.index + within[0].length <= index) {
+      standIn += 1;
+      within = standIns[standIn];
+    }
+    const ends =
+      (within !== undefined && within.index <= index) ||
+      (code < 128 ? ENDS_TOKEN[code] === 1 : ENDS_TOKEN_BEYOND_ASCII.has(code));
     if (!ends) {
       if (start === -1) start = index;
       if (code === SLASH) {

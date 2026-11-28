@@ -14,8 +14,10 @@ import * as Stream from "effect/Stream";
 import { codexAppServerArgs } from "../provider/codexLaunchArgs.ts";
 import { mergeClaudeProcessEnvironment } from "../provider/Drivers/ClaudeHome.ts";
 import {
+  copySessionName,
   evaluationOptionsFromEnvironment,
   makeSealedChanges,
+  privacyEngineFromEnvironment,
   recordTurnWith,
   turnRecordOf,
   sealedAskFreelyFromEnvironment,
@@ -175,7 +177,7 @@ it.layer(NodeServices.layer)("what is kept on a turn", (it) => {
       const tally = {
         rewritten: 2,
         refused: 0,
-        replaced: ["[PERSON_AAAAA]"],
+        replaced: ["DOE_PERSON_AAAAA"],
         redacted: 0,
         read: 0,
         withheld: 0,
@@ -193,6 +195,41 @@ it.layer(NodeServices.layer)("what is kept on a turn", (it) => {
           turn("claudeAgent"),
         ),
       ).toMatchObject({ state: "masked", removed: true, replaced: [{ kind: "PERSON", count: 1 }] });
+      // A turn that ran in a de-identified copy: no request was rewritten, and the record says
+      // what the app replaced before handing over and what became of the agent's work.
+      controller.noteCopyTurn(copySessionName(turn("claudeAgent").threadId), {
+        replaced: ["DOE_PERSON_AAAAA", "DOE_IBAN_BBBBB"],
+        withheld: 1,
+      });
+      expect(
+        recordTurnWith(controller, {
+          ...turn("claudeAgent"),
+          chatMode: "masked",
+          copy: { files: 3, carried: 2, held: 1 },
+        }),
+      ).toEqual({
+        state: "masked",
+        replaced: [
+          { kind: "IBAN", count: 1 },
+          { kind: "PERSON", count: 1 },
+        ],
+        rewritten: 0,
+        refused: 0,
+        redacted: 0,
+        read: 0,
+        withheld: 1,
+        sealed: 0,
+        attribution: "session",
+        copy: { files: 3, carried: 2, held: 1 },
+      });
+      // An unmasked chat of a provider the copy carries was sent as the person chose, not
+      // because the provider was switched to direct.
+      expect(
+        recordTurnWith(
+          { ...controller, takeTurn: () => undefined },
+          { ...turn("claudeAgent"), chatMode: "unmasked", carriedByCopy: true },
+        ),
+      ).toEqual({ state: "unmasked", reason: "chat" });
       yield* Effect.promise(() => controller.configure({ mode: "off" }));
       expect(recordTurnWith(controller, turn("claudeAgent"))).toEqual({
         state: "unmasked",
@@ -246,7 +283,7 @@ it.layer(NodeServices.layer)("what is kept on a turn", (it) => {
     const record = turnRecordOf({
       rewritten: 3,
       refused: 0,
-      replaced: ["[PERSON_AAAAA]", "[PERSON_BBBBB]", "[IBAN_CCCCC]"],
+      replaced: ["DOE_PERSON_AAAAA", "DOE_PERSON_BBBBB", "DOE_IBAN_CCCCC"],
       redacted: 1,
       read: 0,
       withheld: 0,
@@ -281,4 +318,25 @@ describe("the count of sealed changes a client subscribes to", () => {
       expect(yield* pull).toEqual([2]);
     }).pipe(Effect.scoped),
   );
+});
+
+describe("privacyEngineFromEnvironment", () => {
+  it("carries Claude Code and Codex by the copy only where it is asked for and tested", () => {
+    const asked = { DOEDESK_PRIVACY_ENGINE: "copy" };
+    // The gateway stays the default.
+    expect(privacyEngineFromEnvironment({}, "darwin")("claudeAgent")).toBe(false);
+    expect(
+      privacyEngineFromEnvironment({ DOEDESK_PRIVACY_ENGINE: "gateway" }, "darwin")("codex"),
+    ).toBe(false);
+    const copy = privacyEngineFromEnvironment(asked, "darwin");
+    expect(["claudeAgent", "codex", "opencode", "cursor"].map(copy)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+    // The confinement is tested on macOS only: anywhere else the gateway carries the chat.
+    expect(privacyEngineFromEnvironment(asked, "linux")("claudeAgent")).toBe(false);
+    expect(privacyEngineFromEnvironment(asked, "win32")("codex")).toBe(false);
+  });
 });

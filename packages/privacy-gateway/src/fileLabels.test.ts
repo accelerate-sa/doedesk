@@ -2,9 +2,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { FileLabels } from "./fileLabels.ts";
 
-const P1 = "[PERSON_AAAAA]";
-const P2 = "[PERSON_BBBBB]";
-const P3 = "[PERSON_CCCCC]";
+const P1 = "DOE_PERSON_AAAAA";
+const P2 = "DOE_PERSON_BBBBB";
+const P3 = "DOE_PERSON_CCCCC";
 
 const labels = () => {
   const table = new FileLabels();

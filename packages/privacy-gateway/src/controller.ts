@@ -631,6 +631,8 @@ export interface PrivacyController {
    * undefined when it did nothing. The stand-ins are kept under `id` for `turnValues`.
    */
   readonly takeTurn: (id: string, sessions: ReadonlyArray<string>) => TurnTally | undefined;
+  /** Counts what the app did for a chat that runs in a de-identified copy. See `TurnLedger`. */
+  readonly noteCopyTurn: (session: string, part: Parameters<TurnLedger["addCopy"]>[1]) => void;
   /**
    * Why no request is getting out right now: what the computer's proxy last refused, when
    * nothing has been sent since. For a failure whose own words do not say it.
@@ -2856,6 +2858,7 @@ export const startPrivacyController = async (
     },
     activity: () => activity.toReversed(),
     refusingNow: () => proxyRefusal.reason(Date.now()),
+    noteCopyTurn: (session, part) => turns.addCopy(session, part),
     takeTurn: (id, sessions) => {
       const tally = turns.take(sessions);
       if (tally !== undefined) turns.keep(id, tally.replaced);

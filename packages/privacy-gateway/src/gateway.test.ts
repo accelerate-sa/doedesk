@@ -324,7 +324,7 @@ describe("privacy gateway", () => {
       "POST /api/event_logging/v2/batch",
       "GET /api/claude_cli/bootstrap",
     ]);
-    expect(hidden.received[0]).toMatch(/\[PERSON_/);
+    expect(hidden.received[0]).toMatch(/DOE_PERSON_/);
     expect(hidden.received.join()).not.toContain("Khalid");
     // One tunnel for each request, each asked for with the person's sign-in. The host answers
     // to no other address, so what it received came through them.
@@ -507,8 +507,8 @@ describe("privacy gateway", () => {
     });
     expect(harness.received).toHaveLength(2);
     expect(harness.received.join()).not.toMatch(/Khalid|1098765432/);
-    expect(harness.received[0]).toMatch(/"model":"gpt-x".*Ask \[PERSON_/);
-    expect(harness.received[1]).toMatch(/\[PERSON_.*\[ID_/);
+    expect(harness.received[0]).toMatch(/"model":"gpt-x".*Ask DOE_PERSON_/);
+    expect(harness.received[1]).toMatch(/DOE_PERSON_.*DOE_ID_/);
     expect(records.map((entry) => [entry.outcome, entry.format])).toEqual([
       ["masked", "json-text"],
       ["masked", "json-text"],
@@ -544,9 +544,9 @@ describe("privacy gateway", () => {
     expect(harness.received[1]).toBe(JSON.stringify(report("exit 1")));
     const sent = JSON.parse(harness.received[2] ?? "{}") as ReturnType<typeof report>;
     const event = sent.events[0]?.event_data;
-    expect(event?.note).toMatch(/^no file \[PERSON_[A-Z2-9]{5}\]\.txt$/);
+    expect(event?.note).toMatch(/^no file DOE_PERSON_[A-Z2-9]{5}\.txt$/);
     expect(Buffer.from(event?.additional_metadata ?? "", "base64").toString("utf8")).toMatch(
-      /^\{"error":"no file \[PERSON_[A-Z2-9]{5}\]\.txt"\}$/,
+      /^\{"error":"no file DOE_PERSON_[A-Z2-9]{5}\.txt"\}$/,
     );
     expect(harness.received.slice(1).join()).not.toContain("Khalid");
     expect(records.slice(1).map((entry) => [entry.outcome, entry.route, entry.masked])).toEqual([
@@ -590,7 +590,7 @@ describe("privacy gateway", () => {
     await using harness = await makeHarness(
       nameDetector(["Khalid Al-Otaibi"]),
       (_request, body, response) => {
-        const token = /\[PERSON_[A-Z2-9]{5}\]/.exec(body)?.[0] ?? "";
+        const token = /DOE_PERSON_[A-Z2-9]{5}/.exec(body)?.[0] ?? "";
         response.writeHead(200, { "content-type": "text/event-stream" });
         // The model's reply names the person by placeholder, cut across two streamed pieces.
         response.end(
@@ -645,7 +645,7 @@ describe("privacy gateway", () => {
     expect(sent).not.toContain("AAAA");
     expect(sent).toContain("Image withheld by DoeDesk");
     expect(sent).toMatch(
-      /Applicant \[PERSON_[A-Z2-9]{5}\], phone \[PHONE_[A-Z2-9]{5}\], ID \[ID_[A-Z2-9]{5}\]\./,
+      /Applicant DOE_PERSON_[A-Z2-9]{5}, phone DOE_PHONE_[A-Z2-9]{5}, ID DOE_ID_[A-Z2-9]{5}\./,
     );
 
     expect(reply.status).toBe(200);
@@ -706,7 +706,7 @@ describe("privacy gateway", () => {
     // The same provider, another chat, the same moment: still rewritten, and still restored.
     const second = await harness.post("/v1/messages", request(SESSION, typed));
     expect(harness.received[1]).not.toContain("Khalid");
-    expect(harness.received[1]).toMatch(/Applicant \[PERSON_[A-Z2-9]{5}\], phone \[PHONE_/);
+    expect(harness.received[1]).toMatch(/Applicant DOE_PERSON_[A-Z2-9]{5}, phone DOE_PHONE_/);
     expect(second.text).toContain("Dear Khalid Al-Otaibi.");
     expect(records.at(-1)).toMatchObject({ outcome: "masked" });
 
@@ -720,7 +720,7 @@ describe("privacy gateway", () => {
     const sent = harness.received[3] ?? "";
     expect(sent).toContain("Applicant [REDACTED], phone [REDACTED].");
     expect(
-      [...sent.matchAll(/\[[A-Z]+_[A-Z2-9]{5}\]/g)].filter(
+      [...sent.matchAll(/DOE_[A-Z]+_[A-Z2-9]{5}/g)].filter(
         (match) => harness.vault.resolve(match[0]) !== undefined,
       ),
     ).toEqual([]);
@@ -764,7 +764,7 @@ describe("privacy gateway", () => {
         { role: "assistant", content: "I will draft a letter to Khalid Al-Otaibi." },
       ],
     });
-    const first = /\[PERSON_[A-Z2-9]{5}\]/.exec(harness.received[0] ?? "")?.[0];
+    const first = /DOE_PERSON_[A-Z2-9]{5}/.exec(harness.received[0] ?? "")?.[0];
     expect(first).toBeDefined();
     expect(harness.received[1]).toContain(`draft a letter to ${first}.`);
     expect(harness.received[1]).not.toContain("Khalid");
@@ -805,7 +805,7 @@ describe("privacy gateway", () => {
     await using harness = await makeHarness(
       nameDetector(["Sara Nasser"]),
       (_request, body, response) => {
-        const token = /\[PERSON_[A-Z2-9]{5}\]/.exec(body)?.[0] ?? "";
+        const token = /DOE_PERSON_[A-Z2-9]{5}/.exec(body)?.[0] ?? "";
         response.writeHead(200, { "content-type": "text/event-stream" });
         response.end(
           sse([
@@ -940,7 +940,7 @@ describe("attachments", () => {
     expect(sent).not.toContain("Khalid");
     expect(sent).not.toContain("0551234567");
     expect(sent).toMatch(
-      /Text read from an attached image by DoeDesk.*Owner: \[PERSON_[A-Z2-9]{5}\], \[PHONE_[A-Z2-9]{5}\]/s,
+      /Text read from an attached image by DoeDesk.*Owner: DOE_PERSON_[A-Z2-9]{5}, DOE_PHONE_[A-Z2-9]{5}/s,
     );
   });
 });
@@ -1193,8 +1193,8 @@ describe("tool payloads", () => {
     expect(harness.received[0]).not.toContain("Thessaly Brackenridge");
     // The tool's own name is protocol, and stays.
     expect(call?.name).toBe("create_contact");
-    expect(call?.input?.name).toMatch(/^\[PERSON_/);
-    expect(call?.input?.data.id).toMatch(/^\[PERSON_/);
+    expect(call?.input?.name).toMatch(/^DOE_PERSON_/);
+    expect(call?.input?.data.id).toMatch(/^DOE_PERSON_/);
     expect(call?.input?.data.status).toBe("new");
 
     // A command told to print only a count that prints the values all the same: its output is
@@ -1223,8 +1223,8 @@ describe("tool payloads", () => {
     expect(harness.received).toHaveLength(3);
     for (const body of harness.received.slice(1)) {
       expect(body).not.toMatch(/1098765432|2456789013|2187654321|Thessaly/);
-      expect(body.match(/\[ID_/g)).toHaveLength(3);
-      expect(body).toContain("row 3: [ID_");
+      expect(body.match(/DOE_ID_/g)).toHaveLength(3);
+      expect(body).toContain("row 3: DOE_ID_");
     }
   });
 });

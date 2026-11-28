@@ -1,8 +1,8 @@
-const STAND_IN = /(\[[A-Z]+_[A-HJ-NP-Z2-9]{5}\])/u;
+const STAND_IN = /(DOE_[A-Z]+_[A-HJ-NP-Z2-9]{5}|\[[A-Z]+_[A-HJ-NP-Z2-9]{5}\])/u;
 
 /**
  * What the AI company is told a sealed file is called, drawn left to right and free to wrap
- * anywhere except inside a stand-in: `[PERSON_K2M4P` on one line and `]` on the next reads as
+ * anywhere except inside a stand-in: `DOE_PERSON_` on one line and `K2M4P` on the next reads as
  * two things.
  */
 export function SentLabel({ label }: { readonly label: string }) {

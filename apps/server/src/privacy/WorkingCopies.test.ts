@@ -1,0 +1,506 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import { ThreadId, type ChatPrivacyMode } from "@t3tools/contracts";
+import {
+  type DeidentifyContext,
+  type Detector,
+  NOTICE_FILE,
+  Pseudonymizer,
+  Vault,
+} from "@t3tools/privacy-gateway";
+import { workingCopyAt } from "@t3tools/provider-core/server/workingCopy";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import type * as Scope from "effect/Scope";
+
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as Stream from "effect/Stream";
+
+import { carryInCopies } from "./copySessions.ts";
+import * as WorkingCopies from "./WorkingCopies.ts";
+
+const NAME = "Marta Kowalczyk";
+const THREAD = ThreadId.make("thread-1");
+const PROJECT = "project-1";
+
+/** Finds the one made-up name, wherever it stands. */
+const detector: Detector = {
+  detect: (texts) =>
+    Promise.resolve(
+      texts.map((text) => {
+        const spans = [];
+        for (let at = text.indexOf(NAME); at !== -1; at = text.indexOf(NAME, at + 1)) {
+          spans.push({ start: at, end: at + NAME.length, kind: "PERSON" as const });
+        }
+        return spans;
+      }),
+    ),
+};
+
+interface Fixture {
+  readonly copies: WorkingCopies.WorkingCopies["Service"];
+  readonly real: string;
+  readonly vault: Vault;
+  readonly noted: Array<{
+    readonly replaced?: ReadonlyArray<string>;
+    readonly refused?: number;
+    readonly withheld?: number;
+    readonly removed?: boolean;
+  }>;
+  readonly put: (path: string, content: string) => void;
+  readonly read: (path: string) => string;
+  readonly place: (
+    mode: ChatPrivacyMode,
+    driver?: string,
+  ) => ReturnType<WorkingCopies.WorkingCopies["Service"]["placeFor"]>;
+}
+
+const withService = <A, E>(
+  use: (fixture: Fixture) => Effect.Effect<A, E, Scope.Scope>,
+  options: { readonly ready?: boolean } = {},
+) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const root = NodeFS.realpathSync(yield* fs.makeTempDirectoryScoped({ prefix: "copies-" }));
+    const real = NodePath.join(root, "real");
+    NodeFS.mkdirSync(real);
+    const vault = new Vault();
+    const context: DeidentifyContext = { pseudonymizer: new Pseudonymizer(vault, detector) };
+    const noted: Fixture["noted"] = [];
+    const sources = Layer.succeed(WorkingCopies.WorkingCopySources, {
+      stateDir: NodePath.join(root, "state"),
+      copyRoot: NodePath.join(root, "c"),
+      attachmentsDir: NodePath.join(root, "attachments"),
+      carries: (driver) => Effect.succeed(driver === "claudeAgent" || driver === "codex"),
+      context: Effect.succeed(options.ready === false ? undefined : context),
+      reviewed: () => Effect.undefined,
+      noteTurn: (_threadId, part) => Effect.sync(() => void noted.push(part)),
+    });
+    const copies = yield* WorkingCopies.WorkingCopies.pipe(
+      Effect.provide(WorkingCopies.layer.pipe(Layer.provide(sources))),
+    );
+    return yield* use({
+      copies,
+      real,
+      vault,
+      noted,
+      put: (path, content) => {
+        NodeFS.mkdirSync(NodePath.dirname(NodePath.join(real, path)), { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(real, path), content);
+      },
+      read: (path) => NodeFS.readFileSync(NodePath.join(real, path), "utf8"),
+      place: (mode, driver = "claudeAgent") =>
+        copies.placeFor({ threadId: THREAD, projectId: PROJECT, real, mode, driver }),
+    });
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+
+describe("WorkingCopies", () => {
+  it.effect("gives a masked chat an empty copy and leaves an unmasked one in its folder", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, real }) {
+        assert.isUndefined(yield* place("unmasked"));
+        // A provider the copy does not carry works in the real folder whatever the mode.
+        assert.isUndefined(yield* place("masked", "opencode"));
+        assert.isUndefined(copies.ofThread(THREAD));
+
+        const copy = yield* place("masked");
+        assert.isDefined(copy);
+        assert.deepStrictEqual(NodeFS.readdirSync(copy?.work ?? ""), [NOTICE_FILE]);
+        assert.notInclude(copy?.work ?? "", "real");
+        assert.strictEqual(copy?.real, real);
+        // The adapters find the copy by the folder they are about to start in.
+        assert.strictEqual(workingCopyAt(copy?.work)?.threadId, THREAD);
+        assert.isUndefined(workingCopyAt(real));
+        // The same chat, the same mode: the same folder.
+        assert.strictEqual((yield* place("masked"))?.work, copy?.work);
+      }),
+    ),
+  );
+
+  it.effect("hands the agent a masked message, and only the files the message names", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, vault, noted }) {
+        put(`cases/${NAME}/notes.txt`, `Client: ${NAME}\n`);
+        put("cases/other/private.txt", "never named\n");
+        const copy = yield* place("masked");
+        const prepared = yield* copies.prepareTurn({
+          threadId: THREAD,
+          text: `Summarise @"cases/${NAME}/notes.txt" for ${NAME}.`,
+          attachments: [],
+        });
+
+        const person = vault.entries().find((entry) => entry.kind === "PERSON")?.token ?? "";
+        assert.strictEqual(prepared.inCopy, true);
+        assert.strictEqual(prepared.text, `Summarise \`cases/${person}/notes.txt\` for ${person}.`);
+        assert.strictEqual(
+          NodeFS.readFileSync(
+            NodePath.join(copy?.work ?? "", "cases", person, "notes.txt"),
+            "utf8",
+          ),
+          `Client: ${person}\n`,
+        );
+        assert.isFalse(NodeFS.existsSync(NodePath.join(copy?.work ?? "", "cases", "other")));
+        assert.deepStrictEqual(noted.at(-1), {
+          replaced: [person, person],
+          withheld: 0,
+          removed: false,
+        });
+
+        // A tool of the app's own runs with the values and answers with stand-ins.
+        assert.deepStrictEqual(copies.forTool(THREAD, { prompt: `Call ${person}` }), {
+          prompt: `Call ${NAME}`,
+        });
+        assert.deepStrictEqual(
+          yield* copies.maskDeep(THREAD, { rows: [`${NAME} called`], id: "t-1" }),
+          { rows: [`${person} called`], id: "t-1" },
+        );
+        // A chat this one's agent starts is given the same files, and nothing it names itself.
+        const helper = ThreadId.make("thread-helper");
+        const helperCopy = yield* copies.placeFor({
+          threadId: helper,
+          projectId: PROJECT,
+          real: copy?.real ?? "",
+          mode: "masked",
+          driver: "codex",
+        });
+        yield* copies.prepareTurn({
+          threadId: helper,
+          text: "Read the notes.",
+          attachments: [],
+          fromThreadId: THREAD,
+        });
+        assert.isTrue(
+          NodeFS.existsSync(NodePath.join(helperCopy?.work ?? "", "cases", person, "notes.txt")),
+        );
+        assert.isFalse(NodeFS.existsSync(NodePath.join(helperCopy?.work ?? "", "cases", "other")));
+
+        const status = yield* copies.status(THREAD);
+        assert.deepStrictEqual(status.items, [
+          { path: `cases/${NAME}/notes.txt`, kind: "file", files: 1, withheld: 0 },
+        ]);
+        // What the person reads has their own names and their own folder in it again.
+        const shown = copies
+          .display(THREAD)
+          ?.text(`Read ${copy?.work}/cases/${person}/notes.txt about ${person}`);
+        assert.strictEqual(shown, `Read ${copy?.real}/cases/${NAME}/notes.txt about ${NAME}`);
+      }),
+    ),
+  );
+
+  it.effect("carries the agent's work back once a run, and keeps what it made in the copy", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, read, vault }) {
+        put("notes.txt", `Client: ${NAME}\nStatus: open\n`);
+        const copy = yield* place("masked");
+        yield* copies.update({ threadId: THREAD, action: "add", paths: ["notes.txt"] });
+        const person = vault.entries().find((entry) => entry.kind === "PERSON")?.token ?? "";
+        const work = copy?.work ?? "";
+
+        NodeFS.writeFileSync(
+          NodePath.join(work, "notes.txt"),
+          `Client: ${person}\nStatus: closed\n`,
+        );
+        NodeFS.writeFileSync(NodePath.join(work, "letter.txt"), `Dear ${person},\n`);
+        const turn = yield* copies.finishTurn(THREAD, "run-1");
+
+        assert.deepStrictEqual(turn, { files: 1, carried: 2, held: 0 });
+        assert.strictEqual(read("notes.txt"), `Client: ${NAME}\nStatus: closed\n`);
+        assert.strictEqual(read("letter.txt"), `Dear ${NAME},\n`);
+        // The recorder and the checkpoint both ask: the work is done once.
+        assert.deepStrictEqual(yield* copies.finishTurn(THREAD, "run-1"), turn);
+        // The new file is the chat's own now: the next turn's sync keeps it.
+        yield* copies.prepareTurn({ threadId: THREAD, text: "go on", attachments: [] });
+        assert.isTrue(NodeFS.existsSync(NodePath.join(work, "letter.txt")));
+        assert.deepStrictEqual(
+          (yield* copies.status(THREAD)).items.map((item) => item.path),
+          ["notes.txt", "letter.txt"],
+        );
+      }),
+    ),
+  );
+
+  it.effect("lists a held change and settles it as the person says", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, read }) {
+        put("notes.txt", "one\n");
+        const copy = yield* place("masked");
+        yield* copies.update({ threadId: THREAD, action: "add", paths: ["notes.txt"] });
+        put("notes.txt", "the person's edit\n");
+        NodeFS.writeFileSync(NodePath.join(copy?.work ?? "", "notes.txt"), "the agent's edit\n");
+
+        assert.deepStrictEqual(yield* copies.finishTurn(THREAD, "run-1"), {
+          files: 1,
+          carried: 0,
+          held: 1,
+        });
+        const [held] = (yield* copies.status(THREAD)).held;
+        assert.deepInclude(held, {
+          kind: "edited",
+          path: "notes.txt",
+          reason: "changedUnderneath",
+          appliable: true,
+        });
+
+        const after = yield* copies.update({
+          threadId: THREAD,
+          action: "resolve",
+          ids: [held?.id ?? ""],
+          resolution: "discard",
+        });
+        assert.deepStrictEqual(after.held, []);
+        assert.strictEqual(read("notes.txt"), "the person's edit\n");
+        assert.strictEqual(
+          NodeFS.readFileSync(NodePath.join(copy?.work ?? "", "notes.txt"), "utf8"),
+          "the person's edit\n",
+        );
+      }),
+    ),
+  );
+
+  it.effect("moves the chat to another folder when its mode changes, with what was added", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put }) {
+        put(`${NAME}.txt`, `Client: ${NAME}\n`);
+        const masked = yield* place("masked");
+        yield* copies.update({ threadId: THREAD, action: "add", paths: [`${NAME}.txt`] });
+        copies.noteConversation(THREAD, "native-1", masked?.work ?? "");
+        assert.isFalse(copies.conversationMoved(THREAD, "native-1", masked?.work ?? null));
+
+        const redacted = yield* place("redacted");
+        assert.notStrictEqual(redacted?.work, masked?.work);
+        assert.isFalse(NodeFS.existsSync(masked?.work ?? ""));
+        // The conversation held stand-ins of the masked copy: it is not resumed in this folder.
+        assert.isTrue(copies.conversationMoved(THREAD, "native-1", redacted?.work ?? null));
+        yield* copies.prepareTurn({ threadId: THREAD, text: `About ${NAME}`, attachments: [] });
+        assert.deepStrictEqual(
+          NodeFS.readdirSync(redacted?.work ?? "").toSorted(),
+          [NOTICE_FILE, "REDACTED.txt"].toSorted(),
+        );
+        assert.strictEqual(
+          NodeFS.readFileSync(NodePath.join(redacted?.work ?? "", "REDACTED.txt"), "utf8"),
+          "Client: [REDACTED]\n",
+        );
+
+        // Unmasked: the real folder, and no copy left on disk. A conversation of the copy is not
+        // resumed there either, and one that was never in a copy is.
+        assert.isUndefined(yield* place("unmasked"));
+        assert.isFalse(NodeFS.existsSync(redacted?.work ?? ""));
+        assert.isTrue(copies.conversationMoved(THREAD, "native-1", "/somewhere/real"));
+        assert.isFalse(copies.conversationMoved(THREAD, "native-0", "/somewhere/real"));
+        assert.deepStrictEqual(
+          (yield* copies.status(THREAD)).items.map((item) => item.path),
+          [`${NAME}.txt`],
+        );
+      }),
+    ),
+  );
+
+  it.effect("refuses, in words for the person, what it cannot do safely", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put }) {
+        put("notes.txt", "x\n");
+        const inactive = yield* Effect.flip(
+          copies.update({ threadId: THREAD, action: "add", paths: ["notes.txt"] }),
+        );
+        assert.strictEqual(inactive.reason, "inactive");
+        const elsewhere = yield* Effect.flip(
+          copies.placeFor({
+            threadId: THREAD,
+            projectId: PROJECT,
+            real: "/opt/clients/case",
+            mode: "masked",
+            driver: "codex",
+          }),
+        );
+        assert.strictEqual(elsewhere.reason, "notConfinable");
+        assert.include(elsewhere.message, "outside your home folder");
+
+        yield* place("masked");
+        // A path that climbs out of the folder adds nothing.
+        const status = yield* copies.update({
+          threadId: THREAD,
+          action: "add",
+          paths: ["../outside.txt", "notes.txt"],
+        });
+        assert.deepStrictEqual(
+          status.items.map((item) => item.path),
+          ["notes.txt"],
+        );
+      }),
+    ),
+  );
+
+  it.effect(
+    "starts no turn while privacy is not set up, and removes a chat's copy with the chat",
+    () =>
+      withService(
+        Effect.fn(function* ({ copies, place }) {
+          const copy = yield* place("masked");
+          const refused = yield* Effect.flip(
+            copies.prepareTurn({ threadId: THREAD, text: "hello", attachments: [] }),
+          );
+          assert.strictEqual(refused.reason, "notReady");
+          yield* copies.discard(THREAD);
+          assert.isFalse(NodeFS.existsSync(copy?.work ?? ""));
+          assert.isUndefined(copies.ofThread(THREAD));
+          assert.isUndefined(workingCopyAt(copy?.work));
+        }),
+        { ready: false },
+      ),
+  );
+});
+
+describe("a provider session that carries chats in copies", () => {
+  type Runtime = ProviderAdapter.ProviderAdapterV2SessionRuntime;
+  type TurnInput = ProviderAdapter.ProviderAdapterV2TurnInput;
+
+  /** A provider's session that keeps what it was started with and reports what it is told to. */
+  const fakeRuntime = (events: ReadonlyArray<unknown>) => {
+    const started: Array<TurnInput> = [];
+    const runtime = {
+      driver: "claudeAgent",
+      events: Stream.fromIterable(events),
+      startTurn: (input: TurnInput) => Effect.sync(() => void started.push(input)),
+      ensureThread: (input: { readonly threadId: ThreadId }) =>
+        Effect.succeed({
+          id: "pt-1",
+          appThreadId: input.threadId,
+          nativeThreadRef: { nativeId: "native-1" },
+        }),
+    } as unknown as Runtime;
+    return { runtime, started };
+  };
+  const turn = (text: string, inlineContextLength?: number) =>
+    ({
+      threadId: THREAD,
+      runId: "run-1",
+      providerThread: { id: "pt-1", appThreadId: THREAD },
+      message: { messageId: "m-1", text, attachments: [] },
+      ...(inlineContextLength === undefined ? {} : { inlineContextLength }),
+      runtimePolicy: { cwd: null },
+    }) as unknown as TurnInput;
+
+  it.effect("masks what goes to the agent and restores what comes back, for a chat in a copy", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, vault }) {
+        put("notes.txt", `Client: ${NAME}\n`);
+        const copy = yield* place("masked");
+        yield* copies.update({ threadId: THREAD, action: "add", paths: ["notes.txt"] });
+        const person = vault.entries().find((entry) => entry.kind === "PERSON")?.token ?? "";
+        const { runtime, started } = fakeRuntime([
+          {
+            type: "message.updated",
+            message: {
+              threadId: THREAD,
+              text: `Dear ${person}, see ${person.slice(0, 7)}`,
+              streaming: true,
+            },
+          },
+          {
+            type: "turn_item.updated",
+            turnItem: {
+              threadId: THREAD,
+              type: "file_change",
+              path: `${copy?.work}/notes.txt`,
+              detail: { old: person },
+            },
+          },
+          // A subagent of the program reports under a thread of its own, in its parent's copy.
+          {
+            type: "app_thread.created",
+            appThread: {
+              id: "thread-sub",
+              title: `Read about ${person}`,
+              lineage: { parentThreadId: THREAD, relationshipToParent: "subagent" },
+            },
+          },
+          {
+            type: "message.updated",
+            message: { threadId: "thread-sub", text: person, streaming: false },
+          },
+          // Another chat on the same session works in its own folder: nothing of it is touched.
+          {
+            type: "message.updated",
+            message: { threadId: "thread-2", text: person, streaming: false },
+          },
+        ]);
+        const carried = carryInCopies(runtime, copies);
+
+        // History the app carries over is masked like the person's own words.
+        const context = `Earlier: ${NAME} called.\n\n`;
+        yield* carried.startTurn(turn(`${context}Write to ${NAME}.`, context.length));
+        assert.strictEqual(
+          started[0]?.message.text,
+          `Earlier: ${person} called.\n\nWrite to ${person}.`,
+        );
+        assert.strictEqual(
+          started[0]?.inlineContextLength,
+          `Earlier: ${person} called.\n\n`.length,
+        );
+
+        const shown = yield* Stream.runCollect(carried.events);
+        assert.deepStrictEqual(
+          shown.map((event): unknown => ("message" in event ? event.message.text : event)),
+          [
+            // The start of a stand-in still arriving is not shown half made.
+            `Dear ${NAME}, see `,
+            {
+              type: "turn_item.updated",
+              turnItem: {
+                threadId: THREAD,
+                type: "file_change",
+                path: `${copy?.real}/notes.txt`,
+                detail: { old: NAME },
+              },
+            },
+            {
+              type: "app_thread.created",
+              appThread: {
+                id: "thread-sub",
+                title: `Read about ${NAME}`,
+                lineage: { parentThreadId: THREAD, relationshipToParent: "subagent" },
+              },
+            },
+            NAME,
+            person,
+          ],
+        );
+        // The conversation is remembered with the folder it was started in.
+        yield* carried.ensureThread({
+          threadId: THREAD,
+          runtimePolicy: { cwd: copy?.work },
+        } as never);
+        assert.isFalse(copies.conversationMoved(THREAD, "native-1", copy?.work ?? null));
+        assert.isTrue(copies.conversationMoved(THREAD, "native-1", copy?.real ?? null));
+      }),
+    ),
+  );
+
+  it.effect("starts no turn it could not check, and leaves a chat with no copy as it is", () =>
+    withService(
+      Effect.fn(function* ({ copies, place }) {
+        const { runtime, started } = fakeRuntime([]);
+        const carried = carryInCopies(runtime, copies);
+        // Unmasked: the person's words go as they wrote them.
+        yield* carried.startTurn(turn(`Write to ${NAME}.`));
+        assert.strictEqual(started[0]?.message.text, `Write to ${NAME}.`);
+
+        yield* place("masked");
+        const refused = yield* Effect.flip(carried.startTurn(turn(`Write to ${NAME}.`)));
+        assert.strictEqual(refused._tag, "ProviderAdapterTurnStartError");
+        // Nothing was handed over, and the person is told why in the turn's own failure.
+        assert.lengthOf(started, 1);
+        assert.include(
+          (refused as { readonly cause?: Error }).cause?.message ?? "",
+          "DoeDesk privacy is not set up yet",
+        );
+      }),
+      { ready: false },
+    ),
+  );
+});

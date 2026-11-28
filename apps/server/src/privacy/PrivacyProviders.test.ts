@@ -190,7 +190,7 @@ it.layer(NodeServices.layer)("the three services, each chosen on its own", (it) 
         const read = yield* Effect.promise(() =>
           harness.controller.readMasked(Buffer.from("a scanned page"), "image/png"),
         );
-        expect(read.ok && read.text).toMatch(/^Owner \[PERSON_\w{5}\]$/);
+        expect(read.ok && read.text).toMatch(/^Owner DOE_PERSON_\w{5}$/);
         const [ocr] = harness.callsTo("cloud.test").filter((call) => call.path === "/v1/ocr");
         expect(ocr?.headers.get("authorization")).toBe("Bearer dd_account_token");
         expect(harness.calls.some((call) => call.path === "/v1/detect")).toBe(false);
@@ -482,7 +482,7 @@ it.layer(NodeServices.layer)(
           const read = yield* Effect.promise(() =>
             harness.controller.readMasked(Buffer.from("a page"), "image/png"),
           );
-          expect(read.ok && read.text).toMatch(/^Owner \[PERSON_\w{5}\]$/);
+          expect(read.ok && read.text).toMatch(/^Owner DOE_PERSON_\w{5}$/);
           expect(
             harness
               .callsTo("detector.test")

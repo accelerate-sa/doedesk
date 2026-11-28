@@ -5,7 +5,7 @@ import {
   readAttachmentText,
   redactionFailedNote,
 } from "./attachments.ts";
-import { placeholderPattern } from "./placeholders.ts";
+import { mayHoldPlaceholder, placeholderPattern } from "./placeholders.ts";
 import {
   type DeidentificationMode,
   type MaskMode,
@@ -846,7 +846,7 @@ export interface MaskRequestOptions {
  */
 const redactStandIns = (value: Json, vault: Vault): Json => {
   if (typeof value === "string") {
-    return value.includes("[")
+    return mayHoldPlaceholder(value)
       ? value.replace(placeholderPattern(), (token) =>
           vault.resolve(token) === undefined || vault.isSealed(token) ? token : REDACTED_LABEL,
         )

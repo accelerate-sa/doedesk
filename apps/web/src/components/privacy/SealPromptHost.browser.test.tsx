@@ -682,7 +682,7 @@ describe("sealing several files, or a folder", () => {
             labels: [
               {
                 name: "Adel_AlAmri_PulmonaryEmbolism.txt",
-                label: "[PERSON_K2M4P]_PulmonaryEmbolism.txt",
+                label: "DOE_PERSON_K2M4P_PulmonaryEmbolism.txt",
               },
             ],
           });
@@ -711,7 +711,7 @@ describe("sealing several files, or a folder", () => {
       path: "/case/Adel_AlAmri_PulmonaryEmbolism.txt",
     });
     await openDetails(screen);
-    await expect.element(names.getByText("[PERSON_K2M4P]_PulmonaryEmbolism.txt")).toBeVisible();
+    await expect.element(names.getByText("DOE_PERSON_K2M4P_PulmonaryEmbolism.txt")).toBeVisible();
     await expect
       .element(
         screen.getByText(

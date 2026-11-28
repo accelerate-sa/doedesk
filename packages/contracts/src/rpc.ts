@@ -412,6 +412,13 @@ import {
 } from "./server.ts";
 import { PrivacySealedChange } from "./privacy.ts";
 import {
+  WorkingCopyChange,
+  WorkingCopyError,
+  WorkingCopyGetRequest,
+  WorkingCopyStatus,
+  WorkingCopyUpdateRequest,
+} from "./privacyWorkingCopy.ts";
+import {
   HostResourcesSnapshot,
   ResourceTelemetryHistory,
   ResourceTelemetryHistoryInput,
@@ -763,6 +770,9 @@ export const WS_METHODS = {
   subscribeAuthAccess: "subscribeAuthAccess",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
   subscribePrivacySealedChanges: "subscribePrivacySealedChanges",
+  privacyWorkingCopyGet: "privacy.workingCopy.get",
+  privacyWorkingCopyUpdate: "privacy.workingCopy.update",
+  subscribePrivacyWorkingCopyChanges: "subscribePrivacyWorkingCopyChanges",
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -2543,6 +2553,28 @@ const WsSubscribePrivacySealedChangesRpc = Rpc.make(WS_METHODS.subscribePrivacyS
   stream: true,
 });
 
+const WsPrivacyWorkingCopyGetRpc = Rpc.make(WS_METHODS.privacyWorkingCopyGet, {
+  payload: WorkingCopyGetRequest,
+  success: WorkingCopyStatus,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsPrivacyWorkingCopyUpdateRpc = Rpc.make(WS_METHODS.privacyWorkingCopyUpdate, {
+  payload: WorkingCopyUpdateRequest,
+  success: WorkingCopyStatus,
+  error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
+});
+
+const WsSubscribePrivacyWorkingCopyChangesRpc = Rpc.make(
+  WS_METHODS.subscribePrivacyWorkingCopyChanges,
+  {
+    payload: Schema.Struct({}),
+    success: WorkingCopyChange,
+    error: EnvironmentAuthorizationError,
+    stream: true,
+  },
+);
+
 export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthorization>()(
   "t3/contracts/RpcScopeAuthorization",
   { error: EnvironmentAuthorizationError },
@@ -2792,6 +2824,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeAuthAccessRpc,
   WsSubscribeResourceTelemetryRpc,
   WsSubscribePrivacySealedChangesRpc,
+  WsPrivacyWorkingCopyGetRpc,
+  WsPrivacyWorkingCopyUpdateRpc,
+  WsSubscribePrivacyWorkingCopyChangesRpc,
   WsOrchestrationV2DispatchCommandRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,
   WsOrchestrationV2GetNativeChildWorkRpc,

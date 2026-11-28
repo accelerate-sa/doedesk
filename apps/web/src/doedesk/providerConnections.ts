@@ -72,7 +72,7 @@ export const maskingNotice = (
     resolve(
       msg(
         "Before a request leaves this computer, DoeDesk replaces the personal details in it with stand-ins such as {example}, and replaces images and PDFs with the text read from them. DoeDesk puts the real details back in the reply.",
-        { example: isolateLeftToRight("[PERSON_AB12C]") },
+        { example: isolateLeftToRight("DOE_PERSON_AB12C") },
       ),
     ),
     resolve(

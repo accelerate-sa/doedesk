@@ -93,8 +93,8 @@ describe("the badge under a turn and its detail", () => {
   it("counts what was replaced and shows a real value only once asked", async () => {
     setup(status(), MASKED);
     client.fetchTurnValues.mockResolvedValue([
-      { token: "[PERSON_FBJD2]", kind: "PERSON", value: "Khalid Al-Otaibi", sealed: false },
-      { token: "[IBAN_K7QW3]", kind: "IBAN", value: "SA4420000001234567891234", sealed: true },
+      { token: "DOE_PERSON_FBJD2", kind: "PERSON", value: "Khalid Al-Otaibi", sealed: false },
+      { token: "DOE_IBAN_K7QW3", kind: "IBAN", value: "SA4420000001234567891234", sealed: true },
     ]);
     await using screen = await render(
       <TurnPrivacyLine threadRef={threadRef} runId={runId} environmentId={environmentId} />,
@@ -114,7 +114,7 @@ describe("the badge under a turn and its detail", () => {
 
     await press(screen.getByRole("button", { name: "Show real values" }));
     await expect.element(screen.getByText("Khalid Al-Otaibi")).toBeInTheDocument();
-    await expect.element(screen.getByText("[PERSON_FBJD2]")).toBeInTheDocument();
+    await expect.element(screen.getByText("DOE_PERSON_FBJD2")).toBeInTheDocument();
     await expect.element(screen.getByText("Sealed file")).toBeInTheDocument();
     expect(client.fetchTurnValues).toHaveBeenCalledExactlyOnceWith(runId);
 
@@ -137,7 +137,7 @@ describe("the badge under a turn and its detail", () => {
         {
           handle: "DOC_2",
           name: "Sara_AlDossari_payroll.csv",
-          label: "[PERSON_K2M4P]_payroll.csv",
+          label: "DOE_PERSON_K2M4P_payroll.csv",
         },
       ],
       answers: [
@@ -177,7 +177,7 @@ describe("the badge under a turn and its detail", () => {
     expect(lock?.right).toBeLessThanOrEqual((name?.left ?? 0) + 1);
     expect(name?.right).toBeLessThanOrEqual((handle?.left ?? 0) + 1);
     // Beside the file's own name, which stays on this computer, the name that was sent for it.
-    await expect.element(screen.getByText("[PERSON_K2M4P]_payroll.csv")).toBeInTheDocument();
+    await expect.element(screen.getByText("DOE_PERSON_K2M4P_payroll.csv")).toBeInTheDocument();
     // Said once: a locator that found the line twice would not resolve.
     await expect.element(screen.getByText(/Your AI company was told:/)).toBeInTheDocument();
     await expect.element(screen.getByText("overdue: is the rent overdue?")).toBeInTheDocument();

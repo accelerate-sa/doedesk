@@ -64,7 +64,7 @@ describe("what is covered", () => {
     expect(result.stats.rounds).toBe(1);
     expect(reader.calls()).toBe(2);
     expect(result.maskedText).toMatch(
-      /^Contract of \[PERSON_\w{5}\] ends in March\nCall \[PHONE_\w{5}\] after noon$/,
+      /^Contract of DOE_PERSON_\w{5} ends in March\nCall DOE_PHONE_\w{5} after noon$/,
     );
   });
 
@@ -119,7 +119,7 @@ describe("what is covered", () => {
       ),
     );
     expect(result.maskedText).toMatch(
-      /^Dr\. \[PERSON_\w{5}\]\nConsultant, Orthopaedic Surgery\n\[PHONE_\w{5}\]\n14 November 2026$/,
+      /^Dr\. DOE_PERSON_\w{5}\nConsultant, Orthopaedic Surgery\nDOE_PHONE_\w{5}\n14 November 2026$/,
     );
     expect(pseudonymizer.vault.entries().map((entry) => entry.value)).toEqual([
       "Salma Yaqub",
@@ -221,7 +221,7 @@ describe("what is covered", () => {
         word.text === "Batch" ? "shown" : "hidden",
       );
     }
-    expect(result.maskedText).toMatch(/^\[ID_\w{5}\]\nBatch$/);
+    expect(result.maskedText).toMatch(/^DOE_ID_\w{5}\nBatch$/);
   });
 
   it("joins a name hyphenated across two lines", async () => {
@@ -274,7 +274,7 @@ describe("what is covered", () => {
         await pngOf(paintPage(WIDTH, HEIGHT, words)),
       ),
     );
-    expect(result.maskedText).toMatch(/^Card \[ACCOUNT_\w{5}\] expires soon$/);
+    expect(result.maskedText).toMatch(/^Card DOE_ACCOUNT_\w{5} expires soon$/);
   });
 });
 
@@ -409,7 +409,7 @@ describe("the re-read of what would be sent", () => {
     );
     expect(await shows(result.image.bytes, WIDTH, words[3] as Planted)).toBe("hidden");
     expect(await shows(result.image.bytes, WIDTH, words[2] as Planted)).toBe("shown");
-    expect(result.maskedText).toMatch(/^Bill to Sultan \[PERSON_\w{5}\] mobile \[PHONE_\w{5}\]$/);
+    expect(result.maskedText).toMatch(/^Bill to Sultan DOE_PERSON_\w{5} mobile DOE_PHONE_\w{5}$/);
     // What is sent is the picture that was read, with one more box: black cannot reveal anything.
     expect(reader.calls()).toBe(2);
     expect(await shows(reader.seen[1] as Buffer, WIDTH, words[3] as Planted)).toBe("shown");
@@ -781,7 +781,7 @@ describe("redacting instead of masking", () => {
     const gone = redacted(await redactor.redact(bytes, [], "redact"));
     expect(pseudonymizer.vault.entries()).toEqual([]);
     const masked = redacted(await redactor.redact(bytes));
-    expect(masked.maskedText).toMatch(/^\[PERSON_\w{5}\] signed$/);
+    expect(masked.maskedText).toMatch(/^DOE_PERSON_\w{5} signed$/);
     expect(gone.maskedText).toBe("[REDACTED] signed");
   });
 });

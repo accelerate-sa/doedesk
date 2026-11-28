@@ -1528,6 +1528,12 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverRunStorageCleanup,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
+    /** Adds to or takes from a chat's de-identified copy, or settles changes that were held. */
+    updatePrivacyWorkingCopy: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:update-privacy-working-copy",
+      tag: WS_METHODS.privacyWorkingCopyUpdate,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
     prepareTriage: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:prepare-triage",
       tag: WS_METHODS.serverPrepareTriage,
@@ -1756,6 +1762,16 @@ export function createServerEnvironmentAtoms<R, E>(
     privacySealedChanges: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:privacy-sealed-changes",
       tag: WS_METHODS.subscribePrivacySealedChanges,
+    }),
+    privacyWorkingCopyChanges: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:privacy-working-copy-changes",
+      tag: WS_METHODS.subscribePrivacyWorkingCopyChanges,
+    }),
+    /** A chat's de-identified copy: what the person added, what was held. */
+    privacyWorkingCopy: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:privacy-working-copy",
+      tag: WS_METHODS.privacyWorkingCopyGet,
+      staleTimeMs: 5_000,
     }),
     resourceTelemetryHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:resource-telemetry-history",

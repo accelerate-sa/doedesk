@@ -43,6 +43,7 @@ import { describeClearAnswer } from "./SealedWorker.logic";
 import { SentLabel } from "./SentLabel";
 import { answerRouteLabel } from "./sealReader";
 import { sealedFilesAsked, standInKindLabel, valuesByKind } from "./TurnPrivacy.logic";
+import { WorkingCopySection } from "./WorkingCopySection";
 
 type Translate = ReturnType<typeof useGT>;
 
@@ -583,7 +584,16 @@ function TurnPrivacyInspect({
           {record.state === "masked" ? (
             <>
               <ReplacedSection record={record} runId={runId} local={local} />
-              <SentSections record={record} />
+              {record.copy === undefined ? (
+                <SentSections record={record} />
+              ) : (
+                <WorkingCopySection
+                  copy={record.copy}
+                  threadId={threadRef.threadId}
+                  environmentId={environmentId}
+                  local={local}
+                />
+              )}
             </>
           ) : record.state === "unmasked" ? (
             <Section title={gt("Sent as written")}>
