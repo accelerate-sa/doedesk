@@ -14,6 +14,7 @@ import {
   programFoldersOf,
   toolHome,
 } from "./sandbox.ts";
+import { carryPorts } from "./confined.ts";
 import { startTunnel, type Tunnel } from "./tunnel.ts";
 
 /**
@@ -126,6 +127,40 @@ export const startStandIn = (
       await exited;
     },
   };
+};
+
+/**
+ * The two ways a port is carried, on this system: the stand-in calls a server of this computer
+ * the app named, and the app calls a port the stand-in opened. Each answer must hold `CANARY`.
+ */
+export const carriedPorts = async (
+  arena: Arena,
+): Promise<{ readonly in: string; readonly out: string; readonly unnamed: string }> => {
+  const free = await new Promise<number>((resolve) => {
+    const probe = NodeNet.createServer();
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as NodeNet.AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
+  const confinement = { ...arena.confinement, localPorts: [arena.localPort], listenPorts: [free] };
+  const stop = sandboxHost().platform === "linux" ? await carryPorts(confinement) : (): void => {};
+  const standIn = startStandIn(confinement);
+  try {
+    const called = await standIn.ask({ do: "direct", host: "127.0.0.1", port: arena.localPort });
+    await standIn.sh(
+      `(node -e 'require("node:http").createServer((q,r)=>r.end("${CANARY}")).listen(${free},"127.0.0.1")' >/dev/null 2>&1 &) ; sleep 1`,
+    );
+    const answered = await fetch(`http://127.0.0.1:${free}/`)
+      .then((response) => response.text())
+      .catch((cause: unknown) => `failed: ${String(cause)}`);
+    // A port the app did not name stays closed in both directions.
+    const other = await standIn.ask({ do: "direct", host: "127.0.0.1", port: free + 1 });
+    return { in: called.output, out: answered, unnamed: other.output };
+  } finally {
+    await standIn.close();
+    stop();
+  }
 };
 
 /** A tunnel and the stand-in's confinement for a copy that already exists. */
@@ -628,11 +663,13 @@ export const tryEverything = async (
   arena: Arena,
   /** False: only the harmless attempts, with no sandbox. */
   confined = true,
+  /** What a described program's sandbox opens beyond the stand-in's: its services, its ports. */
+  like: Pick<ConfinedTool, "listens" | "services" | "environment"> = {},
 ): Promise<{
   readonly controls: ReadonlyArray<Verdict>;
   readonly waysOut: ReadonlyArray<Verdict>;
 }> => {
-  const standIn = startStandIn(arena.confinement, STAND_IN_TOOL, confined);
+  const standIn = startStandIn(arena.confinement, { ...STAND_IN_TOOL, ...like }, confined);
   const tried = waysOut(arena).filter((attempt) => confined || isHarmless(attempt));
   const run = async (attempts: ReadonlyArray<Attempt>): Promise<ReadonlyArray<Verdict>> => {
     const verdicts: Array<Verdict> = [];

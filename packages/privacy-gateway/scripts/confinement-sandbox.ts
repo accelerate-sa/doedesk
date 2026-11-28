@@ -6,7 +6,13 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import { makeArena, sandboxHost, tryEverything } from "../src/copy/sandbox.testkit.ts";
+import {
+  CANARY,
+  carriedPorts,
+  makeArena,
+  sandboxHost,
+  tryEverything,
+} from "../src/copy/sandbox.testkit.ts";
 
 const workFolder = process.argv[2];
 if (workFolder === undefined) {
@@ -55,6 +61,13 @@ let failed = 0;
   }
   console.log(
     `\n${host.platform}: ${result.waysOut.length} ways out tried, ${result.waysOut.filter((verdict) => !verdict.held).length} got out; ${result.controls.filter((verdict) => !verdict.held).length} of ${result.controls.length} controls broken.`,
+  );
+  const ports = await carriedPorts(arena);
+  const portsWork = ports.in.includes(CANARY) && ports.out.includes(CANARY);
+  const unnamedClosed = !ports.unnamed.includes(CANARY);
+  if (!portsWork || !unnamedClosed) failed += 1;
+  console.log(
+    `ports: the app's own server reached from inside: ${ports.in.includes(CANARY)}; a port the program opened reached by the app: ${ports.out.includes(CANARY)}; a port not named stays closed: ${unnamedClosed}`,
   );
   console.log(
     `tunnel: connected ${JSON.stringify(arena.tunnel.connected)}, refused ${JSON.stringify(arena.tunnel.refused)}`,

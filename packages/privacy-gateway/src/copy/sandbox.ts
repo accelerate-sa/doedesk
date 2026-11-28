@@ -151,6 +151,10 @@ export const programFoldersOf = (executable: string): ReadonlyArray<string> => {
     }
     folder = NodePath.dirname(folder);
   }
+  // The packages it was installed with lie beside it (measured: Pi loads `jiti` from there).
+  const marker = `${NodePath.sep}node_modules${NodePath.sep}`;
+  if (packaged)
+    folders.add(resolvedPath.slice(0, resolvedPath.indexOf(marker) + marker.length - 1));
   return [...folders].map(real);
 };
 

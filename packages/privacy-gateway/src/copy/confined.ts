@@ -107,7 +107,7 @@ const listening = (server: NodeNet.Server, ...where: [string] | [number, string]
  * is heard on a socket the sandbox holds, and each port the program opens is heard on this
  * computer's loopback under the same number. Bytes pass untouched.
  */
-const carryPorts = async (confinement: Confinement): Promise<() => void> => {
+export const carryPorts = async (confinement: Confinement): Promise<() => void> => {
   const servers: Array<NodeNet.Server> = [];
   const open = new Set<NodeNet.Socket>();
   const pass = (from: NodeNet.Socket, to: NodeNet.Socket): void => {
@@ -192,6 +192,8 @@ export const startConfined = async (input: {
   /** Ports the program opens that the app calls. */
   readonly listenPorts?: ReadonlyArray<number>;
   readonly host: ConfinedHost;
+  /** Where the tunnel connects a host to. Tests point it at a server of their own. */
+  readonly connect?: (host: string, port: number) => NodeNet.Socket;
 }): Promise<ConfinedStart> => {
   const { tool, place, program, host } = input;
   const executable = executableOf(program.command, program.environment);
@@ -258,6 +260,7 @@ export const startConfined = async (input: {
   const tunnel = await startTunnel({
     hosts: [...tool.hosts, ...(input.hosts ?? [])],
     ...(onLinux ? { socket: NodePath.join(sockets, "tunnel") } : {}),
+    ...(input.connect === undefined ? {} : { connect: input.connect }),
   });
   let stopPorts = (): void => {};
   try {

@@ -46,7 +46,7 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
     // The app's own settings for it (permissions, the app's MCP server) and its server password.
     keeps: ["OPENCODE_*"],
     signIn: [".local/share/opencode/auth.json"],
-    ranOn: ["darwin", "linux"],
+    ranOn: ["darwin"],
   },
   pi: {
     name: "pi",
@@ -57,6 +57,8 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
     keeps: ["PI_*", "T3CODE_*", "T3_*"],
     // The extension the app writes for Pi: its permission checks and the app's MCP server.
     fileOptions: ["--extension", "-e"],
+    // Its folder of settings and sign-in, when the person moved it.
+    carries: ["PI_CODING_AGENT_DIR"],
     signIn: [".pi/agent/auth.json", ".pi/agent/models.json", ".pi/agent/settings.json"],
     ranOn: ["darwin"],
   },
