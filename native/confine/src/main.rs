@@ -5,7 +5,8 @@
 //! `doedesk-confine mcp <pipe>` (inside the container: relays MCP to the launcher's pipe)
 //!
 //! The program and everything it starts run in an AppContainer that is granted the folders the
-//! policy names and nothing else, inside a job that ends with the launcher. Whatever cannot be
+//! policy names and nothing else, inside a job that ends with the launcher. The container's
+//! registration is removed when the program ends; `remove` is for a launcher that was ended first. Whatever cannot be
 //! set up is a refusal: the launcher prints why and exits 125 without starting the program.
 
 // Off Windows only the policy and the argument handling run: the rest is built for its tests.

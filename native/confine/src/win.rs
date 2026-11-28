@@ -921,6 +921,9 @@ pub fn run(
         CloseHandle(process.hProcess);
         // Whatever the program left running ends here.
         CloseHandle(job);
+        // The container's registration goes with the run. Its grants stay with the folders, and
+        // the next run of the chat registers the same identity again.
+        let _ = remove(&policy.container);
         Ok(code)
     }
 }
