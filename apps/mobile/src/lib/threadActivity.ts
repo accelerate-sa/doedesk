@@ -1,5 +1,5 @@
 import {
-  NOT_CONFINABLE_FAILURE_CODE,
+  isNotConfinableFailure,
   NOT_CONFINABLE_REFUSAL,
 } from "@t3tools/client-runtime/state/chat-copy";
 import type {
@@ -710,7 +710,7 @@ function itemSummary(
         ? resolve(msg("Usage limit reached"))
         : item.failure.code === PROVIDER_FAILURE_NOT_SENT_CODE
           ? resolve(msg("DoeDesk did not send this request"))
-          : item.failure.code === NOT_CONFINABLE_FAILURE_CODE
+          : isNotConfinableFailure(item.failure.code)
             ? resolve(msg("DoeDesk did not send this message"))
             : resolve(msg("Provider error"));
     case "handoff":
@@ -784,7 +784,7 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: MessageResolver): s
       return item.message ? serverSentence(item.message, resolve) : null;
     case "error":
       // Worded here, as the notice above the message box words it, and in the person's language.
-      return item.failure.code === NOT_CONFINABLE_FAILURE_CODE
+      return isNotConfinableFailure(item.failure.code)
         ? resolve(NOT_CONFINABLE_REFUSAL)
         : item.failure.message;
     case "compaction":

@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { ThreadId } from "./baseSchemas.ts";
+import { ServerProviderConfinementReason } from "./server.ts";
 
 /**
  * The de-identified copy a chat's agent works in. It holds what the person added to the chat
@@ -169,12 +170,22 @@ export const WorkingCopyRefusalReason = Schema.Literals([
   /** The held change asked about is not held any more. */
   "settled",
   "failed",
+  /** The chat's AI tool cannot be kept inside a copy on this computer. */
+  "toolNotConfinable",
+  /** A file given with the message could not be put in the copy: the message is not sent. */
+  "fileNotAdded",
 ]);
 export type WorkingCopyRefusalReason = typeof WorkingCopyRefusalReason.Type;
 
 export class WorkingCopyError extends Schema.TaggedError<WorkingCopyError>()("WorkingCopyError", {
   threadId: ThreadId,
   reason: WorkingCopyRefusalReason,
+  /** `toolNotConfinable`: why the tool cannot be kept in a copy here, as the server's seam says. */
+  confinement: Schema.optional(ServerProviderConfinementReason),
+  /** `fileNotAdded`: the files, by the names the person knows them by, each with its reason. */
+  files: Schema.optional(
+    Schema.Array(Schema.Struct({ name: Schema.String, reason: WorkingCopyWithheldReason })),
+  ),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
@@ -195,6 +206,34 @@ export class WorkingCopyError extends Schema.TaggedError<WorkingCopyError>()("Wo
         return "This change is not waiting any more.";
       case "failed":
         return "The de-identified copy could not be prepared.";
+      case "fileNotAdded": {
+        const files = this.files ?? [];
+        const names = files.map((file) => `"${file.name}"`).join(", ");
+        const first = files[0]?.reason;
+        // What to do is said for the first file: one message, one next step.
+        const next =
+          first === "unavailable"
+            ? "Checking for personal data is not available right now. Try again in a moment."
+            : first === "unreadable"
+              ? "It could not be opened. Check that it is still there and can be opened, then send again."
+              : first === "tooLarge"
+                ? "It is too large to check for personal data. Send a smaller file, or send your message without it."
+                : first === "unchecked"
+                  ? "A part of it could not be checked for personal data. Review it in the Studio, or send your message without it."
+                  : "This kind of file cannot be checked for personal data. Save it as a PDF, Word, Excel, PowerPoint, text or picture file, or send your message without it.";
+        return `${names === "" ? "A file" : names} could not be given to your AI, so your message was not sent. ${next}`;
+      }
+      case "toolNotConfinable": {
+        const why =
+          this.confinement === "operatingSystem"
+            ? "DoeDesk cannot keep an AI tool to a de-identified copy of your files on this operating system yet"
+            : this.confinement === "sandboxMissing"
+              ? "The program that keeps an AI tool to a de-identified copy of your files is missing on this computer"
+              : this.confinement === "signInUnreachable"
+                ? "This AI tool keeps its sign-in where it could not reach it from a de-identified copy of your files"
+                : "This AI tool cannot be kept to a de-identified copy of your files on this computer";
+        return `${why}, so your message was not sent. Choose an AI tool that can, or switch this chat to Unmasked.`;
+      }
     }
   }
 }

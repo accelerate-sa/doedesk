@@ -17,6 +17,7 @@ import {
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as Deidentification from "../privacy/DeidentificationService.ts";
+import * as WorkingCopies from "../privacy/WorkingCopies.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 
 export class AttachmentClaimError extends Schema.TaggedError<AttachmentClaimError>()(
@@ -88,6 +89,7 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
     const claimedPaths: string[] = [];
     const documents = yield* DocumentText.DocumentText;
     const deidentification = yield* Effect.serviceOption(Deidentification.DeidentificationService);
+    const workingCopies = yield* Effect.serviceOption(WorkingCopies.WorkingCopies);
     const attachments = yield* Effect.forEach(
       input.attachments,
       (attachment) =>
@@ -151,6 +153,10 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
           // Copies isolate edits from the retry source. Keep the uncancellable copy and rollback registration
           // uninterruptible so cleanup always sees completed writes.
           if (Option.isSome(reviewed)) {
+            // What the person redacted in this file is redacted in the rest of the chat too.
+            if (Option.isSome(workingCopies)) {
+              workingCopies.value.noteRedacted(input.threadId, reviewed.value.redacted);
+            }
             yield* fileSystem.writeFile(claim.finalPath, reviewed.value.bytes).pipe(
               Effect.mapError(
                 (cause) =>

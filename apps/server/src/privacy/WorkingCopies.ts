@@ -72,15 +72,24 @@ export class WorkingCopySources extends Context.Service<
     /** Where copies are made. Its path names no account, client or project. */
     readonly copyRoot: string;
     readonly attachmentsDir: string;
-    /** True for a provider whose masked and redacted chats run in a copy. */
-    readonly carries: (driver: string) => Effect.Effect<boolean>;
-    /** The gateway's detector, vault and reader. Undefined while privacy is not set up. */
+    /** How a chat of this provider is carried now. */
+    readonly masking: (driver: string) => Effect.Effect<PrivacyGateway.ChatMasking>;
+    /** The detector, the vault and the reader. Undefined while privacy is not set up. */
     readonly context: Effect.Effect<DeidentifyContext | undefined>;
-    /** The copy a person reviewed of a file as it is now, when there is one. */
+    /**
+     * A file as the person decided in the Studio it goes to a chat, when they opened it there,
+     * and the values they chose to redact in it. `alsoRedact`: true for a value this chat redacts.
+     */
     readonly reviewed: (file: {
       readonly projectId: string;
       readonly path: string;
-    }) => Effect.Effect<Buffer | undefined>;
+      readonly alsoRedact: (value: string) => boolean;
+    }) => Effect.Effect<
+      { readonly bytes: Buffer; readonly redacted: ReadonlyArray<string> } | undefined,
+      // The person made choices about the file and they could not be carried out: the file is
+      // withheld, never made by detection alone.
+      Deidentification.DeidentificationError
+    >;
     /** Counts, for the turn's record, what was done for a chat. */
     readonly noteTurn: (
       threadId: string,
@@ -106,12 +115,11 @@ export interface CopyTurn {
 export class WorkingCopies extends Context.Service<
   WorkingCopies,
   {
-    /** True for a provider whose masked and redacted chats run in a copy. */
-    readonly carries: (driver: string) => Effect.Effect<boolean>;
     /**
      * The copy this chat's agent works in, made when there is none and made anew when the chat's
      * mode changed. Undefined when the chat works in the person's own folder: it is unmasked, or
-     * its provider is not carried by a copy.
+     * masking is off. Fails, so that the turn is not sent, for a Masked or Redacted chat of a
+     * provider whose program cannot be kept in a copy on this computer.
      */
     readonly placeFor: (input: {
       readonly threadId: ThreadId;
@@ -125,6 +133,11 @@ export class WorkingCopies extends Context.Service<
        * waits for the person; in any other it is carried to their folder when the turn ends.
        */
       readonly runtimeMode?: RuntimeMode | undefined;
+      /**
+       * The chat this one was forked from. A fork goes on with its source's conversation, so its
+       * first copy holds what the person had given the source. Never more than that.
+       */
+      readonly forkedFrom?: string | undefined;
     }) => Effect.Effect<WorkingCopy | undefined, WorkingCopyError>;
     /** The copy a chat works in now, without making one. */
     readonly ofThread: (threadId: string) => WorkingCopy | undefined;
@@ -193,6 +206,12 @@ export class WorkingCopies extends Context.Service<
     readonly nextCarriedLater: Effect.Effect<ThreadId>;
     /** Removes a chat's copy and all that is kept about it. The person's folder is not touched. */
     readonly discard: (threadId: ThreadId) => Effect.Effect<void>;
+    /**
+     * Values the person redacted in a file they gave this chat. Redacting is a decision about
+     * the value in the chat: from now on it is redacted in every file and message the chat's
+     * agent is given, and never put back in what the person is shown of its replies.
+     */
+    readonly noteRedacted: (threadId: string, values: ReadonlyArray<string>) => void;
     /** Remembers the working folder a provider conversation of the chat was started in. */
     readonly noteConversation: (threadId: string, nativeId: string, cwd: string) => void;
     /**
@@ -224,6 +243,10 @@ interface CopyState {
 }
 
 const STATE_FILE = "state.json";
+/** The values the person redacted in the chat. Real values: kept like the vault, on this computer. */
+const REDACTED_FILE = "redacted.json";
+const WHOLE_STAND_IN = /^DOE_[A-Z]+_[A-HJ-NP-Z2-9]{5}$/u;
+const STAND_IN = /DOE_[A-Z]+_[A-HJ-NP-Z2-9]{5}/gu;
 /** Which server's copies these are, kept beside them: a sweep removes no other server's. */
 const OWNER_FILE = "owner";
 /** Recorded for a conversation that was started in the person's own folder. */
@@ -239,6 +262,29 @@ const insideFolder = (real: string, path: string): string | undefined => {
   const relative = NodePath.relative(real, NodePath.resolve(real, path));
   if (relative.startsWith("..") || NodePath.isAbsolute(relative)) return undefined;
   return posix(relative);
+};
+
+const SENTENCE_PUNCTUATION = /[.,;:!?)\]}'"]$/u;
+
+/**
+ * The file or folder a mention names, as a path inside the person's folder, and where the
+ * mention ends in the text. A typed mention runs to the next space, so one that ends a sentence
+ * carries its punctuation ("@notes.md."): when no such file exists, the punctuation is the
+ * sentence's. A quoted mention and one picked from the menu say exactly where they end.
+ */
+const mentionedPath = (
+  real: string,
+  token: { readonly value: string; readonly source: string; readonly end: number },
+): { readonly inside: string; readonly end: number } | undefined => {
+  const typed = token.source.startsWith("@") && !token.source.startsWith('@"');
+  for (let value = token.value; value !== ""; value = value.slice(0, -1)) {
+    const inside = insideFolder(real, value);
+    if (inside !== undefined && inside !== "" && NodeFS.existsSync(NodePath.join(real, inside))) {
+      return { inside, end: token.end - (token.value.length - value.length) };
+    }
+    if (!typed || !SENTENCE_PUNCTUATION.test(value)) return undefined;
+  }
+  return undefined;
 };
 
 /** The stand-ins the copy's text files hold, each once: what was replaced in what the agent sees. */
@@ -350,6 +396,66 @@ const make = Effect.gen(function* () {
     byThread: (threadId) => copyOf(states.get(threadId)),
   });
 
+  const redactedByChat = new Map<string, Set<string>>();
+  const redactedValuesOf = (threadId: string): Set<string> => {
+    let values = redactedByChat.get(threadId);
+    if (values === undefined) {
+      values = new Set();
+      try {
+        const stored: unknown = JSON.parse(
+          NodeFS.readFileSync(NodePath.join(folderOf(threadId), REDACTED_FILE), "utf8"),
+        );
+        if (Array.isArray(stored)) {
+          for (const value of stored) if (typeof value === "string") values.add(value);
+        }
+      } catch {
+        // Nothing redacted in this chat yet.
+      }
+      redactedByChat.set(threadId, values);
+    }
+    return values;
+  };
+  /** Adds to what is redacted in a chat. True when something was new. */
+  const addRedacted = (threadId: string, found: ReadonlyArray<string>): boolean => {
+    const values = redactedValuesOf(threadId);
+    const before = values.size;
+    for (const value of found) if (value !== "") values.add(value);
+    if (values.size === before) return false;
+    NodeFS.mkdirSync(folderOf(threadId), { recursive: true, mode: 0o700 });
+    const file = NodePath.join(folderOf(threadId), REDACTED_FILE);
+    NodeFS.writeFileSync(`${file}.tmp`, JSON.stringify([...values]), { mode: 0o600 });
+    NodeFS.renameSync(`${file}.tmp`, file);
+    return true;
+  };
+  /**
+   * What is redacted in a chat, by value and by stand-in. A value spelled another way has the
+   * same stand-in in the vault, so it is found by that too. Undefined: nothing is.
+   */
+  const redactionOf = (threadId: string, vault: DeidentifyContext["pseudonymizer"]["vault"]) => {
+    const values = redactedValuesOf(threadId);
+    if (values.size === 0) return undefined;
+    const tokens = new Set(
+      [...values]
+        .map((value) => vault.maskKnown(value))
+        .filter((text) => WHOLE_STAND_IN.test(text)),
+    );
+    const hasToken = (token: string): boolean => {
+      const value = vault.resolve(token);
+      return tokens.has(token) || (value !== undefined && values.has(value));
+    };
+    return {
+      key: NodeCrypto.createHash("sha256")
+        .update([...values].toSorted().join("\u0000"))
+        .digest("hex")
+        .slice(0, 16),
+      has: (value: string): boolean => values.has(value) || tokens.has(vault.maskKnown(value)),
+      hasToken,
+      /** A text handed to the agent, with every stand-in of a redacted value as the label. */
+      inText: (text: string): string =>
+        text.replace(STAND_IN, (token) => (hasToken(token) ? REDACTED_LABEL : token)),
+    };
+  };
+
   const fail = (threadId: string, reason: WorkingCopyError["reason"], cause?: unknown) =>
     new WorkingCopyError({
       threadId: ThreadId.make(threadId),
@@ -433,8 +539,19 @@ const make = Effect.gen(function* () {
 
   const placeFor: WorkingCopies["Service"]["placeFor"] = Effect.fn("WorkingCopies.placeFor")(
     function* (input) {
-      const wanted =
-        input.mode === "unmasked" || !(yield* sources.carries(input.driver)) ? null : input.mode;
+      const masking =
+        input.mode === "unmasked"
+          ? ({ kind: "off" } as const)
+          : yield* sources.masking(input.driver);
+      if (masking.kind === "unconfinable") {
+        // Nothing is made and nothing is started: the turn is not sent in the real folder either.
+        return yield* new WorkingCopyError({
+          threadId: ThreadId.make(input.threadId),
+          reason: "toolNotConfinable",
+          confinement: masking.reason,
+        });
+      }
+      const wanted = input.mode === "unmasked" || masking.kind === "off" ? null : input.mode;
       // A chat with no folder still has its messages masked and its agent confined: what the
       // agent writes lands in a folder of the chat's own, kept with its state.
       const real = input.real ?? NodePath.join(folderOf(input.threadId), "folder");
@@ -443,12 +560,13 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const before = states.get(input.threadId);
           const approval = input.runtimeMode === "approval-required";
-          // Another mode is another copy. What the agent did in this one and the person has not
-          // settled would go with it: the turn does not start until they have.
+          // Another mode, or another folder of the person's, is another copy. What the agent did
+          // in this one and the person has not settled would go with it: the turn does not start
+          // until they have.
           if (
             before !== undefined &&
             before.mode !== null &&
-            before.mode !== wanted &&
+            (before.mode !== wanted || before.real !== real) &&
             before.work !== null &&
             NodeFS.existsSync(before.work) &&
             heldChanges(folderOf(input.threadId)).length > 0
@@ -476,6 +594,10 @@ const make = Effect.gen(function* () {
           // Another mode is another copy in another folder: nothing of a masked copy may stand in
           // a redacted one, and the agent's conversation in the old folder is not resumed here.
           if (before !== undefined) removePlace(before);
+          const source =
+            before === undefined && input.forkedFrom !== undefined
+              ? states.get(input.forkedFrom)
+              : undefined;
           const place = yield* Effect.try({
             try: () => {
               // Only the chat's own folder is made here: a person's folder is theirs to make.
@@ -507,8 +629,13 @@ const make = Effect.gen(function* () {
             mode: wanted,
             work: place.work,
             temp: place.temp,
-            selection: before?.real === real ? before.selection : [],
-            attached: before?.attached ?? [],
+            selection:
+              before?.real === real
+                ? before.selection
+                : source?.real === real
+                  ? source.selection
+                  : [],
+            attached: before?.attached ?? source?.attached ?? [],
             conversations: before?.conversations ?? {},
             approval,
           });
@@ -530,30 +657,51 @@ const make = Effect.gen(function* () {
     // the manifest says it was left.
     state = yield* settleInterrupted(state, context);
     const services = yield* Effect.context<never>();
-    const reviewedOf = (file: { readonly real: string }) =>
-      Effect.runPromiseWith(services)(
-        sources.reviewed({ projectId: state.projectId, path: file.real }),
-      );
+    const { vault } = context.pseudonymizer;
+    const once = (signal: AbortSignal) => {
+      const redaction = redactionOf(state.threadId, vault);
+      const learned: Array<string> = [];
+      const reviewedOf = (file: { readonly real: string }) =>
+        Effect.runPromiseWith(services)(
+          sources.reviewed({
+            projectId: state.projectId,
+            path: file.real,
+            // In a redacted chat there is nothing to put back: every value the person chose
+            // to hide, by stand-in or by label, is a label here.
+            alsoRedact: (value) => copy.mode === "redacted" || redaction?.has(value) === true,
+          }),
+        ).then((reviewed) => {
+          learned.push(...(reviewed?.redacted ?? []));
+          return reviewed?.bytes;
+        });
+      return syncCopy({
+        realRoot: state.real,
+        copyRoot: copy.work,
+        stateDir: folderOf(state.threadId),
+        mode: copy.mode,
+        context,
+        selection: state.selection,
+        attached: state.attached,
+        reviewed: reviewedOf,
+        ...(copy.mode === "masked" && redaction !== undefined
+          ? { redacted: { key: redaction.key, has: redaction.has } }
+          : {}),
+        onProgress: (now) => {
+          if (now.total === 0) return;
+          progress.set(state.threadId, now);
+          changed(state.threadId);
+        },
+        signal,
+      }).then((made) => ({ made, learned }));
+    };
     const report = yield* Effect.tryPromise({
-      try: (signal) =>
-        syncCopy({
-          realRoot: state.real,
-          copyRoot: copy.work,
-          stateDir: folderOf(state.threadId),
-          mode: copy.mode,
-          context,
-          selection: state.selection,
-          attached: state.attached,
-          // A reviewed copy holds the person's choices, stand-ins among them: in a redacted
-          // chat there is nothing to put back, so the file is made again with labels.
-          ...(copy.mode === "masked" ? { reviewed: reviewedOf } : {}),
-          onProgress: (now) => {
-            if (now.total === 0) return;
-            progress.set(state.threadId, now);
-            changed(state.threadId);
-          },
-          signal,
-        }),
+      try: async (signal) => {
+        const first = await once(signal);
+        // A file's review redacts a value another file of the chat was given with a stand-in:
+        // the copy is made again, so that value is redacted wherever it stands.
+        if (!addRedacted(state.threadId, first.learned)) return first.made;
+        return (await once(signal)).made;
+      },
       catch: (cause) =>
         fail(
           state.threadId,
@@ -585,12 +733,8 @@ const make = Effect.gen(function* () {
         // What the message names is added, like a file picked from the list.
         const mentions = collectComposerInlineTokens(`${input.text} `).flatMap((token) => {
           if (token.type !== "mention") return [];
-          const inside = insideFolder(before.real, token.value);
-          return inside !== undefined &&
-            inside !== "" &&
-            NodeFS.existsSync(NodePath.join(before.real, inside))
-            ? [{ ...token, inside }]
-            : [];
+          const named = mentionedPath(before.real, token);
+          return named === undefined ? [] : [{ ...token, ...named }];
         });
         const attached = input.attachments.flatMap((attachment): ReadonlyArray<AttachedFile> => {
           const path = resolveAttachmentPath({
@@ -626,6 +770,30 @@ const make = Effect.gen(function* () {
         const copyPath = new Map(
           (manifest?.entries ?? []).map((entry) => [entry.real, entry] as const),
         );
+        // A file given with this message that is not in the copy: the message is not sent. The
+        // agent would otherwise answer about a file it never saw.
+        const notAdded = [
+          ...mentions.flatMap((token) => {
+            const entry = copyPath.get(token.inside);
+            return entry?.kind === "file" && entry.withheld !== undefined
+              ? [{ name: token.inside, reason: entry.withheld }]
+              : [];
+          }),
+          ...attached.flatMap((file) => {
+            const entry = copyPath.get(attachedKey(file.id));
+            return entry?.withheld === undefined
+              ? []
+              : [{ name: file.name, reason: entry.withheld }];
+          }),
+        ];
+        if (notAdded.length > 0) {
+          yield* sources.noteTurn(state.threadId, { refused: 1 });
+          return yield* new WorkingCopyError({
+            threadId: ThreadId.make(state.threadId),
+            reason: "fileNotAdded",
+            files: notAdded,
+          });
+        }
         // A named file is named to the agent as its copy is called.
         let text = input.text;
         for (const token of mentions.toSorted((left, right) => right.start - left.start)) {
@@ -642,6 +810,11 @@ const make = Effect.gen(function* () {
               cause,
             ),
         }).pipe(Effect.tapError(() => sources.noteTurn(state.threadId, { refused: 1 })));
+        const handed =
+          copy.mode === "masked"
+            ? (redactionOf(state.threadId, context.pseudonymizer.vault)?.inText(masked.text) ??
+              masked.text)
+            : masked.text;
         const named = attached.flatMap((file) => {
           const entry = copyPath.get(attachedKey(file.id));
           return entry === undefined ? [] : [entry];
@@ -676,7 +849,7 @@ const make = Effect.gen(function* () {
           removed: copy.mode === "redacted",
         });
         return {
-          text: notes.length === 0 ? masked.text : `${masked.text}\n\n${notes.join("\n")}`,
+          text: notes.length === 0 ? handed : `${handed}\n\n${notes.join("\n")}`,
           inCopy: true,
         };
       }),
@@ -694,7 +867,9 @@ const make = Effect.gen(function* () {
         catch: (cause) => fail(threadId, "unavailable", cause),
       });
       yield* sources.noteTurn(threadId, { replaced: masked.standIns });
-      return masked.text;
+      return copy.mode === "masked"
+        ? (redactionOf(threadId, context.pseudonymizer.vault)?.inText(masked.text) ?? masked.text)
+        : masked.text;
     },
   );
 
@@ -712,7 +887,10 @@ const make = Effect.gen(function* () {
         }),
       catch: (cause) => fail(threadId, "unavailable", cause),
     });
-    if (copy.mode === "masked") return masked;
+    if (copy.mode === "masked") {
+      const redaction = redactionOf(threadId, vault);
+      return redaction === undefined ? masked : redactDeep(masked, redaction.hasToken);
+    }
     return redactDeep(
       masked,
       (token) => vault.resolve(token) !== undefined && !vault.isSealed(token),
@@ -725,12 +903,14 @@ const make = Effect.gen(function* () {
     const state = states.get(threadId);
     const copy = copyOf(state);
     if (copy === undefined || lastContext === undefined) return undefined;
+    const redaction = redactionOf(threadId, lastContext.pseudonymizer.vault);
     return makeCopyDisplay({
       vault: lastContext.pseudonymizer.vault,
       work: copy.work,
       real: copy.real,
       manifest: readManifest(folderOf(threadId)),
       restoreStandIns: copy.mode === "masked",
+      ...(redaction === undefined ? {} : { redacted: redaction.hasToken }),
     });
   };
   const rememberContext = sources.context.pipe(
@@ -934,6 +1114,7 @@ const make = Effect.gen(function* () {
           if (state !== undefined) removePlace(state);
           if (state?.work != null) byWork.delete(state.work);
           states.delete(threadId);
+          redactedByChat.delete(threadId);
           NodeFS.rmSync(folderOf(threadId), { recursive: true, force: true });
         }),
       );
@@ -958,7 +1139,6 @@ const make = Effect.gen(function* () {
   ).pipe(Effect.ignore, Effect.withSpan("WorkingCopies.settleStopped"));
 
   return WorkingCopies.of({
-    carries: sources.carries,
     placeFor,
     ofThread: (threadId) => copyOf(states.get(threadId)),
     prepareTurn: Effect.fn("WorkingCopies.prepareTurnWithContext")(function* (input) {
@@ -984,6 +1164,9 @@ const make = Effect.gen(function* () {
     settleStopped,
     nextCarriedLater: Queue.take(carriedLater),
     discard,
+    noteRedacted: (threadId, values) => {
+      if (addRedacted(threadId, values)) changed(threadId);
+    },
     noteConversation: (threadId, nativeId, cwd) => {
       const state = states.get(threadId);
       // Only a chat that has had a copy keeps a record: any other never changes folder this way.
@@ -1007,6 +1190,30 @@ const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(WorkingCopies, make);
 
+/**
+ * A file as the person decided in the De-identification Studio it goes to a chat. It holds for a
+ * file they reviewed, one they changed afterwards, and one they only opened and marked: a word
+ * they chose to hide never reaches the AI because the file was saved again or not yet confirmed.
+ */
+export const reviewedBy =
+  (
+    deidentification: Deidentification.DeidentificationService["Service"],
+  ): WorkingCopySources["Service"]["reviewed"] =>
+  (file) =>
+    deidentification
+      .copyForChat(
+        { kind: "workspace", projectId: file.projectId, path: file.path },
+        { alsoRedact: file.alsoRedact },
+      )
+      .pipe(
+        Effect.map(
+          Option.match({
+            onNone: () => undefined,
+            onSome: (copy) => ({ bytes: copy.bytes, redacted: copy.redacted }),
+          }),
+        ),
+      );
+
 /** The sources as the running server has them. */
 export const layerSources = Layer.effect(
   WorkingCopySources,
@@ -1020,26 +1227,11 @@ export const layerSources = Layer.effect(
       stateDir: NodePath.join(config.stateDir, "privacy", "copies"),
       copyRoot: neutralCopyRoot(platform, environment),
       attachmentsDir: config.attachmentsDir,
-      carries: privacy.carriedByCopy,
+      masking: privacy.maskingFor,
       context: privacy.deidentifyContext,
-      reviewed: Effect.fn("WorkingCopySources.reviewed")(function* (file) {
-        if (Option.isNone(deidentification)) return undefined;
-        const ref = { kind: "workspace", projectId: file.projectId, path: file.path } as const;
-        const copy = yield* deidentification.value
-          .reviewedCopy(ref)
-          .pipe(Effect.orElseSucceed(() => Option.none<Deidentification.ReviewedCopy>()));
-        if (Option.isSome(copy)) return copy.value.bytes;
-        // A file the person reviewed and then changed: their choice for each value, and what
-        // they marked themselves, is carried out wherever it still stands in the file. Without
-        // this a word they chose to hide would reach the AI the moment the file was saved again.
-        const status = yield* deidentification.value
-          .status(ref)
-          .pipe(Effect.orElseSucceed(() => "notScanned" as const));
-        if (status !== "stale") return undefined;
-        return yield* deidentification.value.exportCopy(ref).pipe(
-          Effect.map((exported): Buffer | undefined => exported.bytes),
-          Effect.orElseSucceed(() => undefined),
-        );
+      reviewed: Option.match(deidentification, {
+        onNone: () => () => Effect.undefined,
+        onSome: reviewedBy,
       }),
       noteTurn: privacy.noteCopyTurn,
     });

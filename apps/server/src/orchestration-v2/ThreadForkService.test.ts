@@ -369,3 +369,17 @@ it.effect("marks only requested forks as side chats and inherits parent permissi
     assert.equal(fromDelegated.cause, "A subagent cannot start a side chat.");
   }),
 );
+
+it.effect("a fork keeps its source's privacy mode, so it is never less protected", () =>
+  Effect.gen(function* () {
+    const sourceRun = makeSourceRun("completed");
+    for (const privacyMode of ["redacted", "unmasked", undefined] as const) {
+      const result = yield* planFork(sourceRun, {
+        ...makeSourceProjection(sourceRun),
+        thread: { ...makeSourceThread(), ...(privacyMode === undefined ? {} : { privacyMode }) },
+      });
+      // No mode written down is Masked, for the fork as for its source.
+      assert.equal(result.targetThread.privacyMode, privacyMode);
+    }
+  }),
+);

@@ -65,6 +65,8 @@ function withFakeClaudeEnv<A, E, R>(
     expectedTools?: string;
     argsMustNotContain?: string;
     stdinMustContain?: string;
+    stdinMustNotContain?: string;
+    envMustNotHave?: string;
     imageRejection?: string;
     imageAttemptLog?: string;
     configDirMustBe?: string;
@@ -91,6 +93,8 @@ function withFakeClaudeEnv<A, E, R>(
       T3_FAKE_CLAUDE_ARGS_MUST_CONTAIN: input.argsMustContain,
       T3_FAKE_CLAUDE_ARGS_MUST_NOT_CONTAIN: input.argsMustNotContain,
       T3_FAKE_CLAUDE_STDIN_MUST_CONTAIN: input.stdinMustContain,
+      T3_FAKE_CLAUDE_STDIN_MUST_NOT_CONTAIN: input.stdinMustNotContain,
+      T3_FAKE_CLAUDE_ENV_MUST_NOT_HAVE: input.envMustNotHave,
       T3_FAKE_CLAUDE_IMAGE_REJECTION: input.imageRejection,
       T3_FAKE_CLAUDE_IMAGE_ATTEMPT_LOG: input.imageAttemptLog,
       T3_FAKE_CLAUDE_CWD_MUST_NOT_BE: input.cwdMustNotBe,
@@ -400,6 +404,47 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
             expect(second.branch).toBe("fix/login-button");
             const attempts = yield* fs.readFileString(imageAttemptLog);
             expect(attempts.trim().split("\n")).toHaveLength(imageAttempts);
+          }),
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("writes a de-identified title where no file of the person's is read", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const settingsLog = `${yield* fileSystem.makeTempDirectoryScoped()}/settings.json`;
+      return yield* withFakeClaudeEnv(
+        {
+          output: JSON.stringify({ structured_output: { title: "Invoice for DOE_PERSON_R43U2" } }),
+          stdinMustContain: "DOE_PERSON_R43U2",
+          // No settings file and no instruction file of the person's is loaded, the run is not
+          // in their folder, and the image they attached is not sent.
+          argsMustContain: "--setting-sources",
+          cwdMustNotBe: process.cwd(),
+          stdinMustNotContain: '"type":"image"',
+          settingsLog,
+        },
+        (textGeneration) =>
+          Effect.gen(function* () {
+            const generated = yield* textGeneration.generateThreadTitle({
+              cwd: process.cwd(),
+              message: "Invoice for DOE_PERSON_R43U2",
+              deidentified: true,
+              attachments: [
+                {
+                  type: "image",
+                  id: "thread-title-image",
+                  name: "client.png",
+                  mimeType: "image/png",
+                  sizeBytes: 5,
+                },
+              ],
+              modelSelection: {
+                instanceId: ProviderInstanceId.make("claudeAgent"),
+                model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+              },
+            });
+            expect(generated.title).toBe("Invoice for DOE_PERSON_R43U2");
           }),
       );
     }).pipe(Effect.scoped),

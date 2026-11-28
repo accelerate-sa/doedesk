@@ -1,9 +1,9 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { startPrivacyController } from "@t3tools/privacy-gateway";
+import { Pseudonymizer, startPrivacyController, Vault } from "@t3tools/privacy-gateway";
+import { setConfinementSource } from "@t3tools/provider-core/server/confinement";
 import {
   mergeProviderInstanceEnvironment,
-  providerRequestsMasked,
   setProviderEnvironmentOverlay,
 } from "@t3tools/provider-core/server/instanceEnvironment";
 import * as Effect from "effect/Effect";
@@ -14,11 +14,12 @@ import * as Stream from "effect/Stream";
 import { codexAppServerArgs } from "../provider/codexLaunchArgs.ts";
 import { mergeClaudeProcessEnvironment } from "../provider/Drivers/ClaudeHome.ts";
 import {
+  appTextMaskingWith,
   copySessionName,
   evaluationOptionsFromEnvironment,
   makeSealedChanges,
-  privacyEngineFromEnvironment,
   recordTurnWith,
+  serviceOver,
   turnRecordOf,
   sealedAskFreelyFromEnvironment,
 } from "./PrivacyGateway.ts";
@@ -28,22 +29,15 @@ describe("evaluationOptionsFromEnvironment", () => {
     expect(evaluationOptionsFromEnvironment({})).toBeUndefined();
     expect(
       evaluationOptionsFromEnvironment({
-        DOEDESK_EVAL_OCR_ONLY: "0",
-        DOEDESK_EVAL_SENT_BODIES_FILE: "  ",
+        DOEDESK_EVAL_EVENTS_FILE: "  ",
         DOEDESK_CLOUD_URL: "https://example.test",
       }),
     ).toBeUndefined();
     expect(
-      evaluationOptionsFromEnvironment({
-        DOEDESK_EVAL_OCR_ONLY: "1",
-        DOEDESK_EVAL_SENT_BODIES_FILE: "/tmp/sent.ndjson",
-      }),
+      evaluationOptionsFromEnvironment({ DOEDESK_EVAL_EVENTS_FILE: "/tmp/events.ndjson" }),
     ).toEqual({
-      attachmentsOnly: true,
-      sentBodiesPath: "/tmp/sent.ndjson",
-      eventsPath: undefined,
+      eventsPath: "/tmp/events.ndjson",
       workerPath: undefined,
-      otherHostsPath: undefined,
       workerUnchecked: false,
       workerFreeText: false,
       browserAtSource: false,
@@ -82,7 +76,7 @@ const withController = Effect.fn("test.withController")(function* (
         return running.close();
       }),
   );
-  setProviderEnvironmentOverlay(controller.environmentFor);
+  setProviderEnvironmentOverlay(() => controller.environmentFor(undefined));
   return { controller };
 });
 
@@ -91,74 +85,110 @@ const HOST = { PATH: "/usr/bin", HOME: "/home/ada", LANG: "en_GB.UTF-8" };
 const ROUTING = /PROXY|_CA_|CERT|BASE_URL|DISABLE_|DO_NOT_TRACK/i;
 
 it.layer(NodeServices.layer)("what the vendor's tool is started with", (it) => {
-  it.effect("with masking off: exactly what it gets without the gateway", () =>
+  it.effect("is what it gets without DoeDesk, with masking on and with it off", () =>
     Effect.gen(function* () {
-      // Without DoeDesk's gateway: no overlay is installed at all.
+      // Without DoeDesk's privacy at all: nothing is laid over the environment.
       setProviderEnvironmentOverlay(undefined);
       const claudeWithout = yield* mergeClaudeProcessEnvironment(undefined, HOST);
-      const codexWithout = yield* mergeProviderInstanceEnvironment(undefined, HOST, "codex");
 
-      yield* withController({ mode: "off" });
-      const claude = yield* mergeClaudeProcessEnvironment(undefined, HOST);
-      const codex = yield* mergeProviderInstanceEnvironment(undefined, HOST, "codex");
+      for (const mode of ["unconfigured", "off"]) {
+        yield* withController({ mode });
+        const claude = yield* mergeClaudeProcessEnvironment(undefined, HOST);
+        const codex = yield* mergeProviderInstanceEnvironment(undefined, HOST, "codex");
+        const other = yield* mergeProviderInstanceEnvironment(undefined, HOST, "opencode");
+        const unnamed = yield* mergeProviderInstanceEnvironment(undefined, HOST);
 
-      expect(claude).toEqual(claudeWithout);
-      expect(codex).toEqual(HOST);
-      expect(codex).toEqual(codexWithout);
-      // Claude is given one variable beyond the host's: the documented app name.
-      expect(Object.keys(claude).filter((name) => !(name in HOST))).toEqual([
-        "CLAUDE_AGENT_SDK_CLIENT_APP",
-      ]);
-      for (const environment of [claude, codex]) {
-        expect(Object.keys(environment).filter((name) => ROUTING.test(name))).toEqual([]);
+        expect(claude, mode).toEqual(claudeWithout);
+        // Claude is given one variable beyond the host's: the documented app name.
+        expect(Object.keys(claude).filter((name) => !(name in HOST))).toEqual([
+          "CLAUDE_AGENT_SDK_CLIENT_APP",
+        ]);
+        for (const environment of [codex, other, unnamed]) expect(environment, mode).toEqual(HOST);
+        // No proxy, no certificate, no base address: nothing stands between a tool and its
+        // AI company.
+        for (const environment of [claude, codex, other, unnamed]) {
+          expect(Object.keys(environment).filter((name) => ROUTING.test(name))).toEqual([]);
+        }
       }
-      // The gateway never changed how Codex is started: no base URL or provider override.
       expect(codexAppServerArgs().join(" ")).not.toMatch(/base_url|model_provider|proxy|ca_/i);
-      // Nor what its agents are told.
-      expect(providerRequestsMasked("claudeAgent")).toBe(false);
-      expect(providerRequestsMasked("codex")).toBe(false);
     }).pipe(Effect.scoped),
   );
 
-  it.effect("with masking on: the gateway, for the providers the user did not switch off", () =>
+  it.effect("gains one switch, and only when the person turns usage reports off", () =>
     Effect.gen(function* () {
       const { controller } = yield* withController({ mode: "unconfigured" });
-      const claude = yield* mergeClaudeProcessEnvironment(undefined, HOST);
-      expect(claude.HTTPS_PROXY).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-      expect(claude.NODE_EXTRA_CA_CERTS).toBeDefined();
-
-      // Agents are told what stand-ins are where the gateway rewrites their requests: not
-      // Cursor's, which it blocks, nor Kiro's, which go to a host it does not open.
-      expect(providerRequestsMasked("claudeAgent")).toBe(true);
-      expect(providerRequestsMasked("cursor")).toBe(false);
-      expect(providerRequestsMasked("kiro")).toBe(false);
-
-      controller.setPreference({ kind: "providerRoute", provider: "claudeAgent", direct: true });
-      expect(yield* mergeClaudeProcessEnvironment(undefined, HOST)).toEqual({
+      controller.setPreference({ kind: "usageReports", send: false });
+      expect(yield* mergeProviderInstanceEnvironment(undefined, HOST, "codex")).toEqual({
         ...HOST,
-        CLAUDE_AGENT_SDK_CLIENT_APP: claude.CLAUDE_AGENT_SDK_CLIENT_APP,
+        DISABLE_TELEMETRY: "1",
       });
-      expect(providerRequestsMasked("claudeAgent")).toBe(false);
-      expect(
-        (yield* mergeProviderInstanceEnvironment(undefined, HOST, "codex")).HTTPS_PROXY,
-      ).toBeDefined();
-      expect(providerRequestsMasked("codex")).toBe(true);
-      yield* Effect.promise(() => controller.configure({ mode: "off" }));
-      expect(providerRequestsMasked("codex")).toBe(false);
     }).pipe(Effect.scoped),
   );
 });
 
-it.layer(NodeServices.layer)("what is kept on a turn", (it) => {
-  const turn = (driver: string, completed = true) => ({
-    runId: "run-1",
-    threadId: "thread-1",
-    driver,
-    sessions: ["session-1"],
-    completed,
-  });
+it.layer(NodeServices.layer)("how a chat of a provider is carried", (it) => {
+  it.effect("in a copy where the program can be confined, and not at all where it cannot", () =>
+    Effect.gen(function* () {
+      const { controller } = yield* withController({
+        mode: "unconfigured",
+        directProviders: ["codex"],
+      });
+      const mac = serviceOver(controller, {
+        routingChanges: Stream.empty,
+        sealedChanges: Stream.empty,
+      });
+      // The one seam every provider asks: what it says here is what the chat gets.
+      const reasons = {
+        cursor: "noDescription",
+        grok: "notProven",
+        kiro: "operatingSystem",
+        pi: "sandboxMissing",
+        antigravity: "signInUnreachable",
+      } as const;
+      setConfinementSource({
+        of: (driver) =>
+          driver in reasons
+            ? { confinable: false, reason: reasons[driver as keyof typeof reasons] }
+            : { confinable: true },
+        confine: () => Promise.reject(new Error("not started in this test")),
+      });
+      expect(yield* mac.maskingFor("claudeAgent")).toEqual({ kind: "copy" });
+      expect(yield* mac.maskingFor("opencode")).toEqual({ kind: "copy" });
+      // The person uses this provider without masking: its chats are in the real folder.
+      expect(yield* mac.maskingFor("codex")).toEqual({ kind: "off" });
+      // A tool that cannot be confined is not sent through anything in a copy's place, and the
+      // answer carries why.
+      for (const [driver, reason] of Object.entries(reasons)) {
+        expect(yield* mac.maskingFor(driver), driver).toEqual({ kind: "unconfinable", reason });
+      }
 
-  it.effect("says the turn was not masked only when its provider was not routed", () =>
+      // A title is written from de-identified text in a masked and in a redacted chat.
+      expect(yield* mac.textMasking("masked")).toBeDefined();
+      expect(yield* mac.textMasking("redacted")).toBeDefined();
+      expect(yield* mac.textMasking("unmasked")).toBeUndefined();
+
+      yield* Effect.promise(() => controller.configure({ mode: "off" }));
+      expect(yield* mac.maskingFor("claudeAgent")).toEqual({ kind: "off" });
+      expect(yield* mac.maskingFor("cursor")).toEqual({ kind: "off" });
+      expect(yield* mac.textMasking("masked")).toBeUndefined();
+    }).pipe(
+      Effect.scoped,
+      Effect.ensuring(
+        Effect.sync(() =>
+          setConfinementSource({
+            of: () => ({ confinable: false, reason: "noDescription" }),
+            confine: () => Promise.reject(new Error("Confinement is not set up.")),
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
+it.layer(NodeServices.layer)("what is kept on a turn", (it) => {
+  const turn = (driver: string) => ({ runId: "run-1", threadId: "thread-1", driver });
+
+  it.effect("says what was done in the copy, or why the turn went as written", () =>
     Effect.gen(function* () {
       const { controller } = yield* withController({
         mode: "unconfigured",
@@ -168,36 +198,15 @@ it.layer(NodeServices.layer)("what is kept on a turn", (it) => {
         state: "unmasked",
         reason: "direct",
       });
-      // Routed, and the gateway saw no request of this chat: a completed turn sent something
-      // the gateway did not mask; one that stopped early may have sent nothing.
-      expect(recordTurnWith(controller, turn("claudeAgent"))).toEqual({ state: "unseen" });
-      expect(recordTurnWith(controller, turn("claudeAgent", false))).toBeUndefined();
-      // The chat's own mode: one request sent as written makes the turn an unmasked one, and a
-      // redacted chat's turn says its values were removed.
-      const tally = {
-        rewritten: 2,
-        refused: 0,
-        replaced: ["DOE_PERSON_AAAAA"],
-        redacted: 0,
-        read: 0,
-        withheld: 0,
-        sealed: 0,
-        attribution: "session" as const,
-        asWritten: 1,
-        removed: false,
-      };
-      expect(recordTurnWith({ ...controller, takeTurn: () => tally }, turn("claudeAgent"))).toEqual(
-        { state: "unmasked", reason: "chat" },
-      );
-      expect(
-        recordTurnWith(
-          { ...controller, takeTurn: () => ({ ...tally, asWritten: 0, removed: true }) },
-          turn("claudeAgent"),
-        ),
-      ).toMatchObject({ state: "masked", removed: true, replaced: [{ kind: "PERSON", count: 1 }] });
-      // A turn that ran in a de-identified copy: no request was rewritten, and the record says
-      // what the app replaced before handing over and what became of the agent's work.
-      controller.noteCopyTurn(copySessionName(turn("claudeAgent").threadId), {
+      // A masked chat's turn that never reached a copy sent nothing: there is nothing to say.
+      expect(recordTurnWith(controller, turn("claudeAgent"))).toBeUndefined();
+      expect(recordTurnWith(controller, { ...turn("claudeAgent"), chatMode: "unmasked" })).toEqual({
+        state: "unmasked",
+        reason: "chat",
+      });
+      // A turn in a copy: what the app replaced before handing over, and what became of the
+      // agent's work.
+      controller.noteCopyTurn(copySessionName("thread-1"), {
         replaced: ["DOE_PERSON_AAAAA", "DOE_IBAN_BBBBB"],
         withheld: 1,
       });
@@ -213,23 +222,26 @@ it.layer(NodeServices.layer)("what is kept on a turn", (it) => {
           { kind: "IBAN", count: 1 },
           { kind: "PERSON", count: 1 },
         ],
-        rewritten: 0,
         refused: 0,
-        redacted: 0,
-        read: 0,
         withheld: 1,
-        sealed: 0,
-        attribution: "session",
         copy: { files: 3, carried: 2, held: 1 },
       });
-      // An unmasked chat of a provider the copy carries was sent as the person chose, not
-      // because the provider was switched to direct.
+      // A redacted chat's turn says its values were removed, also when nothing was counted.
       expect(
-        recordTurnWith(
-          { ...controller, takeTurn: () => undefined },
-          { ...turn("claudeAgent"), chatMode: "unmasked", carriedByCopy: true },
-        ),
-      ).toEqual({ state: "unmasked", reason: "chat" });
+        recordTurnWith(controller, {
+          ...turn("claudeAgent"),
+          chatMode: "redacted",
+          copy: { files: 0, carried: 0, held: 0 },
+        }),
+      ).toMatchObject({ state: "masked", removed: true });
+      // A message that could not be checked was not handed over: the turn says so.
+      controller.noteCopyTurn(copySessionName("thread-1"), { refused: 1 });
+      expect(recordTurnWith(controller, turn("claudeAgent"))).toEqual({
+        state: "masked",
+        replaced: [],
+        refused: 1,
+        withheld: 0,
+      });
       yield* Effect.promise(() => controller.configure({ mode: "off" }));
       expect(recordTurnWith(controller, turn("claudeAgent"))).toEqual({
         state: "unmasked",
@@ -267,29 +279,19 @@ it.layer(NodeServices.layer)("what is kept on a turn", (it) => {
       };
       const sealedFiles = { asked: ["DOC_1", "DOC_2"], askedCount: 2, clear: 1 };
       const record = recordTurnWith(withSealed, turn("claudeAgent"));
-      expect(record).toEqual({ state: "unseen", sealedFiles });
+      const nothingHanded = { state: "masked", replaced: [], refused: 0, withheld: 0 };
+      expect(record).toEqual({ ...nothingHanded, sealedFiles });
       expect(JSON.stringify(record)).not.toContain("lease");
       // The sealed files were asked in the thread's name, and the record is kept under the run.
       expect(taken).toEqual([["run-1", "thread-1"]]);
-      // A turn that stopped early still says what it asked.
-      expect(recordTurnWith(withSealed, turn("claudeAgent", false))).toEqual({
-        state: "unseen",
-        sealedFiles,
-      });
     }).pipe(Effect.scoped),
   );
 
   it("keeps counts by kind and no stand-in", () => {
     const record = turnRecordOf({
-      rewritten: 3,
       refused: 0,
       replaced: ["DOE_PERSON_AAAAA", "DOE_PERSON_BBBBB", "DOE_IBAN_CCCCC"],
-      redacted: 1,
-      read: 0,
-      withheld: 0,
-      sealed: 2,
-      attribution: "session",
-      asWritten: 0,
+      withheld: 2,
       removed: false,
     });
     expect(record).toMatchObject({
@@ -298,7 +300,7 @@ it.layer(NodeServices.layer)("what is kept on a turn", (it) => {
         { kind: "PERSON", count: 2 },
         { kind: "IBAN", count: 1 },
       ],
-      sealed: 2,
+      withheld: 2,
     });
     expect(JSON.stringify(record)).not.toContain("AAAAA");
   });
@@ -320,23 +322,43 @@ describe("the count of sealed changes a client subscribes to", () => {
   );
 });
 
-describe("privacyEngineFromEnvironment", () => {
-  it("carries Claude Code and Codex by the copy only where it is asked for and tested", () => {
-    const asked = { DOEDESK_PRIVACY_ENGINE: "copy" };
-    // The gateway stays the default.
-    expect(privacyEngineFromEnvironment({}, "darwin")("claudeAgent")).toBe(false);
-    expect(
-      privacyEngineFromEnvironment({ DOEDESK_PRIVACY_ENGINE: "gateway" }, "darwin")("codex"),
-    ).toBe(false);
-    const copy = privacyEngineFromEnvironment(asked, "darwin");
-    expect(["claudeAgent", "codex", "opencode", "cursor"].map(copy)).toEqual([
-      true,
-      true,
-      false,
-      false,
-    ]);
-    // The confinement is tested on macOS only: anywhere else the gateway carries the chat.
-    expect(privacyEngineFromEnvironment(asked, "linux")("claudeAgent")).toBe(false);
-    expect(privacyEngineFromEnvironment(asked, "win32")("codex")).toBe(false);
-  });
+describe("appTextMaskingWith", () => {
+  it.effect("hands over stand-ins, gives the person the values back, and fails closed", () =>
+    Effect.gen(function* () {
+      const name = "Marta Kowalczyk";
+      const pseudonymizer = new Pseudonymizer(new Vault(), {
+        detect: (texts) =>
+          Promise.resolve(
+            texts.map((text) => {
+              const at = text.indexOf(name);
+              return at === -1
+                ? []
+                : [{ start: at, end: at + name.length, kind: "PERSON" as const }];
+            }),
+          ),
+      });
+      const context = { deidentifyContext: () => ({ pseudonymizer }) };
+      const masking = appTextMaskingWith(context, "masked");
+      const masked = yield* Effect.promise(() => masking.mask(`Invoice for ${name}`));
+      expect(masked).toMatch(/^Invoice for DOE_PERSON_[A-Z2-9]{5}$/u);
+      const standIn = masked.slice("Invoice for ".length);
+      expect(masking.restore({ title: `Invoice: ${standIn}`, tags: [standIn] })).toEqual({
+        title: `Invoice: ${name}`,
+        tags: [name],
+      });
+
+      // A redacted chat's text carries a label, and nothing is put back.
+      const redacted = yield* Effect.promise(() =>
+        appTextMaskingWith(context, "redacted").mask(`Invoice for ${name}`),
+      );
+      expect(redacted).toBe("Invoice for [REDACTED]");
+
+      // Masking is not set up: the text is not handed over.
+      const unready = appTextMaskingWith({ deidentifyContext: () => undefined }, "masked");
+      const refused = yield* Effect.flip(
+        Effect.tryPromise({ try: () => unready.mask(`Invoice for ${name}`), catch: String }),
+      );
+      expect(refused).toContain("did not send");
+    }),
+  );
 });

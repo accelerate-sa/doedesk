@@ -2,7 +2,7 @@ import type { ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell
 import { msg } from "gt-react";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import {
-  NOT_CONFINABLE_FAILURE_CODE,
+  isNotConfinableFailure,
   NOT_CONFINABLE_REFUSAL,
 } from "@t3tools/client-runtime/state/chat-copy";
 import {
@@ -327,7 +327,7 @@ export function providerErrorPresentation(
     };
   }
   // The chat's AI tool cannot be de-identified on that computer: the message never left.
-  if (item.failure.code === NOT_CONFINABLE_FAILURE_CODE) {
+  if (isNotConfinableFailure(item.failure.code)) {
     return {
       label: resolve(msg("DoeDesk did not send this message")),
       // Worded here, as the notice by the message box words it, and in the person's language.

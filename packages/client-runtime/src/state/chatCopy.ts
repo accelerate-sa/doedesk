@@ -10,6 +10,7 @@ import type {
   WorkingCopyUpdateRequest,
   WorkingCopyWithheldReason,
 } from "@t3tools/contracts";
+import { providerNotConfinableReason } from "@t3tools/contracts";
 import { collectComposerInlineTokens } from "@t3tools/shared/composerInlineTokens";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
@@ -19,13 +20,6 @@ import type { MFunctionType } from "gt-i18n/types";
  * wait for the person, and whether the chosen AI tool can be de-identified on the computer the
  * chat runs on. Web and phone read the server's answers through this file only.
  */
-
-/**
- * The `code` of a turn's failure when the server refused it because the chat's AI tool cannot
- * be de-identified on that computer. The engine's work adds it to the contracts as
- * `PROVIDER_FAILURE_NOT_CONFINABLE_CODE`; until that is merged it is spelled here.
- */
-export const NOT_CONFINABLE_FAILURE_CODE = "doedesk_tool_not_confinable";
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null;
@@ -508,7 +502,13 @@ export const toolConfinementOf = (provider: ServerProvider | undefined): ToolCon
 /** The server refused the chat's latest turn: its tool cannot be de-identified there. */
 export interface ConfinementRefusal {
   readonly providerInstanceId: string;
+  /** The server's reason for it, or `refused` when it gave none. */
+  readonly reason: string;
 }
+
+/** True for a turn's failure that is the server's refusal of a tool it cannot de-identify. */
+export const isNotConfinableFailure = (code: string | null | undefined): boolean =>
+  providerNotConfinableReason(code) !== undefined;
 
 /** The refusal of a chat's latest turn, or null when that turn was not refused for this. */
 export const confinementRefusalOf = (
@@ -519,13 +519,14 @@ export const confinementRefusalOf = (
     null,
   );
   if (latest === null) return null;
-  const refused = projection.turnItems.find(
-    (item) =>
-      item.type === "error" &&
-      item.runId === latest.id &&
-      item.failure.code === NOT_CONFINABLE_FAILURE_CODE,
-  );
-  return refused === undefined ? null : { providerInstanceId: latest.providerInstanceId };
+  for (const item of projection.turnItems) {
+    if (item.type !== "error" || item.runId !== latest.id) continue;
+    const reason = providerNotConfinableReason(item.failure.code);
+    if (reason !== undefined) {
+      return { providerInstanceId: latest.providerInstanceId, reason: reason || "refused" };
+    }
+  }
+  return null;
 };
 
 /**
@@ -540,7 +541,7 @@ export const confinementInChat = (
   ofTool.kind !== "notConfinable" &&
   refusal !== null &&
   refusal.providerInstanceId === providerInstanceId
-    ? { kind: "notConfinable", reason: "refused" }
+    ? { kind: "notConfinable", reason: refusal.reason }
     : ofTool;
 
 /** Why a tool gets no Masked or Redacted chat, for each reason the server gives. */

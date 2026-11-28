@@ -238,7 +238,7 @@ export function SealedDocumentsSection({
         {foldersElsewhere ? (
           <p className="text-xs text-muted-foreground">
             {gt(
-              "Folders on another connected computer are not listed. Their sealed files, and the notices about hosts DoeDesk blocked, are in DoeDesk on that computer.",
+              "Folders on another connected computer are not listed. Their sealed files are in DoeDesk on that computer.",
             )}
           </p>
         ) : null}

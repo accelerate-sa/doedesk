@@ -259,6 +259,8 @@ describe("turnPrivacyHeadline", () => {
     // A turn in a de-identified copy rewrites no request.
     [masked({ replaced: [], copy: { files: 2, carried: 1, held: 0 } }), { kind: "nothingFound" }],
     [masked({ removed: true }), { kind: "redacted", count: 3 }],
+    // A message that could not be checked was not handed to the AI.
+    [masked({ replaced: [], refused: 2 }), { kind: "notSent", count: 2 }],
     [{ state: "unmasked", reason: "off" }, { kind: "unmasked" }],
     [{ state: "unmasked", reason: "chat" }, { kind: "unmasked" }],
   ] as const)("%j", (record, expected) => {

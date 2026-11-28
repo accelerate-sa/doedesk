@@ -81,22 +81,17 @@ const ended = (payload: OrchestrationV2Run): OrchestrationV2DomainEvent => ({
 const MASKED: PrivacyTurnRecord = {
   state: "masked",
   replaced: [{ kind: "PERSON", count: 2 }],
-  rewritten: 3,
   refused: 0,
-  redacted: 0,
-  read: 0,
   withheld: 0,
-  sealed: 0,
-  attribution: "session",
 };
 
 describe("PrivacyTurnRecorder", () => {
-  it.effect("writes what the gateway did onto each run that ended, once", () =>
+  it.effect("writes what was done onto each run that ended, once", () =>
     Effect.gen(function* () {
       const stored = [
         run("run-masked"),
         // A run recorded before: a later lifecycle write repeats it.
-        run("run-recorded", { privacy: { state: "unseen" } }),
+        run("run-recorded", { privacy: { state: "unmasked", reason: "chat" } }),
         run("run-quiet", { status: "interrupted" }),
       ];
       const asked: Array<Parameters<PrivacyGateway.PrivacyGateway["Service"]["recordTurn"]>[0]> =
@@ -138,8 +133,8 @@ describe("PrivacyTurnRecorder", () => {
           recordTurn: (input) =>
             Effect.sync(() => {
               asked.push(input);
-              // The gateway has nothing to say about a turn that stopped early.
-              return input.completed ? MASKED : undefined;
+              // There is nothing to say about a turn that handed nothing over.
+              return input.runId === "run-masked" ? MASKED : undefined;
             }),
         }),
       );
@@ -155,24 +150,9 @@ describe("PrivacyTurnRecorder", () => {
         runId: "run-masked",
         payload: { runId: "run-masked", privacy: MASKED },
       });
-      // Every conversation the provider holds for this chat is asked about, by its own name.
       expect(asked).toEqual([
-        {
-          runId: "run-quiet",
-          threadId,
-          driver,
-          sessions: ["session-main", "session-helper"],
-          completed: false,
-          chatMode: "masked",
-        },
-        {
-          runId: "run-masked",
-          threadId,
-          driver,
-          sessions: ["session-main", "session-helper"],
-          completed: true,
-          chatMode: "masked",
-        },
+        { runId: "run-quiet", threadId, driver, chatMode: "masked" },
+        { runId: "run-masked", threadId, driver, chatMode: "masked" },
       ]);
       expect(yield* Queue.size(written)).toBe(0);
     }),

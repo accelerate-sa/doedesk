@@ -12,7 +12,6 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import {
   PrivacyAccountRequest,
   PrivacyAccountResult,
-  PrivacyActivity,
   PrivacyConfigureRequest,
   PrivacyConfigureResult,
   PrivacyKnownValues,
@@ -1194,13 +1193,6 @@ class EnvironmentPrivacyHttpApi extends HttpApiGroup.make("privacy")
       headers: OptionalBearerHeaders,
       payload: UsageDataRequest,
       success: UsageDataStatus,
-      error: EnvironmentPrivacyErrors,
-    }).middleware(EnvironmentAuthenticatedAuth),
-  )
-  .add(
-    HttpApiEndpoint.get("activity", "/api/privacy/activity", {
-      headers: OptionalBearerHeaders,
-      success: PrivacyActivity,
       error: EnvironmentPrivacyErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )

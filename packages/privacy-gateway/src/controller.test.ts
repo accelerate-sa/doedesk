@@ -1,16 +1,13 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
-import * as NodeHttp from "node:http";
-import * as NodeHttps from "node:https";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import * as NodeTls from "node:tls";
 
 import { describe, expect, it } from "vite-plus/test";
 
 import { startPrivacyController } from "./controller.ts";
+import { makeMaskingCore } from "./core.ts";
 import { openName } from "./sealedLabels.ts";
-import { MASKED_SESSION_SWITCHES } from "./index.ts";
 
 const makeController = async (stored: Record<string, unknown>) => {
   const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "doedesk-controller-"));
@@ -37,21 +34,6 @@ const makeController = async (stored: Record<string, unknown>) => {
   };
 };
 
-const GATEWAY_VARIABLES = [
-  "HTTPS_PROXY",
-  "https_proxy",
-  "HTTP_PROXY",
-  "http_proxy",
-  "NO_PROXY",
-  "no_proxy",
-  "NODE_EXTRA_CA_CERTS",
-  "NODE_USE_ENV_PROXY",
-  "SSL_CERT_FILE",
-  "REQUESTS_CA_BUNDLE",
-  "CURL_CA_BUNDLE",
-  "CODEX_CA_CERTIFICATE",
-];
-
 describe("what a provider's process is given", () => {
   it("is nothing at all while masking is off", async () => {
     await using harness = await makeController({ mode: "off" });
@@ -60,50 +42,28 @@ describe("what a provider's process is given", () => {
     }
   });
 
-  it("is the gateway and the documented switches, and nothing else, while masking is on", async () => {
+  it("is nothing while masking is on: no proxy, no certificate, no switch", async () => {
     await using harness = await makeController({ mode: "unconfigured" });
-    const environment = harness.controller.environmentFor("claudeAgent") ?? {};
-    expect(Object.keys(environment).toSorted()).toEqual(
-      [...GATEWAY_VARIABLES, ...Object.keys(MASKED_SESSION_SWITCHES)].toSorted(),
-    );
-    // Usage reports stay on: no switch that turns Claude Code's metrics off.
-    expect(environment).not.toHaveProperty("DISABLE_TELEMETRY");
-    expect(environment).not.toHaveProperty("DO_NOT_TRACK");
-    expect(harness.controller.status().sessionSwitches).toEqual(MASKED_SESSION_SWITCHES);
+    for (const provider of ["claudeAgent", "codex", "cursor", undefined]) {
+      expect(harness.controller.environmentFor(provider)).toBeUndefined();
+    }
   });
 
   it("turns Claude Code's usage reports off only when the user says so", async () => {
     await using harness = await makeController({ mode: "unconfigured" });
     harness.controller.setPreference({ kind: "usageReports", send: false });
-    expect(harness.controller.environmentFor("claudeAgent")).toMatchObject({
-      DISABLE_TELEMETRY: "1",
-    });
-    expect(harness.controller.status()).toMatchObject({
-      usageReports: false,
-      sessionSwitches: { ...MASKED_SESSION_SWITCHES, DISABLE_TELEMETRY: "1" },
-    });
+    // The one variable DoeDesk ever adds to a tool's environment.
+    expect(harness.controller.environmentFor("claudeAgent")).toEqual({ DISABLE_TELEMETRY: "1" });
+    expect(harness.controller.status()).toMatchObject({ usageReports: false });
     expect(harness.routingChanges()).toBe(1);
+    expect(harness.rerouted("codex")).toBe(true);
   });
 
-  it("takes the gateway away from one provider and tells the caller to restart agents", async () => {
+  it("starts no program again when a provider is switched to unmasked", async () => {
     await using harness = await makeController({ mode: "unconfigured" });
     harness.controller.setPreference({ kind: "providerRoute", provider: "codex", direct: true });
-    expect(harness.controller.environmentFor("codex")).toBeUndefined();
-    expect(harness.controller.environmentFor("claudeAgent")).toHaveProperty("HTTPS_PROXY");
     expect(harness.controller.status().directProviders).toEqual(["codex"]);
-    expect(harness.routingChanges()).toBe(1);
-    // Only that provider's agents: the turns of the others go on.
-    expect(["codex", "claudeAgent", undefined].map(harness.rerouted)).toEqual([true, false, false]);
-
-    harness.controller.setPreference({ kind: "providerRoute", provider: "codex", direct: false });
-    expect(harness.controller.environmentFor("codex")).toHaveProperty("HTTPS_PROXY");
-    expect(harness.routingChanges()).toBe(2);
-    expect(["codex", "claudeAgent"].map(harness.rerouted)).toEqual([true, false]);
-
-    // Turning masking off reroutes the masked providers, and not one that was already direct.
-    harness.controller.setPreference({ kind: "providerRoute", provider: "cursor", direct: true });
-    await harness.controller.configure({ mode: "off" });
-    expect(["codex", "claudeAgent", "cursor"].map(harness.rerouted)).toEqual([true, true, false]);
+    expect(harness.routingChanges()).toBe(0);
   });
 
   it("keeps a provider's choices when masking is turned off and on again", async () => {
@@ -125,37 +85,22 @@ describe("what a provider's process is given", () => {
       noticesRead: ["claudeAgent"],
       sealConfirmed: { readers: ["1|own|b", "1|own|a"], neutralLabel: true },
     });
-    // Reading a notice changes no route.
-    expect(harness.routingChanges()).toBe(3);
+    // None of these changes what a program is started with.
+    expect(harness.routingChanges()).toBe(0);
   });
 });
 
-describe("how images are sent, and the reading tool", () => {
-  it("sends images redacted and offers the tool until the user says otherwise, and remembers", async () => {
+describe("the reading tool", () => {
+  it("is offered until the user says otherwise, and that is remembered", async () => {
     await using harness = await makeController({ mode: "unconfigured" });
-    expect(harness.controller.status()).toMatchObject({
-      imageHandling: "redacted",
-      readingTool: true,
-      // Public web pages are not searched for new names until the person asks for it.
-      webResultsChecked: false,
-    });
-    harness.controller.setPreference({ kind: "imageHandling", handling: "text" });
+    expect(harness.controller.status()).toMatchObject({ readingTool: true });
     harness.controller.setPreference({ kind: "readingTool", offered: false });
-    harness.controller.setPreference({ kind: "webResults", check: true });
-    expect(harness.controller.status()).toMatchObject({
-      imageHandling: "text",
-      readingTool: false,
-      webResultsChecked: true,
-    });
-    // Neither choice changes how an agent's process is started.
+    expect(harness.controller.status()).toMatchObject({ readingTool: false });
+    // The choice does not change how an agent's process is started.
     expect(harness.routingChanges()).toBe(0);
     await harness.controller.configure({ mode: "off" });
     await harness.controller.configure({ mode: "unconfigured" });
-    expect(harness.controller.status()).toMatchObject({
-      imageHandling: "text",
-      readingTool: false,
-      webResultsChecked: true,
-    });
+    expect(harness.controller.status()).toMatchObject({ readingTool: false });
   });
 
   it("the tool returns masked text, records it for download, and nothing when it cannot mask", async () => {
@@ -471,65 +416,23 @@ describe("accepting the Terms of Use", () => {
       SIGNED_IN,
     );
     await expect.poll(() => cloud.controller.status().acceptance).toEqual(ACCEPTED);
-    const environment = cloud.controller.environmentFor("claudeAgent") ?? {};
-    const answer = await postThroughGateway(environment, {
-      model: "claude",
-      messages: [{ role: "user", content: "Write to Jane Doe about the lease." }],
-    });
+    const pseudonymizer = cloud.controller.deidentifyContext()?.pseudonymizer;
+    if (pseudonymizer === undefined) throw new Error("masking did not start");
+    const refused = await makeMaskingCore({ pseudonymizer })
+      .maskNew("Write to Jane Doe about the lease.", { frontEnd: "test", what: "user message" })
+      .catch((cause: unknown) => String(cause));
 
-    // Nothing was sent to the model, and the reason is in the person's words.
-    expect(answer.status).toBeGreaterThanOrEqual(400);
+    // Nothing was handed over, and the reason is in the person's words.
+    expect(refused).toContain("has not accepted the current Terms");
+    expect(refused).not.toContain("Jane Doe");
     expect(cloud.controller.status().acceptance).toMatchObject({
       outstanding: true,
       blocked: true,
     });
-    expect(cloud.controller.activity()[0]).toMatchObject({ outcome: "refused" });
-    expect(cloud.controller.activity()[0]?.reason).toContain("has not accepted the current Terms");
     // One refusal, one request to the service: no retry behind the person's back.
     expect(cloud.callsTo("POST /v1/detect")).toHaveLength(1);
   });
 });
-
-/** Sends one model request through the controller's gateway, as an agent process would. */
-const postThroughGateway = (environment: Readonly<Record<string, string>>, body: unknown) =>
-  new Promise<{ status: number; text: string }>((resolve, reject) => {
-    const proxy = new URL(environment.HTTPS_PROXY ?? "");
-    const trusted = NodeFS.readFileSync(environment.NODE_EXTRA_CA_CERTS ?? "", "utf8");
-    const connect = NodeHttp.request({
-      host: proxy.hostname,
-      port: proxy.port,
-      method: "CONNECT",
-      path: "api.anthropic.com:443",
-    });
-    connect.on("error", reject);
-    connect.on("connect", (_response, socket) => {
-      const secure = NodeTls.connect({ socket, servername: "api.anthropic.com", ca: trusted });
-      const payload = JSON.stringify(body);
-      const request = NodeHttps.request(
-        {
-          createConnection: () => secure,
-          host: "api.anthropic.com",
-          method: "POST",
-          path: "/v1/messages",
-          headers: {
-            "content-type": "application/json",
-            "content-length": Buffer.byteLength(payload),
-          },
-        },
-        (response) => {
-          let text = "";
-          response.on("data", (chunk) => (text += chunk));
-          response.on("end", () => {
-            secure.destroy();
-            resolve({ status: response.statusCode ?? 0, text });
-          });
-        },
-      );
-      request.on("error", reject);
-      request.end(payload);
-    });
-    connect.end();
-  });
 
 describe("the account's rights", () => {
   it("returns everything the service holds as text for a file", async () => {
@@ -1249,85 +1152,6 @@ describe("a sealed subfolder", () => {
   });
 });
 
-describe("hosts that are not AI hosts", () => {
-  /** A local server, and a way to ask the controller's gateway for a tunnel to it. */
-  const makeTarget = async (controller: Awaited<ReturnType<typeof startPrivacyController>>) => {
-    const target = NodeHttp.createServer((_request, response) => response.end("ok"));
-    await new Promise<void>((resolve) => target.listen(0, "127.0.0.1", resolve));
-    const address = target.address();
-    if (address === null || typeof address === "string") throw new Error("no port");
-    const proxy = new URL(controller.environmentFor("claudeAgent")?.HTTPS_PROXY ?? "");
-    return {
-      connect: () =>
-        new Promise<number>((resolve, reject) => {
-          const request = NodeHttp.request({
-            host: proxy.hostname,
-            port: proxy.port,
-            method: "CONNECT",
-            path: `127.0.0.1:${address.port}`,
-          });
-          request.on("error", reject);
-          request.on("connect", (response, socket) => {
-            socket.destroy();
-            resolve(response.statusCode ?? 0);
-          });
-          request.end();
-        }),
-      [Symbol.asyncDispose]: () => new Promise<void>((resolve) => target.close(() => resolve())),
-    };
-  };
-
-  it("stay reachable after a document is sealed", async () => {
-    await using harness = await makeController({ mode: "unconfigured" });
-    await using target = await makeTarget(harness.controller);
-    const sealed = await harness.controller.sealDocument(
-      "project-1",
-      "contract.txt",
-      Buffer.from("The fee is SAR 4,812,650.40 and is due on 3 March 2027."),
-    );
-    expect(sealed.ok).toBe(true);
-    expect(harness.controller.status()).toMatchObject({
-      sealedDocuments: 1,
-      egress: { policy: "open" },
-    });
-    expect(await target.connect()).toBe(200);
-  });
-
-  it("names a refused host and lets the person allow it until the app closes, or for good", async () => {
-    await using harness = await makeController({
-      mode: "unconfigured",
-      egress: { policy: "allowlist", hosts: ["github.com"] },
-    });
-    await using target = await makeTarget(harness.controller);
-    expect(await target.connect()).toBe(403);
-    expect(harness.controller.status().egress.refused.map((entry) => entry.host)).toEqual([
-      "127.0.0.1",
-    ]);
-
-    harness.controller.setPreference({ kind: "allowHost", host: "127.0.0.1", lasting: false });
-    expect(await target.connect()).toBe(200);
-    expect(harness.controller.status().egress).toMatchObject({
-      hosts: ["github.com"],
-      refused: [],
-    });
-
-    harness.controller.setPreference({ kind: "allowHost", host: "127.0.0.1", lasting: true });
-    expect(harness.controller.status().egress.hosts).toEqual(["github.com", "127.0.0.1"]);
-  });
-
-  it("never adds a host for good while only AI hosts are allowed", async () => {
-    await using harness = await makeController({
-      mode: "unconfigured",
-      egress: { policy: "closed", hosts: [] },
-    });
-    await using target = await makeTarget(harness.controller);
-    expect(await target.connect()).toBe(403);
-    harness.controller.setPreference({ kind: "allowHost", host: "127.0.0.1", lasting: true });
-    expect(await target.connect()).toBe(200);
-    expect(harness.controller.status().egress).toMatchObject({ policy: "closed", hosts: [] });
-  });
-});
-
 describe("the values a client marks", () => {
   it("gives kept turns their stand-ins in every spelling, the searched vault otherwise, and nothing while masking is off", async () => {
     const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "doedesk-controller-"));
@@ -1446,24 +1270,12 @@ describe("what a provider is told about a sealed file", () => {
   const PERSONAL = /adel|amri|khalid|otaibi|خالد|العتيبي|1293040015/i;
 
   /**
-   * A controller whose requests to an AI company reach a local server that keeps each body. Its
-   * detection service returns the parts of a name as separate values, and reads words: it finds
-   * none inside joined ones.
+   * A controller and what the app hands an agent's program of a conversation: every text of it
+   * masked as the app masks a message and a tool's result. Its detection service returns the
+   * parts of a name as separate values, and reads words: it finds none inside joined ones.
    */
   const makeRecording = async (parts: ReadonlyArray<string>) => {
     const bodies: Array<string> = [];
-    const company = NodeHttp.createServer((request, response) => {
-      let body = "";
-      request.on("data", (chunk) => (body += chunk));
-      request.on("end", () => {
-        bodies.push(body);
-        response.setHeader("content-type", "application/json");
-        response.end(JSON.stringify({ content: [{ type: "text", text: "Done." }] }));
-      });
-    });
-    await new Promise<void>((resolve) => company.listen(0, "127.0.0.1", resolve));
-    const address = company.address();
-    if (address === null || typeof address === "string") throw new Error("no port");
     const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "doedesk-controller-"));
     NodeFS.writeFileSync(
       NodePath.join(directory, "config.json"),
@@ -1473,7 +1285,6 @@ describe("what a provider is told about a sealed file", () => {
       dataDirectory: directory,
       cloudUrl: "http://127.0.0.1:9",
       sleep: () => Promise.resolve(),
-      upstream: () => ({ host: "127.0.0.1", port: address.port, tls: false }),
       fetch: ((_input: string | URL | Request, init?: RequestInit) => {
         const { texts } = JSON.parse(String(init?.body ?? "{}")) as { texts?: Array<string> };
         return Promise.resolve(
@@ -1508,11 +1319,17 @@ describe("what a provider is told about a sealed file", () => {
         NodeFS.utimesSync(filePath, past, past);
         return filePath;
       },
-      send: (body: unknown) =>
-        postThroughGateway(controller.environmentFor("claudeAgent") ?? {}, body),
+      send: async (body: unknown) => {
+        const pseudonymizer = controller.deidentifyContext()?.pseudonymizer;
+        if (pseudonymizer === undefined) throw new Error("masking did not start");
+        const handed = await makeMaskingCore({ pseudonymizer }).maskNew(body, {
+          frontEnd: "test",
+          what: "conversation",
+        });
+        bodies.push(JSON.stringify(handed));
+      },
       [Symbol.asyncDispose]: async () => {
         await controller.close();
-        await new Promise((resolve) => company.close(resolve));
         NodeFS.rmSync(directory, { recursive: true, force: true });
         NodeFS.rmSync(project, { recursive: true, force: true });
       },

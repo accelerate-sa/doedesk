@@ -21,6 +21,8 @@ import {
   RunAttemptId,
   NodeId,
   ThreadId,
+  PROVIDER_FAILURE_NOT_SENT_CODE,
+  providerNotConfinableCode,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -757,6 +759,7 @@ export const layer: Layer.Layer<
           readonly title: string;
           readonly error: Error;
           readonly message?: string;
+          readonly code?: string;
         }) {
           yield* settleRunBeforeStart({
             run,
@@ -775,6 +778,7 @@ export const layer: Layer.Layer<
                 cause: failed.error,
                 message: failed.message ?? startFailureMessage(failed.error),
                 class: "provider_error",
+                ...(failed.code === undefined ? {} : { code: failed.code, retryable: false }),
               }),
             },
           });
@@ -1027,14 +1031,25 @@ export const layer: Layer.Layer<
               mode: projection.thread.privacyMode ?? "masked",
               driver: providerThread.driver,
               runtimeMode: resolvedPolicy.success.runtimeMode,
+              ...(projection.thread.lineage.relationshipToParent === "fork" &&
+              projection.thread.lineage.parentThreadId !== null
+                ? { forkedFrom: projection.thread.lineage.parentThreadId }
+                : {}),
             })
             .pipe(Effect.result);
       if (workingCopy?._tag === "Failure") {
+        // Nothing was handed to the agent: no path from here sends the message as written.
+        const unconfinable = workingCopy.failure.reason === "toolNotConfinable";
         yield* settleStartFailure({
           signal: "working-copy-unavailable",
-          title: "The de-identified copy could not be prepared",
+          title: unconfinable
+            ? "This AI tool cannot be used with masking here"
+            : "The de-identified copy could not be prepared",
           error: workingCopy.failure,
           message: workingCopy.failure.message,
+          code: unconfinable
+            ? providerNotConfinableCode(workingCopy.failure.confinement)
+            : PROVIDER_FAILURE_NOT_SENT_CODE,
         });
         return;
       }
@@ -1689,7 +1704,20 @@ export const layer: Layer.Layer<
             (candidate) => candidate.ordinal > sourceRun.ordinal && isActiveRun(candidate),
           );
           let nativeForkFailure: string | undefined;
+          // A conversation is not taken up in another folder than the one it was held in: a
+          // fork in a copy has a copy of its own, and what its source said names the source's.
+          // It starts a conversation of its own there, with the chat so far handed over.
+          const forkCrossesCopy =
+            workingCopy?.success !== undefined ||
+            (Option.isSome(workingCopies) &&
+              sourceProviderThread.nativeThreadRef?.nativeId != null &&
+              workingCopies.value.conversationMoved(
+                nativeForkTransfer.sourceThreadId,
+                sourceProviderThread.nativeThreadRef.nativeId,
+                resolvedRuntimePolicy.cwd,
+              ));
           if (
+            !forkCrossesCopy &&
             (sourceRun.status === "completed" || sourceRun.status === "waiting") &&
             (!sourceBusy ||
               canForkBusySourceNatively(
@@ -2134,6 +2162,7 @@ export const layer: Layer.Layer<
           toProviderInstanceId: run.providerInstanceId,
           fromModelSelections: previousRun === undefined ? [] : [previousRun.modelSelection],
           toModel: run.modelSelection.model,
+          ...(conversationMoved ? { reason: "privacy_mode" as const } : {}),
           strategy: handoff.strategy,
           summary: handoff.summaryText,
         };

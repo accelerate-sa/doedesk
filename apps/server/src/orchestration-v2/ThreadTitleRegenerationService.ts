@@ -231,6 +231,7 @@ const make = Effect.gen(function* () {
         instructions: settings.threadTitleInstructions,
         modelSelection: settings.textGenerationModelSelection,
         projectId: projection.thread.projectId,
+        chatPrivacyMode: projection.thread.privacyMode ?? "masked",
       });
       const generatedTitle = result.title.trim();
       return isNewThreadTitle(generatedTitle) ||

@@ -554,7 +554,11 @@ export function createEnvironmentThreadDetailAtoms<E>(
         turnItems = projection.turnItems;
         const next = confinementRefusalOf(projection);
         // Items change through a turn; a refusal is written once and readers keep its identity.
-        if (next?.providerInstanceId !== value?.providerInstanceId) value = next;
+        if (
+          next?.providerInstanceId !== value?.providerInstanceId ||
+          next?.reason !== value?.reason
+        )
+          value = next;
       }
       return value;
     }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-confinement-refusal:${key}`));

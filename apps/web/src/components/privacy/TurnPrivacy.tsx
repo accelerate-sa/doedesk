@@ -14,7 +14,7 @@ import type {
 import { useNavigate } from "@tanstack/react-router";
 import { formatCommaList } from "@t3tools/client-runtime/list-format";
 import { useGT, useMessages } from "gt-react";
-import { FileLock2Icon, ShieldCheckIcon, ShieldOffIcon } from "lucide-react";
+import { FileLock2Icon, ShieldAlertIcon, ShieldCheckIcon, ShieldOffIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { fileNameInText } from "~/lib/fileNameText";
@@ -45,6 +45,7 @@ const HEADLINE_ICONS = {
   replaced: ShieldCheckIcon,
   redacted: ShieldCheckIcon,
   nothingFound: ShieldCheckIcon,
+  notSent: ShieldAlertIcon,
   unmasked: ShieldOffIcon,
 } as const;
 
@@ -63,6 +64,8 @@ const badgeText = (
       return gt("Checked", {
         $context: "badge under a reply: it was checked and held no personal details",
       });
+    case "notSent":
+      return gt("Held · {count}", { count: headline.count });
     case "unmasked":
       // The chat's own word for it, so the turn and the control beside the message box agree.
       return resolve(CHAT_MODE_LABELS.unmasked);
@@ -84,6 +87,11 @@ const headlineText = (headline: TurnPrivacyHeadline, gt: Translate): string => {
       );
     case "nothingFound":
       return gt("Checked: nothing to de-identify");
+    case "notSent":
+      return gt(
+        "{count, plural, one {{count} request held: DoeDesk could not check it} other {{count} requests held: DoeDesk could not check them}}",
+        { count: headline.count },
+      );
     case "unmasked":
       return gt("Sent as written, without de-identification");
   }
@@ -328,6 +336,38 @@ function ReplacedSection({
   );
 }
 
+/** For a turn that did not run in a copy: what was held back, as counted. */
+function NotSentSection({
+  record,
+}: {
+  readonly record: Extract<PrivacyTurnRecord, { state: "masked" }>;
+}) {
+  const gt = useGT();
+  const rows = [
+    record.withheld > 0
+      ? gt(
+          "{count, plural, one {{count} image or file withheld} other {{count} images or files withheld}}",
+          { count: record.withheld },
+        )
+      : null,
+    record.refused > 0
+      ? gt("{count, plural, one {{count} request not sent} other {{count} requests not sent}}", {
+          count: record.refused,
+        })
+      : null,
+  ].filter((row) => row !== null);
+  if (rows.length === 0) return null;
+  return (
+    <Section title={gt("Not sent", { $context: "heading: what DoeDesk held back in a turn" })}>
+      <ul className="list-disc space-y-1 ps-5 text-sm">
+        {rows.map((row) => (
+          <li key={row}>{row}</li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
 type SealedTurnState =
   | { readonly kind: "loading" }
   | { readonly kind: "failed" }
@@ -490,7 +530,9 @@ function TurnPrivacyInspect({
           {record.state === "masked" ? (
             <>
               <ReplacedSection record={record} runId={runId} local={local} />
-              {record.copy === undefined ? null : (
+              {record.copy === undefined ? (
+                <NotSentSection record={record} />
+              ) : (
                 <WorkingCopySection copy={record.copy} threadRef={threadRef} />
               )}
             </>

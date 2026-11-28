@@ -1,4 +1,4 @@
-import type { PrivacyVaultEntry } from "@t3tools/contracts";
+import type { PrivacyStatus, PrivacyVaultEntry } from "@t3tools/contracts";
 import { useLocation } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 
@@ -9,6 +9,7 @@ import {
   changePrivacyVault,
   refreshPrivacyStatus,
   revealPrivacyVault,
+  setPrivacyPreference,
   usePrivacyStatus,
   usePrivacyVault,
   useUsageData,
@@ -31,7 +32,8 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { DeidentificationProvidersSection } from "./DeidentificationProvidersSection";
-import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
+import { Switch } from "../ui/switch";
+import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
 /** How personal data is kept from the model, what was masked, and the real values behind it. */
@@ -76,6 +78,7 @@ export function PrivacySettingsPanel() {
       ) : null}
       <AdvancedSettings>
         {state.kind === "ready" ? <WorkerSection status={state.status} /> : null}
+        {state.kind === "ready" ? <UsageReportsSection status={state.status} /> : null}
         {state.kind === "ready" ? <ReadingToolSection status={state.status} /> : null}
         <RedactionsSection />
         <VaultSection />
@@ -92,6 +95,7 @@ export function PrivacySettingsPanel() {
 // Sections kept under Advanced. A search result or link that names one opens the group.
 const ADVANCED_SECTIONS: ReadonlySet<string> = new Set([
   "privacy-worker",
+  "privacy-providers",
   "privacy-images",
   "privacy-redactions",
   "privacy-vault",
@@ -114,6 +118,31 @@ function AdvancedSettings({ children }: { readonly children: ReactNode }) {
       </div>
       {open ? children : null}
     </>
+  );
+}
+
+/** Whether Claude Code may send its own usage reports to Anthropic. */
+function UsageReportsSection({ status }: { readonly status: PrivacyStatus }) {
+  const gt = useGT();
+  if (status.mode === "off") return null;
+  return (
+    <SettingsSection id="privacy-providers" title={gt("AI companies")}>
+      <SettingsRow
+        title={gt("Claude Code usage reports")}
+        description={gt(
+          "Timings and error counts sent to Anthropic. Never your messages or files.",
+        )}
+        control={
+          <Switch
+            checked={status.usageReports !== false}
+            aria-label={gt("Let Claude Code send usage reports to Anthropic")}
+            onCheckedChange={(checked) =>
+              void setPrivacyPreference({ kind: "usageReports", send: Boolean(checked) })
+            }
+          />
+        }
+      />
+    </SettingsSection>
   );
 }
 

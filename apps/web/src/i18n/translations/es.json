@@ -3424,7 +3424,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "en el ordenador que abrió esta página"]
+      "c": [
+        " ",
+        "en el ordenador que abrió esta página"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3436,7 +3439,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quien lo ejecute obtiene este acceso"]
+      "c": [
+        " ",
+        "· quien lo ejecute obtiene este acceso"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Aprueba solo un inicio de sesión que acabes de iniciar.",
@@ -7273,7 +7279,7 @@
   "9fc0a34f339cb7c4": "Seal a file from the folder's file list, from an open file, or from a file attached to a message. A sealed file is kept encrypted on this computer, outside your folder, and is sent through DoeDesk Cloud to your region's worker each time your AI asks about it. PDFs and images are read by DoeDesk Cloud in Saudi Arabia before they are sealed.",
   "f7a6d043e3ab9aea": "Seal a file from the folder's file list, from an open file, or from a file attached to a message. A sealed file is kept encrypted on this computer, outside your folder, and is sent to your own server each time your AI asks about it. PDFs and images are read by your reading service before they are sealed.",
   "80b673b43a9588e9": "How it works and what we measured",
-  "b4f71a6fef9e2d13": "Folders on another connected computer are not listed. Their sealed files, and the notices about hosts DoeDesk blocked, are in DoeDesk on that computer.",
+  "25991856dd95141d": "Folders on another connected computer are not listed. Their sealed files are in DoeDesk on that computer.",
   "6849d2fddeef8d63": "Add a folder first.",
   "2e19759eb8313107": "Nothing is sealed for this folder.",
   "b36428fdaaf8625a": "Finished files",
@@ -7304,6 +7310,7 @@
   "9b869e2b81444d3b": "{count, plural, one {{count} value de-identified before your AI saw it} other {{count} values de-identified before your AI saw them}}",
   "ca1b04eb24497cd0": "{count, plural, one {{count} value removed before your AI saw it} other {{count} values removed before your AI saw them}}",
   "c96a914bdd300799": "Checked: nothing to de-identify",
+  "6f8ddf54350d5dd8": "{count, plural, one {{count} request held: DoeDesk could not check it} other {{count} requests held: DoeDesk could not check them}}",
   "516746fa85cdaddc": "Sent as written, without de-identification",
   "50695a0ac96477ef": "{count, plural, one {{names} and {count} more} other {{names} and {count} more}}",
   "46d7de84b74a06cb": "{count, plural, one {{count} sealed file asked: {names}} other {{count} sealed files asked: {names}}}",
@@ -7311,6 +7318,7 @@
   "a083e20559a9b4b4": "De-identified · {count}",
   "32b85eecea07be83": "Censurado · {count}",
   "88f8fe8fc64dc5fa": "Checked",
+  "07e46ab8e2aae01f": "Held · {count}",
   "5d33d07365472862": "De-identified values",
   "f91abc6fc2aa7d54": "Nothing to de-identify in this turn.",
   "23bf75a0e645b729": "This chat was redacted: each value was removed, not replaced by a stand-in.",
@@ -7322,6 +7330,9 @@
   "ff2997c51930b40a": "Hide real values",
   "e8c4345f872d6601": "Read from this computer. Sealed file: from a sealed file.",
   "d1814a4bed193fdb": "The real values stay on this computer.",
+  "279866848ba06166": "{count, plural, one {{count} image or file withheld} other {{count} images or files withheld}}",
+  "e468395a9228c52c": "{count, plural, one {{count} request not sent} other {{count} requests not sent}}",
+  "bdbb15063e6fc4bc": "Not sent",
   "8c4afe867b34347d": "Sealed files asked",
   "8020cd99597b9f8d": "Your AI company was told:",
   "154311b0092790df": "{count, plural, one {And {count} more file.} other {And {count} more files.}}",
@@ -10121,6 +10132,10 @@
   "0356e707786f5eb7": "More options",
   "a31c8e916da4a3ef": "Documentation",
   "e17c5618f6e58ec6": "Advanced",
+  "0e80aa0591936ef9": "AI companies",
+  "b4c87a4c87452bf4": "Claude Code usage reports",
+  "57f5a13ececf9787": "Timings and error counts sent to Anthropic. Never your messages or files.",
+  "e7ce36361fce6435": "Let Claude Code send usage reports to Anthropic",
   "44d606981ea844ce": "Stand-ins on this computer",
   "9e8b7675aab946c3": "Show",
   "c982b1dada9624d0": "Nothing masked yet.",

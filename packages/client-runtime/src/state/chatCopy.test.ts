@@ -14,7 +14,6 @@ import {
   heldPreviewLines,
   heldReasonSentence,
   messageGivesFiles,
-  NOT_CONFINABLE_FAILURE_CODE,
   notConfinableSentence,
   settledSentence,
   settleRequest,
@@ -282,12 +281,19 @@ describe("a turn the server refused", () => {
 
   it("is the latest turn's failure with the code for a tool that cannot be de-identified", () => {
     const runs = [run("r1", 1, "opencode-1"), run("r2", 2, "pi-1")];
+    // The code carries the server's reason after it, or none.
     expect(
-      confinementRefusalOf({ runs, turnItems: [refusal("r2", NOT_CONFINABLE_FAILURE_CODE)] }),
-    ).toEqual({ providerInstanceId: "pi-1" });
+      confinementRefusalOf({
+        runs,
+        turnItems: [refusal("r2", "doedesk_tool_not_confinable:operatingSystem")],
+      }),
+    ).toEqual({ providerInstanceId: "pi-1", reason: "operatingSystem" });
+    expect(
+      confinementRefusalOf({ runs, turnItems: [refusal("r2", "doedesk_tool_not_confinable")] }),
+    ).toEqual({ providerInstanceId: "pi-1", reason: "refused" });
     // An earlier turn's refusal says nothing once another turn has run.
     expect(
-      confinementRefusalOf({ runs, turnItems: [refusal("r1", NOT_CONFINABLE_FAILURE_CODE)] }),
+      confinementRefusalOf({ runs, turnItems: [refusal("r1", "doedesk_tool_not_confinable")] }),
     ).toBeNull();
     expect(
       confinementRefusalOf({ runs, turnItems: [refusal("r2", "doedesk_not_sent")] }),
@@ -296,10 +302,10 @@ describe("a turn the server refused", () => {
   });
 
   it("stands for the tool until the person chooses another", () => {
-    const refused = { providerInstanceId: "pi-1" };
+    const refused = { providerInstanceId: "pi-1", reason: "sandboxMissing" };
     expect(confinementInChat({ kind: "confinable" }, refused, "pi-1")).toEqual({
       kind: "notConfinable",
-      reason: "refused",
+      reason: "sandboxMissing",
     });
     expect(confinementInChat({ kind: "confinable" }, refused, "claude-1")).toEqual({
       kind: "confinable",

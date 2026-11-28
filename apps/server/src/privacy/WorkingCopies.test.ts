@@ -8,8 +8,10 @@ import { ThreadId, type ChatPrivacyMode, type RuntimeMode } from "@t3tools/contr
 import {
   type DeidentifyContext,
   type Detector,
+  DetectorUnavailableError,
   NOTICE_FILE,
   Pseudonymizer,
+  REDACTED_LABEL,
   Vault,
 } from "@t3tools/privacy-gateway";
 import { workingCopyAt } from "@t3tools/provider-core/server/workingCopy";
@@ -22,6 +24,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as Stream from "effect/Stream";
 
 import { carryInCopies } from "./copySessions.ts";
+import * as Deidentification from "./DeidentificationService.ts";
 import * as WorkingCopies from "./WorkingCopies.ts";
 
 const NAME = "Marta Kowalczyk";
@@ -61,11 +64,23 @@ interface Fixture {
   ) => ReturnType<WorkingCopies.WorkingCopies["Service"]["placeFor"]>;
   /** The service as a server started again finds it: the same folders, nothing in memory. */
   readonly restarted: Effect.Effect<WorkingCopies.WorkingCopies["Service"], never, Scope.Scope>;
+  /** The De-identification Studio's own service over the same folder and vault. */
+  readonly studio: Deidentification.DeidentificationService["Service"];
 }
 
 const withService = <A, E>(
   use: (fixture: Fixture) => Effect.Effect<A, E, Scope.Scope>,
-  options: { readonly ready?: boolean } = {},
+  options: {
+    readonly ready?: boolean;
+    /** The detection service cannot be reached. */
+    readonly detectionDown?: boolean;
+    /** Where copies are made, when not a folder of the test's own. */
+    readonly copyRoot?: (root: string) => string;
+    /** Files a person reviewed, by path: the reviewed copy and what they redacted in it. */
+    readonly reviewed?: Readonly<
+      Record<string, { readonly text: string; readonly redacted: ReadonlyArray<string> }>
+    >;
+  } = {},
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -73,15 +88,55 @@ const withService = <A, E>(
     const real = NodePath.join(root, "real");
     NodeFS.mkdirSync(real);
     const vault = new Vault();
-    const context: DeidentifyContext = { pseudonymizer: new Pseudonymizer(vault, detector) };
+    const context: DeidentifyContext = {
+      pseudonymizer: new Pseudonymizer(
+        vault,
+        options.detectionDown === true
+          ? {
+              detect: () =>
+                Promise.reject(new DetectorUnavailableError("Detection could not be reached.")),
+            }
+          : detector,
+      ),
+    };
     const noted: Fixture["noted"] = [];
+    const studio = yield* Deidentification.DeidentificationService.pipe(
+      Effect.provide(
+        Deidentification.layerWithSources.pipe(
+          Layer.provide(
+            Layer.succeed(Deidentification.DeidentificationSources, {
+              stateDir: NodePath.join(root, "studio"),
+              attachmentsDir: NodePath.join(root, "attachments"),
+              context: Effect.succeed(context),
+              projectRoot: (projectId) => Effect.succeed(projectId === PROJECT ? real : undefined),
+              reveal: () => Effect.succeed(true),
+            }),
+          ),
+        ),
+      ),
+    );
     const sources = Layer.succeed(WorkingCopies.WorkingCopySources, {
       stateDir: NodePath.join(root, "state"),
-      copyRoot: NodePath.join(root, "c"),
+      copyRoot: options.copyRoot?.(root) ?? NodePath.join(root, "c"),
       attachmentsDir: NodePath.join(root, "attachments"),
-      carries: (driver) => Effect.succeed(driver === "claudeAgent" || driver === "codex"),
+      masking: (driver) =>
+        Effect.succeed(
+          driver === "claudeAgent" || driver === "codex"
+            ? { kind: "copy" as const }
+            : driver === "direct"
+              ? { kind: "off" as const }
+              : { kind: "unconfinable" as const, reason: "operatingSystem" as const },
+        ),
       context: Effect.succeed(options.ready === false ? undefined : context),
-      reviewed: () => Effect.undefined,
+      reviewed: (file) => {
+        if (options.reviewed === undefined) return WorkingCopies.reviewedBy(studio)(file);
+        const copy = options.reviewed[file.path];
+        return Effect.succeed(
+          copy === undefined
+            ? undefined
+            : { bytes: Buffer.from(copy.text), redacted: copy.redacted },
+        );
+      },
       noteTurn: (_threadId, part) => Effect.sync(() => void noted.push(part)),
     });
     const started = WorkingCopies.WorkingCopies.pipe(
@@ -89,6 +144,7 @@ const withService = <A, E>(
     );
     const copies = yield* started;
     return yield* use({
+      studio,
       restarted: started,
       copies,
       real,
@@ -109,8 +165,22 @@ describe("WorkingCopies", () => {
     withService(
       Effect.fn(function* ({ copies, place, real }) {
         assert.isUndefined(yield* place("unmasked"));
-        // A provider the copy does not carry works in the real folder whatever the mode.
-        assert.isUndefined(yield* place("masked", "opencode"));
+        // A provider the person uses without masking works in the real folder whatever the mode.
+        assert.isUndefined(yield* place("masked", "direct"));
+        assert.isUndefined(copies.ofThread(THREAD));
+        // A tool that cannot be kept in a copy here gets no folder at all for a masked or a
+        // redacted chat: the turn is not sent. Unmasked is the person's own choice.
+        for (const mode of ["masked", "redacted"] as const) {
+          const refused = yield* Effect.flip(place(mode, "opencode"));
+          assert.strictEqual(refused.reason, "toolNotConfinable");
+          // The seam's own reason goes with the refusal, for a client to word.
+          assert.strictEqual(refused.confinement, "operatingSystem");
+          assert.include(
+            refused.message,
+            "on this operating system yet, so your message was not sent",
+          );
+        }
+        assert.isUndefined(yield* place("unmasked", "opencode"));
         assert.isUndefined(copies.ofThread(THREAD));
 
         const copy = yield* place("masked");
@@ -123,6 +193,35 @@ describe("WorkingCopies", () => {
         assert.isUndefined(workingCopyAt(real));
         // The same chat, the same mode: the same folder.
         assert.strictEqual((yield* place("masked"))?.work, copy?.work);
+      }),
+    ),
+  );
+
+  it.effect("adds a file whose mention ends a sentence", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put }) {
+        put("customers.csv", "id,total\n1,4200\n");
+        put("notes.md", "Call back on Monday.\n");
+        put("v1.2.", "a name that ends in a full stop\n");
+        const copy = yield* place("masked");
+        const prepared = yield* copies.prepareTurn({
+          threadId: THREAD,
+          text: "Compare @customers.csv and @notes.md. Then (see @v1.2.) stop, not @missing.md.",
+          attachments: [],
+        });
+
+        // The full stop stays the sentence's; a name that really ends in one is taken whole.
+        assert.strictEqual(
+          prepared.text,
+          "Compare `customers.csv` and `notes.md`. Then (see `v1.2.`) stop, not @missing.md.",
+        );
+        for (const name of ["customers.csv", "notes.md", "v1.2."]) {
+          assert.isTrue(NodeFS.existsSync(NodePath.join(copy?.work ?? "", name)), name);
+        }
+        assert.deepStrictEqual(
+          (yield* copies.status(THREAD)).items.map((item) => item.path),
+          ["customers.csv", "notes.md", "v1.2."],
+        );
       }),
     ),
   );
@@ -193,6 +292,69 @@ describe("WorkingCopies", () => {
           .display(THREAD)
           ?.text(`Read ${copy?.work}/cases/${person}/notes.txt about ${person}`);
         assert.strictEqual(shown, `Read ${copy?.real}/cases/${NAME}/notes.txt about ${NAME}`);
+      }),
+    ),
+  );
+
+  it.effect(
+    "redacts everywhere in a chat a value the person redacted in one of its files, and never puts it back",
+    () =>
+      withService(
+        Effect.fn(function* ({ copies, place, put, vault }) {
+          // The person reviewed `a.txt` and redacted the name there. `b.txt` holds the same
+          // name and nobody reviewed it: by detection alone it would get a stand-in.
+          put("a.txt", `Client: ${NAME}\n`);
+          put("b.txt", `Invoice for ${NAME}, due Monday.\n`);
+          const copy = yield* place("masked");
+          const prepared = yield* copies.prepareTurn({
+            threadId: THREAD,
+            text: `Compare @a.txt and @b.txt for ${NAME}.`,
+            attachments: [],
+          });
+          const read = (name: string) =>
+            NodeFS.readFileSync(NodePath.join(copy?.work ?? "", name), "utf8");
+
+          assert.strictEqual(read("a.txt"), "Client: [REDACTED]\n");
+          // The second file, the person's own message and a tool's answer: the label, no stand-in.
+          assert.strictEqual(read("b.txt"), "Invoice for [REDACTED], due Monday.\n");
+          assert.strictEqual(prepared.text, "Compare `a.txt` and `b.txt` for [REDACTED].");
+          assert.deepStrictEqual(yield* copies.maskDeep(THREAD, { row: `${NAME} called` }), {
+            row: "[REDACTED] called",
+          });
+          assert.strictEqual(yield* copies.maskText(THREAD, `Call ${NAME}`), "Call [REDACTED]");
+
+          // A stand-in the agent still holds for the value, from before or from elsewhere, is
+          // not turned back in what the person reads: the value stays redacted.
+          const person = vault.entries().find((entry) => entry.kind === "PERSON")?.token ?? "";
+          assert.notStrictEqual(person, "");
+          const shown = copies.display(THREAD)?.text(`The client is ${person}.`);
+          assert.strictEqual(shown, "The client is [REDACTED].");
+          assert.notInclude(shown ?? "", NAME);
+
+          // A later turn, and a file given later: the decision holds for the chat.
+          put("c.txt", `${NAME} signed.\n`);
+          yield* copies.prepareTurn({ threadId: THREAD, text: "And @c.txt", attachments: [] });
+          assert.strictEqual(read("c.txt"), "[REDACTED] signed.\n");
+        }),
+        { reviewed: { "a.txt": { text: "Client: [REDACTED]\n", redacted: [NAME] } } },
+      ),
+  );
+
+  it.effect("leaves a value masked in a chat where nobody redacted it", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, vault }) {
+        put("b.txt", `Invoice for ${NAME}, due Monday.\n`);
+        const copy = yield* place("masked");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Read @b.txt", attachments: [] });
+        const person = vault.entries().find((entry) => entry.kind === "PERSON")?.token ?? "";
+        assert.strictEqual(
+          NodeFS.readFileSync(NodePath.join(copy?.work ?? "", "b.txt"), "utf8"),
+          `Invoice for ${person}, due Monday.\n`,
+        );
+        assert.strictEqual(
+          copies.display(THREAD)?.text(`The client is ${person}.`),
+          `The client is ${NAME}.`,
+        );
       }),
     ),
   );
@@ -530,6 +692,357 @@ describe("WorkingCopies", () => {
   );
 });
 
+describe("what a person hid by hand in the De-identification Studio", () => {
+  const WORD = "Falcon";
+  const memo = (more = "") => `Client: ${NAME}\nProject ${WORD} is late.\n${more}`;
+  const file = (path: string) => ({ kind: "workspace", projectId: PROJECT, path }) as const;
+  const hide = (
+    studio: Fixture["studio"],
+    path: string,
+    text: string,
+    word: string,
+    reviewed: boolean,
+    action: "mask" | "redact" = "mask",
+  ) =>
+    Effect.gen(function* () {
+      yield* studio.inspect({ file: file(path) });
+      const start = text.indexOf(word);
+      yield* studio.updateLayer({
+        file: file(path),
+        changes: [
+          {
+            type: "addItem",
+            action,
+            target: { type: "text", start, end: start + word.length },
+          },
+          ...(reviewed ? [{ type: "setReviewState" as const, state: "reviewed" as const }] : []),
+        ],
+      });
+    });
+  const inCopy = (copy: { readonly work: string } | undefined, path: string) =>
+    NodeFS.readFileSync(NodePath.join(copy?.work ?? "", path), "utf8");
+
+  it.effect("stays hidden when the file changes between two turns", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real, studio }) {
+        put("memo.txt", memo());
+        yield* hide(studio, "memo.txt", memo(), WORD, true);
+        const copy = yield* place("masked");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Read @memo.txt", attachments: [] });
+        const first = inCopy(copy, "memo.txt");
+        assert.notInclude(first, WORD);
+        assert.notInclude(first, NAME);
+        assert.include(first, "is late.");
+
+        // The person saves the file again, with a line more. Nobody opens the Studio.
+        put("memo.txt", memo("Budget is due in May.\n"));
+        NodeFS.utimesSync(NodePath.join(real, "memo.txt"), 2_000_000_000, 2_000_000_000);
+        assert.strictEqual(yield* studio.status(file("memo.txt")), "stale");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Go on.", attachments: [] });
+        const second = inCopy(copy, "memo.txt");
+        assert.include(second, "Budget is due in May.");
+        assert.notInclude(second, WORD);
+        assert.notInclude(second, NAME);
+        // What the agent says with the stand-in reads, to the person, as the word they hid.
+        const standIn = /Project (\S+) is late/u.exec(second)?.[1] ?? "";
+        assert.strictEqual(copies.display(THREAD)?.text(`About ${standIn}.`), `About ${WORD}.`);
+      }),
+    ),
+  );
+
+  it.effect("stays hidden in a file they marked and did not confirm as reviewed", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, studio }) {
+        put("memo.txt", memo());
+        yield* hide(studio, "memo.txt", memo(), WORD, false);
+        assert.notStrictEqual(yield* studio.status(file("memo.txt")), "reviewed");
+        const copy = yield* place("masked");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Read @memo.txt", attachments: [] });
+        assert.notInclude(inCopy(copy, "memo.txt"), WORD);
+        assert.notInclude(inCopy(copy, "memo.txt"), NAME);
+      }),
+    ),
+  );
+
+  it.effect("is a redaction label, with nothing to put back, in a redacted chat", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real, studio, vault }) {
+        put("memo.txt", memo());
+        yield* hide(studio, "memo.txt", memo(), WORD, true);
+        const copy = yield* place("redacted");
+        const read = Effect.gen(function* () {
+          yield* copies.prepareTurn({ threadId: THREAD, text: "Read @memo.txt", attachments: [] });
+          const text = inCopy(copy, "memo.txt");
+          assert.notInclude(text, WORD);
+          assert.notInclude(text, NAME);
+          for (const entry of vault.entries()) assert.notInclude(text, entry.token);
+          return text;
+        });
+        assert.include(yield* read, `Project ${REDACTED_LABEL} is late.`);
+        put("memo.txt", memo("Budget is due in May.\n"));
+        NodeFS.utimesSync(NodePath.join(real, "memo.txt"), 2_000_000_000, 2_000_000_000);
+        assert.include(yield* read, "Budget is due in May.");
+      }),
+    ),
+  );
+
+  it.effect("holds the file back when their choices cannot be carried out", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real, studio }) {
+        put("memo.txt", memo());
+        yield* hide(studio, "memo.txt", memo(), WORD, true);
+        yield* place("masked");
+        const failing = WorkingCopies.reviewedBy({
+          ...studio,
+          copyForChat: () =>
+            Effect.fail(new Deidentification.DeidentificationError({ reason: "unreadable" })),
+        });
+        const refused = yield* Effect.flip(
+          failing({ projectId: PROJECT, path: "memo.txt", alsoRedact: () => false }),
+        );
+        // The copy's maker takes a failure here for a file it cannot give: never detection alone.
+        assert.strictEqual(refused.reason, "unreadable");
+        assert.isTrue(NodeFS.existsSync(NodePath.join(real, "memo.txt")));
+        assert.isUndefined(copies.display("no-such-chat"));
+      }),
+    ),
+  );
+});
+
+describe("a word a person redacted by hand in the Studio", () => {
+  it.effect("stays redacted in a masked chat when the file changes between two turns", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real, studio }) {
+        const text = `Client: ${NAME}\nProject Falcon is late.\n`;
+        const ref = { kind: "workspace", projectId: PROJECT, path: "memo.txt" } as const;
+        put("memo.txt", text);
+        yield* studio.inspect({ file: ref });
+        const start = text.indexOf("Falcon");
+        yield* studio.updateLayer({
+          file: ref,
+          changes: [
+            { type: "addItem", action: "redact", target: { type: "text", start, end: start + 6 } },
+            { type: "setReviewState", state: "reviewed" },
+          ],
+        });
+        const copy = yield* place("masked");
+        const read = Effect.gen(function* () {
+          yield* copies.prepareTurn({ threadId: THREAD, text: "Read @memo.txt", attachments: [] });
+          return NodeFS.readFileSync(NodePath.join(copy?.work ?? "", "memo.txt"), "utf8");
+        });
+        assert.include(yield* read, `Project ${REDACTED_LABEL} is late.`);
+        // A redacted value is in no vault: nothing but the person's layer knows to hide it.
+        put("memo.txt", `${text}Budget is due in May.\n`);
+        NodeFS.utimesSync(NodePath.join(real, "memo.txt"), 2_000_000_000, 2_000_000_000);
+        const second = yield* read;
+        assert.include(second, "Budget is due in May.");
+        assert.include(second, `Project ${REDACTED_LABEL} is late.`);
+        assert.notInclude(second, "Falcon");
+      }),
+    ),
+  );
+});
+
+describe("the paths around a chat", () => {
+  const second = ThreadId.make("thread-2");
+
+  it.effect("a fork works in a copy of its own, with what its source was given and no more", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real, vault }) {
+        put("notes.txt", `Client: ${NAME}\n`);
+        put("later.txt", "added to the fork only\n");
+        const source = yield* place("masked");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Read @notes.txt", attachments: [] });
+
+        const forkPlace = () =>
+          copies.placeFor({
+            threadId: second,
+            projectId: PROJECT,
+            real,
+            mode: "masked",
+            driver: "claudeAgent",
+            forkedFrom: THREAD,
+          });
+        const fork = yield* forkPlace();
+        assert.notStrictEqual(fork?.work, source?.work);
+        // The fork's first message names no file: what its source had is there all the same,
+        // with the same stand-in, so the conversation handed over still reads true.
+        yield* copies.prepareTurn({ threadId: second, text: "Go on.", attachments: [] });
+        const person = vault.entries().find((entry) => entry.kind === "PERSON")?.token ?? "";
+        assert.strictEqual(
+          NodeFS.readFileSync(NodePath.join(fork?.work ?? "", "notes.txt"), "utf8"),
+          `Client: ${person}\n`,
+        );
+        // A conversation its source held is not taken up in the fork's folder.
+        copies.noteConversation(THREAD, "native-source", source?.work ?? "");
+        assert.isTrue(copies.conversationMoved(THREAD, "native-source", fork?.work ?? ""));
+
+        // What either is given afterwards is its own.
+        yield* copies.prepareTurn({ threadId: second, text: "Read @later.txt", attachments: [] });
+        assert.isTrue(NodeFS.existsSync(NodePath.join(fork?.work ?? "", "later.txt")));
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Go on.", attachments: [] });
+        assert.isFalse(NodeFS.existsSync(NodePath.join(source?.work ?? "", "later.txt")));
+        // Naming a source again later adds nothing: only a chat's first copy starts from one.
+        put("third.txt", "x\n");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Read @third.txt", attachments: [] });
+        assert.strictEqual((yield* forkPlace())?.work, fork?.work);
+        yield* copies.prepareTurn({ threadId: second, text: "Go on.", attachments: [] });
+        assert.isFalse(NodeFS.existsSync(NodePath.join(fork?.work ?? "", "third.txt")));
+      }),
+    ),
+  );
+
+  it.effect("two chats on one folder each have a copy, and neither sees the other's files", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real, read }) {
+        put("one.txt", "one\n");
+        put("two.txt", "two\n");
+        const first = yield* place("masked");
+        const other = yield* copies.placeFor({
+          threadId: second,
+          projectId: PROJECT,
+          real,
+          mode: "redacted",
+          driver: "codex",
+        });
+        assert.notStrictEqual(first?.work, other?.work);
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Edit @one.txt", attachments: [] });
+        yield* copies.prepareTurn({ threadId: second, text: "Edit @two.txt", attachments: [] });
+        assert.deepStrictEqual(NodeFS.readdirSync(first?.work ?? "").toSorted(), [
+          NOTICE_FILE,
+          "one.txt",
+        ]);
+        assert.deepStrictEqual(NodeFS.readdirSync(other?.work ?? "").toSorted(), [
+          NOTICE_FILE,
+          "two.txt",
+        ]);
+        assert.strictEqual(workingCopyAt(first?.work)?.threadId, THREAD);
+        assert.strictEqual(workingCopyAt(other?.work)?.threadId, second);
+
+        // Each chat's work reaches the one folder they share.
+        NodeFS.writeFileSync(NodePath.join(first?.work ?? "", "one.txt"), "one, edited\n");
+        NodeFS.writeFileSync(NodePath.join(other?.work ?? "", "two.txt"), "two, edited\n");
+        yield* copies.finishTurn(THREAD, "run-1");
+        yield* copies.finishTurn(second, "run-1");
+        assert.strictEqual(read("one.txt"), "one, edited\n");
+        assert.strictEqual(read("two.txt"), "two, edited\n");
+      }),
+    ),
+  );
+
+  it.effect("a chat in a git worktree copies from the worktree and writes back to it", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real, read }) {
+        put("notes.txt", "main\n");
+        const worktree = NodePath.join(NodePath.dirname(real), "worktree");
+        NodeFS.mkdirSync(worktree);
+        NodeFS.writeFileSync(NodePath.join(worktree, "notes.txt"), "branch\n");
+        const inWorktree = () =>
+          copies.placeFor({
+            threadId: THREAD,
+            projectId: PROJECT,
+            real: worktree,
+            mode: "masked",
+            driver: "claudeAgent",
+            runtimeMode: "approval-required",
+          });
+        const copy = yield* inWorktree();
+        assert.strictEqual(copy?.real, worktree);
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Edit @notes.txt", attachments: [] });
+        const file = NodePath.join(copy?.work ?? "", "notes.txt");
+        assert.strictEqual(NodeFS.readFileSync(file, "utf8"), "branch\n");
+        NodeFS.writeFileSync(file, "branch, edited\n");
+        yield* copies.finishTurn(THREAD, "run-1");
+
+        // The chat is moved to the main folder while a change still waits: it does not start
+        // there, since the copy that holds the change would go.
+        const refused = yield* Effect.flip(place("masked", "claudeAgent", "approval-required"));
+        assert.strictEqual(refused.reason, "heldChanges");
+        const status = yield* copies.status(THREAD);
+        yield* copies.update({
+          threadId: THREAD,
+          action: "resolve",
+          ids: status.held.map((change) => change.id),
+          resolution: "apply",
+        });
+        assert.strictEqual(
+          NodeFS.readFileSync(NodePath.join(worktree, "notes.txt"), "utf8"),
+          "branch, edited\n",
+        );
+        assert.strictEqual(read("notes.txt"), "main\n");
+
+        // Settled, the chat moves: another folder of the person's is another copy, and the
+        // conversation held in the old one is not taken up in it.
+        copies.noteConversation(THREAD, "native-1", copy?.work ?? "");
+        const moved = yield* place("masked");
+        assert.notStrictEqual(moved?.work, copy?.work);
+        assert.strictEqual(moved?.real, real);
+        assert.isFalse(NodeFS.existsSync(copy?.work ?? ""));
+        assert.isTrue(copies.conversationMoved(THREAD, "native-1", moved?.work ?? ""));
+      }),
+    ),
+  );
+
+  it.effect("a chat with no folder is masked and confined, and keeps what the agent makes", () =>
+    withService(
+      Effect.fn(function* ({ copies, vault }) {
+        const copy = yield* copies.placeFor({
+          threadId: THREAD,
+          projectId: PROJECT,
+          real: null,
+          mode: "masked",
+          driver: "codex",
+        });
+        assert.isDefined(copy);
+        assert.strictEqual(workingCopyAt(copy?.work)?.threadId, THREAD);
+        const prepared = yield* copies.prepareTurn({
+          threadId: THREAD,
+          text: `Draft a letter to ${NAME}.`,
+          attachments: [],
+        });
+        const person = vault.entries().find((entry) => entry.kind === "PERSON")?.token ?? "";
+        assert.strictEqual(prepared.text, `Draft a letter to ${person}.`);
+        NodeFS.writeFileSync(NodePath.join(copy?.work ?? "", "letter.txt"), `Dear ${person},\n`);
+        yield* copies.finishTurn(THREAD, "run-1");
+        // The letter is kept, with the name in it, in a folder of the chat's own.
+        assert.strictEqual(
+          NodeFS.readFileSync(NodePath.join(copy?.real ?? "", "letter.txt"), "utf8"),
+          `Dear ${NAME},\n`,
+        );
+      }),
+    ),
+  );
+
+  it.effect("a chat goes on in the same copy and conversation after the server starts again", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real, restarted }) {
+        put("notes.txt", `Client: ${NAME}\n`);
+        const copy = yield* place("masked");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Read @notes.txt", attachments: [] });
+        copies.noteConversation(THREAD, "native-1", copy?.work ?? "");
+        yield* copies.finishTurn(THREAD, "run-1");
+
+        const again = yield* restarted;
+        yield* again.settleStopped;
+        // Before any turn: the adapters still find the copy, by its folder and by the chat.
+        assert.strictEqual(workingCopyAt(copy?.work)?.threadId, THREAD);
+        assert.strictEqual(again.ofThread(THREAD)?.work, copy?.work);
+        const resumed = yield* again.placeFor({
+          threadId: THREAD,
+          projectId: PROJECT,
+          real,
+          mode: "masked",
+          driver: "claudeAgent",
+        });
+        assert.strictEqual(resumed?.work, copy?.work);
+        assert.isFalse(again.conversationMoved(THREAD, "native-1", resumed?.work ?? ""));
+        assert.isTrue(NodeFS.existsSync(NodePath.join(resumed?.work ?? "", "notes.txt")));
+        assert.deepStrictEqual((yield* again.status(THREAD)).held, []);
+      }),
+    ),
+  );
+});
+
 describe("a provider session that carries chats in copies", () => {
   type Runtime = ProviderAdapter.ProviderAdapterV2SessionRuntime;
   type TurnInput = ProviderAdapter.ProviderAdapterV2TurnInput;
@@ -653,6 +1166,93 @@ describe("a provider session that carries chats in copies", () => {
         assert.isFalse(copies.conversationMoved(THREAD, "native-1", copy?.work ?? null));
         assert.isTrue(copies.conversationMoved(THREAD, "native-1", copy?.real ?? null));
       }),
+    ),
+  );
+
+  /** The message a refused turn carries for the person, from the session's own failure. */
+  const refusalOf = (failure: unknown): string =>
+    (failure as { readonly cause?: Error }).cause?.message ?? "";
+
+  it.effect("hands the agent nothing when detection cannot be reached", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real }) {
+        put("notes.txt", `Client: ${NAME}\n`);
+        const copy = yield* place("masked");
+        const { runtime, started } = fakeRuntime([]);
+        const carried = carryInCopies(runtime, copies);
+
+        // A message alone, and a message that names a file: neither is handed over.
+        for (const text of [`Write to ${NAME}.`, `Summarise @notes.txt for ${NAME}.`]) {
+          const refused = yield* Effect.flip(carried.startTurn(turn(text)));
+          assert.strictEqual(refused._tag, "ProviderAdapterTurnStartError");
+          assert.include(refusalOf(refused), "could not be checked for personal data");
+          assert.notInclude(refusalOf(refused), NAME);
+        }
+        assert.lengthOf(started, 0);
+        // Nothing of the file reached the copy either, and the real file is as it was.
+        assert.isFalse(NodeFS.existsSync(NodePath.join(copy?.work ?? "", "notes.txt")));
+        assert.strictEqual(
+          NodeFS.readFileSync(NodePath.join(real, "notes.txt"), "utf8"),
+          `Client: ${NAME}\n`,
+        );
+      }),
+      { detectionDown: true },
+    ),
+  );
+
+  it.effect("hands the agent nothing when a file given with the message cannot be read", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real }) {
+        put("locked.txt", `Client: ${NAME}\n`);
+        NodeFS.chmodSync(NodePath.join(real, "locked.txt"), 0o000);
+        // Bytes that are no text and no document DoeDesk reads.
+        NodeFS.writeFileSync(
+          NodePath.join(real, "scan.bin"),
+          Buffer.from([0xff, 0xfe, 0x00, 0x81]),
+        );
+        put("fine.txt", "Call back on Monday.\n");
+        yield* place("masked");
+        const { runtime, started } = fakeRuntime([]);
+        const carried = carryInCopies(runtime, copies);
+
+        const locked = yield* Effect.flip(carried.startTurn(turn("Summarise @locked.txt")));
+        assert.include(
+          refusalOf(locked),
+          '"locked.txt" could not be given to your AI, so your message was not sent. It could not be opened.',
+        );
+        const unknown = yield* Effect.flip(carried.startTurn(turn("Read @scan.bin and @fine.txt")));
+        assert.include(refusalOf(unknown), '"scan.bin" could not be given to your AI');
+        assert.include(
+          refusalOf(unknown),
+          "This kind of file cannot be checked for personal data.",
+        );
+        assert.lengthOf(started, 0);
+
+        // Without the file that cannot be read, the same chat goes on.
+        yield* carried.startTurn(turn("Read @fine.txt"));
+        assert.strictEqual(started[0]?.message.text, "Read `fine.txt`");
+        NodeFS.chmodSync(NodePath.join(real, "locked.txt"), 0o600);
+      }),
+    ),
+  );
+
+  it.effect("makes no copy where one cannot be made, and says so in plain words", () =>
+    withService(
+      Effect.fn(function* ({ copies, place }) {
+        const refused = yield* Effect.flip(place("masked"));
+        assert.strictEqual(refused.reason, "failed");
+        assert.strictEqual(refused.message, "The de-identified copy could not be prepared.");
+        // The chat has no folder to work in: nothing can be started in the real one by mistake.
+        assert.isUndefined(copies.ofThread(THREAD));
+        assert.isUndefined(workingCopyAt("/"));
+      }),
+      // A file stands where the folder for copies would be made.
+      {
+        copyRoot: (root) => {
+          NodeFS.writeFileSync(NodePath.join(root, "not-a-folder"), "");
+          return NodePath.join(root, "not-a-folder", "copies");
+        },
+      },
     ),
   );
 

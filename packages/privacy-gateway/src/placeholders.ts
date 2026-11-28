@@ -1,7 +1,6 @@
 /**
  * What the model sees in place of a value: `DOE_PERSON_FBJD2`. Letters, digits and `_` only, so
- * it means itself as a `grep` pattern, unquoted in a shell, in a file name and in YAML. Written
- * `[PERSON_FBJD2]` before 28 November 2026: both shapes are read, only this one is written.
+ * it means itself as a `grep` pattern, unquoted in a shell, in a file name and in YAML.
  */
 export const ENTITY_KINDS = [
   "PERSON",
@@ -32,19 +31,18 @@ const CODE_LENGTH = 5;
 const CODE_CLASS = "[A-HJ-NP-Z2-9]";
 const KIND_ALTERNATION = ENTITY_KINDS.join("|");
 
-/** What every stand-in written now starts with. */
+/** What every stand-in starts with. */
 export const STAND_IN_PREFIX = "DOE_";
 
 const BODY_SOURCE = `(?:${KIND_ALTERNATION})_${CODE_CLASS}{${CODE_LENGTH}}`;
 
-/** Either shape, as one group, so it can stand inside a longer pattern. */
-export const PLACEHOLDER_SOURCE = `(?:${STAND_IN_PREFIX}${BODY_SOURCE}|\\[${BODY_SOURCE}\\])`;
+/** A stand-in, as one group, so it can stand inside a longer pattern. */
+export const PLACEHOLDER_SOURCE = `(?:${STAND_IN_PREFIX}${BODY_SOURCE})`;
 
 export const placeholderPattern = (): RegExp => new RegExp(PLACEHOLDER_SOURCE, "g");
 
-/** False for a text that holds no stand-in of either shape, without running the pattern. */
-export const mayHoldPlaceholder = (text: string): boolean =>
-  text.includes(STAND_IN_PREFIX) || text.includes("[");
+/** False for a text that holds no stand-in, without running the pattern. */
+export const mayHoldPlaceholder = (text: string): boolean => text.includes(STAND_IN_PREFIX);
 
 const LONGEST_KIND = Math.max(...ENTITY_KINDS.map((kind) => kind.length));
 /** One short of a whole stand-in: the longest text that can still be the start of one. */
@@ -67,11 +65,6 @@ const startsBody = (body: string): boolean => {
  */
 export const isPartialPlaceholder = (text: string): boolean => {
   if (text === "") return false;
-  if (text.startsWith("[")) {
-    const body = text.slice(1);
-    // The whole body with its bracket still to come.
-    return startsBody(body) || new RegExp(`^${BODY_SOURCE}$`).test(body);
-  }
   if (text.length < STAND_IN_PREFIX.length) return STAND_IN_PREFIX.startsWith(text);
   return text.startsWith(STAND_IN_PREFIX) && startsBody(text.slice(STAND_IN_PREFIX.length));
 };
@@ -91,8 +84,8 @@ export const partialPlaceholderStart = (text: string): number => {
   }
   while (index < text.length) {
     const code = text.charCodeAt(index);
-    // Only `[` and `D` start one.
-    if (code === 0x5b || code === 0x44) {
+    // Only `D` starts one.
+    if (code === 0x44) {
       whole.lastIndex = index;
       if (whole.test(text)) {
         index = whole.lastIndex;
@@ -116,9 +109,9 @@ export const makePlaceholder = (kind: EntityKind, randomBytes: Uint8Array): stri
 export const isEntityKind = (value: unknown): value is EntityKind =>
   typeof value === "string" && (ENTITY_KINDS as ReadonlyArray<string>).includes(value);
 
-/** The kind a stand-in of either shape names: `PERSON` for `DOE_PERSON_FBJD2`. */
+/** The kind a stand-in names: `PERSON` for `DOE_PERSON_FBJD2`. */
 export const kindOfPlaceholder = (token: string): EntityKind => {
-  const body = token.startsWith("[") ? token.slice(1, -1) : token.slice(STAND_IN_PREFIX.length);
+  const body = token.slice(STAND_IN_PREFIX.length);
   const kind = body.slice(0, body.lastIndexOf("_"));
   return isEntityKind(kind) ? kind : "OTHER";
 };

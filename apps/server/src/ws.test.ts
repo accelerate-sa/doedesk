@@ -869,6 +869,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
     ofThread: () => undefined,
     display: () => undefined,
     noteConversation: () => undefined,
+    noteRedacted: () => undefined,
     conversationMoved: () => false,
   }),
   Layer.mock(Orchestrator.OrchestratorV2)({}),

@@ -22,7 +22,7 @@ import { Vault } from "./vault.ts";
 
 const NAMES = ["Emma Lopez", "Sarah Miller", "Omar Haddad"];
 const STAND_IN = new RegExp(PLACEHOLDER_SOURCE);
-const PERSON = /\[PERSON_[A-Z2-9]{5}\]/;
+const PERSON = /DOE_PERSON_[A-Z2-9]{5}/;
 
 /** A de-identifier over the detectors the gateway builds, counting the texts a service is sent. */
 const setup = (options: { readonly failing?: boolean } = {}) => {
@@ -136,7 +136,7 @@ describe("browser results", () => {
   it("gives one value one stand-in wherever it stands", async () => {
     const { browser } = setup();
     const { value } = await check(browser, snapshot());
-    const inTree = /cell "(\[PERSON_[A-Z2-9]{5}\])"/.exec(value.accessibilityTree)?.[1];
+    const inTree = /cell "(DOE_PERSON_[A-Z2-9]{5})"/.exec(value.accessibilityTree)?.[1];
     expect(inTree).toBeDefined();
     expect(value.title).toContain(inTree);
     expect(value.visibleText).toContain(inTree);

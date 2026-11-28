@@ -288,7 +288,7 @@ it("shows above the message box what waits, what the AI can see, and a tool that
   expect(view.container.textContent).not.toContain("cannot be used in a Masked or Redacted chat");
 
   // The computer refused the last turn: the same sentence and the same two ways on as there.
-  computer.refusal = { providerInstanceId: "pi-1" };
+  computer.refusal = { providerInstanceId: "pi-1", reason: "refused" };
   await view.render();
   expect(view.container.textContent).toContain(
     "Pi cannot be used in a Masked or Redacted chat on the computer this chat runs on.",

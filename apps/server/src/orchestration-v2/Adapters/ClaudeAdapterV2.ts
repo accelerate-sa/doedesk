@@ -235,12 +235,7 @@ import {
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
-import {
-  chatSessionEnvironment,
-  providerRequestsMasked,
-  sealedFolderWriteRefusal,
-  sealedValuesInUse,
-} from "@t3tools/provider-core/server/instanceEnvironment";
+import { sealedFolderWriteRefusal } from "@t3tools/provider-core/server/instanceEnvironment";
 import { workingCopyAt } from "@t3tools/provider-core/server/workingCopy";
 import { makeMaskingCore } from "@t3tools/privacy-gateway";
 import {
@@ -1671,7 +1666,6 @@ export const layerQueryRunner: Layer.Layer<
   Effect.gen(function* () {
     const random = yield* SecureRandom.SecureRandom;
     const privacy = yield* PrivacyGateway.PrivacyGateway;
-    const chats = yield* privacy.chatModes;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const path = yield* Path.Path;
     const { native: nativeEventLogger } = yield* ProviderEventLoggers.ProviderEventLoggers;
@@ -1796,9 +1790,6 @@ export const layerQueryRunner: Layer.Layer<
       const sdkOptions = (
         confined === undefined ? requestedOptions : confined.options
       ) as typeof requestedOptions;
-      // Before the process exists: the gateway places a session's first request by this id.
-      const session = sdkOptions.sessionId ?? sdkOptions.resume;
-      if (session !== undefined) chats.name(input.threadId, [session]);
       // Jobs the agent starts inherit the thread, so port discovery can attribute their servers.
       let resumeSessionAt = sdkOptions.resumeSessionAt;
       let endsOnFailedRequest = false;
@@ -1826,11 +1817,7 @@ export const layerQueryRunner: Layer.Layer<
         ...sdkOptions,
         ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),
         env: {
-          ...chatSessionEnvironment(
-            sdkOptions.env ?? hostEnvironment,
-            CLAUDE_PROVIDER,
-            hostEnvironment,
-          ),
+          ...(sdkOptions.env ?? hostEnvironment),
           // The CLI would re-run a failed request by itself, then run the resume prompt as a second turn.
           ...(input.resume && !endsOnFailedRequest
             ? {
@@ -2076,12 +2063,6 @@ export const layerQueryRunner: Layer.Layer<
                 conversationMissing = true;
               }
             }),
-          ),
-          // After /clear the CLI moves to a session of its own choosing and says so here.
-          Stream.tap((message) =>
-            message.type === "system" && message.subtype === "init"
-              ? Effect.sync(() => chats.name(input.threadId, [message.session_id]))
-              : Effect.void,
           ),
           // The result waits for the turn's last tree read, so a session closed on it keeps that job.
           Stream.tap((message) =>
@@ -2845,8 +2826,6 @@ export function makeClaudeQueryOptions(input: {
           harness: "Claude Code",
           agentFeedback,
           runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
-          privacyMasking: providerRequestsMasked(CLAUDE_PROVIDER),
-          sealedValues: sealedValuesInUse(),
           workingCopyNote: workingCopyNoteFor(input.cwd),
         }) +
           (input.mcpServers === undefined
@@ -3942,10 +3921,24 @@ const CLAUDE_BYPASS_FULLY_AVAILABLE: ClaudeBypassAvailability = {
   autoDisabled: false,
 };
 
+/**
+ * In a de-identified copy a tool can reach nothing real, so Claude asks for nothing there in any
+ * permission mode: the person is asked once, when the work is carried to their own folder.
+ * Plan mode keeps its own rule, which is about writing at all.
+ */
+function asksNothingInCopy(runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy): boolean {
+  return runtimePolicy.interactionMode !== "plan" && workingCopyAt(runtimePolicy.cwd) !== undefined;
+}
+
 export function claudeRuntimeQueryPolicyForRuntimePolicy(
-  runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+  givenPolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
   availability: ClaudeBypassAvailability = CLAUDE_BYPASS_FULLY_AVAILABLE,
 ): ClaudeRuntimeQueryPolicy {
+  const inCopy = asksNothingInCopy(givenPolicy);
+  const { approvalPolicy: _approval, sandboxPolicy: _sandbox, ...unasked } = givenPolicy;
+  const runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy = inCopy
+    ? { ...unasked, runtimeMode: "full-access" }
+    : givenPolicy;
   const requestedMode = permissionModeForClaudeRuntimePolicy(runtimePolicy);
   const downgraded = requestedMode === "bypassPermissions" && availability.bypassDisabled;
   const permissionMode = downgraded
@@ -13555,7 +13548,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             } satisfies PermissionResult;
           }
 
-          if (!requiresClaudeApproval(context)) {
+          // What Claude forwards all the same (a safety check, a mode the person's organisation
+          // turned off) is answered here: the copy's own check and sandbox already ran.
+          if (!requiresClaudeApproval(context) || asksNothingInCopy(context.input.runtimePolicy)) {
             return {
               behavior: "allow",
               updatedInput: toolInput,

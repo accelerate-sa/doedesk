@@ -147,6 +147,8 @@ export type TurnPrivacyHeadline =
   /** The chat was redacted: this many values were removed. */
   | { readonly kind: "redacted"; readonly count: number }
   | { readonly kind: "nothingFound" }
+  /** Messages that could not be checked, and so were not handed to the AI. */
+  | { readonly kind: "notSent"; readonly count: number }
   | { readonly kind: "unmasked" };
 
 /** Distinct values replaced in what the AI was given during the turn. */
@@ -175,5 +177,7 @@ export const turnPrivacyHeadline = (record: PrivacyTurnRecord): TurnPrivacyHeadl
   if (record.state !== "masked") return null;
   const count = replacedValueCount(record);
   if (count > 0) return { kind: wasRedacted(record) ? "redacted" : "replaced", count };
+  // A message that could not be checked was not handed over.
+  if (record.refused > 0) return { kind: "notSent", count: record.refused };
   return { kind: "nothingFound" };
 };

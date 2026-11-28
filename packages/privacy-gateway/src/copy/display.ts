@@ -1,4 +1,5 @@
 import { mayHoldPlaceholder, placeholderPattern } from "../placeholders.ts";
+import { REDACTED_LABEL } from "../pseudonymizer.ts";
 import type { Vault } from "../vault.ts";
 import type { CopyManifest } from "./copy.ts";
 
@@ -29,6 +30,11 @@ export const makeCopyDisplay = (input: {
   readonly manifest: CopyManifest | undefined;
   /** False in a redacted chat: a stand-in there is one the agent made up, and stays as written. */
   readonly restoreStandIns: boolean;
+  /**
+   * True for the stand-in of a value the person redacted in this chat. It is never turned back:
+   * the label stands where it was written, as it does in the copy.
+   */
+  readonly redacted?: ((token: string) => boolean) | undefined;
 }): CopyDisplay => {
   const { vault, work, real } = input;
   // Only a path the copy renamed needs a table: the rest differ by the folder alone.
@@ -69,8 +75,15 @@ export const makeCopyDisplay = (input: {
     return text;
   };
 
+  const withoutRedacted = (written: string): string =>
+    input.redacted === undefined || !mayHoldPlaceholder(written)
+      ? written
+      : written.replace(placeholderPattern(), (token) =>
+          input.redacted?.(token) === true ? REDACTED_LABEL : token,
+        );
+
   const text = (written: string): string => {
-    const withPaths = paths(written);
+    const withPaths = withoutRedacted(paths(written));
     return input.restoreStandIns ? vault.unmask(withPaths, false, true) : withPaths;
   };
 
@@ -95,7 +108,7 @@ export const makeCopyDisplay = (input: {
     standIns: (written) =>
       mayHoldPlaceholder(written)
         ? [...new Set(written.match(placeholderPattern()) ?? [])].filter(
-            (token) => vault.resolve(token) !== undefined,
+            (token) => vault.resolve(token) !== undefined && input.redacted?.(token) !== true,
           )
         : [],
   };
