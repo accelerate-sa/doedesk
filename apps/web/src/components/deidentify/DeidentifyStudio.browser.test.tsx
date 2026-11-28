@@ -778,7 +778,8 @@ describe("de-identification studio", () => {
       .toHaveAttribute("data-action", "mask");
 
     await drag(sheet.element(), { x: 0.1, y: 0.1 }, { x: 0.4, y: 0.3 });
-    const box = sheet.getByRole("button", { name: "Marked by hand" });
+    // By how its name starts: a redacted box says so after its name.
+    const box = sheet.getByRole("button", { name: /^Marked by hand/ });
     await expect.element(box).toHaveAttribute("data-action", "mask");
     const target = layers.get("scan.png")?.items.find((item) => item.source === "manual")?.target;
     expect(target?.type).toBe("region");
@@ -1600,6 +1601,220 @@ describe.each(INTERFACES)("right-to-left content in the $language interface", (s
     const edges = shownCell.getBoundingClientRect();
     expect(chip.left).toBeGreaterThanOrEqual(edges.left);
     expect(chip.right).toBeLessThanOrEqual(edges.right);
+  });
+
+  describe.each([
+    { layout: "wide", window: [1280, 800] },
+    { layout: "phone-width", window: [390, 800] },
+  ] as const)("a redacted value on the $layout layout", ({ window }) => {
+    const redact = arabic ? "طمس" : "Redact";
+    const marker = arabic ? "[مطموس]" : "[REDACTED]";
+    const alphaOf = (colour: string): number => {
+      const parts = colour.match(/[\d.]+/g) ?? [];
+      return colour.startsWith("rgba") || parts.length > 3 ? Number(parts[3] ?? 1) : 1;
+    };
+
+    /** Chooses `value`, redacts it from the bar under it, and says how it is drawn then. */
+    const redactFromBar = async (
+      value: () => HTMLElement | null,
+      bar: string,
+      choose: (element: HTMLElement) => void = (element) => element.click(),
+      worded: boolean | "where they fit" = true,
+    ) => {
+      await expect.poll(value).not.toBeNull();
+      await document.fonts.ready;
+      // The list of items opens beside the file a moment after it: the page is measured once
+      // it has stopped being fitted to its room.
+      let last = -1;
+      await expect
+        .poll(() => {
+          const width = (value() as HTMLElement).getBoundingClientRect().width;
+          const still = width === last;
+          last = width;
+          return still;
+        })
+        .toBe(true);
+      const before = (value() as HTMLElement).getBoundingClientRect();
+      const written = (value() as HTMLElement).textContent ?? "";
+      await act(() => choose(value() as HTMLElement));
+      const actions = page.getByTestId(bar);
+      await expect.element(actions).toBeVisible();
+      // Each button says what it does in a word beside its icon, wherever the bar has the room.
+      const words = [...actions.element().querySelectorAll("[data-slot=deidentify-action-word]")];
+      expect(words.length).toBeGreaterThanOrEqual(2);
+      for (const word of words) {
+        if (worded !== "where they fit") {
+          expect(getComputedStyle(word).display === "none").toBe(!worded);
+        }
+        expect(word.textContent).not.toBe("");
+      }
+      // The bar is inside the window, and none of it is cut off: both its ends can be pressed.
+      actions.element().scrollIntoView({ block: "nearest" });
+      const bounds = actions.element().getBoundingClientRect();
+      expect(bounds.left).toBeGreaterThanOrEqual(0);
+      expect(bounds.right).toBeLessThanOrEqual(innerWidth);
+      const middle = bounds.top + bounds.height / 2;
+      for (const x of [bounds.left + 6, bounds.right - 6]) {
+        expect(actions.element().contains(document.elementFromPoint(x, middle))).toBe(true);
+      }
+      await actions.getByRole("button", { name: redact, exact: false }).first().click();
+      await expect.poll(() => value()?.hasAttribute("data-covered")).toBe(true);
+      const covered = value() as HTMLElement;
+      const after = covered.getBoundingClientRect();
+      // The bar takes the room the letters took: nothing on the line moves.
+      expect(after.width).toBeCloseTo(before.width, 0);
+      expect(after.height).toBeCloseTo(before.height, 0);
+      return { covered, written };
+    };
+
+    /** A covered stretch of text: a solid bar, its letters laid out but not drawn. */
+    const expectCoveredText = (covered: HTMLElement, written: string) => {
+      const look = getComputedStyle(covered);
+      expect(alphaOf(look.color)).toBe(0);
+      expect(alphaOf(look.backgroundColor)).toBe(1);
+      // Still the chosen one, so the bar's value is plain to see.
+      const chosen = covered.closest("[data-selected=true],[aria-selected=true]");
+      expect(chosen).not.toBeNull();
+      // A screen reader says a redacted value of its kind, and none of its letters.
+      const named = covered.closest("[aria-label]") ?? covered.querySelector("[aria-label]");
+      const name = named?.getAttribute("aria-label") ?? "";
+      expect(name).toContain(marker);
+      if (written.length > 3) expect(name).not.toContain(written);
+    };
+
+    it("is covered in a plain text", async () => {
+      using app = await inInterface(shown);
+      const { screen } = await openStudio(
+        "letter.txt",
+        { "letter.txt": TEXT_FILE },
+        window,
+        app.wrap,
+      );
+      await using _screen = screen;
+      const { covered, written } = await redactFromBar(
+        () => document.querySelector<HTMLElement>("[role=dialog] mark[data-item-id]"),
+        "deidentify-span-actions",
+      );
+      expectCoveredText(covered, written);
+      // Keyboard focus on it shows what is under the bar, without changing it.
+      covered.focus({ focusVisible: true } as FocusOptions);
+      await expect.poll(() => alphaOf(getComputedStyle(covered).color)).toBe(1);
+      expect(covered.getAttribute("data-action")).toBe("redact");
+    });
+
+    it("is covered on a Word page", async () => {
+      using app = await inInterface(shown);
+      const { screen } = await openStudio(
+        "agreement.docx",
+        { "agreement.docx": CONTRACT_FILE },
+        window,
+        app.wrap,
+      );
+      await using _screen = screen;
+      const { covered, written } = await redactFromBar(
+        () =>
+          document.querySelector<HTMLElement>(
+            "[data-slot=deidentify-office-page] mark[data-item-id]",
+          ),
+        "deidentify-span-actions",
+      );
+      expectCoveredText(covered, written);
+    });
+
+    it("is covered on a slide", async () => {
+      using app = await inInterface(shown);
+      const { screen } = await openStudio(
+        "board.pptx",
+        { "board.pptx": DECK_FILE },
+        window,
+        app.wrap,
+      );
+      await using _screen = screen;
+      // The second slide is the one with a value in a text box.
+      await expect.poll(() => document.querySelector("button[data-hidden='2']")).not.toBeNull();
+      await act(() => document.querySelector<HTMLElement>("button[data-hidden='2']")?.click());
+      const { covered, written } = await redactFromBar(
+        () =>
+          document.querySelector<HTMLElement>(
+            "[data-slot=deidentify-office-surface] [data-slot=deidentify-office-slide] mark[data-item-id]",
+          ),
+        "deidentify-span-actions",
+        undefined,
+        // Beside its strip of slides a phone-width slide has room for short words only: the
+        // Arabic ones fit, the English ones give way to the icons.
+        window[0] > 400 ? true : "where they fit",
+      );
+      expectCoveredText(covered, written);
+    });
+
+    it("is covered in a sheet's cell", async () => {
+      using app = await inInterface(shown);
+      const { screen } = await openStudio(
+        "people.csv",
+        { "people.csv": SHEET_FILE },
+        window,
+        app.wrap,
+      );
+      await using _screen = screen;
+      const { covered, written } = await redactFromBar(
+        () => document.querySelector<HTMLElement>('[data-cell="1:1"]'),
+        "deidentify-cells-actions",
+      );
+      expect(written).toBe(IBAN);
+      expectCoveredText(covered, written);
+    });
+
+    it("is covered on a picture, as a value in text is", async () => {
+      using app = await inInterface(shown);
+      const { screen } = await openStudio("scan.png", { "scan.png": IMAGE_FILE }, window, app.wrap);
+      await using _screen = screen;
+      const { covered } = await redactFromBar(
+        () =>
+          document.querySelector<HTMLElement>(
+            "[data-testid=deidentify-page] [data-item-id][data-source=auto]",
+          ),
+        "deidentify-box-actions",
+        (box) => {
+          const at = box.getBoundingClientRect();
+          const point = {
+            bubbles: true,
+            button: 0,
+            pointerId: 1,
+            clientX: at.left + 2,
+            clientY: at.top + 2,
+          };
+          box.dispatchEvent(new PointerEvent("pointerdown", point));
+          box.dispatchEvent(new PointerEvent("pointerup", point));
+        },
+      );
+      // A solid box while it is the chosen one too, with the same name a covered value has.
+      expect(covered.getAttribute("data-selected")).toBe("true");
+      expect(alphaOf(getComputedStyle(covered).backgroundColor)).toBe(1);
+      expect(covered.getAttribute("aria-label")).toContain(marker);
+    });
+  });
+
+  it("keeps the bar's icons, named, where a window is too narrow for its words", async () => {
+    using app = await inInterface(shown);
+    const { screen } = await openStudio(
+      "letter.txt",
+      { "letter.txt": TEXT_FILE },
+      [340, 700],
+      app.wrap,
+    );
+    await using _screen = screen;
+    const value = () => document.querySelector<HTMLElement>("[role=dialog] mark[data-item-id]");
+    await expect.poll(value).not.toBeNull();
+    await act(() => value()?.click());
+    const actions = page.getByTestId("deidentify-span-actions");
+    await expect.element(actions).toBeVisible();
+    for (const word of actions.element().querySelectorAll("[data-slot=deidentify-action-word]")) {
+      expect(getComputedStyle(word).display).toBe("none");
+    }
+    await expect
+      .element(actions.getByRole("button", { name: arabic ? "طمس" : "Redact", exact: true }))
+      .toBeVisible();
+    expect(actions.element().getBoundingClientRect().right).toBeLessThanOrEqual(innerWidth);
   });
 
   it("keeps a number's plus in front of it, where the number alone is marked", async () => {

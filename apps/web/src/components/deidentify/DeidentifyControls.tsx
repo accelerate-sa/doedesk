@@ -15,9 +15,10 @@ import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
+import type { MessageResolver } from "~/i18n/messages";
 import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 
-import { numberedLabel, REDACTED_SHOWN } from "./deidentifyLabels";
+import { itemLabel, numberedLabel, REDACTED_SHOWN } from "./deidentifyLabels";
 import { ACTIONS, standInNumbersOf, standInOf, type StandInNumber } from "./deidentifyModel";
 
 /** A redaction bar: what a redacted value looks like on the page. */
@@ -28,6 +29,33 @@ function RedactIcon(props: ComponentProps<"svg">) {
     </svg>
   );
 }
+
+// Where three words do not fit beside a value the icons stay, with their tooltips: in a
+// window under this width, and in a bar `keepBarInside` found wider than its room.
+const ACTION_WORD = "hidden text-xs min-[24rem]:inline";
+
+/**
+ * A ref for the bar under a value: moves it back inside what it is drawn on where its words
+ * make it reach past the edge, and drops the words where even that is not room enough (a slide
+ * beside its strip on a phone). The bar is keyed by its place, so this runs for each place.
+ */
+export const keepBarInside = (bar: HTMLElement | null): void => {
+  const frame = bar?.offsetParent;
+  if (!bar || !frame) return;
+  const edges = frame.getBoundingClientRect();
+  const room = Math.min(edges.right, innerWidth) - Math.max(edges.left, 0);
+  if (bar.getBoundingClientRect().width > room) {
+    for (const word of bar.querySelectorAll<HTMLElement>("[data-slot=deidentify-action-word]")) {
+      word.style.display = "none";
+    }
+  }
+  const bounds = bar.getBoundingClientRect();
+  const past = Math.min(
+    bounds.right - Math.min(edges.right, innerWidth),
+    bounds.left - Math.max(edges.left, 0),
+  );
+  if (past > 0) bar.style.translate = `${-past}px 0`;
+};
 
 const ACTION_ICONS = { mask: VenetianMaskIcon, redact: RedactIcon, keep: EyeIcon } as const;
 
@@ -41,6 +69,7 @@ export function ActionControl({
   onAction,
   remove,
   scope,
+  worded = false,
 }: {
   readonly action: DeidentifyAction | null;
   readonly actions?: ReadonlyArray<DeidentifyAction>;
@@ -48,8 +77,15 @@ export function ActionControl({
   readonly remove?: { readonly kind: "delete" | "clear"; readonly onRemove: () => void };
   /** What the control acts on, where "Mask" alone would not say: a column, a row. */
   readonly scope?: "column" | "row" | "cells";
+  /** Says each action in a word beside its icon: for the bar that opens under a value. */
+  readonly worded?: boolean;
 }) {
   const gt = useGT();
+  const words: Readonly<Record<DeidentifyAction, string>> = {
+    mask: gt("Mask", { $context: "verb, replaces a value with a stand-in" }),
+    redact: gt("Redact", { $context: "verb, removes a value for good" }),
+    keep: gt("Keep", { $context: "verb, leaves a value as it is" }),
+  };
   const labels: Readonly<Record<DeidentifyAction, string>> =
     scope === "column"
       ? { mask: gt("Mask column"), redact: gt("Redact column"), keep: gt("Keep column") }
@@ -57,11 +93,7 @@ export function ActionControl({
         ? { mask: gt("Mask row"), redact: gt("Redact row"), keep: gt("Keep row") }
         : scope === "cells"
           ? { mask: gt("Mask cells"), redact: gt("Redact cells"), keep: gt("Keep cells") }
-          : {
-              mask: gt("Mask", { $context: "verb, replaces a value with a stand-in" }),
-              redact: gt("Redact", { $context: "verb, removes a value for good" }),
-              keep: gt("Keep", { $context: "verb, leaves a value as it is" }),
-            };
+          : words;
   const removeLabel =
     remove === undefined
       ? ""
@@ -91,6 +123,11 @@ export function ActionControl({
               render={<Toggle aria-label={labels[option]} value={option} />}
             >
               <Icon />
+              {worded ? (
+                <span className={ACTION_WORD} data-slot="deidentify-action-word">
+                  {words[option]}
+                </span>
+              ) : null}
             </SharedTooltipTrigger>
           );
         })}
@@ -114,13 +151,23 @@ export function ActionControl({
   );
 }
 
-/** How a marked stretch looks where the file is shown as it is. */
+/**
+ * How a marked stretch looks where the file is shown as it is. A redacted value is covered: a
+ * solid bar over letters that are still laid out, so nothing moves when it is set. A pointer
+ * over it or keyboard focus on it shows what is under the bar; a touch screen has neither.
+ */
 export const markTone = (action: DeidentifyAction): string =>
   action === "mask"
     ? "bg-warning/20 decoration-warning underline decoration-2 underline-offset-2"
     : action === "redact"
-      ? "bg-foreground/85 text-background"
+      ? "bg-foreground text-transparent hover:text-background focus-visible:text-background"
       : "underline decoration-dashed decoration-muted-foreground/70 underline-offset-2";
+
+/** What a screen reader says for a marked value: a redacted one by its kind, never its letters. */
+export const markName = (item: DeidentifyItem, resolve: MessageResolver): string =>
+  item.action === "redact"
+    ? `${itemLabel(item, resolve)} ${resolve(REDACTED_SHOWN)}`
+    : itemLabel(item, resolve);
 
 const NO_NUMBERS: ReadonlyMap<string, StandInNumber> = new Map();
 const StandInNumbersContext = createContext(NO_NUMBERS);
