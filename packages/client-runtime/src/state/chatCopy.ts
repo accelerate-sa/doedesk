@@ -317,6 +317,33 @@ export const settleRequest = (
   action: HeldAction,
 ): WorkingCopyUpdateRequest => ({ threadId, action: "resolve", ids: [...ids], resolution: action });
 
+/**
+ * What the server did with the changes it was asked to settle: those it no longer holds were
+ * carried out; those it holds again were not, as when the person's file changed since.
+ */
+export const settledAndStillWaiting = (
+  changes: ReadonlyArray<HeldChange>,
+  after: Pick<WorkingCopyStatus, "held">,
+): {
+  readonly done: ReadonlyArray<HeldChange>;
+  readonly stillWaiting: ReadonlyArray<HeldChange>;
+} => {
+  const waiting = new Set(after.held.map((change) => change.id));
+  return {
+    done: changes.filter((change) => !waiting.has(change.id)),
+    stillWaiting: changes.filter((change) => waiting.has(change.id)),
+  };
+};
+
+/** Said when the person asked for a change and the server held it again instead. */
+export const notMadeSentence = (count: number, resolve: MFunctionType = mFallback): string =>
+  resolve(
+    msg(
+      "{count, plural, one {{count} change was not made: something changed in your folder since. It is still waiting, and now says why.} other {{count} changes were not made: something changed in your folder since. They are still waiting, and now say why.}}",
+      { count },
+    ),
+  );
+
 /** Why a change waits for the person, and what they can do about it. */
 const HELD_REASONS: Readonly<Record<WorkingCopyHeldReason, string>> = {
   approval: msg(
@@ -623,6 +650,11 @@ export const folderEntriesForMessage = (
     .filter((path) => !path.startsWith("."));
   return { paths, tooMany: truncated || paths.length > MAX_FOLDER_ENTRIES_IN_MESSAGE };
 };
+
+/** What sending a chat unmasked means, asked where the app cannot know it was read before. */
+export const UNMASKED_CONSENT = msg(
+  "This chat will be sent as written: names and other personal details in your messages and files reach the AI company, and your AI works in your folder itself. Sealed files stay sealed.",
+);
 
 /** Where the permission mode is chosen: what it means in a chat that works on a copy. */
 export const COPY_PERMISSION_NOTE = msg(

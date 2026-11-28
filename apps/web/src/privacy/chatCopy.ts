@@ -3,6 +3,7 @@ import {
   type HeldAction,
   type HeldChange,
   outcomeOf,
+  settledAndStillWaiting,
   type SettledChange,
   settleRequest,
 } from "@t3tools/client-runtime/state/chat-copy";
@@ -172,9 +173,7 @@ export function useChatCopyActions(threadRef: ScopedThreadRef | null): {
         ),
       );
       if (!outcome.ok) return outcome;
-      // A change the server still holds was not carried out: it waits again, for a new reason.
-      const waiting = new Set(outcome.status.held.map((change) => change.id));
-      const done = changes.filter((change) => !waiting.has(change.id));
+      const { done, stillWaiting } = settledAndStillWaiting(changes, outcome.status);
       if (done.length > 0) {
         const key = chatKeyOf(threadRef);
         useSettledHere.setState((state) => ({
@@ -193,7 +192,7 @@ export function useChatCopyActions(threadRef: ScopedThreadRef | null): {
           },
         }));
       }
-      return { ok: true, stillWaiting: changes.filter((change) => waiting.has(change.id)) };
+      return { ok: true, stillWaiting };
     },
   };
 }

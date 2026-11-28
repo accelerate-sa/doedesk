@@ -1,3 +1,7 @@
+import {
+  NOT_CONFINABLE_FAILURE_CODE,
+  NOT_CONFINABLE_REFUSAL,
+} from "@t3tools/client-runtime/state/chat-copy";
 import type {
   ThreadPendingApproval,
   ThreadPendingUserInput,
@@ -706,7 +710,9 @@ function itemSummary(
         ? resolve(msg("Usage limit reached"))
         : item.failure.code === PROVIDER_FAILURE_NOT_SENT_CODE
           ? resolve(msg("DoeDesk did not send this request"))
-          : resolve(msg("Provider error"));
+          : item.failure.code === NOT_CONFINABLE_FAILURE_CODE
+            ? resolve(msg("DoeDesk did not send this message"))
+            : resolve(msg("Provider error"));
     case "handoff":
       return resolve(msg("Context handed off"));
     case "fork":
@@ -777,7 +783,10 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: MessageResolver): s
     case "system_notice":
       return item.message ? serverSentence(item.message, resolve) : null;
     case "error":
-      return item.failure.message;
+      // Worded here, as the notice above the message box words it, and in the person's language.
+      return item.failure.code === NOT_CONFINABLE_FAILURE_CODE
+        ? resolve(NOT_CONFINABLE_REFUSAL)
+        : item.failure.message;
     case "compaction":
     case "handoff":
       return item.summary ?? null;

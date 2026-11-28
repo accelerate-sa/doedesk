@@ -8,6 +8,7 @@ import {
   type HeldChange,
   heldChangesOf,
   notConfinableSentence,
+  notMadeSentence,
   settledSentence,
   type ToolConfinement,
 } from "@t3tools/client-runtime/state/chat-copy";
@@ -211,12 +212,7 @@ export function useChatCopyComposer(input: {
     }
     // Asked for and not done: the row now says why it waits, and this says it was not done.
     if (outcome.stillWaiting.length > 0) {
-      setHeldProblem(
-        gt(
-          "{count, plural, one {{count} change was not made: something changed in your folder since. It is still waiting, and now says why.} other {{count} changes were not made: something changed in your folder since. They are still waiting, and now say why.}}",
-          { count: outcome.stillWaiting.length },
-        ),
-      );
+      setHeldProblem(notMadeSentence(outcome.stillWaiting.length, resolve));
     }
   };
 
