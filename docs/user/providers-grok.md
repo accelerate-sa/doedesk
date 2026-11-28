@@ -1,14 +1,16 @@
 # Grok Build
 
-Run xAI's [Grok Build CLI](https://x.ai/cli) in T3 Code using your xAI subscription or `XAI_API_KEY`.
+> **Confidential files:** this tool cannot be used in a Masked or Redacted chat. See [Which AI tools work on confidential files](./ai-tools.md).
+
+Run xAI's [Grok Build CLI](https://x.ai/cli) in DoeDesk using your xAI subscription or `XAI_API_KEY`.
 
 ## Set up Grok Build
 
-1. Install the Grok Build CLI (`@xai-official/grok`) on the machine running your T3 Code server.
+1. Install the Grok Build CLI (`@xai-official/grok`) on the machine running your DoeDesk server.
 2. Authenticate on that machine:
    - Run `grok login` (or `grok login --device-auth` on a headless/remote host), **or**
    - Set `XAI_API_KEY` in the Grok instance's **Environment** settings.
-3. Open **Settings → Providers**, enable **Grok Build**, and refresh. Set **Binary path** if `grok` isn't on the server's `PATH`.
+3. Open **Settings → AI accounts**, enable **Grok Build**, and refresh. Set **Binary path** if `grok` isn't on the server's `PATH`.
 
 - **Multiple accounts**: Use a separate `GROK_HOME` environment variable per provider instance to isolate logins and usage.
 - **Updates**: In-app updates follow your install method (standalone script, Homebrew, mise, or Nix—update Nix and pinned installs via their package manager).

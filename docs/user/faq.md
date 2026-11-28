@@ -1,84 +1,106 @@
 # FAQ
 
-## Is T3 Code a harness?
+## What is DoeDesk?
 
-No. A harness turns an LLM into an agent (tools, execution loop, and results)—like Claude Code's Agent SDK or Codex App Server. T3 Code drives those harnesses through one fast interface; it does not work without at least one installed agent.
+A desktop app that lets you use the AI subscription you already have on confidential files.
+Before your AI sees a file, the details that identify people are replaced with stand-ins. You
+review what was found, your AI works on that copy, and the real values come back in its answers
+and in your own files. See [Privacy](./privacy.md).
 
-Bring your own: Claude Code, Codex, Cursor, Grok Build, OpenCode, Google Antigravity, Kiro, Pi, Muse Code, fx, or any [ACP agent](./providers-acp.md). See [Provider setup](./install.md#providers). (Longer read: [What is a harness?](https://t3.gg/blog/post/what-is-a-harness))
+DoeDesk does not include an AI of its own. It runs the AI tool you sign in to, such as Claude
+or Codex (ChatGPT), and does not work without one.
 
-## Why use T3 Code instead of Claude Code or the Codex app?
+## Can I use DoeDesk with my Claude or ChatGPT subscription?
 
-- **Bring your own subscription**: Use Claude, Codex, and every other agent you already have installed in one place.
-- **Remote-first**: Run `t3 up` on any box and drive it from anywhere.
-- **Native mobile app**: Approve steps, review PRs, and steer threads from iOS and Android.
-- **Open source (MIT)**: Fork the source code under your own branding if you ever want something different.
+Yes. Sign in on the welcome page or in **Settings → AI accounts**. Which tools can be used on
+confidential files depends on your computer: see
+[Which AI tools work on confidential files](./ai-tools.md).
 
-## Can I use T3 Code with my Claude Code subscription?
+## Can using DoeDesk get my AI account banned?
 
-Yes.
+DoeDesk runs the AI company's own program, such as Claude Code or Codex, and changes nothing
+that program sends. It cannot promise what any AI company will decide about an account. Two
+sign-ins are different, and DoeDesk shows a warning for them and offers them only in Developer
+mode: Gemini through Google's Antigravity, and a Claude, ChatGPT or Gemini plan signed in
+through Pi. See [Gemini and Pi](./ai-tools.md#gemini-and-pi).
 
-## How much does T3 Code cost?
+## How much does DoeDesk cost?
 
-Nothing. You pay your own model/agent providers. T3 Connect is free for up to 3 connected host machines per account (phones and browsers don't count). You can also self-host or use LAN/Tailscale.
+The app is free and open source. You pay your AI company for your own subscription; DoeDesk
+does not resell it.
 
-## Can I fork or redistribute T3 Code?
+DoeDesk Cloud, which finds names and reads scanned pages, is free during its limited beta, with
+a [monthly allowance](./privacy.md#finding-the-names). A paid monthly subscription is planned,
+with at least 30 days' notice before anything changes. If you run your own detection service
+you need no DoeDesk account.
 
-Yes, for the source code. The [MIT License](../../LICENSE) covers source code only—not T3 Code's trademarks, name, wordmark, logos, or icons. Any public fork or build must use its own branding and clearly state that it is unofficial and not affiliated with T3 Tools, Inc. See [TRADEMARK.md](../../TRADEMARK.md).
+## Where does my text go?
 
-## Can I connect more than 3 machines with T3 Connect?
+- **To your AI company**, from your computer, under your own subscription. In a Masked or
+  Redacted chat it receives your messages and files with personal details replaced or removed.
+- **To your detection service**, so that names, organizations and addresses can be found. With
+  DoeDesk Cloud that is a server in Saudi Arabia, which checks the text in memory and keeps no
+  copy. It receives the text before you review it. With your own detection service, nothing
+  goes to DoeDesk Cloud.
+- **Nowhere else.** DoeDesk also reports which of its features are used, without your text;
+  you can turn that off. See [Product usage data](./telemetry.md).
 
-Yes. Link a paid T3 Chat account from your account menu → **T3 Chat → Link T3 Chat**: T3 Chat Pro raises the limit to 10 machines, and Premier raises it to 100. See [More machines with T3 Chat](./remote-access.md#more-machines-with-t3-chat).
-
-## Why is my Claude 5-hour limit draining so fast?
-
-Since v0.1.7, Claude in T3 Code drains your 5-hour limit at the same rate as Claude Code directly (an earlier Anthropic Agent SDK discrepancy has been resolved). If you still see it, [update T3 Code](./updating.md) on the machine running your agents.
-
-## How do I use T3 Code remotely?
-
-Your agents run wherever the T3 Code server runs (desktop, server, or VPS). Run `t3 up` on that machine and connect via T3 Connect, LAN, Tailscale, or [app.t3.codes](https://app.t3.codes). See [Remote access](./remote-access.md).
-
-## How do I use T3 Code on my phone?
-
-Install the [iOS](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Android](https://play.google.com/store/apps/details?id=com.t3tools.t3code) app and connect it to your computer with T3 Connect or a pairing link. The phone is a remote control—your host computer runs the agents and must stay on. See [Mobile app](./install.md#mobile-app) and [Remote access](./remote-access.md).
-
-## Why does T3 Connect keep disconnecting?
-
-Open **Settings → Environments**, select the machine, and choose **Details**—the first failed check identifies the cause. See [T3 Connect troubleshooting](./t3-connect-troubleshooting.md). Tailscale also works great as a direct fallback.
-
-## Will I get banned for using my subscription?
-
-No. T3 Code stays within the TOS of Claude Code, Codex, Google Antigravity, Grok Build, Cursor, and official ACP bindings.
-
-## Can I add a bunch of accounts for one provider?
-
-T3 Code intentionally does not include an automatic multi-account switcher to avoid risking provider TOS bans. Adding a separate work/personal account is supported ([Codex](./providers-codex.md#use-multiple-accounts), [Claude](./providers-claude.md#multiple-accounts-and-presets)). For larger pools managed externally (e.g. via [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)), T3 Code can display pooled limits under Usage ([Connect a hub](./usage.md#connect-a-cliproxyapi-hub)).
-
-## Can I use an API key or OpenRouter instead of a subscription?
-
-Yes. Add another provider instance in **Settings → Providers** with its own environment variables and endpoint (your subscription setup stays untouched). See [OpenRouter for Claude](./providers-claude.md#openrouter-and-local-routers) and [Providers](./install.md#providers).
-
-## Does T3 Code support local models?
-
-No. T3 Code focuses on frontier coding agents.
-
-## Does my code go to T3 servers?
-
-No. Code and prompts go directly from your machine to your chosen provider. With T3 Connect, traffic travels over a Cloudflare tunnel (`cloudflared` on your machine); T3's relay coordinates the link without proxying your HTTP/WebSocket sessions.
-
-T3 Code sends basic product usage events (provider, model, token totals—no prompts or file contents). Disable with `T3CODE_TELEMETRY_ENABLED=false` or `DO_NOT_TRACK=1`. See [Product usage data](./telemetry.md).
-
-## Worktrees are eating my disk. How do I clean them up?
-
-Enable automatic cleanup or run **Delete now** in **Settings → Worktrees → Cleanup**. See [Storage cleanup](./project-settings.md#storage-cleanup).
-
-## Is there voice input?
-
-Yes—on-device speech on iOS, Android, and macOS 26+ desktop, or via a paired environment on web/desktop/mobile. See [Voice input](./voice-input.md).
+What is not hidden, and what is sent as written, is in
+[What DoeDesk does not protect](./limits.md).
 
 ## Does it work on Windows, Mac, and Linux?
 
-Yes, all three (desktop app and CLI). Note: there is no standalone `t3` binary for Intel Macs (use the desktop app there), and Windows users can also run agents inside WSL. See [Install](./install.md).
+Yes: Macs with Apple Silicon, 64-bit Windows, and Linux. On Windows, only Claude can be used
+on confidential files today, and a few things are less closed than on a Mac: read
+[DoeDesk on Windows](./windows.md). See [Install DoeDesk](./install.md).
 
-## Why is my provider not showing up?
+## Does DoeDesk work without the internet, or with a local model?
 
-Usually the provider CLI is not installed, not signed in, or not on the `PATH` of the **server machine** (especially with version managers). Authenticate on the server machine first (e.g. `codex login` or `claude auth login`) and set **Binary path** in **Settings → Providers** if needed.
+No. Your AI tool runs at the AI company you subscribe to, over the internet. Two parts can run
+on servers of your own: the [detection service](./privacy.md#running-your-own-service) and the
+[worker that reads sealed files](./privacy.md#who-runs-the-worker).
+
+## Can I use an API key or OpenRouter instead of a subscription?
+
+Yes. Add another instance of the AI tool in **Settings → AI accounts** with its own environment
+variables and endpoint; your subscription setup stays untouched. See
+[OpenRouter for Claude](./providers-claude.md#openrouter-and-local-routers) and
+[Providers](./install.md#providers).
+
+## Can I add a bunch of accounts for one provider?
+
+DoeDesk has no automatic switcher between many accounts, so as not to put an account at risk
+under an AI company's terms. Adding a separate work or personal account is supported
+([Codex](./providers-codex.md#use-multiple-accounts),
+[Claude](./providers-claude.md#multiple-accounts-and-presets)).
+
+## Is DoeDesk open source?
+
+Yes, under the GNU Affero General Public License, version 3 or later. It is built on T3 Code by
+T3 Tools, whose code is under the MIT license. An organization that cannot take software under
+the AGPL can ask for a commercial licence at hello@doedesk.com. See
+[Open source licenses](./open-source-licenses.md).
+
+## Is there voice input?
+
+Yes. See [Voice input](./voice-input.md). Transcript clean-up, if you turn it on, is sent as
+written: see [What is sent as written](./limits.md#what-is-sent-as-written).
+
+## I am a programmer. Where are the terminal and Git?
+
+Turn on **Developer mode** in **Settings → General**. It shows the terminal, Git, pull requests
+and the other programming tools DoeDesk shares with T3 Code. Their pages are under
+[Developer mode](./README.md#developer-mode) in the guide.
+
+## Can I use DoeDesk from my phone or another computer?
+
+Yes. Your chats run on the computer where DoeDesk is installed, which has to
+stay on; a phone or another computer shows them, with real values restored by that computer.
+See [Remote access](./remote-access.md).
+
+## Why is my AI tool not showing up?
+
+Usually the tool is not installed, not signed in, or not on the `PATH` of the computer the
+chats run on (especially with version managers). Sign in on that computer first (for example
+`claude auth login` or `codex login`) and set **Binary path** in **Settings → AI accounts** if
+needed.

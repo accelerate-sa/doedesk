@@ -1,6 +1,8 @@
 # Kiro
 
-Run the [Kiro CLI](https://kiro.dev/docs/cli/) (V3 engine) in T3 Code with your Kiro account, custom agents, steering, hooks, and MCP config.
+> **Confidential files:** this tool cannot be used in a Masked or Redacted chat. See [Which AI tools work on confidential files](./ai-tools.md).
+
+Run the [Kiro CLI](https://kiro.dev/docs/cli/) (V3 engine) in DoeDesk with your Kiro account, custom agents, steering, hooks, and MCP config.
 
 ## Set up Kiro
 
@@ -8,7 +10,7 @@ Run the [Kiro CLI](https://kiro.dev/docs/cli/) (V3 engine) in T3 Code with your 
    - macOS / Linux: `curl -fsSL https://cli.kiro.dev/install | bash`
    - Windows 11 (PowerShell): `irm 'https://cli.kiro.dev/install.ps1' | iex`
 2. Run `kiro-cli login` (or set `KIRO_API_KEY` in the instance's environment variables on Kiro Pro+).
-3. Open **Settings → Providers**, enable **Kiro**, and refresh. Set **Binary path** if `kiro-cli` (typically `~/.local/bin`) isn't on `PATH`.
+3. Open **Settings → AI accounts**, enable **Kiro**, and refresh. Set **Binary path** if `kiro-cli` (typically `~/.local/bin`) isn't on `PATH`.
 
 ## Models and custom agents
 

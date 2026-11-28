@@ -4,7 +4,7 @@
 
 <h1 align="center">DoeDesk</h1>
 
-<p align="center">Use Claude, Codex, and Gemini on confidential files — without handing over client identities.</p>
+<p align="center">Use Claude and ChatGPT on confidential files — without handing over client identities.</p>
 
 <p align="center">
   <a href="https://doedesk.com/download">Download</a> ·
@@ -20,24 +20,25 @@
   </picture>
 </p>
 
-DoeDesk sits between your confidential files and your AI provider. Before a prompt, PDF, scan, or Office document leaves your computer, DoeDesk detects sensitive identifiers locally and through your chosen provider, lets you review every item in **De-identification Studio**, and sends only protected output to your AI — restoring real values locally when the reply comes back.
+DoeDesk lets your AI work on confidential files without seeing who they are about. You choose the files, DoeDesk replaces the names, IDs and account numbers in a copy, you review what it found in **De-identification Studio**, and your AI works on that copy. Its answers and its edits come back with the real values, in your own files. DoeDesk changes nothing that the AI company's own program sends.
 
 ## Three ways to protect sensitive files
 
-| Mode                      | How it works                                                                                                                                                                                         | Best for                                                                                                      |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| **Mask (Reversible)**     | Replaces names, IDs, IBANs, phone numbers, and references with random stand-ins (`DOE_PERSON_FBJD2`) mapped in a local vault on your device, then restores real values in replies and written files. | Drafting contracts, analyzing client matters, summarizing financial & HR files with Claude, Codex, or Gemini. |
-| **Redact (Irreversible)** | Permanently strips detected identifiers with **zero vault writes** so nothing can be re-identified later.                                                                                            | Preparing sanitized copies for external sharing, audits, or non-reversible workflows.                         |
-| **Seal (Private Worker)** | Keeps ultra-sensitive documents off general AI providers altogether — processed exclusively by a sovereign regional worker or your organization's dedicated pool.                                    | Restricted legal, financial, or regulated records that cannot touch third-party AI APIs.                      |
+| Mode                      | How it works                                                                                                                                                                                              | Best for                                                                                             |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| **Mask (Reversible)**     | Replaces names, IDs, IBANs, phone numbers, and references with random stand-ins (`DOE_PERSON_FBJD2`) mapped in a local vault on your device, then restores real values in replies and written files.      | Drafting contracts, analyzing client matters, summarizing financial & HR files with Claude or Codex. |
+| **Redact (Irreversible)** | Permanently strips detected identifiers with **zero vault writes** so nothing can be re-identified later.                                                                                                 | Preparing sanitized copies for external sharing, audits, or non-reversible workflows.                |
+| **Seal (Private Worker)** | Keeps a document's contents away from your AI provider — read only by a worker on your own server, or one DoeDesk Cloud hosts for organizations. Your AI receives short answers about it, never the file. | Restricted legal, financial, or regulated records that cannot touch third-party AI APIs.             |
 
-## What DoeDesk does today (`v2026.11.3`)
+## What DoeDesk does today
 
-- **De-identification Studio & Pre-send Review:** Inspect every detected identifier side by side before anything reaches AI. Toggle individual items, edit overrides, preview the exact payload leaving your machine, and enforce mandatory review before send (`Require review before AI`) across workspaces.
-- **Full document coverage:** Native handlers for `.txt`/`.md`, `.pdf` (rendered page-by-page), scanned images, `.docx`, `.xlsx`/`.csv`, and `.pptx` — plus **local QR and barcode detection** (including Saudi ZATCA e-invoice TLV payloads).
+- **De-identification Studio & review before sending:** Before a message gives your AI new files, DoeDesk stops and shows what it found in each: review them in the Studio, where you can mask, redact or keep every item, or send as found. A folder can be set to **Always require my review**.
+- **Your own files, edited:** Your AI's work is carried back to your folder with real values restored. An edit to a Word, Excel or PowerPoint file lands in your own file, paragraph by paragraph and cell by cell. With **Ask first**, its changes wait for your approval, and a file you changed meanwhile is never overwritten.
+- **Full document coverage:** Native handlers for `.txt`/`.md`, `.pdf` and scanned images (given to your AI as pictures with each value covered), `.docx`, `.xlsx`/`.csv`, and `.pptx` — plus **local QR and barcode detection** (including Saudi ZATCA e-invoice TLV payloads).
 - **Arabic, English & Saudi-native detection:** Built from the ground up for bilingual workspaces — detects Arabic and English names, Saudi national/resident IDs, 70-series Unified Numbers, IBANs, bank account numbers, serials, shortlinks, and Arabic-Indic digits.
-- **Fail-closed & local vault:** The mapping vault never leaves your computer. If a file or request cannot be inspected, DoeDesk blocks the send rather than leaking raw data.
+- **Fail-closed & local vault:** The mapping vault never leaves your computer. A message or a file that cannot be checked is never given to your AI.
 - **Decoupled enterprise providers (zero lock-in):** Independently choose **OCR (8 providers)**, **Entity Detection (8 providers)**, and **Sealed Worker (3 providers)** in Settings — use DoeDesk Cloud, your own Azure / AWS / Google Cloud endpoints, or a fully self-hosted stack without signing out.
-- **Your own AI subscription:** Works directly with your existing Claude, ChatGPT/Codex, Gemini, OpenCode, or Pi logins — no token reselling or API markup.
+- **Your own AI subscription:** Works with your existing Claude or ChatGPT (Codex) subscription, and with OpenCode — no token reselling or API markup. Which tool can be used on confidential files depends on the system: see the table below.
 - **Verifiable cloud infrastructure:** DoeDesk Cloud processes text and scans in stateless encrypted memory (AMD SEV-SNP confidential VM in Jeddah, Saudi Arabia), stores zero document content, publishes its server code at [accelerate-sa/doedesk-server](https://github.com/accelerate-sa/doedesk-server), and signs every production release into a public Sigstore transparency log (`https://api.doedesk.com/v1/release`).
 
 ## Install
@@ -48,7 +49,19 @@ Download DoeDesk from [doedesk.com/download](https://doedesk.com/download) or th
 - **Windows (x64):** Run `DoeDesk-x64.exe`. The Windows installer is not code-signed yet, so SmartScreen warns on first launch: choose **More info**, then **Run anyway**.
 - **Linux (x64 or arm64):** Make `DoeDesk-x86_64.AppImage` or `DoeDesk-arm64.AppImage` executable and run it, or install `DoeDesk-amd64.deb` / `DoeDesk-arm64.deb` with `apt`.
 
-macOS, Windows, and Linux AppImage builds update automatically. Sign in with a Saudi phone number, by email anywhere, or connect your own detection and OCR providers directly under **Settings → Privacy**.
+macOS, Windows, and Linux AppImage builds update automatically. The user guide starts at [docs/user/README.md](./docs/user/README.md). Sign in with a Saudi phone number, by email anywhere, or connect your own detection and OCR providers directly under **Settings → Privacy**.
+
+## Which AI tools work on confidential files
+
+| AI tool                            | Mac                        | Linux                      | Windows                    |
+| ---------------------------------- | -------------------------- | -------------------------- | -------------------------- |
+| Claude                             | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked |
+| Codex (ChatGPT)                    | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Unmasked only              |
+| OpenCode                           | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Unmasked only              |
+| Pi (Developer mode)                | Masked, Redacted, Unmasked | Unmasked only              | Unmasked only              |
+| Gemini, Cursor, Grok, Kiro, others | Unmasked only              | Unmasked only              | Unmasked only              |
+
+A tool that cannot be kept to the files you give a chat is never used silently: the message is not sent, and the chat offers another tool or an Unmasked chat. See [Which AI tools work on confidential files](./docs/user/ai-tools.md), [DoeDesk on Windows](./docs/user/windows.md) and [What DoeDesk does not protect](./docs/user/limits.md).
 
 ## Bring your own detection & OCR
 
@@ -66,7 +79,7 @@ Configure providers independently in **Settings → Privacy**. See [docs/user/pr
 For law firms, financial institutions, healthcare, and regulated organizations, DoeDesk offers:
 
 - **14-day Free Evaluation Pass** (up to 10 seats, with hosted regional worker access)
-- **Organization controls:** Pooled monthly allowances, domain onboarding, region locking (`sa` / `eu` / `global`), and dedicated isolated worker pools
+- **Organization controls:** Pooled monthly allowances, domain onboarding, region locking (`sa` / `global`; the hosted worker is not offered in the EU yet), and dedicated isolated worker pools
 - **Customer-hosted & commercial licensing:** Deploy inside your own VPC or on-premise environment under a commercial licence ([COMMERCIAL-LICENSE.md](./COMMERCIAL-LICENSE.md))
 
 Write to [hello@doedesk.com](mailto:hello@doedesk.com) to request an evaluation pass or our Security & PDPL Trust Pack.
@@ -87,7 +100,7 @@ This repository does not take public issues or pull requests. Write to [hello@do
 
 ## Credit
 
-DoeDesk is built on [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools Inc. The agent runtime, core interface, and foundation are theirs; DoeDesk adds the privacy gateway, De-identification Studio, decoupled enterprise provider layer, and Saudi/bilingual confidentiality workflows.
+DoeDesk is built on [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools Inc. The agent runtime, core interface, and foundation are theirs; DoeDesk adds de-identification, the De-identification Studio, decoupled enterprise provider layer, and Saudi/bilingual confidentiality workflows.
 
 ## Licence
 

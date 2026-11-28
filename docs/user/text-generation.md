@@ -1,12 +1,14 @@
 # Text generation models
 
-T3 Code uses an LLM for lightweight background text tasks: thread titles, branch names, commit messages, PR titles/descriptions, and voice transcript cleanup. Configure the default in **Settings → Threads → Text generation model** (overridable separately in **Settings → Source control & issues** and **Settings → Voice**).
+> **In a Masked or Redacted chat:** the chat's title is written from your message with stand-ins. Commit messages, pull-request text, branch names and voice clean-up are sent as written. See [What is sent as written](./limits.md#what-is-sent-as-written).
+
+DoeDesk uses an LLM for lightweight background text tasks: thread titles, branch names, commit messages, PR titles/descriptions, and voice transcript cleanup. Configure the default in **Settings → Chats → Text generation model** (overridable separately in **Settings → Source control & issues** and **Settings → Voice**).
 
 By default, a coding agent handles these tasks by starting a session per request. Adding a dedicated **text generator** API is usually much faster and cheaper.
 
 ## Add a text generator
 
-Open **Settings → Providers → Text generators → Add generator** (stored per environment; API keys support [Secrets](./secrets.md)):
+Open **Settings → AI accounts → Text generators → Add generator** (stored per environment; API keys support [Secrets](./secrets.md)):
 
 - **OpenAI** or **Anthropic**: Enter an API key.
 - **OpenRouter**: Enter an OpenRouter API key to use any model it serves.

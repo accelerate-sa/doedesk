@@ -1,25 +1,27 @@
 # Codex
 
-Use your ChatGPT plan or an existing Codex CLI login to run Codex in T3 Code.
+> **Confidential files:** Codex can be used in Masked and Redacted chats on a Mac and on Linux. On Windows it can be used in Unmasked chats only. See [Which AI tools work on confidential files](./ai-tools.md).
+
+Use your ChatGPT plan or an existing Codex CLI login to run Codex in DoeDesk.
 
 ## Connect with ChatGPT
 
-Connect during onboarding or in **Settings → Providers** (select your target environment first for remote machines). T3 Code manages the Codex runtime and signs you in via OpenAI.
+Connect during onboarding or in **Settings → AI accounts** (select your target environment first for remote machines). DoeDesk manages the Codex runtime and signs you in via OpenAI.
 
-- Manage shared usage and credits through **Manage usage** in T3 Code.
+- Manage shared usage and credits through **Manage usage** in DoeDesk.
 - **Remote sign-in**: If sign-in doesn't return automatically, paste the full `localhost` redirect URL into the sign-in panel.
 - **Speed options**: Fast and Ultrafast speeds are not available through ChatGPT sharing—[use an existing Codex login](#use-an-existing-codex-login) instead.
 - Disconnecting stops running threads while preserving history.
 
 ## Use an existing Codex login
 
-Run `codex login` on the environment's machine, then add a Codex instance in **Settings → Providers** via **Configure manually**. See [provider setup](./install.md#providers) for installation details.
+Run `codex login` on the environment's machine, then add a Codex instance in **Settings → AI accounts** via **Configure manually**. See [provider setup](./install.md#providers) for installation details.
 
 If provider status checks time out on a slower machine, set `T3CODE_CODEX_PROBE_TIMEOUT_MS=60000` in the server environment and restart. See [Provider check timeouts](./install.md#provider-check-timeouts).
 
 ## Use multiple accounts
 
-Add another ChatGPT account in **Settings → Providers**, or configure multiple CLI logins with a **shadow home** so work and personal accounts can continue the same threads:
+Add another ChatGPT account in **Settings → AI accounts**, or configure multiple CLI logins with a **shadow home** so work and personal accounts can continue the same threads:
 
 ```bash
 mkdir -p ~/.codex_personal
@@ -49,4 +51,4 @@ To switch accounts mid-thread, pick another compatible Codex instance sharing th
 
 ## OpenAI Chrome extension
 
-Using your signed-in Chrome profile via [OpenAI's Chrome extension](https://learn.chatgpt.com/docs/chrome-extension) requires a browser connection for the Codex thread. For remote environments, forward the remote page's port or use a reachable URL—T3 Code's built-in preview browser uses its own separate session.
+Using your signed-in Chrome profile via [OpenAI's Chrome extension](https://learn.chatgpt.com/docs/chrome-extension) requires a browser connection for the Codex thread. For remote environments, forward the remote page's port or use a reachable URL—DoeDesk's built-in preview browser uses its own separate session.
