@@ -3,6 +3,11 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { type Detector, type DetectorProblem, DetectorUnavailableError } from "./detect.ts";
+import {
+  type BrowserChatMode,
+  type BrowserDeidentifier,
+  makeBrowserDeidentifier,
+} from "./browser.ts";
 import type { ChatRouting, EgressPolicy, GatewayOptions, GatewayRecord } from "./gateway.ts";
 import { fetchThrough, readHostNetwork } from "./upstream.ts";
 import {
@@ -590,6 +595,15 @@ export interface PrivacyController {
    * agent's reading tool returns. Nothing unmasked is returned on any path.
    */
   readonly readMasked: (bytes: Buffer, mediaType: string) => Promise<PrivacyReadMaskedResult>;
+  /**
+   * How the browser tools answer a chat: the mode its results are de-identified in and what does
+   * it. Undefined when they answer as written: privacy is off, the chat is unmasked, or its
+   * provider is switched to direct, which the chat shows as Unmasked.
+   */
+  readonly browserFor: (
+    provider: string | undefined,
+    chatMode: ChatPrivacyMode | undefined,
+  ) => { readonly mode: BrowserChatMode; readonly tools: BrowserDeidentifier } | undefined;
   /** What was sent in place of recent images and documents, newest first. */
   readonly redactions: () => ReadonlyArray<RedactionRecord>;
   readonly redactionFile: (id: string, part: "image" | "text") => RedactionFile | undefined;
@@ -845,6 +859,11 @@ export interface PrivacyEvaluationOptions {
   readonly workerUnchecked?: boolean | undefined;
   /** Agents get a tool that returns the worker's own words about each document, unchecked. */
   readonly workerFreeText?: boolean | undefined;
+  /**
+   * Browser tools follow the chat's own mode even when its provider is switched to direct. For
+   * measuring de-identification at the source with no request rewritten on the network.
+   */
+  readonly browserAtSource?: boolean | undefined;
 }
 
 const ATTACHMENTS_ONLY_WARNING =
@@ -1370,6 +1389,14 @@ export const startPrivacyController = async (
     problem = `The privacy gateway could not start: ${String(cause)}`;
   }
   const maskingGateway = gateway;
+  const browser =
+    gateway === undefined
+      ? undefined
+      : makeBrowserDeidentifier({
+          pseudonymizer: gateway.pseudonymizer,
+          redactor: () => (reader?.readLayout === undefined ? undefined : redactor),
+          onResult: (entry) => logEvent({ type: "browser", ...entry }),
+        });
   let deidentification:
     | { readonly readLayout: Reader["readLayout"]; readonly context: DeidentifyContext }
     | undefined;
@@ -2872,6 +2899,14 @@ export const startPrivacyController = async (
         };
       }
       return deidentification.context;
+    },
+    browserFor: (provider, chatMode) => {
+      if (browser === undefined || config.mode === "off" || chatMode === "unmasked") {
+        return undefined;
+      }
+      const direct = provider !== undefined && config.directProviders?.includes(provider) === true;
+      if (direct && evaluation.browserAtSource !== true) return undefined;
+      return { mode: chatMode ?? "masked", tools: browser };
     },
     readMasked: async (bytes, mediaType) => {
       if (
