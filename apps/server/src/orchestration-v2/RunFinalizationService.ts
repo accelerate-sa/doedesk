@@ -70,7 +70,6 @@ const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const observer = yield* RunFinalizationObserver;
   const refreshes = yield* FiberSet.make<void>();
-  const workingCopies = yield* Effect.serviceOption(WorkingCopies.WorkingCopies);
 
   const finalize: RunFinalizationService["Service"]["finalize"] = Effect.fn(
     "RunFinalizationService.finalize",
@@ -78,6 +77,7 @@ const make = Effect.gen(function* () {
     // An agent that worked in a de-identified copy changed nothing in the person's folder yet.
     // Its work is carried there first, so the checkpoint and the turn's diff describe the folder
     // as the person now has it, with their own values.
+    const workingCopies = yield* Effect.serviceOption(WorkingCopies.WorkingCopies);
     if (Option.isSome(workingCopies)) {
       yield* workingCopies.value.finishTurn(input.threadId, input.runId);
     }

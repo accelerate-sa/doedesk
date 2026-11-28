@@ -114,6 +114,65 @@ the control is tinted, and so is the shield beside it.
   on a computer; a chat started on a phone is masked. A chat that runs on another computer shows
   its mode here and is changed there.
 
+## Working on a de-identified copy
+
+DoeDesk can protect a Claude or Codex chat in a second way, without changing anything on the
+network: your AI works in a de-identified copy of your files, and the AI company's own program
+runs there untouched. The person who runs your DoeDesk server chooses this for the whole
+computer (`DOEDESK_PRIVACY_ENGINE=copy`, on a Mac). You can tell from a turn's **Privacy in
+this turn**, which then says **Your AI worked on a de-identified copy**. Everything else on this
+page describes the first way, which is the default.
+
+What your AI can read:
+
+- Only what you add to the chat. A file you attach, a file or folder you name with `@` in a
+  message, and files your AI made in earlier turns. A folder comes with everything in it, and
+  each file is checked for personal details once before your AI sees it, so a large folder takes
+  a while the first time.
+- It cannot look through the rest of your folder, and is not told what else is there. When it
+  needs a file you did not add, it asks you for it.
+- A file you reviewed in the De-identification Studio goes in as you reviewed it, with your
+  choice for each value. In a redacted chat every value is removed instead.
+- A file that cannot be de-identified is not given to your AI: a kind of file DoeDesk does not
+  read, one that is too large, one with a part that could not be checked. **Privacy in this
+  turn** lists them under **Not given to your AI**, with the reason.
+- Sealed files are never in the copy. Your AI asks about them as before.
+
+What is different while it works:
+
+- Stand-ins look the same as elsewhere, such as `DOE_PERSON_FBJD2`, and appear in file names
+  too. You read your own names and values, and your own file names, in the chat.
+- Its commands have no internet access, and it cannot open web pages. Web search still works.
+- A program installed in your home folder, such as a language runtime from a version manager,
+  will not run for it: it can read system folders and its own working folder only.
+- Your own MCP servers are off in such a chat. DoeDesk's own tools stay.
+- Your folder does not change while a turn runs. When the turn ends, what your AI edited,
+  created, renamed and deleted is carried to your folder, with your real values in it. The
+  turn's diff and undo work on your folder as they do in any chat.
+
+Changes that could not be carried over safely wait for you, and your file is left as it was:
+you changed the same file meanwhile; your AI edited inside a Word, Excel or PowerPoint file, a
+PDF or a picture; it wrote a removed value in a new place; it removed most of the files it was
+given. **Privacy in this turn** lists them under **Changes waiting for you**, each with its
+reason. **Use the AI's version** is offered where that loses nothing of yours you did not
+decide to lose; **Discard the AI's version** puts your own file back in its copy.
+
+The three modes are three folders. Masked is a copy with stand-ins that are put back, Redacted
+a copy with `[REDACTED]` and nothing to put back, Unmasked your real folder with no confinement,
+as without DoeDesk. When you change a chat's mode, your AI starts over in the other folder: it
+gets a summary of the chat so far, de-identified for the new mode, and the chat shows **Privacy
+mode changed: context carried over**. The files you added stay added. Switching to **Unmasked**
+sends that summary with your real values.
+
+What the AI company still learns about you, not about your clients: the account name of this
+computer, which is part of the path of your home folder, the email address you signed in to the
+AI tool with, and that the work happens in a folder called `/Users/Shared/DoeDesk/…`. DoeDesk
+does not hide these.
+
+Not yet done on the copy: titles, commit messages, pull-request text and voice clean-up written
+by Claude or Codex still go through the proxy described above, which replaces values in the
+request.
+
 ## Seeing it in a chat
 
 - Beside the message box, a small shield says where this chat stands: its mode (**Masked**,
@@ -583,4 +642,9 @@ an agent that sends to a host or in a format the gateway does not know is sent a
 - Turning masking off sends everything as written. DoeDesk says so in **Settings → Privacy**.
 - A chat's mode decides what DoeDesk does to its requests. It does not change what the AI tool
   itself is told: a tool run through DoeDesk is still started with the switches of a masked
-  session and still told what stand-ins are.
+  session and still told what stand-ins are. Where chats work on a de-identified copy this is
+  different: the mode is the folder your AI works in, and an unmasked chat's tool is started as
+  it would be without DoeDesk.
+- On a de-identified copy, a picture one of DoeDesk's own tools would show your AI is held back
+  from it, and the built-in terminal is not part of any copy: a program you start there
+  yourself works in your real folder.

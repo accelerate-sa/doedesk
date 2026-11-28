@@ -523,7 +523,7 @@ const report = {
   realValuesWrittenToSummary: PLANTED_VALUES.filter((value) => summary.includes(value)).length,
   editAppliedToNotes: notes.includes(NEW_PHONE),
   whatTheUserRead: shown,
-  standInsInWhatTheUserRead: shown.some((text) => /\[[A-Z]+_[A-Z0-9]{5}\]/.test(text)),
+  standInsInWhatTheUserRead: shown.some((text) => /DOE_[A-Z]+_[A-HJ-NP-Z2-9]{5}/.test(text)),
   vaultEntries: vault.size,
 };
 NodeFS.writeFileSync(NodePath.join(workFolder, "report.json"), JSON.stringify(report, null, 1));

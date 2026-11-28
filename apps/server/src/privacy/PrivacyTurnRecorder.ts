@@ -33,7 +33,6 @@ export const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const privacy = yield* PrivacyGateway.PrivacyGateway;
-  const workingCopies = yield* Effect.serviceOption(WorkingCopies.WorkingCopies);
 
   const record = Effect.fn("PrivacyTurnRecorder.record")(function* (ended: OrchestrationV2Run) {
     const records = yield* projections.getThreadRecords(
@@ -51,6 +50,7 @@ export const make = Effect.gen(function* () {
       );
     if (providerThread === undefined) return;
     // The record says what was carried back and what was held, so the carrying is done first.
+    const workingCopies = yield* Effect.serviceOption(WorkingCopies.WorkingCopies);
     const copy = Option.isSome(workingCopies)
       ? yield* workingCopies.value.finishTurn(run.threadId, run.id)
       : undefined;
