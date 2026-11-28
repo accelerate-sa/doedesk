@@ -82,6 +82,14 @@ export const isShownPartRole = (role: DeidentifyOfficePart["role"]): boolean =>
   role === "comments" ||
   role === "notes";
 
+/**
+ * What a person reads where a value is redacted. The copy itself, and what the AI gets, say
+ * `DEIDENTIFY_REDACTED_LABEL` in every language.
+ */
+export const REDACTED_SHOWN = msg("[REDACTED]", {
+  $context: "label shown over a redacted value in a file preview",
+});
+
 const MARKED_BY_HAND = msg("Marked by hand");
 const UNREAD_WRITING = msg("Unread writing");
 const UNREAD_MARKS = msg("Unread marks");

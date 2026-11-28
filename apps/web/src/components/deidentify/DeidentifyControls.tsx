@@ -1,8 +1,4 @@
-import {
-  DEIDENTIFY_REDACTED_LABEL,
-  type DeidentifyAction,
-  type DeidentifyItem,
-} from "@t3tools/contracts";
+import type { DeidentifyAction, DeidentifyItem } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { EraserIcon, EyeIcon, Trash2Icon, VenetianMaskIcon } from "lucide-react";
 import { type ComponentProps, useEffect, useRef, useState } from "react";
@@ -13,7 +9,7 @@ import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
 import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 
-import { itemLabel } from "./deidentifyLabels";
+import { itemLabel, REDACTED_SHOWN } from "./deidentifyLabels";
 import { ACTIONS, standInOf } from "./deidentifyModel";
 
 /** A redaction bar: what a redacted value looks like on the page. */
@@ -127,7 +123,7 @@ export function StandIn({ item, className }: { item: DeidentifyItem; className?:
         className={cn("rounded-xs bg-black px-1 font-mono text-white", className)}
         data-stand-in="redact"
       >
-        {DEIDENTIFY_REDACTED_LABEL}
+        {m(REDACTED_SHOWN)}
       </span>
     );
   }
