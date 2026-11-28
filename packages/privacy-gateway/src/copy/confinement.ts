@@ -1,0 +1,351 @@
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import { type MaskingCore, MaskingRefusedError, type MaskingRoute } from "../core.ts";
+import { makeClaudeHooks } from "../native/claude.ts";
+
+/**
+ * The de-identified copy front end: the vendor's program runs in the copy, unmodified, and is
+ * kept from reading anything else, since nothing masks a file it opens outside. Confinement is
+ * settings the vendors document and a check of our own before a tool runs, never a prompt.
+ */
+const FRONT_END = "De-identified copy";
+
+const route = (what: string): MaskingRoute => ({ frontEnd: FRONT_END, what });
+
+export interface CopyPlace {
+  /** The copy: the only folder the agent works in. */
+  readonly work: string;
+  /** A temp folder of the session's own, beside the copy. */
+  readonly temp: string;
+  /** The person's folder. Never written into a setting: see `assertConfinable`. */
+  readonly real: string;
+}
+
+/** The person's folder lies where the agent cannot be kept from it. Written for the person. */
+export class CopyPlaceError extends Error {
+  override readonly name = "CopyPlaceError";
+}
+
+const TEMP_FOLDERS: ReadonlyArray<string> = [
+  "/tmp",
+  "/private/tmp",
+  "/var/tmp",
+  "/private/var/tmp",
+  "/private/var/folders",
+  "/dev/shm",
+];
+
+/** Roots both programs' rules close whole. Claude Code's are its documented list. */
+const CLOSED_ROOTS: ReadonlyArray<string> = [
+  "/Users",
+  "/home",
+  "/root",
+  "/Volumes",
+  "/mnt",
+  "/media",
+  "/run/media",
+  "/srv",
+  ...TEMP_FOLDERS,
+];
+
+const isUnder = (root: string, path: string): boolean => {
+  const relative = NodePath.relative(root, path);
+  return relative === "" || (!relative.startsWith("..") && !NodePath.isAbsolute(relative));
+};
+
+/**
+ * Throws unless the person's folder is closed to the agent without being named. Measured:
+ * Claude Code writes its sandbox's deny list into the request, so a rule naming the folder sends
+ * its path, and the client's name with it, to the AI company.
+ */
+export const assertConfinable = (place: CopyPlace, home: string = NodeOS.homedir()): void => {
+  const real = resolved(place.real);
+  if (isUnder(resolved(place.work), real) || isUnder(real, resolved(place.work))) {
+    throw new CopyPlaceError("The copy and the folder it was made from lie inside one another.");
+  }
+  if (![home, ...CLOSED_ROOTS].some((root) => isUnder(root, real))) {
+    throw new CopyPlaceError(
+      "This folder lies outside the home folder and the usual places for files, where an agent cannot be kept from the real files. Move it under the home folder to work on it with masking.",
+    );
+  }
+};
+
+/**
+ * What the agent is told, with the person's first message: the app writes it, as it writes the
+ * note about sealed files. It keeps the agent's work right; it is no part of the confinement.
+ */
+export const COPY_NOTE =
+  "You are working in a de-identified copy of the person's folder. Stand-ins like `[PERSON_…]` " +
+  "and `[ID_…]` are written in the files and in file names here, and are deliberate: use them " +
+  "verbatim in your reply and in files you write, and the person gets the real values in both. " +
+  "Never call a stand-in a placeholder or offer to add the real value. A stand-in is plain text " +
+  "in this folder: search for one as a fixed string (`grep -F`), since its brackets are a " +
+  "character class to a pattern, and quote a file name that holds one. Files named in " +
+  "`NOT-IN-THIS-COPY.md` exist in the person's folder and cannot be opened from here: say so " +
+  "when a task needs one. Nothing outside this folder can be read, and no network is reachable " +
+  "from a command.";
+
+/**
+ * What this front end does not cover, each a stated limit and none a silent one. The first two
+ * decide where it may carry a session at all.
+ */
+export const COPY_UNCOVERED_ROUTES: ReadonlyArray<{
+  readonly route: string;
+  readonly why: string;
+}> = [
+  {
+    route: "Claude Code's shell on Windows",
+    why: "Claude Code's sandbox does not run on native Windows, so a shell command there could read the real folder. The front end removes the shell tools on Windows; the file tools stay confined.",
+  },
+  {
+    route: "MCP servers other than the app's own",
+    why: "An MCP server runs outside the copy, and Claude Code runs no hook that can replace the message of a failed call. So only servers the app answers for are allowed, and the app masks what they return, failures included (`maskCopyToolResult`). A person's own MCP servers are refused in such a chat until they are run through the app.",
+  },
+  {
+    route: "the home folder's path and the account's email",
+    why: "Both programs write the home folder into their own instructions, and Claude Code adds the signed-in account's email. They name the subscriber to the company that sold the subscription, not a client.",
+  },
+  {
+    route: "web search",
+    why: "It runs at the AI company. What the model asks comes from de-identified content; the results are public pages.",
+  },
+];
+
+/** Masks what the person typed before the app hands it to the vendor's program. */
+export const maskCopyPrompt = (core: MaskingCore, text: string): Promise<string> =>
+  core.maskNew(text, route("user message"));
+
+/** The text the app sends in place of an image or a file the person attached. */
+export const readCopyAttachment = (
+  core: MaskingCore,
+  attachment: { readonly bytes: Buffer; readonly mediaType: string },
+  kind: "image" | "file",
+): Promise<string> => core.readAttachment(attachment, kind, route(`attached ${kind}`));
+
+/**
+ * What a tool of the app's own MCP server returns, a failure's message included: the app wrote
+ * it, so the app masks it before the vendor's program sees it.
+ */
+export const maskCopyToolResult = <T>(core: MaskingCore, result: T, tool: string): Promise<T> =>
+  core.maskNew(result, route(`tool result: ${tool}`));
+
+/** The deepest part of a path that exists, resolved through every link, and the rest as written. */
+const resolved = (path: string): string => {
+  let existing = path;
+  const rest: Array<string> = [];
+  for (;;) {
+    try {
+      return NodePath.join(NodeFS.realpathSync(existing), ...rest.toReversed());
+    } catch {
+      const parent = NodePath.dirname(existing);
+      if (parent === existing) return path;
+      rest.push(NodePath.basename(existing));
+      existing = parent;
+    }
+  }
+};
+
+/**
+ * True when a path a tool was given lies in the copy as the file system resolves it: through
+ * `..`, a link, `~`, or an absolute path, the answer is where it ends.
+ */
+export const isInsideCopy = (work: string, path: string, cwd: string = work): boolean => {
+  const expanded =
+    path === "~" || path.startsWith("~/") || path.startsWith("~\\")
+      ? NodePath.join(NodeOS.homedir(), path.slice(1))
+      : path;
+  return isUnder(resolved(work), resolved(NodePath.resolve(cwd, expanded)));
+};
+
+/** Input fields that name a file or a folder, across Claude Code's file tools. */
+const PATH_FIELDS = ["file_path", "path", "notebook_path"] as const;
+const SHELL_TOOLS: ReadonlySet<string> = new Set(["Bash", "PowerShell"]);
+const OUTSIDE = "DoeDesk did not run this: it reaches outside the working folder.";
+const NOT_ALLOWED = "DoeDesk did not run this: the tool is not available in this chat.";
+
+/**
+ * Under the home folder, re-opened to commands by Claude Code and no part of the person's
+ * folder: the Git identity, and the person's own skills, rules and agents, which nothing masks.
+ */
+const HOME_FILES_CLOSED: ReadonlyArray<string> = [
+  "~/.gitconfig",
+  "~/.config/git",
+  "~/.claude/skills",
+  "~/.claude/plugins",
+  "~/.claude/rules",
+  "~/.claude/agents",
+  "~/.claude/commands",
+];
+
+export interface ClaudeCopyOptions {
+  /**
+   * MCP servers the app itself answers for, which mask what they return. Every other MCP tool
+   * is refused. A result of an allowed one is checked once more by a hook when the call succeeds.
+   */
+  readonly allowedMcpServers?: ReadonlyArray<string> | undefined;
+  /** The host's platform: Claude Code has no sandbox on `win32`. */
+  readonly platform: string;
+}
+
+interface ClaudeHookInput {
+  readonly hook_event_name: string;
+  readonly tool_name?: string;
+  readonly tool_input?: unknown;
+  readonly tool_response?: unknown;
+  readonly cwd?: string;
+}
+
+type ClaudeHookOutput = Record<string, unknown>;
+
+/**
+ * What a Claude Code session in the copy is started with, as options of the Agent SDK. File
+ * tools are held by the two `block…OutsideWorkingDirectories` keys and again by the hook here;
+ * shell commands by the sandbox, with the real folder and the shared temp folders denied by name.
+ */
+export const claudeCopySession = (
+  core: MaskingCore,
+  place: CopyPlace,
+  options: ClaudeCopyOptions,
+) => {
+  assertConfinable(place);
+  const sandboxed = options.platform !== "win32";
+  const allowedServers = new Set(options.allowedMcpServers ?? []);
+  const masking = makeClaudeHooks(core);
+  const maskResult = masking.PostToolUse[0]?.hooks[0];
+
+  const deny = (reason: string): ClaudeHookOutput => ({
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: reason,
+    },
+  });
+
+  const serverOf = (tool: string): string | undefined =>
+    tool.startsWith("mcp__") ? tool.split("__")[1] : undefined;
+
+  const preToolUse = (input: ClaudeHookInput): Promise<ClaudeHookOutput> => {
+    const tool = input.tool_name ?? "";
+    const given = (input.tool_input ?? {}) as Readonly<Record<string, unknown>>;
+    const server = serverOf(tool);
+    if (server !== undefined) {
+      if (!allowedServers.has(server)) return Promise.resolve(deny(NOT_ALLOWED));
+      // The app's own server is handed the real values: it runs on this computer.
+      return Promise.resolve({
+        hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: core.restore(given) },
+      });
+    }
+    if (SHELL_TOOLS.has(tool)) {
+      if (!sandboxed || given.dangerouslyDisableSandbox === true) {
+        return Promise.resolve(deny(OUTSIDE));
+      }
+      return Promise.resolve({});
+    }
+    const cwd = input.cwd ?? place.work;
+    for (const field of PATH_FIELDS) {
+      const path = given[field];
+      if (typeof path !== "string") continue;
+      // The session's temp folder holds what its own background commands printed.
+      if (!isInsideCopy(place.work, path, cwd) && !isInsideCopy(place.temp, path, cwd)) {
+        return Promise.resolve(deny(OUTSIDE));
+      }
+    }
+    return Promise.resolve({});
+  };
+
+  const postToolUse = async (input: ClaudeHookInput): Promise<ClaudeHookOutput> => {
+    // What a file tool or a shell command returns came from the copy. Only what came from
+    // elsewhere is checked here.
+    if (serverOf(input.tool_name ?? "") === undefined || maskResult === undefined) return {};
+    try {
+      return await maskResult(input);
+    } catch (cause) {
+      const note = cause instanceof MaskingRefusedError ? cause.message : String(cause);
+      return {
+        hookSpecificOutput: { hookEventName: "PostToolUse", updatedToolOutput: `[${note}]` },
+      };
+    }
+  };
+
+  return {
+    cwd: place.work,
+    settings: {
+      permissions: {
+        blockReadsOutsideWorkingDirectories: true,
+        blockWritesOutsideWorkingDirectories: true,
+      },
+      sandbox: {
+        enabled: sandboxed,
+        failIfUnavailable: true,
+        allowUnsandboxedCommands: false,
+        autoAllowBashIfSandboxed: true,
+        filesystem: {
+          // The person's folder is not named here: this list is sent with every request.
+          denyRead: [...TEMP_FOLDERS, ...HOME_FILES_CLOSED],
+          allowRead: [place.work, place.temp],
+          allowWrite: [place.temp],
+        },
+        // No host is allowed, and none is asked about: what a command fetches is in no copy.
+        network: { allowedDomains: [], strictAllowlist: true },
+      },
+    },
+    /** WebFetch sends the page to a model in a request of its own, which nothing here sees. */
+    disallowedTools: ["WebFetch", ...(sandboxed ? [] : [...SHELL_TOOLS])],
+    environment: {
+      // Claude Code's own temp folder is shared by all of a user's sessions, with other chats'
+      // command output in it. This session gets one of its own; the shared ones are denied.
+      CLAUDE_CODE_TMPDIR: place.temp,
+      TMPDIR: place.temp,
+      // The memory folder lies under the home folder, outside the copy.
+      CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+    },
+    hooks: {
+      PreToolUse: [{ hooks: [preToolUse] }],
+      PostToolUse: [{ hooks: [postToolUse] }],
+    },
+  };
+};
+
+const toml = (value: string): string => JSON.stringify(value);
+
+/**
+ * Arguments that start Codex in the copy under a permission profile of its own: commands read
+ * the system's own files and the copy, write the copy and the session's temp folder, and reach
+ * no network. The person's folder is closed by not being among them, and is not named.
+ */
+export const codexCopyArguments = (
+  place: CopyPlace,
+  /**
+   * Folders the Codex program and the tools it runs are installed in. Measured: with its own
+   * folder unreadable Codex cannot start a session at all.
+   */
+  programFolders: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
+  assertConfinable(place);
+  if (programFolders.some((folder) => isUnder(folder, resolved(place.real)))) {
+    throw new CopyPlaceError("The folder lies where the agent's own programs are installed.");
+  }
+  const filesystem = [
+    '":minimal"="read"',
+    '":slash_tmp"="deny"',
+    ...programFolders.map((folder) => `${toml(folder)}="read"`),
+    `${toml(place.temp)}="write"`,
+    '":workspace_roots"={"."="write"}',
+  ].join(", ");
+  return [
+    "-c",
+    `permissions.doedesk_copy={filesystem={${filesystem}}}`,
+    "-c",
+    'default_permissions="doedesk_copy"',
+    // An approval would run a command outside the profile: none is asked for.
+    "-c",
+    'approval_policy="never"',
+  ];
+};
+
+/** Environment for a Codex session in the copy. */
+export const codexCopyEnvironment = (place: CopyPlace): Readonly<Record<string, string>> => ({
+  TMPDIR: place.temp,
+});

@@ -56,6 +56,23 @@ export { openName } from "./sealedLabels.ts";
 export { standInsByKind } from "./turns.ts";
 export type { TurnTally } from "./turns.ts";
 export { describeMaskingFailure, makeMaskingCore, MaskingRefusedError } from "./core.ts";
+export {
+  assertConfinable,
+  claudeCopySession,
+  codexCopyArguments,
+  codexCopyEnvironment,
+  COPY_NOTE,
+  COPY_UNCOVERED_ROUTES,
+  CopyPlaceError,
+  maskCopyPrompt,
+  maskCopyToolResult,
+  readCopyAttachment,
+} from "./copy/confinement.ts";
+export type { CopyPlace } from "./copy/confinement.ts";
+export { CopyUnavailableError, neutralCopyRoot, newCopyPlace, syncCopy } from "./copy/copy.ts";
+export type { CopyMode, CopyOptions, SyncReport } from "./copy/copy.ts";
+export { CopyMissingError, writeBack } from "./copy/writeBack.ts";
+export type { AppliedChange, HeldChange, WriteBackReport } from "./copy/writeBack.ts";
 export type { MaskingCore, MaskingRoute } from "./core.ts";
 export { DetectorUnavailableError, makeRemoteDetector, patternDetector } from "./detect.ts";
 export type { DetectedEntity, Detector } from "./detect.ts";

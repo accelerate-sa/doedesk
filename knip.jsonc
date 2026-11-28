@@ -190,6 +190,8 @@
       // live check is run by hand.
       "entry": [
         "scripts/conformance-real.ts",
+        "scripts/confinement-claude.ts",
+        "scripts/copy-bench.ts",
         "scripts/planted-mcp-server.mjs",
         "scripts/redaction-corpus.ts",
         "scripts/redaction-live.ts",

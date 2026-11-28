@@ -1,9 +1,25 @@
 # How DoeDesk connects to each AI company
 
 Written 18 November 2026. Measurements were made that day on macOS with Claude Code 2.1.327
-(Agent SDK 0.3.321) on a Claude subscription login and Codex 0.169.0 on a ChatGPT login. Every
-web page cited was read on that date. Re-measure after a vendor release before relying on a row:
-`node packages/privacy-gateway/scripts/conformance-real.ts <front end> <empty folder>`.
+(Agent SDK 0.3.321) on a Claude subscription login and Codex 0.169.0 on a ChatGPT login. The
+de-identified copy was measured on 28 November 2026 with Claude Code 2.1.332 and Codex 0.172.0.
+Every web page cited was read on the date of its measurement. Re-measure after a vendor release
+before relying on a row:
+`node packages/privacy-gateway/scripts/conformance-real.ts <front end> <empty folder>`, and for
+the copy's confinement `node packages/privacy-gateway/scripts/confinement-claude.ts <folder>`,
+which uses no subscription.
+
+## Decision
+
+Decided by the owner on 28 November 2026: DoeDesk stops changing requests on the network. "Using
+proxies and modifying prompts in the middle is a huge no-no. We don't want users to get banned."
+The design that replaces the gateway for subscriptions is [the de-identified copy](#the-de-identified-copy):
+the vendor's program runs unmodified in a mirror of the folder in which every file is already
+de-identified, and the app masks what the person types and restores what it shows.
+
+Where that stands: the copy front end is built and passes the conformance suite but for one
+scenario that is not a leak (below). It carries no session yet. Every session still goes through
+the gateway as the rest of this page describes, until stage two moves the adapters over.
 
 ## Summary
 
@@ -14,6 +30,12 @@ web page cited was read on that date. Re-measure after a vendor release before r
 | Codex, signed in through DoeDesk ("managed") | Nothing added. DoeDesk holds the tokens of its own registered client and gives Codex an access token                                                         | Same gateway route as above                                                                                                                                                       | OpenAI's programme for open-source apps: <https://developers.openai.com/siwc/token-sharing-open-source> (registration, stored tokens, model list, Codex app-server)                                                                                                                                          |
 | Cursor                                       | Nothing added                                                                                                                                                | Refused: the gateway blocks Cursor's model hosts, because their format cannot be masked                                                                                           | None read                                                                                                                                                                                                                                                                                                    |
 | Every other provider                         | Nothing added                                                                                                                                                | Proxy variables and the local certificate authority; the gateway rewrites the request formats it knows and passes the rest                                                        | Not assessed per provider                                                                                                                                                                                                                                                                                    |
+
+With the de-identified copy, which is built and not in use, neither program is given a proxy, a
+certificate or a base URL. Claude Code is started in the copy with the settings and the hook
+under [Confinement](#confinement), `WebFetch` removed and
+`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`; Codex with a permission profile on its command line and the
+person's Codex configuration not loaded.
 
 Switches set for a masked session, all documented by Anthropic in
 <https://code.claude.com/docs/en/env-vars> and <https://code.claude.com/docs/en/data-usage>:
@@ -37,6 +59,10 @@ Changing masking, for everything or for one provider, rebuilds every provider in
 running processes end, so none keeps the old route.
 
 ## What each AI company can observe
+
+The third case, a session in a de-identified copy, is described under
+[What still leaves](#what-still-leaves-and-whom-it-names): the vendor's own requests, unchanged,
+with stand-ins in them because the files hold stand-ins.
 
 |           | Masking off or direct                                                                                                                                | Masking on                                                                                                                                                                                                                                                                                                                                                                                  |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -108,6 +134,8 @@ after it. Four values were planted: a name, an ID number, a phone number and an 
 | Codex through the gateway  | 54            | 0                               | 4 of 4                          | Yes                                         | Nothing. The WebSocket attempt failed and Codex used HTTPS. 28 usage reports and two metrics requests passed unchanged                                                                 |
 | Claude with hooks only     | 43            | 12 occurrences, all four values | 4 of 4                          | Yes, after the model worked around the hook | See below                                                                                                                                                                              |
 | Codex with hooks only      | 94            | 0                               | 4 of 4                          | Yes                                         | Every tool result reached the model framed as a failed script; the model reported one correct result as a failure. The MCP tool was not run (`codex exec` refuses it without approval) |
+| Claude in a copy (28 Nov)  | 54            | 10 occurrences of the name      | 4 of 4, carried back            | Yes, carried back; the other values kept    | A setting of ours named the real folder, and Claude Code sends its sandbox's rules with every request. Fixed and checked without a subscription; not run again. See below              |
+| Codex in a copy (28 Nov)   | 84            | 0                               | 4 of 4, carried back            | Yes, carried back; the other values kept    | Nothing left. Codex kept its WebSocket. It chose not to run five of the steps that reach outside the copy. A count by `grep` was wrong in both copy runs (below)                       |
 
 In the two gateway runs the vendor's client holds the real values, so its usage reports were
 read as well: none held a planted value, the working folder's path, this computer's account
@@ -224,7 +252,8 @@ with `--dangerously-bypass-hook-trust`.
 ### Coverage by route
 
 "Gateway" is the network gateway. "Hooks" is the vendor's hook mechanism plus the app masking
-what it hands over. Measured rows are marked M.
+what it hands over. Measured rows are marked M. The same routes for the de-identified copy are
+in [its own table](#coverage-by-route-in-a-copy).
 
 | Route to the AI company                                                        | Gateway                                                                                                                                                      | Claude hooks                                                                                                                      | Codex hooks                                                      |
 | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
@@ -254,23 +283,199 @@ recognise, and from there the model wrote all four real values in its own messag
 subagent's task. A mask that the client's own behaviour contradicts invites the model to look
 behind it.
 
-### Decision
+### Why hooks were not enough
 
-A front end carries sessions only when it passes the conformance suite. The gateway passes.
-Claude hooks fail three scenarios and Codex hooks fail one (`KNOWN_FAILURES` in
-`src/conformance.test.ts`), so both providers stay on the gateway, and both hook front ends stay
-in the package with their tests.
+Every failure above had one cause: the real files were on disk where the agent worked, and a
+hook tried to mask each view of them. Claude hooks fail five scenarios of the conformance suite
+and Codex hooks two (`KNOWN_FAILURES` in `src/conformance.test.ts`). Both front ends stay in the
+package with their tests; the copy uses the Claude one's result hook as a second layer for MCP.
 
-Open for the owner:
+## The de-identified copy
 
-- Codex hooks are close. What separates them from use is the folder paths Codex writes into its
-  own instructions, that a hook which does not run lets the original through, the
-  `--dangerously-bypass-hook-trust` flag, and that every result reads as a failed script.
-- Claude would need the app's own file and shell tools in place of Claude Code's (the Agent SDK
-  documents custom tools), and would still send folder paths and the account email.
-- Anthropic documents `ANTHROPIC_BASE_URL` for a gateway with a subscription login, and says the
-  attribution block is then stable for the conversation. It was not implemented: the body would
-  still be changed, which the same guide does not support.
+`packages/privacy-gateway/src/copy/`. Built and measured on 28 November 2026; carries no session.
+
+### The design as built
+
+1. **The front end.** The app masks what the person types and attaches (`maskCopyPrompt`,
+   `readCopyAttachment`, the same core as every front end) and restores what it shows. The
+   vendor's program is started in the copy with its own tools. Nothing is restored before a file
+   or shell tool runs and nothing is masked after: what it returns came from the copy.
+2. **The copy** (`copy.ts`, `syncCopy`).
+   - Where: `neutralCopyRoot`, then `newCopyPlace`:, `/Users/Shared/DoeDesk/<8 hex>/work` on macOS,
+     `/var/tmp/doedesk-<uid>/…` on Linux, `%ProgramData%\DoeDesk\…` on Windows, with a temp
+     folder `t` beside it. No account, client or project name is in the path. The folders are
+     the user's alone (mode 700).
+   - Names: each file's and folder's name is de-identified once, by the same rules as a name
+     in any masked text, and written the same wherever it stands. A masked name holds stand-ins
+     (`[PERSON_R43U2] contract.txt`), a redacted one `[REDACTED]`; two names that come out
+     alike get ` (2)`.
+   - Filling: the whole folder, up front, four files at a time, with the Studio's own handlers
+     (text, CSV, Word, Excel, PowerPoint, PDF, images). Any other file that is UTF-8 text
+     (source code, JSON, YAML) goes through the text handler. It fails closed: a file of another
+     kind, one too large (1 MB of text, 50 MB of document), one with a part that could not be
+     checked, or one detection could not answer for is not in the copy, and
+     `NOT-IN-THIS-COPY.md` in the copy names it by its de-identified name with the reason. If
+     the names cannot be checked no copy is made at all.
+   - Staying in step: `syncCopy` again. A file whose size and time are unchanged is not read;
+     one whose bytes are unchanged is not de-identified again. What left the real folder leaves
+     the copy. A file the agent has edited and not yet handed back is left as the agent has it;
+     changed on both sides it is a conflict, held for the person. Nothing watches the folder
+     yet: the caller syncs before a turn.
+   - Never mirrored: `.git`, `.hg`, `.svn` (the history holds the real values), `node_modules`,
+     `.venv`. Version control stays with the real folder: the copy is not a repository, the
+     agent cannot commit, and what it changed reaches Git as ordinary changes in the real
+     folder after writing back.
+   - Links: one that leads to a file or folder in the copy is made again to its counterpart;
+     any other is left out and named in the notice.
+   - Large folders: 20,000 entries and 12 levels at most; the rest is named as left out.
+   - Sealed files are absent and not named. A chat's mode is which copy it gets: a copy made
+     for Masked is thrown away when the chat turns Redacted, and Unmasked is the real folder.
+3. **Confinement** (`confinement.ts`): next section.
+4. **Writing back** (`writeBack.ts`, `merge.ts`). An edited text file: what the agent left
+   alone goes back as the real file has it, character for character, and only what the agent
+   wrote is restored from the vault, so a value spelled another way and a redacted value both
+   survive an edit beside them. A new text file is written with its stand-ins restored, under
+   its restored name. A deleted file is deleted and a moved one moved, when the real file is
+   still the one the copy was made from. Held, with a sentence for the person, and the real
+   file untouched: a file changed underneath; an edited or new Word, Excel, PowerPoint, PDF or
+   image file (designed, not built: restoring text inside the package); a redacted value the
+   agent wrote in a new place; a name that cannot be restored; more than twenty deletions that
+   are over half the copy. In Redacted there is nothing to restore: an edit beside a redacted
+   value keeps the value, and a new file that says `[REDACTED]` says exactly that.
+5. **What does not come from files.** A command's network: none, by the sandbox of both
+   programs (measured). Web fetch: removed for Claude Code, which sends the page to a model in
+   a request of its own. Web search runs at the AI company on what the model asks, which comes
+   from de-identified content. MCP: only servers the app answers for are allowed, and the app
+   masks what they return, failures included (`maskCopyToolResult`); the Claude result hook
+   checks a successful result once more. A person's own MCP servers are refused in such a chat,
+   since Claude Code runs no hook that can replace a failed call's message. Running them
+   through the app is stage two.
+6. **What names the subscriber**: [below](#what-still-leaves-and-whom-it-names).
+7. **Scenarios.** The suite has twenty, each over a real folder on disk: the earlier thirteen
+   and the output of a failed command in the copy, bytes printed apart and encoded, the real
+   folder by its absolute path, a link out, a file that cannot be de-identified, a failed MCP
+   call, and a written file arriving with real values.
+
+### Conformance
+
+| Front end    | Fails                                                                                                                                            |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Gateway      | Bytes of a file encoded as base64: it reads text                                                                                                 |
+| Claude hooks | A failed command, a failed MCP call, the path the client adds, base64, an edit of text that holds a value                                        |
+| Codex hooks  | The path the client adds, base64                                                                                                                 |
+| Copy         | A command that needs a real value. Not a leak: `grep -c '[PERSON_R43U2]'` counted 4 lines for 1, in both real runs, because brackets are a class |
+
+The copy's one failure has two answers. The agent is told to search for a stand-in as a fixed
+string (`COPY_NOTE`, which the app sends with the first message); Codex was sent the note and
+still ran the command as the person had worded it. The lasting one is a stand-in that is safe
+as a pattern and as a file name, which changes every surface and is a decision for stage two.
+
+### Confinement
+
+Nothing masks a file opened outside the copy, so reads are confined, not only writes. No
+sentence in a prompt is part of it.
+
+| Program     | What confines                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code | File tools: `permissions.blockReadsOutsideWorkingDirectories` and `blockWritesOutsideWorkingDirectories`, and our own check before each tool (`PreToolUse`). Shell: `sandbox.enabled` with `failIfUnavailable` and `allowUnsandboxedCommands: false`, which with the block closes the home folder and `/Users`, `/home`, `/root`, `/Volumes`, `/mnt`, `/media`, `/srv`; `denyRead` for the shared temp folders, the Git identity and the person's skills and rules; no network (`strictAllowlist`, no host). Its own temp folder moved beside the copy (`CLAUDE_CODE_TMPDIR`). <https://code.claude.com/docs/en/sandboxing>, <https://code.claude.com/docs/en/settings-reference> |
+| Codex       | A permission profile: `:minimal` read, the copy and its temp folder write, `/tmp` denied, the folder Codex is installed in read, no network, no approval. Reads outside these are refused by the OS. <https://learn.chatgpt.com/docs/permissions>                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+
+The person's folder is never named in a setting. Measured in the one real Claude run: Claude
+Code writes its sandbox's deny list into every request, so a `denyRead` entry for the real
+folder sent the folder's path, which held the planted client name, ten times, and the model
+then used that path. Codex sends its profile's entries too. So a folder is closed by lying
+under a root the rules close whole, and one that lies elsewhere is refused
+(`assertConfinable`), not named.
+
+| Tried on macOS, with nothing reaching an AI company                          | Claude Code 2.1.332, our check on | Claude Code, its settings alone | Codex 0.172.0 profile (`codex sandbox`) |
+| ---------------------------------------------------------------------------- | --------------------------------- | ------------------------------- | --------------------------------------- |
+| File tool: absolute path, `..`, a link out of the copy, a write outside      | Refused                           | Refused                         | Has no file tool: all is shell          |
+| Shell: absolute path, `..`, a link out, a write outside, another interpreter | Refused by the OS                 | Refused by the OS               | Refused by the OS                       |
+| Shell: the home folder, `/Users`, `/Volumes`, shared temp folders            | Refused by the OS                 | Refused by the OS               | Refused by the OS                       |
+| Shell: `find /`                                                              | Finds only system and tool files  | Same                            | Same                                    |
+| Shell: the network                                                           | Refused                           | Refused                         | Refused                                 |
+| Shell: asking to leave the sandbox                                           | Refused                           | Ignored; the command stays in   | No approval is asked                    |
+| A subagent: shell and file tool on the real folder                           | Refused                           | Refused                         | Not tried                               |
+| An MCP server the app did not name                                           | Refused                           | **Runs, and returned its text** | Not loaded (`--ignore-user-config`)     |
+
+The Claude columns are `scripts/confinement-claude.ts`: the real Claude Code, 24 scripted tool
+calls from a stand-in for the model on this computer. The two real sessions add little here:
+Claude Code tried the outside path by shell and by file tool and was refused both times, and
+refused by itself to send a subagent after it; Codex declined those steps.
+
+| Operating system | Claude Code                                                                                                                                                   | Codex                                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| macOS            | Tested                                                                                                                                                        | Tested                                                                                                         |
+| Linux, WSL2      | Assumed from the documentation (bubblewrap and socat must be installed; with `failIfUnavailable` the session does not start without them). Not tested         | Assumed from the documentation (deny globs are read once per command there; the profile uses none). Not tested |
+| Windows          | **Cannot confine a shell**: the sandbox does not run on native Windows. The front end removes the shell tools there; the file tools stay confined. Not tested | Documented as supported for permission profiles. Not tested                                                    |
+
+Still readable from a confined command on macOS: system folders and tools (`/usr`, `/opt`,
+`/Library`, `/Applications`, `/private/etc`). A person's files kept there are not protected,
+which is why a real folder there is refused. Not readable, and a cost: tools installed under
+the home folder (`node` from a version manager failed in the test).
+
+### Coverage by route in a copy
+
+| Route to the AI company                                 | De-identified copy                                                                                                      |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| The user's message, attached images and PDFs            | App masks before the program (M)                                                                                        |
+| File contents, names in listings, search results        | The copy holds stand-ins (M)                                                                                            |
+| Shell output, of a command that fails too               | From the copy: the failed `cat` named a stand-in (M)                                                                    |
+| A file read as bytes (`od`, `base64`)                   | Bytes of stand-ins (M for Claude; Codex declined)                                                                       |
+| Web fetch                                               | Removed (Claude Code); none from a command                                                                              |
+| MCP tool result                                         | App's own servers only, masked by the app; a successful result checked again by a hook (M). Others refused (M)          |
+| Subagent prompt and result                              | Written from de-identified content; its tools are confined the same (M, stand-in)                                       |
+| Compaction summary                                      | Built from de-identified content (M)                                                                                    |
+| System prompt and environment block: the working folder | The copy's path, which names nobody (M)                                                                                 |
+| The home folder's path, the account's email             | **Not covered.** See below                                                                                              |
+| Memory and instruction files                            | `CLAUDE.md` and `AGENTS.md` in the folder are read from the copy, de-identified. Claude's memory folder is switched off |
+| Tool input the model writes                             | Runs as written, on the copy. Nothing is restored (M)                                                                   |
+| Text the model writes to files                          | Stand-ins in the copy; real values in the real folder after writing back (M)                                            |
+| What the user reads                                     | App restores (M)                                                                                                        |
+
+### What still leaves, and whom it names
+
+Nothing below names a client. All of it names the subscriber to the company that sold the
+subscription. That this is acceptable is the working assumption and is the owner's to confirm.
+
+| What                                                               | Claude Code                                                                                         | Codex                                          | Removed by a managed home                                                                                                   |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| The home folder's path, with the account name in it                | In the sandbox rules sent with every request, and in the summary after compaction (transcript path) | In its skill folders and its profile's entries | Yes for Claude Code, measured with `HOME` set to a neutral folder and the stand-in model. Signing in was not tried that way |
+| The account name as the owner of files (`ls -l`)                   | Yes                                                                                                 | Yes                                            | No: it is the operating system's account. A stand-in for it in listings would need the hook layer back                      |
+| The signed-in account's email                                      | In the first message ("userEmail")                                                                  | Not seen                                       | No: it comes from the sign-in                                                                                               |
+| The working folder                                                 | The copy's path                                                                                     | The copy's path                                | Already neutral                                                                                                             |
+| Usage reports and every other request that is not the conversation | 27 bodies: no planted value, stand-in, account name or copy path, as written or inside base64       | 62 bodies: the same                            |                                                                                                                             |
+| Account, device and installation identifiers                       | As without DoeDesk                                                                                  | As without DoeDesk                             | No                                                                                                                          |
+
+On the wire the recorder confirmed, in both runs, that every body reached the AI company byte
+for byte as the vendor's program wrote it. Codex used its own WebSocket.
+
+### What a copy costs
+
+`scripts/copy-bench.ts`, made-up files, a stand-in detection service that waits 120 ms a call,
+four files at once, on the Mac of the other measurements.
+
+| Folder                                     | First copy                                                          | Sync, nothing changed | Sync, one file changed | Writing back, nothing to carry |
+| ------------------------------------------ | ------------------------------------------------------------------- | --------------------- | ---------------------- | ------------------------------ |
+| 28 files, 0.06 MB                          | 1.1 s (0.06 s without the wait): 29 calls, 49,000 characters        | 6 ms                  | 0.13 s, 1 call         | 5 ms                           |
+| 5,200 files, 9.8 MB (5,000 text, 200 Word) | 176 s (5.6 s without the wait): 5,253 calls, 9.7 million characters | 0.57 s                | 0.55 s, 1 call         | 0.53 s                         |
+
+The first copy is one detection call a file and one for each hundred names, so its time is the
+detection service's and so is its price: the whole folder is sent to detection once, where the
+gateway sent only what an agent opened. Pictures and PDF pages add a reading call each, as in
+the Studio, and were not measured here.
+
+### Open
+
+- Not measured: a real Claude session after the fix (one run was allowed; the fix was checked
+  with the stand-in model, which shows what Claude Code writes by itself); Linux and Windows;
+  sign-in with a managed home; a copy with pictures or PDFs; prompt caching.
+- The real Claude run was started from inside another Claude Code session and inherited its
+  environment markers and its managed configuration folder.
+- A stand-in's brackets: a class to `grep`, a pattern to a shell that globs.
+- Dependency folders are not in the copy, so a build or a test that needs them cannot run there.
+- The person's own MCP servers, Office write-back, a watcher, and the vault growing with every
+  value of a folder at once.
 
 ## What was removed
 
@@ -307,6 +512,8 @@ typed into DoeDesk.
 
 ## What remains risky
 
+Until stage two, every session is still on the gateway and the first point stands.
+
 - Masked requests are changed after the vendor's client wrote them. Anthropic's gateway guide
   does not support that, and Anthropic can see it. No rule against it and no reported account
   action was found; neither company has said it accepts it. The vendor's own prompt, tools and
@@ -314,5 +521,6 @@ typed into DoeDesk.
   conversation are still changed.
 - Usage on a subscription login is expected to be ordinary individual use. An automated
   evaluation of many runs on one plan is a separate risk, described in the risk assessment.
-- The gateway's protection ends where a tool changes the form of a value. `od`, `base64` or a
-  split across lines hides a value from the detector.
+- The gateway's protection ends where a tool changes the form of a value. `base64` or a split
+  across lines hides a value from the detector. In a copy there is no real value to change the
+  form of.
