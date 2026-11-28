@@ -685,6 +685,40 @@ describe("what the person reads of a chat in a copy", () => {
     expect(display.standIns(`${person} and ${person} and DOE_PERSON_ZZZZZ`)).toEqual([person]);
   });
 
+  it("gives back a Windows path however the copy's was written", () => {
+    using w = world("masked");
+    const display = makeCopyDisplay({
+      vault: w.vault,
+      work: "C:\\DoeDesk-1a2b3c4d\\9f8e7d6c\\work",
+      real: "D:\\Clients\\Case 12",
+      manifest: {
+        ...(readManifest(w.options.stateDir) ?? { entries: [] }),
+        entries: [{ real: "Sara/notes.txt", copy: "DOE_PERSON_AAAAA/notes.txt" }],
+      } as never,
+      restoreStandIns: false,
+    });
+    expect(display.text("In C:\\DoeDesk-1a2b3c4d\\9f8e7d6c\\work\\plain.txt")).toBe(
+      "In D:\\Clients\\Case 12\\plain.txt",
+    );
+    expect(display.text("cwd C:\\DoeDesk-1a2b3c4d\\9f8e7d6c\\work")).toBe(
+      "cwd D:\\Clients\\Case 12",
+    );
+    // A link the agent wrote, and the same path inside JSON.
+    expect(display.text("[x](/C:/DoeDesk-1a2b3c4d/9f8e7d6c/work/sub/plain.txt:4)")).toBe(
+      "[x](/D:/Clients/Case 12/sub/plain.txt:4)",
+    );
+    expect(display.text('{"p":"C:\\\\DoeDesk-1a2b3c4d\\\\9f8e7d6c\\\\work\\\\plain.txt"}')).toBe(
+      '{"p":"D:\\\\Clients\\\\Case 12\\\\plain.txt"}',
+    );
+    expect(display.text("c:\\doedesk-1a2b3c4d\\9f8e7d6c\\work\\DOE_PERSON_AAAAA\\notes.txt")).toBe(
+      "D:\\Clients\\Case 12\\Sara\\notes.txt",
+    );
+    // Another chat's copy is not this one's.
+    expect(display.text("C:\\DoeDesk-1a2b3c4d\\00000000\\work\\x")).toBe(
+      "C:\\DoeDesk-1a2b3c4d\\00000000\\work\\x",
+    );
+  });
+
   it("turns a redacted name back by the copy's own table, and leaves a made-up stand-in", async () => {
     using w = world("redacted");
     w.put(`${NAME}.txt`, "x\n");
