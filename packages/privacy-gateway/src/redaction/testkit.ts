@@ -246,7 +246,7 @@ interface Pixels {
 /** A QR code or barcode holding `text`, as black and white pixels with its quiet zone. */
 export const codePixels = async (
   text: string,
-  format: "QRCode" | "Code128" | "DataMatrix" = "QRCode",
+  format: "QRCode" | "Code128" | "DataMatrix" | "PDF417" = "QRCode",
   scale = 5,
 ): Promise<Pixels> => {
   const { writeBarcode } = await import("zxing-wasm/writer");

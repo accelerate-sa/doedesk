@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 
 import { type EntityKind, isEntityKind } from "../placeholders.ts";
 import type { DeidentificationAction, DeidentificationMode } from "../pseudonymizer.ts";
+import type { CodeHolds } from "../redaction/barcodes.ts";
 
 /**
  * The de-identification layer of one file: what was found in it and what a person added, each
@@ -69,6 +70,14 @@ export interface MediaTarget {
 
 export type ItemTarget = TextTarget | RegionTarget | CellsTarget | XmlTarget | MediaTarget;
 
+/** A code as it is described to a person: never its payload. */
+export interface CodeSaid {
+  readonly symbology: "qr" | "barcode";
+  readonly holds: CodeHolds;
+  readonly kinds?: ReadonlyArray<EntityKind> | undefined;
+  readonly host?: string | undefined;
+}
+
 export interface LayerItem {
   readonly id: string;
   /** `auto`: found by detection. `manual`: added by a person. */
@@ -85,6 +94,8 @@ export interface LayerItem {
   readonly replacement?: string | undefined;
   /** How an automatic item of a picture was found. */
   readonly origin?: "value" | "unreadable" | "ink" | "code" | undefined;
+  /** What a QR code or barcode holds, for an app to say in its own language. */
+  readonly code?: CodeSaid | undefined;
   readonly target: ItemTarget;
 }
 

@@ -4,7 +4,12 @@ import {
   otherOccurrences,
   REDACTED_LABEL,
 } from "../../pseudonymizer.ts";
-import { type DetectedCode, detectCodes } from "../../redaction/barcodes.ts";
+import {
+  type CodeInspection,
+  type DetectedCode,
+  detectCodes,
+  searchCodeTexts,
+} from "../../redaction/barcodes.ts";
 import type { Point } from "../../redaction/geometry.ts";
 import { decodeImage, padRaster, type Raster } from "../../redaction/raster.ts";
 import {
@@ -16,7 +21,7 @@ import {
   type RedactionPolicy,
   UNREADABLE_LABEL,
 } from "../../redaction/redactImage.ts";
-import { autoItemId, type LayerItem, type NormalizedPoint } from "../layer.ts";
+import { autoItemId, type CodeSaid, type LayerItem, type NormalizedPoint } from "../layer.ts";
 import { type DeidentifyContext, labelOfKind } from "./shared.ts";
 
 /**
@@ -31,6 +36,7 @@ export interface PictureFinding {
   readonly label: string;
   readonly preview?: string | undefined;
   readonly origin: NonNullable<LayerItem["origin"]>;
+  readonly code?: CodeSaid | undefined;
   /** False for a code that was decoded and holds nothing personal: found, and left open. */
   readonly hide: boolean;
 }
@@ -94,6 +100,13 @@ export const paintable = async (bytes: Buffer, context: DeidentifyContext): Prom
   return padRaster((await decodeImage(bytes)).raster, policy.minReadEdge, policy.minReadEdge);
 };
 
+const saidOf = (format: string, inspection: CodeInspection): CodeSaid => ({
+  symbology: /QRCode$/u.test(format) ? "qr" : "barcode",
+  holds: inspection.holds,
+  ...(inspection.kinds === undefined ? {} : { kinds: inspection.kinds }),
+  ...(inspection.host === undefined ? {} : { host: inspection.host }),
+});
+
 const codeFinding = (
   code: DetectedCode,
   width: number,
@@ -105,6 +118,7 @@ const codeFinding = (
   label: code.inspection.summary,
   preview: code.text,
   origin: "code",
+  code: saidOf(code.format, code.inspection),
   hide: policy.codes === "all" || code.inspection.identifying,
 });
 
@@ -151,6 +165,9 @@ export const analysePicture = async (
               : "Writing that could not be read"),
         preview: region.surface,
         origin: region.source,
+        ...(region.code === undefined
+          ? {}
+          : { code: saidOf(region.code.format, region.code.inspection) }),
         hide: region.covered,
       })),
       warnings: [],
@@ -171,7 +188,10 @@ export const analysePicture = async (
   if (policy.codes !== "off") {
     try {
       const raster = await paintable(bytes, context);
-      for (const code of await detectCodes(raster)) {
+      const codes = await searchCodeTexts(await detectCodes(raster), (texts) =>
+        context.pseudonymizer.find(texts, context.neverMask ?? []),
+      );
+      for (const code of codes) {
         findings.push(codeFinding(code, raster.width, raster.height, policy));
       }
     } catch (cause) {
@@ -194,6 +214,7 @@ export const pictureItem = (
   label: finding.label,
   ...(finding.preview === undefined ? {} : { preview: finding.preview }),
   origin: finding.origin,
+  ...(finding.code === undefined ? {} : { code: finding.code }),
   target,
 });
 

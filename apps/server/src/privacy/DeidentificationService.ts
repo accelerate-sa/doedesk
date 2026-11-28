@@ -335,6 +335,7 @@ const wireLayer = (layer: DeidentificationLayer): DeidentifyLayer => ({
     ...(item.preview === undefined ? {} : { preview: item.preview }),
     ...(item.replacement === undefined ? {} : { replacement: item.replacement }),
     ...(item.origin === undefined ? {} : { origin: item.origin }),
+    ...(item.code === undefined ? {} : { code: item.code }),
     target: item.target,
   })),
   unchecked: layer.warnings.length > 0,

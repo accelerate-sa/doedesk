@@ -110,6 +110,19 @@ export const DeidentifyItem = Schema.Struct({
   /** What stood in its place the last time a copy was made. */
   replacement: Schema.optional(Schema.String),
   origin: Schema.optional(Schema.Literals(["value", "unreadable", "ink", "code"])),
+  /**
+   * What a QR code or barcode holds, for the app to say in its own language; `label` says it in
+   * English. `holds` is a word of the server's (`CodeHolds`): one the app does not know is said
+   * as `label`.
+   */
+  code: Schema.optional(
+    Schema.Struct({
+      symbology: Schema.Literals(["qr", "barcode"]),
+      holds: Schema.String,
+      kinds: Schema.optional(Schema.Array(Schema.String)),
+      host: Schema.optional(Schema.String),
+    }),
+  ),
   target: DeidentifyTarget,
 });
 export type DeidentifyItem = typeof DeidentifyItem.Type;

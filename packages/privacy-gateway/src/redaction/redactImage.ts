@@ -9,7 +9,12 @@ import {
   REDACTED_LABEL,
 } from "../pseudonymizer.ts";
 import { normalizeForVault } from "../vault.ts";
-import { type CodeInspection, type DetectedCode, detectCodes } from "./barcodes.ts";
+import {
+  type CodeInspection,
+  type DetectedCode,
+  detectCodes,
+  searchCodeTexts,
+} from "./barcodes.ts";
 import {
   convexHull,
   type Coverage,
@@ -367,6 +372,13 @@ class Redaction {
       kind,
       surface,
     };
+  }
+
+  /** The codes of a picture, each with what detection finds in its text. */
+  searchCodes(codes: ReadonlyArray<DetectedCode>): Promise<ReadonlyArray<DetectedCode>> {
+    return searchCodeTexts(codes, (texts) =>
+      this.#options.pseudonymizer.find(texts, this.#neverMask),
+    );
   }
 
   /** Reads a picture, given as the bytes it would be sent as and its size in pixels. */
@@ -987,7 +999,7 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
     const scaleY = clean.height / readRaster.height;
 
     // Codes are decoded from the picture as it came: a code scaled down may no longer decode.
-    const codes = policy.codes === "off" ? [] : await detectCodes(original);
+    const codes = policy.codes === "off" ? [] : await work.searchCodes(await detectCodes(original));
     const toClean = (code: DetectedCode): ReadonlyArray<Point> =>
       convexHull(
         scaledPoints(code.polygon, clean.width / original.width, clean.height / original.height),

@@ -747,6 +747,46 @@ describe("pictures", () => {
     }
   });
 
+  it("searches what a code says for names: a boarding pass, a line of text, and covers what it cannot search", async () => {
+    // A boarding pass as airlines print it: the passenger's name in fixed columns, all capitals.
+    const pass = "M1ALHARBI/SAMI MR      EXK4T2Q RUHJEDXY 0412 327Y014C0031 100";
+    const note = `Bed 4: ${NAME}, discharge on Sunday`;
+    const page = paintPage(WIDTH, HEIGHT, words);
+    stampOn(page, await codePixels(pass, "PDF417", 2), 40, 300);
+    stampOn(page, await codePixels(note), 700, 240);
+    stampOn(page, await codePixels("SHELF-7"), 700, 30);
+    const file = { path: "scans/pass.png", bytes: await pngOf(page) };
+    const codes = (layer: DeidentificationLayer) =>
+      layer.items.flatMap((item) =>
+        item.origin === "code" ? [[item.preview, item.kind, item.action, item.label]] : [],
+      );
+    const read = await deidentifyFile(file, contextWith([NAME], plantedReader(WIDTH, words)), {
+      projectId: "p1",
+    });
+    expect(codes(read).toSorted()).toEqual(
+      [
+        [pass, "PERSON", "mask", "Barcode: boarding pass (passenger name, booking reference)"],
+        [note, "PERSON", "mask", "QR code: holds a name"],
+        ["SHELF-7", "OTHER", "keep", "QR code: no personal data found"],
+      ].toSorted(),
+    );
+    // With no detection to ask, a code that is only words is covered, and says why.
+    const down = {
+      ...contextWith(),
+      pseudonymizer: new Pseudonymizer(new Vault(), {
+        detect: () => Promise.reject(new Error("The detection service did not answer.")),
+      }),
+    };
+    const unsearched = await deidentifyFile(file, down, { projectId: "p1" });
+    expect(codes(unsearched).toSorted()).toEqual(
+      [
+        [pass, "PERSON", "mask", "Barcode: boarding pass (passenger name, booking reference)"],
+        [note, "OTHER", "mask", "QR code: could not be checked"],
+        ["SHELF-7", "OTHER", "mask", "QR code: could not be checked"],
+      ].toSorted(),
+    );
+  });
+
   it("redacts a JPEG to a JPEG, with solid boxes and an empty vault", async () => {
     const { bytes, symbol } = await picture("jpeg");
     const file = { path: "scans/contract.jpg", bytes };
