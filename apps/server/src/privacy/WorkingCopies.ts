@@ -6,12 +6,14 @@ import * as NodePath from "node:path";
 import {
   type ChatAttachment,
   type ChatPrivacyMode,
+  ProjectId,
   type RuntimeMode,
   ThreadId,
   WorkingCopyError,
   type WorkingCopyHeldChange,
   type WorkingCopyHeldPreview,
   type WorkingCopyHeldPreviewRequest,
+  type WorkingCopySettledChange,
   type WorkingCopyStatus,
   type WorkingCopyUpdateRequest,
 } from "@t3tools/contracts";
@@ -50,7 +52,9 @@ import { setWorkingCopyLookup } from "@t3tools/provider-core/server/workingCopy"
 import { collectComposerInlineTokens } from "@t3tools/shared/composerInlineTokens";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -60,6 +64,7 @@ import * as Stream from "effect/Stream";
 
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as Deidentification from "./DeidentificationService.ts";
 import * as PrivacyGateway from "./PrivacyGateway.ts";
 
@@ -83,6 +88,8 @@ export class WorkingCopySources extends Context.Service<
     readonly reviewed: (file: {
       readonly projectId: string;
       readonly path: string;
+      /** The hash of the bytes about to be copied: a worktree's file may not be the project's. */
+      readonly fileHash?: string | undefined;
       readonly alsoRedact: (value: string) => boolean;
     }) => Effect.Effect<
       { readonly bytes: Buffer; readonly redacted: ReadonlyArray<string> } | undefined,
@@ -90,6 +97,13 @@ export class WorkingCopySources extends Context.Service<
       // withheld, never made by detection alone.
       Deidentification.DeidentificationError
     >;
+    /**
+     * For a project's files, a stamp of what the person decided about each in the Studio, which
+     * changes when their decisions do and starts with `reviewed:` for a confirmed review.
+     */
+    readonly decisions?: (projectId: string) => Effect.Effect<(path: string) => string | undefined>;
+    /** The folder of a project, for a chat that has not been sent yet. */
+    readonly projectRoot?: (projectId: string) => Effect.Effect<string | undefined>;
     /** Counts, for the turn's record, what was done for a chat. */
     readonly noteTurn: (
       threadId: string,
@@ -240,7 +254,15 @@ interface CopyState {
   readonly approval?: boolean;
   /** True from a turn's start until its work was carried or held. Still true after a crash. */
   readonly running?: boolean;
+  /**
+   * Set, as a time in milliseconds, for a chat the person chose files for and has not sent: it
+   * has no copy yet. Cleared at its first turn.
+   */
+  readonly draftAt?: number;
 }
+
+/** A held change the person settled, kept for the other devices that show the chat. */
+type Settled = WorkingCopySettledChange;
 
 const STATE_FILE = "state.json";
 /** The values the person redacted in the chat. Real values: kept like the vault, on this computer. */
@@ -254,6 +276,11 @@ const IN_REAL_FOLDER = "";
 const MAX_WITHHELD_LISTED = 50;
 const MAX_FINISHED_RUNS = 256;
 const MAX_CONVERSATIONS = 64;
+const SETTLED_FILE = "settled.json";
+const MAX_SETTLED = 50;
+/** A chat never sent keeps what was chosen for it this long, and no longer. */
+const DRAFT_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_DRAFTS = 100;
 
 const posix = (path: string): string => path.split(NodePath.sep).join("/");
 
@@ -277,6 +304,11 @@ const mentionedPath = (
   token: { readonly value: string; readonly source: string; readonly end: number },
 ): { readonly inside: string; readonly end: number } | undefined => {
   const typed = token.source.startsWith("@") && !token.source.startsWith('@"');
+  // The folder itself: `@.` or `@./`, and nothing a sentence's punctuation could be cut down to.
+  const whole = /^\.\/?([.,;:!?)\]}'"]?)$/u.exec(token.value);
+  if (whole !== null && (typed || whole[1] === "")) {
+    return { inside: "", end: token.end - (whole[1]?.length ?? 0) };
+  }
   for (let value = token.value; value !== ""; value = value.slice(0, -1)) {
     const inside = insideFolder(real, value);
     if (inside !== undefined && inside !== "" && NodeFS.existsSync(NodePath.join(real, inside))) {
@@ -571,7 +603,10 @@ const make = Effect.gen(function* () {
             NodeFS.existsSync(before.work) &&
             heldChanges(folderOf(input.threadId)).length > 0
           ) {
-            return yield* fail(input.threadId, "heldChanges");
+            return yield* fail(
+              input.threadId,
+              before.mode !== wanted ? "heldChanges" : "heldChangesFolder",
+            );
           }
           if (wanted === null) {
             // The chat works in the person's own folder now. What they added is remembered.
@@ -629,8 +664,10 @@ const make = Effect.gen(function* () {
             mode: wanted,
             work: place.work,
             temp: place.temp,
+            // What was chosen before the chat was sent names files by their place in the
+            // folder: it holds in the worktree the chat was then given, too.
             selection:
-              before?.real === real
+              before !== undefined && (before.real === real || before.draftAt !== undefined)
                 ? before.selection
                 : source?.real === real
                   ? source.selection
@@ -657,15 +694,18 @@ const make = Effect.gen(function* () {
     // the manifest says it was left.
     state = yield* settleInterrupted(state, context);
     const services = yield* Effect.context<never>();
+    const decided =
+      sources.decisions === undefined ? undefined : yield* sources.decisions(state.projectId);
     const { vault } = context.pseudonymizer;
     const once = (signal: AbortSignal) => {
       const redaction = redactionOf(state.threadId, vault);
       const learned: Array<string> = [];
-      const reviewedOf = (file: { readonly real: string }) =>
+      const reviewedOf = (file: { readonly real: string; readonly bytes: Buffer }) =>
         Effect.runPromiseWith(services)(
           sources.reviewed({
             projectId: state.projectId,
             path: file.real,
+            fileHash: NodeCrypto.createHash("sha256").update(file.bytes).digest("hex"),
             // In a redacted chat there is nothing to put back: every value the person chose
             // to hide, by stand-in or by label, is a label here.
             alsoRedact: (value) => copy.mode === "redacted" || redaction?.has(value) === true,
@@ -683,6 +723,7 @@ const make = Effect.gen(function* () {
         selection: state.selection,
         attached: state.attached,
         reviewed: reviewedOf,
+        ...(decided === undefined ? {} : { decided }),
         ...(copy.mode === "masked" && redaction !== undefined
           ? { redacted: { key: redaction.key, has: redaction.has } }
           : {}),
@@ -797,9 +838,11 @@ const make = Effect.gen(function* () {
         // A named file is named to the agent as its copy is called.
         let text = input.text;
         for (const token of mentions.toSorted((left, right) => right.start - left.start)) {
-          const entry = copyPath.get(token.inside);
-          if (entry === undefined || token.end > text.length) continue;
-          text = `${text.slice(0, token.start)}\`${entry.copy}\`${text.slice(token.end)}`;
+          if (token.end > text.length) continue;
+          // The folder itself is the folder the agent works in.
+          const named = token.inside === "" ? "." : copyPath.get(token.inside)?.copy;
+          if (named === undefined) continue;
+          text = `${text.slice(0, token.start)}\`${named}\`${text.slice(token.end)}`;
         }
         const masked = yield* Effect.tryPromise({
           try: () => maskForCopy(context.pseudonymizer, copy.mode, text),
@@ -973,6 +1016,27 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const settledOf = (threadId: string): ReadonlyArray<Settled> => {
+    try {
+      const stored: unknown = JSON.parse(
+        NodeFS.readFileSync(NodePath.join(folderOf(threadId), SETTLED_FILE), "utf8"),
+      );
+      return Array.isArray(stored) ? (stored as ReadonlyArray<Settled>) : [];
+    } catch {
+      // Nothing settled in this chat yet.
+      return [];
+    }
+  };
+
+  /** Newest first, and no more than the last few: the record cannot grow with the chat. */
+  const noteSettled = (threadId: string, settled: ReadonlyArray<Settled>): void => {
+    NodeFS.writeFileSync(
+      NodePath.join(folderOf(threadId), SETTLED_FILE),
+      JSON.stringify([...settled.toReversed(), ...settledOf(threadId)].slice(0, MAX_SETTLED)),
+      { mode: 0o600 },
+    );
+  };
+
   const statusOf = (threadId: ThreadId): WorkingCopyStatus => {
     const state = states.get(threadId);
     const copy = copyOf(state);
@@ -992,11 +1056,14 @@ const make = Effect.gen(function* () {
           state === undefined
             ? undefined
             : NodeFS.statSync(NodePath.join(state.real, path), { throwIfNoEntry: false });
+        const inCopy = own.filter((entry) => entry.withheld === undefined);
         return {
           path,
           kind: stats === undefined ? "missing" : stats.isDirectory() ? "folder" : "file",
-          files: own.filter((entry) => entry.withheld === undefined).length,
-          withheld: own.filter((entry) => entry.withheld !== undefined).length,
+          files: inCopy.length,
+          withheld: own.length - inCopy.length,
+          reviewed: inCopy.filter((entry) => entry.decided?.startsWith("reviewed:") === true)
+            .length,
         };
       }),
       attached: entries.filter((entry) => entry.attached === true && entry.withheld === undefined)
@@ -1023,6 +1090,8 @@ const make = Effect.gen(function* () {
       ),
       approval: copy !== undefined && state?.approval === true,
       progress: progress.get(threadId) ?? null,
+      settled: state === undefined ? [] : settledOf(threadId),
+      draft: state?.draftAt !== undefined && copy === undefined,
     };
   };
 
@@ -1033,12 +1102,15 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const before = states.get(input.threadId);
           const copy = copyOf(before);
-          if (before === undefined || copy === undefined) {
-            return yield* fail(input.threadId, "inactive");
-          }
           if (input.action === "resolve") {
+            if (before === undefined || copy === undefined) {
+              return yield* fail(input.threadId, "inactive");
+            }
             const context = yield* sources.context;
             if (context === undefined) return yield* fail(input.threadId, "notReady");
+            const waiting = statusOf(input.threadId).held.filter((change) =>
+              input.ids.includes(change.id),
+            );
             const report = yield* Effect.tryPromise({
               try: () => resolveHeld(writeBackOptions(copy, context), input.ids, input.resolution),
               catch: (cause) => fail(input.threadId, "failed", cause),
@@ -1048,21 +1120,74 @@ const make = Effect.gen(function* () {
             // saved beside it joins the copy like any file of the chat's.
             if (input.resolution !== "apply") yield* sync(state);
             if (report.applied.length > 0) Queue.offerUnsafe(carriedLater, input.threadId);
+            // What was settled, for a device that only sees the change stop waiting.
+            const still = new Set(heldChanges(folderOf(input.threadId)).map((change) => change.id));
+            const gone = waiting.filter((change) => !still.has(change.id));
+            if (gone.length > 0) {
+              const at = DateTime.formatIso(yield* DateTime.now);
+              // Each version saved as a new file is reported in the order the changes were held.
+              const saved = input.resolution === "saveAsNew" ? report.applied : [];
+              const settled = gone.map((change, index): Settled => ({
+                id: change.id,
+                kind: change.kind,
+                path: change.path,
+                from: change.from,
+                reason: change.reason,
+                resolution: input.resolution,
+                savedAs: saved[index]?.real ?? null,
+                at,
+              }));
+              noteSettled(input.threadId, settled);
+            }
             changed(input.threadId);
             return statusOf(input.threadId);
           }
+          let base = before;
+          if (base === undefined) {
+            // A chat that has not been sent yet: what is chosen for it is written down, and
+            // nothing is read. Its first turn makes the copy from this.
+            if (input.action === "remove") return statusOf(input.threadId);
+            const root =
+              input.projectId === undefined || sources.projectRoot === undefined
+                ? undefined
+                : yield* sources.projectRoot(input.projectId);
+            if (input.projectId === undefined || root === undefined) {
+              return yield* fail(input.threadId, "inactive");
+            }
+            const drafts = [...states.values()]
+              .filter((state) => state.draftAt !== undefined && state.mode === null)
+              .toSorted((left, right) => (left.draftAt ?? 0) - (right.draftAt ?? 0));
+            for (const oldest of drafts.slice(0, Math.max(0, drafts.length - MAX_DRAFTS + 1))) {
+              states.delete(oldest.threadId);
+              NodeFS.rmSync(folderOf(oldest.threadId), { recursive: true, force: true });
+            }
+            base = {
+              threadId: input.threadId,
+              projectId: input.projectId,
+              real: root,
+              mode: null,
+              work: null,
+              temp: null,
+              selection: [],
+              attached: [],
+              conversations: {},
+              draftAt: yield* Clock.currentTimeMillis,
+            };
+          }
+          const { real, selection } = base;
           const named = input.paths.flatMap((path) => {
-            const inside = insideFolder(before.real, path);
+            const inside = insideFolder(real, path);
             return inside === undefined ? [] : [inside];
           });
           const state = keep({
-            ...before,
+            ...base,
             selection:
               input.action === "add"
-                ? [...new Set([...before.selection, ...named])]
-                : before.selection.filter((path) => !named.includes(path)),
+                ? [...new Set([...selection, ...named])]
+                : selection.filter((path) => !named.includes(path)),
           });
-          yield* sync(state);
+          if (copy === undefined) changed(input.threadId);
+          else yield* sync(state);
           return statusOf(input.threadId);
         }),
       );
@@ -1091,9 +1216,14 @@ const make = Effect.gen(function* () {
   const sweep: WorkingCopies["Service"]["sweep"] = Effect.fn("WorkingCopies.sweep")(
     function* (exists) {
       const removed: Array<string> = [];
+      const now = yield* Clock.currentTimeMillis;
       const known = Array.from(states.keys());
       for (const threadId of known) {
         if (yield* exists(ThreadId.make(threadId))) continue;
+        // A chat not sent yet is no chat to the server. What was chosen for it is kept for a
+        // while, in case it is still being written, and then goes like any chat that is gone.
+        const draftAt = states.get(threadId)?.draftAt;
+        if (draftAt !== undefined && now - draftAt < DRAFT_KEPT_MS) continue;
         yield* discard(ThreadId.make(threadId));
         removed.push(threadId);
       }
@@ -1203,7 +1333,7 @@ export const reviewedBy =
     deidentification
       .copyForChat(
         { kind: "workspace", projectId: file.projectId, path: file.path },
-        { alsoRedact: file.alsoRedact },
+        { alsoRedact: file.alsoRedact, fileHash: file.fileHash },
       )
       .pipe(
         Effect.map(
@@ -1221,6 +1351,7 @@ export const layerSources = Layer.effect(
     const config = yield* ServerConfig.ServerConfig;
     const privacy = yield* PrivacyGateway.PrivacyGateway;
     const deidentification = yield* Effect.serviceOption(Deidentification.DeidentificationService);
+    const projects = yield* ProjectStore.ProjectStoreV2;
     const platform = yield* HostProcess.Platform;
     const environment = yield* HostProcess.Environment;
     return WorkingCopySources.of({
@@ -1232,6 +1363,13 @@ export const layerSources = Layer.effect(
       reviewed: Option.match(deidentification, {
         onNone: () => () => Effect.undefined,
         onSome: reviewedBy,
+      }),
+      ...(Option.isSome(deidentification) ? { decisions: deidentification.value.decisions } : {}),
+      projectRoot: Effect.fn("WorkingCopySources.projectRoot")(function* (projectId: string) {
+        const found = yield* projects
+          .get(ProjectId.make(projectId))
+          .pipe(Effect.orElseSucceed(() => Option.none()));
+        return Option.isSome(found) ? found.value.workspaceRoot : undefined;
       }),
       noteTurn: privacy.noteCopyTurn,
     });

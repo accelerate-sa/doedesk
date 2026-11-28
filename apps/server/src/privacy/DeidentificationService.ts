@@ -224,8 +224,21 @@ export class DeidentificationService extends Context.Service<
      */
     readonly copyForChat: (
       file: DeidentifyFileRef,
-      options?: { readonly alsoRedact?: ((value: string) => boolean) | undefined },
+      options?: {
+        readonly alsoRedact?: ((value: string) => boolean) | undefined;
+        /**
+         * The hash of the bytes the chat was about to copy. A chat in a worktree holds its own
+         * version of the file: when it is not the project folder's, there is no copy from here.
+         */
+        readonly fileHash?: string | undefined;
+      },
     ) => Effect.Effect<Option.Option<ReviewedCopy>, DeidentificationError>;
+    /**
+     * For a project's files: a stamp of what the person has decided about each here, undefined
+     * for a file they never opened. It changes whenever their decisions do, and starts with the
+     * review state (`reviewed:`, `unreviewed:`, `stale:`).
+     */
+    readonly decisions: (projectId: string) => Effect.Effect<(path: string) => string | undefined>;
   }
 >()("t3/privacy/DeidentificationService") {}
 
@@ -1012,6 +1025,9 @@ const make = Effect.gen(function* () {
       oneAtATime(place, async () => {
         if (store.read(place.namespace, place.layerPath) === undefined) return Option.none();
         const source = readSource(place);
+        if (options?.fileHash !== undefined && hashOfFile(source.bytes) !== options.fileHash) {
+          return Option.none();
+        }
         const layer = await currentLayer(place, source, context);
         if (layer.reviewState !== "reviewed" && layer.warnings.length > 0) return Option.none();
         const alsoRedact = options?.alsoRedact;
@@ -1041,6 +1057,18 @@ const make = Effect.gen(function* () {
         });
       }),
     );
+  });
+
+  const decisions: DeidentificationService["Service"]["decisions"] = Effect.fn(
+    "DeidentificationService.decisions",
+  )(function* (projectId) {
+    const root = yield* sources.projectRoot(projectId);
+    return (path: string) => {
+      const place = locate({ kind: "workspace", projectId, path }, root);
+      if (isRefusal(place)) return undefined;
+      const layer = store.read(place.namespace, place.layerPath);
+      return layer === undefined ? undefined : `${layer.reviewState}:${layer.updatedAt}`;
+    };
   });
 
   const status: DeidentificationService["Service"]["status"] = Effect.fn(
@@ -1141,6 +1169,7 @@ const make = Effect.gen(function* () {
     status,
     reviewedCopy,
     copyForChat,
+    decisions,
   });
 });
 

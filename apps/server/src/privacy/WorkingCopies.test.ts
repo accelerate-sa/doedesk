@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { ThreadId, type ChatPrivacyMode, type RuntimeMode } from "@t3tools/contracts";
+import { ProjectId, ThreadId, type ChatPrivacyMode, type RuntimeMode } from "@t3tools/contracts";
 import {
   type DeidentifyContext,
   type Detector,
@@ -22,6 +22,7 @@ import type * as Scope from "effect/Scope";
 
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import { carryInCopies } from "./copySessions.ts";
 import * as Deidentification from "./DeidentificationService.ts";
@@ -128,6 +129,8 @@ const withService = <A, E>(
               : { kind: "unconfinable" as const, reason: "operatingSystem" as const },
         ),
       context: Effect.succeed(options.ready === false ? undefined : context),
+      projectRoot: (projectId) => Effect.succeed(projectId === PROJECT ? real : undefined),
+      ...(options.reviewed === undefined ? { decisions: studio.decisions } : {}),
       reviewed: (file) => {
         if (options.reviewed === undefined) return WorkingCopies.reviewedBy(studio)(file);
         const copy = options.reviewed[file.path];
@@ -285,7 +288,7 @@ describe("WorkingCopies", () => {
 
         const status = yield* copies.status(THREAD);
         assert.deepStrictEqual(status.items, [
-          { path: `cases/${NAME}/notes.txt`, kind: "file", files: 1, withheld: 0 },
+          { path: `cases/${NAME}/notes.txt`, kind: "file", files: 1, withheld: 0, reviewed: 0 },
         ]);
         // What the person reads has their own names and their own folder in it again.
         const shown = copies
@@ -843,6 +846,279 @@ describe("a word a person redacted by hand in the Studio", () => {
   );
 });
 
+describe("files chosen before the first message", () => {
+  const draft = ThreadId.make("thread-draft");
+  const PROJECT_ID = ProjectId.make(PROJECT);
+  const names = (folder: string | undefined) => NodeFS.readdirSync(folder ?? "").toSorted();
+
+  it.effect("keeps the whole folder as one choice, reads nothing, and fills the copy at send", () =>
+    withService(
+      Effect.fn(function* ({ copies, put, real, vault }) {
+        put("notes.txt", `Client: ${NAME}\n`);
+        put("terms/contract.txt", "Term: one year\n");
+        // No project is named: the server does not know which folder is meant.
+        const unknown = yield* Effect.flip(
+          copies.update({ threadId: draft, action: "add", paths: ["."] }),
+        );
+        assert.strictEqual(unknown.reason, "inactive");
+
+        const chosen = yield* copies.update({
+          threadId: draft,
+          action: "add",
+          paths: ["."],
+          projectId: PROJECT_ID,
+        });
+        assert.isTrue(chosen.draft);
+        assert.isFalse(chosen.active);
+        assert.deepStrictEqual(
+          chosen.items.map((item) => [item.path, item.kind, item.files]),
+          [["", "folder", 0]],
+        );
+        // Choosing sends nothing and checks nothing: no copy, no stand-in.
+        assert.isUndefined(copies.ofThread(draft));
+        assert.lengthOf(vault.entries(), 0);
+        // A choice can be taken back before the chat is sent.
+        const none = yield* copies.update({ threadId: draft, action: "remove", paths: ["."] });
+        assert.deepStrictEqual(none.items, []);
+        yield* copies.update({
+          threadId: draft,
+          action: "add",
+          paths: ["."],
+          projectId: PROJECT_ID,
+        });
+
+        // The chat is sent. Its message names no file: the folder is there all the same.
+        const place = () =>
+          copies.placeFor({
+            threadId: draft,
+            projectId: PROJECT,
+            real,
+            mode: "masked",
+            driver: "claudeAgent",
+          });
+        const copy = yield* place();
+        yield* copies.prepareTurn({ threadId: draft, text: "Summarise it.", attachments: [] });
+        assert.deepStrictEqual(names(copy?.work), [NOTICE_FILE, "notes.txt", "terms"]);
+        const person = vault.entries().find((entry) => entry.kind === "PERSON")?.token ?? "";
+        assert.strictEqual(
+          NodeFS.readFileSync(NodePath.join(copy?.work ?? "", "notes.txt"), "utf8"),
+          `Client: ${person}\n`,
+        );
+        const sent = yield* copies.status(draft);
+        assert.isFalse(sent.draft);
+        assert.deepStrictEqual(
+          sent.items.map((item) => [item.path, item.kind, item.files]),
+          [["", "folder", 2]],
+        );
+
+        // The folder is kept current: a new file joins before the next turn, a removed one leaves.
+        yield* copies.finishTurn(draft, "run-1");
+        put("later.txt", "new\n");
+        NodeFS.rmSync(NodePath.join(real, "terms"), { recursive: true });
+        yield* copies.prepareTurn({ threadId: draft, text: "Go on.", attachments: [] });
+        assert.deepStrictEqual(names(copy?.work), [NOTICE_FILE, "later.txt", "notes.txt"]);
+        assert.strictEqual((yield* copies.status(draft)).items[0]?.files, 2);
+      }),
+    ),
+  );
+
+  it.effect(
+    "honours a mention of the folder itself, and holds in the worktree a chat is given",
+    () =>
+      withService(
+        Effect.fn(function* ({ copies, place, put, real }) {
+          put("notes.txt", "one\n");
+          const copy = yield* place("masked");
+          const prepared = yield* copies.prepareTurn({
+            threadId: THREAD,
+            text: "Summarise @.",
+            attachments: [],
+          });
+          // `@.` is the folder: the dot is its name, not the sentence's end.
+          assert.strictEqual(prepared.text, "Summarise `.`");
+          assert.deepStrictEqual(names(copy?.work), [NOTICE_FILE, "notes.txt"]);
+          assert.deepStrictEqual(
+            (yield* copies.status(THREAD)).items.map((item) => item.path),
+            [""],
+          );
+          // Dots that end a sentence are not the folder.
+          const other = ThreadId.make("thread-dots");
+          const second = yield* copies.placeFor({
+            threadId: other,
+            projectId: PROJECT,
+            real,
+            mode: "masked",
+            driver: "claudeAgent",
+          });
+          yield* copies.prepareTurn({ threadId: other, text: "And then @...", attachments: [] });
+          assert.deepStrictEqual(names(second?.work), [NOTICE_FILE]);
+
+          // Chosen in the project's folder, sent in a worktree: the choice is by place in the folder.
+          const worktree = NodePath.join(NodePath.dirname(real), "worktree");
+          NodeFS.mkdirSync(worktree);
+          NodeFS.writeFileSync(NodePath.join(worktree, "notes.txt"), "branch\n");
+          yield* copies.update({
+            threadId: draft,
+            action: "add",
+            paths: ["notes.txt"],
+            projectId: PROJECT_ID,
+          });
+          const inWorktree = yield* copies.placeFor({
+            threadId: draft,
+            projectId: PROJECT,
+            real: worktree,
+            mode: "masked",
+            driver: "claudeAgent",
+          });
+          yield* copies.prepareTurn({ threadId: draft, text: "Read it.", attachments: [] });
+          assert.strictEqual(
+            NodeFS.readFileSync(NodePath.join(inWorktree?.work ?? "", "notes.txt"), "utf8"),
+            "branch\n",
+          );
+        }),
+      ),
+  );
+
+  it.effect("leaves nothing behind for a chat that is never sent", () =>
+    withService(
+      Effect.fn(function* ({ copies, put }) {
+        put("notes.txt", "one\n");
+        yield* copies.update({
+          threadId: draft,
+          action: "add",
+          paths: ["."],
+          projectId: PROJECT_ID,
+        });
+        const gone = (threadId: ThreadId) => Effect.succeed(threadId !== draft);
+        // Still being written, perhaps: a sweep right away keeps it.
+        assert.deepStrictEqual(yield* copies.sweep(gone), []);
+        assert.lengthOf((yield* copies.status(draft)).items, 1);
+        yield* TestClock.adjust("8 days");
+        assert.deepStrictEqual(yield* copies.sweep(gone), [draft]);
+        assert.deepStrictEqual((yield* copies.status(draft)).items, []);
+      }),
+    ),
+  );
+});
+
+describe("what the person decides in the Studio after a file was given", () => {
+  it.effect("reaches the copy at the next turn, and the count of reviewed files says so", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, studio }) {
+        const text = `Client: ${NAME}\nProject Falcon is late.\n`;
+        const ref = { kind: "workspace", projectId: PROJECT, path: "memo.txt" } as const;
+        put("memo.txt", text);
+        put("other.txt", "nothing personal\n");
+        const copy = yield* place("masked");
+        const read = Effect.gen(function* () {
+          yield* copies.prepareTurn({ threadId: THREAD, text: "Read @.", attachments: [] });
+          return NodeFS.readFileSync(NodePath.join(copy?.work ?? "", "memo.txt"), "utf8");
+        });
+        // Nobody opened the file: detection alone, which does not know the project's name.
+        assert.include(yield* read, "Falcon");
+        assert.strictEqual((yield* copies.status(THREAD)).items[0]?.reviewed, 0);
+
+        // The person hides the word now. The file itself does not change.
+        yield* studio.inspect({ file: ref });
+        const start = text.indexOf("Falcon");
+        yield* studio.updateLayer({
+          file: ref,
+          changes: [
+            { type: "addItem", action: "mask", target: { type: "text", start, end: start + 6 } },
+          ],
+        });
+        assert.notInclude(yield* read, "Falcon");
+        assert.strictEqual((yield* copies.status(THREAD)).items[0]?.reviewed, 0);
+
+        yield* studio.updateLayer({
+          file: ref,
+          changes: [{ type: "setReviewState", state: "reviewed" }],
+        });
+        assert.notInclude(yield* read, "Falcon");
+        const item = (yield* copies.status(THREAD)).items[0];
+        assert.deepStrictEqual([item?.files, item?.reviewed], [2, 1]);
+      }),
+    ),
+  );
+});
+
+describe("the record of settled changes", () => {
+  it.effect("says what became of each change, newest first, and goes with the chat", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, read, restarted }) {
+        put("apply.txt", "one\n");
+        put("discard.txt", "one\n");
+        put("save.txt", "one\n");
+        const copy = yield* place("masked", "claudeAgent", "approval-required");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Edit @.", attachments: [] });
+        for (const name of ["apply.txt", "discard.txt", "save.txt"]) {
+          NodeFS.writeFileSync(NodePath.join(copy?.work ?? "", name), "two\n");
+        }
+        yield* copies.finishTurn(THREAD, "run-1");
+        const held = (yield* copies.status(THREAD)).held;
+        assert.deepStrictEqual((yield* copies.status(THREAD)).settled, []);
+        const settle = (path: string, resolution: "apply" | "discard" | "saveAsNew") =>
+          copies.update({
+            threadId: THREAD,
+            action: "resolve",
+            ids: held.filter((change) => change.path === path).map((change) => change.id),
+            resolution,
+          });
+        yield* settle("apply.txt", "apply");
+        yield* settle("discard.txt", "discard");
+        const after = yield* settle("save.txt", "saveAsNew");
+        assert.deepStrictEqual(after.held, []);
+        assert.deepStrictEqual(
+          after.settled?.map((change) => [
+            change.path,
+            change.kind,
+            change.reason,
+            change.resolution,
+            change.savedAs,
+          ]),
+          [
+            ["save.txt", "edited", "approval", "saveAsNew", "save (AI version).txt"],
+            ["discard.txt", "edited", "approval", "discard", null],
+            ["apply.txt", "edited", "approval", "apply", null],
+          ],
+        );
+        assert.isString(after.settled?.[0]?.at);
+        assert.strictEqual(read("save (AI version).txt"), "two\n");
+        // Settling one that is not waiting any more records nothing twice.
+        assert.lengthOf((yield* settle("apply.txt", "apply")).settled ?? [], 3);
+
+        // Another device asks a server that was started again: the record is on disk.
+        const again = yield* restarted;
+        assert.lengthOf((yield* again.status(THREAD)).settled ?? [], 3);
+        yield* again.discard(THREAD);
+        assert.deepStrictEqual((yield* again.status(THREAD)).settled, []);
+      }),
+    ),
+  );
+
+  it.effect("keeps the last fifty and no more", () =>
+    withService(
+      Effect.fn(function* ({ copies, place }) {
+        const copy = yield* place("masked", "claudeAgent", "approval-required");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Write.", attachments: [] });
+        for (let index = 0; index < 55; index += 1) {
+          NodeFS.writeFileSync(NodePath.join(copy?.work ?? "", `new-${index}.txt`), "x\n");
+        }
+        yield* copies.finishTurn(THREAD, "run-1");
+        const held = (yield* copies.status(THREAD)).held;
+        assert.lengthOf(held, 55);
+        const after = yield* copies.update({
+          threadId: THREAD,
+          action: "resolve",
+          ids: held.map((change) => change.id),
+          resolution: "discard",
+        });
+        assert.lengthOf(after.settled ?? [], 50);
+      }),
+    ),
+  );
+});
+
 describe("the paths around a chat", () => {
   const second = ThreadId.make("thread-2");
 
@@ -957,7 +1233,8 @@ describe("the paths around a chat", () => {
         // The chat is moved to the main folder while a change still waits: it does not start
         // there, since the copy that holds the change would go.
         const refused = yield* Effect.flip(place("masked", "claudeAgent", "approval-required"));
-        assert.strictEqual(refused.reason, "heldChanges");
+        assert.strictEqual(refused.reason, "heldChangesFolder");
+        assert.include(refused.message, "moving this chat to another folder");
         const status = yield* copies.status(THREAD);
         yield* copies.update({
           threadId: THREAD,
