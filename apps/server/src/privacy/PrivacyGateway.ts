@@ -34,6 +34,7 @@ import {
   type PrivacyProviders,
   type PrivacyTurnRecord,
 } from "@t3tools/contracts";
+import { providerConfinement } from "@t3tools/provider-core/server/confinement";
 import { setGatewayRefusalSource } from "@t3tools/provider-core/server/failure";
 import {
   setChatsRunInCopies,
@@ -499,8 +500,11 @@ export const privacyEngineFromEnvironment = (
   environment: NodeJS.ProcessEnv,
   platform: string,
 ): ((driver: string) => boolean) => {
-  const copy = environment.DOEDESK_PRIVACY_ENGINE?.trim() === "copy" && platform === "darwin";
-  return (driver) => copy && COPY_DRIVERS.has(driver);
+  const engine = environment.DOEDESK_PRIVACY_ENGINE?.trim() === "copy";
+  // Every other program is kept in its copy by the sandbox the app writes, where it can be.
+  return (driver) =>
+    engine &&
+    (COPY_DRIVERS.has(driver) ? platform === "darwin" : providerConfinement(driver).confinable);
 };
 
 /** For tests of code that only tells the gateway which chat a provider conversation belongs to. */

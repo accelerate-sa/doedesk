@@ -93,7 +93,10 @@ export {
   toolHome,
 } from "./copy/sandbox.ts";
 export type { ConfinedCommand, ConfinedTool, Confinement } from "./copy/sandbox.ts";
-export { CONFINED_TOOLS } from "./copy/tools.ts";
+export { confinableTool, CONFINED_TOOLS } from "./copy/tools.ts";
+export type { DescribedTool } from "./copy/tools.ts";
+export { linuxSandbox, startConfined } from "./copy/confined.ts";
+export type { ConfinedHost, ConfinedStart } from "./copy/confined.ts";
 export { startTunnel } from "./copy/tunnel.ts";
 export type { Tunnel } from "./copy/tunnel.ts";
 export { makeCopyDisplay } from "./copy/display.ts";

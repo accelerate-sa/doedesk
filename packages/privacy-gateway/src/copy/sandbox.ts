@@ -27,6 +27,32 @@ export interface ConfinedTool {
    * (`com.apple.SecurityServer`), and opens it to every command the program runs as well.
    */
   readonly services?: ReadonlyArray<string>;
+  /** The program is one file that needs nothing beside it: only that file is opened. */
+  readonly standalone?: boolean;
+  /** The program opens ports of its own on this computer, for its own parts to talk over. */
+  readonly listens?: boolean;
+  /**
+   * Variables the program is given by the app that it keeps: its key, its switches. A name
+   * ending in `*` keeps every variable that starts so. Nothing else of the app's is passed on.
+   */
+  readonly keeps?: ReadonlyArray<string>;
+  /**
+   * Variables that name a folder of the program's own settings and sign-in, kept by the app
+   * outside the person's home. Each folder is copied into the home made for the program and the
+   * variable is pointed at the copy.
+   */
+  readonly carries?: ReadonlyArray<string>;
+  /**
+   * Options whose value is a file the app wrote for the program, outside the copy: each file is
+   * copied into the home made for the program and the option is pointed at the copy.
+   */
+  readonly fileOptions?: ReadonlyArray<string>;
+  /**
+   * Where the program keeps its sign-in under the person's home folder, as files. Each is copied
+   * to the same place in the home made for it. A program whose sign-in is in the Keychain has
+   * none to copy, and is not confined until it is given one in a file.
+   */
+  readonly signIn?: ReadonlyArray<string>;
 }
 
 export interface Confinement {
@@ -38,12 +64,19 @@ export interface Confinement {
   readonly home: string;
   /** Folders the program is installed in. See `programFoldersOf`. */
   readonly programFolders: ReadonlyArray<string>;
+  /**
+   * A program that is one file is opened as that file alone: the folder it lies in (a `bin` of
+   * the person's own) may hold other things.
+   */
+  readonly programFiles?: ReadonlyArray<string>;
   /** Where the tunnel listens: the only way to the network. See `startTunnel`. */
   readonly tunnel: { readonly port: number } | { readonly socket: string };
   /** Other ports on this computer the program may call: the app's own MCP server. */
   readonly localPorts?: ReadonlyArray<number>;
-  /** True when the app talks to the program over a port the program opens, as OpenCode's server. */
-  readonly listens?: boolean;
+  /** Variables of the program's own that the app gives it. See `ConfinedTool.keeps`. */
+  readonly environment?: Readonly<Record<string, string>>;
+  /** Ports the program opens that the app calls, as OpenCode's server. */
+  readonly listenPorts?: ReadonlyArray<number>;
 }
 
 /** This operating system cannot confine a program to the standard. Written for the person. */
@@ -199,6 +232,9 @@ export const seatbeltProfile = (tool: ConfinedTool, confinement: Confinement): s
   const { place, home } = confinement;
   const written = [place.work, place.temp, home].map(real);
   const read = [...MAC_SYSTEM, ...written, ...confinement.programFolders.map(real)];
+  const files = (confinement.programFiles ?? []).flatMap((file) => [
+    ...new Set([NodePath.resolve(file), real(file)]),
+  ]);
   const ports = [confinement.tunnel.port, ...(confinement.localPorts ?? [])];
   return [
     "(version 1)",
@@ -210,7 +246,8 @@ export const seatbeltProfile = (tool: ConfinedTool, confinement: Confinement): s
     "(allow sysctl-read)",
     "(allow ipc-posix-sem)",
     `(allow file-read* (literal "/") ${subpaths(read)})`,
-    `(allow file-read-metadata ${literals(ancestorsOf(read))})`,
+    ...(files.length === 0 ? [] : [`(allow file-read* ${literals(files)})`]),
+    `(allow file-read-metadata ${literals(ancestorsOf([...read, ...files]))})`,
     `(deny file-read* ${subpaths(MAC_SYSTEM_CLOSED)})`,
     `(allow file-write* ${subpaths(written)})`,
     `(allow file-read* file-write-data file-ioctl ${literals(DEVICES)} (subpath "/dev/fd"))`,
@@ -223,16 +260,33 @@ export const seatbeltProfile = (tool: ConfinedTool, confinement: Confinement): s
       .map((name) => `(global-name ${quoted(name)})`)
       .join(" ")})`,
     `(allow network-outbound ${ports.map((port) => `(remote tcp "localhost:${port}")`).join(" ")})`,
-    ...(confinement.listens === true
+    ...(tool.listens === true
       ? ['(allow network-bind network-inbound (local tcp "localhost:*"))']
-      : []),
+      : (confinement.listenPorts ?? []).length > 0
+        ? [
+            `(allow network-bind network-inbound ${(confinement.listenPorts ?? [])
+              .map((port) => `(local tcp "localhost:${port}")`)
+              .join(" ")})`,
+          ]
+        : []),
   ].join("\n");
 };
 
 const FORWARDER = NodeURL.fileURLToPath(new URL("./sandboxForwarder.mjs", import.meta.url));
 /** Where the tunnel is heard inside the Linux sandbox, which has a network of its own. */
 const LINUX_TUNNEL_PORT = 3128;
-const LINUX_SOCKET = "/run/doedesk-tunnel";
+const LINUX_SOCKETS = "/run/doedesk";
+
+/** The socket a port of this computer is carried over, in the folder the tunnel's socket lies in. */
+export const portSocket = (
+  confinement: Confinement,
+  direction: "in" | "out",
+  port: number,
+): string =>
+  NodePath.join(
+    "socket" in confinement.tunnel ? NodePath.dirname(confinement.tunnel.socket) : "",
+    `${direction}-${port}`,
+  );
 
 /** System folders a confined program reads on Linux. */
 const LINUX_SYSTEM: ReadonlyArray<string> = [
@@ -247,9 +301,9 @@ const LINUX_SYSTEM: ReadonlyArray<string> = [
 ];
 
 /**
- * Arguments for bubblewrap. The program gets a file system that holds only what is bound here,
- * and a network that holds only its own loopback, where `sandboxForwarder.mjs` passes the
- * tunnel's port on to a socket outside. No setting of the program is involved.
+ * Arguments for bubblewrap: a file system that holds only what is bound here, and a network that
+ * is its own loopback. `sandboxForwarder.mjs` carries the tunnel, the app's servers (`localPorts`)
+ * and the program's own (`listenPorts`) over sockets in one folder shared with the app.
  */
 export const bubblewrapArguments = (
   confinement: Confinement,
@@ -268,6 +322,26 @@ export const bubblewrapArguments = (
       NodePath.dirname(FORWARDER),
     ]),
   ].filter((folder) => !system.some((root) => isUnder(root, folder)));
+  const files = (confinement.programFiles ?? [])
+    .flatMap((file) => [...new Set([NodePath.resolve(file), real(file)])])
+    .filter(
+      (file) => ![...system, ...programs].some((root) => isUnder(root, NodePath.dirname(file))),
+    );
+  const sockets = NodePath.dirname(confinement.tunnel.socket);
+  const carried = {
+    tunnel: {
+      socket: NodePath.join(LINUX_SOCKETS, NodePath.basename(confinement.tunnel.socket)),
+      port: LINUX_TUNNEL_PORT,
+    },
+    in: (confinement.localPorts ?? []).map((port) => ({
+      port,
+      socket: NodePath.join(LINUX_SOCKETS, `in-${port}`),
+    })),
+    out: (confinement.listenPorts ?? []).map((port) => ({
+      port,
+      socket: NodePath.join(LINUX_SOCKETS, `out-${port}`),
+    })),
+  };
   return [
     "--unshare-all",
     "--die-with-parent",
@@ -283,17 +357,17 @@ export const bubblewrapArguments = (
     "--tmpfs",
     "/run",
     ...programs.flatMap((folder) => ["--ro-bind", folder, folder]),
+    ...files.flatMap((file) => ["--ro-bind", file, file]),
     ...[place.work, place.temp, home].flatMap((folder) => ["--bind", real(folder), real(folder)]),
     "--bind",
-    confinement.tunnel.socket,
-    LINUX_SOCKET,
+    sockets,
+    LINUX_SOCKETS,
     "--chdir",
     real(place.work),
     "--",
     node,
     FORWARDER,
-    LINUX_SOCKET,
-    String(LINUX_TUNNEL_PORT),
+    JSON.stringify(carried),
   ];
 };
 
@@ -346,9 +420,11 @@ export const confinedCommand = (
   const proxy = `http://127.0.0.1:${
     "port" in confinement.tunnel ? confinement.tunnel.port : LINUX_TUNNEL_PORT
   }`;
+  // As they resolve: a program that walks its home from `/var` would meet a link it may not read.
+  const home = real(confinement.home);
   const environment = {
-    HOME: confinement.home,
-    TMPDIR: confinement.place.temp,
+    HOME: home,
+    TMPDIR: real(confinement.place.temp),
     PATH: [
       ...new Set([
         ...confinement.programFolders,
@@ -366,7 +442,8 @@ export const confinedCommand = (
     ALL_PROXY: proxy,
     all_proxy: proxy,
     NODE_USE_ENV_PROXY: "1",
-    ...tool.environment?.(confinement.home),
+    ...confinement.environment,
+    ...tool.environment?.(home),
   };
   const cwd = real(confinement.place.work);
   if (host.platform === "darwin") {
@@ -378,10 +455,6 @@ export const confinedCommand = (
     };
   }
   if (host.platform === "linux") {
-    if ((confinement.localPorts ?? []).length > 0 || confinement.listens === true) {
-      // The Linux sandbox has a network of its own: a port of this computer is not in it yet.
-      throw new SandboxUnavailableError("This agent cannot be confined on Linux yet.");
-    }
     if (host.bubblewrap === undefined || host.node === undefined) {
       throw new SandboxUnavailableError(
         "Masked and Redacted chats with this agent need bubblewrap on Linux. Install the bubblewrap package and try again.",

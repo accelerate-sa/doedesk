@@ -52,8 +52,8 @@ describe("the sandbox the app writes", () => {
 
   it("opens only what a program's description asks for", () => {
     const profile = seatbeltProfile(
-      { ...STAND_IN_TOOL, services: ["com.apple.SecurityServer"] },
-      confinement({ localPorts: [4200], listens: true }),
+      { ...STAND_IN_TOOL, services: ["com.apple.SecurityServer"], listens: true },
+      confinement({ localPorts: [4200] }),
     );
     expect(profile).toContain('(global-name "com.apple.SecurityServer")');
     expect(profile).toContain('(remote tcp "localhost:4200")');

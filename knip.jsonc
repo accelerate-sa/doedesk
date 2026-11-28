@@ -194,6 +194,7 @@
         "scripts/confinement-sandbox.ts",
         "scripts/confinement-tool.ts",
         "scripts/conformance-real-sandbox.ts",
+        "scripts/copy-live-tool.ts",
         "scripts/copy-bench.ts",
         "scripts/planted-mcp-server.mjs",
         "scripts/redaction-corpus.ts",
