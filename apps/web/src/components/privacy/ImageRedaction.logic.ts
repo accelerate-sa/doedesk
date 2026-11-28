@@ -3,7 +3,7 @@ import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
 
-/** One line saying what a record holds. Labels and descriptions above resolve the same way. */
+/** One line saying what a record holds. */
 export const describeRedaction = (
   record: PrivacyRedaction,
   resolve: MessageResolver = m,

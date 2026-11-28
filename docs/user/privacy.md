@@ -126,9 +126,21 @@ What your AI can read:
 - Adding a folder does not open its files for review one by one. A file you opened in the
   De-identification Studio goes in as you decided there; every other file is checked for
   personal details automatically. The chat's file list says how many of a folder's files came
-  from a review you confirmed, and lists any file that was held back with the reason. To have
-  nothing reach your AI before you reviewed it, turn on **Require review before AI**: a turn
-  then does not start while a file in the folder is unreviewed.
+  from a review you confirmed, and lists any file that was held back with the reason.
+- Before a message gives your AI files it has not been given before, DoeDesk stops once and
+  shows you what will be given and how many personal details were found in each file. **Review**
+  takes you through the files in the De-identification Studio; **Send** sends with what was
+  found automatically. A whole folder is summed up in a line, with how many of its files you
+  have reviewed already. Files the chat already has do not bring the stop back, except a file
+  you reviewed that has changed since: it is shown once more.
+- You choose what happens for each folder, in **Review files**, under **Before a message gives
+  your AI new files**: **Ask me each time** is how every folder starts; **Always require my
+  review** leaves no sending without it, and a turn then does not start while a file in the
+  folder is unreviewed; **Do not ask** sends without stopping.
+- The stop is shown on the computer the chat runs on, where its files can be opened. A message
+  sent from the phone or to a chat on another computer, and a chat that an agent or a schedule
+  starts, is not stopped: its files are checked automatically, and only **Always require my
+  review** holds it.
 - It cannot look through the rest of your folder, and is not told what else is there. When it
   needs a file you did not add, it asks you for it.
 - A file you opened in the De-identification Studio goes in as you decided there: your choice

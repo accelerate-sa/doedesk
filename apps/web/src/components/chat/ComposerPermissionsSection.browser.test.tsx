@@ -3,6 +3,8 @@ import { type ReactNode, useRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import { ChatWorksOnCopyContext } from "~/privacy/chatWorksOnCopy";
+
 import { render } from "../../../test/render";
 import { ComposerHandleContext, type ComposerHandleRef } from "../../composerHandleContext";
 import { ComposerContextPermissions } from "../ComposerContextPermissions";
@@ -217,4 +219,26 @@ it("opens permissions directly from the context strip and applies a supported mo
     .toHaveAttribute("aria-checked", "true");
   await userEvent.keyboard("{Escape}");
   await expect.element(trigger).toHaveFocus();
+});
+
+it("says what the mode means where the chat's AI works on a de-identified copy", async () => {
+  const note = page.getByText(
+    "In a Masked or Redacted chat your AI's commands run on the de-identified copy and need no approval. With Ask first, its changes to your files wait until you approve them.",
+  );
+  await using screen = await render(
+    <ChatWorksOnCopyContext value>
+      <OverflowMenu />
+    </ChatWorksOnCopyContext>,
+    { router: false }, // no routes involved
+  );
+  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  await expect.element(page.getByRole("menuitemradio", { name: "Ask first" })).toBeVisible();
+  await expect.element(note).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+
+  // An unmasked chat works in the real folder, where the modes mean what they always did.
+  await screen.rerender(<OverflowMenu />);
+  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  await expect.element(page.getByRole("menuitemradio", { name: "Ask first" })).toBeVisible();
+  await expect.element(note).not.toBeInTheDocument();
 });

@@ -1,3 +1,4 @@
+import { useWaitingChangesWarning } from "../privacy/waitingChanges";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   parseScopedThreadKey,
@@ -365,6 +366,7 @@ export function useThreadActions() {
   });
   const sidebarThreadSortOrder = useClientSettings((settings) => settings.sidebarThreadSortOrder);
   const confirmThreadDelete = useClientSettings((settings) => settings.confirmThreadDelete);
+  const waitingChangesWarning = useWaitingChangesWarning();
   const confirmThreadUnpin = useClientSettings((settings) => settings.confirmThreadUnpin);
   const clearComposerDraftForThread = useComposerDraftStore((store) => store.clearDraftThread);
   const clearProjectDraftThreadById = useComposerDraftStore(
@@ -1049,6 +1051,15 @@ export function useThreadActions() {
       if (!confirmationResult.value) {
         return AsyncResult.success(undefined);
       }
+    }
+    // Changes of the AI that still wait go with the chat: that is always asked about.
+    const waiting = localApi ? await waitingChangesWarning([target]) : null;
+    if (waiting !== null && localApi) {
+      const kept = await settlePromise(() =>
+        localApi.dialogs.confirm(waiting, { variant: "destructive" }),
+      );
+      if (kept._tag === "Failure") return kept;
+      if (!kept.value) return AsyncResult.success(undefined);
     }
 
     return deleteThread(target);

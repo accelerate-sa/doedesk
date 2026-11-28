@@ -1,3 +1,4 @@
+import { useWaitingChangesWarning } from "~/privacy/waitingChanges";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
@@ -946,6 +947,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const { isMobile, setOpenMobile } = useSidebar();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
+  const waitingChangesWarning = useWaitingChangesWarning();
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
@@ -2587,6 +2589,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
         if (confirmed._tag === "Failure" || !confirmed.value) return;
       }
+      // Changes of the AI that still wait go with their chats: that is always asked about.
+      const waiting = await waitingChangesWarning(
+        threadKeys.flatMap((threadKey) => {
+          const thread = threadByKeyRef.current.get(threadKey);
+          return thread ? [scopeThreadRef(thread.environmentId, thread.id)] : [];
+        }),
+      );
+      if (waiting !== null) {
+        const confirmed = await settlePromise(() =>
+          api.dialogs.confirm(waiting, { variant: "destructive" }),
+        );
+        if (confirmed._tag === "Failure" || !confirmed.value) return;
+      }
       if (
         !checkThreadOperations(
           threadKeys.flatMap((threadKey) => {
@@ -2965,6 +2980,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   ].join("\n"),
                   { variant: "destructive" },
                 ),
+              );
+              if (confirmed._tag === "Failure" || !confirmed.value) return;
+            }
+            // Changes of the AI that still wait go with the chat: that is always asked about.
+            const waiting = await waitingChangesWarning([threadRef]);
+            if (waiting !== null) {
+              const confirmed = await settlePromise(() =>
+                api.dialogs.confirm(waiting, { variant: "destructive" }),
               );
               if (confirmed._tag === "Failure" || !confirmed.value) return;
             }

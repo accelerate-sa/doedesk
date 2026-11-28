@@ -73,6 +73,8 @@ import { useWorktreeSetup } from "./chat/useWorktreeSetup";
 import { useChatShortcuts } from "./chat/useChatShortcuts";
 import { ChatBannerLane } from "./chat/ChatBannerLane";
 import { usePrivacyComposerBanners } from "./privacy/privacyComposerBanners";
+import { ChatWorksOnCopyContext } from "~/privacy/chatWorksOnCopy";
+import { useNewChatWorksOnCopy } from "~/privacy/chatPrivacyMode";
 import * as Schema from "effect/Schema";
 import {
   AuthOrchestrationOperateScope,
@@ -1441,6 +1443,7 @@ export default function ChatView(props: ChatViewProps) {
     automaticEnvironment,
     autoUpdateEnvironments,
   });
+  const newChatWorksOnCopy = useNewChatWorksOnCopy(activeThreadEnvironmentId ?? null);
   const privacyComposerBannerItems = usePrivacyComposerBanners(
     activeThreadEnvironmentId ?? null,
     activeThreadProjectId ?? null,
@@ -4095,21 +4098,23 @@ export default function ChatView(props: ChatViewProps) {
                                     ? {}
                                     : {
                                         trailing: (
-                                          <ComposerContextPermissions
-                                            environmentId={environmentId}
-                                            runtimeMode={runtimeMode}
-                                            supportedRuntimeModes={draftSupportedRuntimeModes(
-                                              activeProviderStatus?.supportedRuntimeModes,
-                                              multipleModelSelections,
-                                              providerStatuses,
-                                            )}
-                                            instanceId={draftRuntimeModeLimitsInstance(
-                                              activeProviderStatus?.instanceId,
-                                              multipleModelSelections,
-                                            )}
-                                            cwd={gitCwd}
-                                            onRuntimeModeChange={handleRuntimeModeChangeStable}
-                                          />
+                                          <ChatWorksOnCopyContext value={newChatWorksOnCopy}>
+                                            <ComposerContextPermissions
+                                              environmentId={environmentId}
+                                              runtimeMode={runtimeMode}
+                                              supportedRuntimeModes={draftSupportedRuntimeModes(
+                                                activeProviderStatus?.supportedRuntimeModes,
+                                                multipleModelSelections,
+                                                providerStatuses,
+                                              )}
+                                              instanceId={draftRuntimeModeLimitsInstance(
+                                                activeProviderStatus?.instanceId,
+                                                multipleModelSelections,
+                                              )}
+                                              cwd={gitCwd}
+                                              onRuntimeModeChange={handleRuntimeModeChangeStable}
+                                            />
+                                          </ChatWorksOnCopyContext>
                                         ),
                                       })}
                                 />

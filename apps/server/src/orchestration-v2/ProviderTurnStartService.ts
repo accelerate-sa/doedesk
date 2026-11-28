@@ -1119,7 +1119,7 @@ export const layer: Layer.Layer<
             const message =
               unreviewed === null
                 ? "DoeDesk could not check this folder's de-identification review status, so the turn was not started. Open Review files in the header and try again."
-                : `${unreviewed.length} file${unreviewed.length === 1 ? "" : "s"} in this folder ${unreviewed.length === 1 ? "has" : "have"} not been reviewed yet (${sample}${unreviewed.length > 3 ? ", …" : ""}). Open Review files in the header to review them, or turn off "Require review before AI".`;
+                : `${unreviewed.length} file${unreviewed.length === 1 ? "" : "s"} in this folder ${unreviewed.length === 1 ? "has" : "have"} not been reviewed yet (${sample}${unreviewed.length > 3 ? ", …" : ""}). Open Review files in the header to review them, or choose another answer than "Always require my review" there.`;
             yield* settleStartFailure({
               signal: "deidentification-review-required",
               title,

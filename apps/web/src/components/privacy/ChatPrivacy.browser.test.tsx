@@ -1,3 +1,4 @@
+import type { ToolConfinement } from "@t3tools/client-runtime/state/chat-copy";
 import type { PrivacyStatus, PrivacyTurnRecord } from "@t3tools/contracts";
 import { EnvironmentId, ProjectId, ProviderDriverKind, RunId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -33,6 +34,9 @@ const entities = vi.hoisted(() => ({
 vi.mock("~/state/entities", () => entities);
 const environments = vi.hoisted(() => ({ usePrimaryEnvironmentId: vi.fn() }));
 vi.mock("~/state/environments", () => environments);
+// The chat's copy as its server last said: null where a test has no server to ask.
+const copy = vi.hoisted(() => ({ useChatCopyStatus: vi.fn() }));
+vi.mock("~/privacy/chatCopy", () => copy);
 
 const environmentId = EnvironmentId.make("environment-here");
 const threadRef = { environmentId, threadId: ThreadId.make("thread-1") };
@@ -47,19 +51,23 @@ const status = (overrides: Partial<PrivacyStatus> = {}): PrivacyStatus => ({
   vaultSize: 4,
   problem: null,
   profileAnswered: true,
-  directProviders: [],
   ...overrides,
 });
 
-const MASKED: PrivacyTurnRecord = {
+// A turn in a de-identified copy. Cast, so the fixture outlives the record's request counts,
+// which the server is dropping.
+const MASKED = {
   state: "masked",
   replaced: [
     { kind: "PERSON", count: 1 },
     { kind: "IBAN", count: 1 },
   ],
   refused: 0,
-  withheld: 1,
-};
+  withheld: 0,
+  copy: { files: 3, carried: 2, held: 0 },
+} as unknown as PrivacyTurnRecord;
+
+const CONFINABLE: ToolConfinement = { kind: "confinable" };
 
 const press = async (locator: Locator) => {
   await expect.element(locator).toBeInTheDocument();
@@ -75,6 +83,8 @@ const setup = (privacy: PrivacyStatus, record?: PrivacyTurnRecord) => {
     mock.mockReset();
   }
   client.setPrivacyPreference.mockResolvedValue(undefined);
+  copy.useChatCopyStatus.mockReset();
+  copy.useChatCopyStatus.mockReturnValue(null);
   environments.usePrimaryEnvironmentId.mockReturnValue(environmentId);
   client.usePrivacyStatus.mockReturnValue({ kind: "ready", status: privacy });
   client.useSealedDocuments.mockReturnValue(null);
@@ -95,7 +105,7 @@ describe("the badge under a turn and its detail", () => {
       <TurnPrivacyLine threadRef={threadRef} runId={runId} environmentId={environmentId} />,
     );
     const badge = screen.getByRole("button", {
-      name: "2 values de-identified before sending",
+      name: "2 values de-identified before your AI saw them",
     });
     // The badge is an outcome and a count; the sentence is its name and its tooltip.
     await expect.element(badge).toHaveTextContent("De-identified · 2");
@@ -103,7 +113,13 @@ describe("the badge under a turn and its detail", () => {
     await expect.element(screen.getByText("Privacy in this turn")).toBeInTheDocument();
     // Counts by kind are on the turn; the values are not read until the person asks.
     await expect.element(screen.getByText("People 1")).toBeInTheDocument();
-    await expect.element(screen.getByText("1 image or file withheld")).toBeInTheDocument();
+    // The turn ran in a copy: what the AI could reach, and what became of its work.
+    await expect
+      .element(screen.getByText("Your AI worked on a de-identified copy"))
+      .toBeInTheDocument();
+    await expect
+      .element(screen.getByText("2 changes carried to your folder, with your real values"))
+      .toBeInTheDocument();
     expect(client.fetchTurnValues).not.toHaveBeenCalled();
     expect(document.body.textContent).not.toContain("Khalid");
 
@@ -152,7 +168,7 @@ describe("the badge under a turn and its detail", () => {
     // DOC_2 was unsealed since, so the badge knows it by its handle; the turn's record has its name.
     const badge = screen.getByRole("button", {
       // Each name is kept left to right inside the sentence, whichever way the sentence runs.
-      name: `2 values de-identified before sending · 2 sealed files asked: ${fileNameInText("lease.pdf")}, ${fileNameInText("DOC_2")} · 1 answer reached your AI as it is`,
+      name: `2 values de-identified before your AI saw them · 2 sealed files asked: ${fileNameInText("lease.pdf")}, ${fileNameInText("DOC_2")} · 1 answer reached your AI as it is`,
     });
     // On the badge the sealed files are a lock and their number; the names are on hover.
     await expect.element(badge).toHaveTextContent("De-identified · 22");
@@ -182,8 +198,7 @@ describe("the badge under a turn and its detail", () => {
 
   it("shows a chat on another computer the handles and the counts, and reads nothing here", async () => {
     setup(status(), {
-      state: "unmasked",
-      reason: "chat",
+      ...MASKED,
       sealedFiles: { asked: ["DOC_1"], askedCount: 1, clear: 1 },
     });
     environments.usePrimaryEnvironmentId.mockReturnValue(EnvironmentId.make("another-computer"));
@@ -213,17 +228,17 @@ describe("the badge under a turn and its detail", () => {
 });
 
 describe("the status beside the message box", () => {
-  const chip = (driver: string, compact = false) => (
+  const onOpenFiles = vi.fn();
+  const chip = (driver: string, compact = false, confinement: ToolConfinement = CONFINABLE) => (
     <ChatPrivacyStatus
       environmentId={environmentId}
       threadRef={threadRef}
       projectId={projectId}
       driver={ProviderDriverKind.make(driver)}
-      // What the server says of each tool: Claude Code can be kept in a copy here, Kiro cannot.
-      confinement={
-        driver === "kiro" ? { confinable: false, reason: "noDescription" } : { confinable: true }
-      }
+      confinement={confinement}
+      toolName={driver === "opencode" ? "OpenCode" : "Claude"}
       compact={compact}
+      onOpenFiles={onOpenFiles}
     />
   );
 
@@ -262,17 +277,59 @@ describe("the status beside the message box", () => {
       )
       .toBeInTheDocument();
 
-    // The chat's AI tool changes to one that cannot be kept to a copy on this computer: a
-    // masked message would not be sent, and the chat says so before Send.
-    await screen.rerender(chip("kiro"));
+    // The popover leads to the list of files the AI has in this chat.
+    await press(screen.getByRole("button", { name: "Files your AI can see" }));
+    expect(onOpenFiles).toHaveBeenCalledOnce();
+  });
+
+  it("offers the three modes for any tool, and says which are not sent with one that cannot be de-identified", async () => {
+    setup(status({ unmaskedWarningRead: true }));
+    // A tool other than Claude and Codex gets the same three modes.
+    await using screen = await render(chip("opencode"));
+    const modes = screen.getByRole("group", { name: "How this chat is sent" });
+    await expect
+      .element(modes.getByRole("button", { name: "Masked" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect.element(modes.getByRole("button", { name: "Redacted" })).toBeEnabled();
+    expect(screen.container.querySelector("[data-not-sent]")).toBeNull();
+
+    // The server says this computer cannot de-identify the tool: the chat is held, and says why.
+    await screen.rerender(
+      chip("opencode", false, { kind: "notConfinable", reason: "operatingSystem" }),
+    );
     const held = screen.getByRole("button", { name: "Privacy of this chat: Held" });
-    await expect.element(held).toBeInTheDocument();
+    await expect.element(held).toHaveAttribute("data-chat-privacy-status", "notSending");
+    await expect.element(held).toHaveTextContent("Held");
+    // Masked and Redacted stay on show, marked as not sent; Unmasked is the one that works.
+    await expect
+      .element(modes.getByRole("button", { name: "Masked" }))
+      .toHaveAttribute("data-not-sent", "true");
+    await expect
+      .element(modes.getByRole("button", { name: "Redacted" }))
+      .toHaveAttribute("data-not-sent", "true");
+    expect(
+      modes.getByRole("button", { name: "Unmasked" }).element().dataset.notSent,
+    ).toBeUndefined();
     await press(held);
     await expect
-      .element(screen.getByText(/cannot be kept to a de-identified copy of your files/))
+      .element(
+        screen.getByText(
+          "OpenCode cannot be used in a Masked or Redacted chat on the operating system of the computer this chat runs on.",
+        ),
+      )
       .toBeInTheDocument();
-    // The three modes are still offered: Unmasked is the way to use this tool here.
-    expect(screen.container.querySelector("[data-chat-privacy-modes]")).not.toBeNull();
+    await expect
+      .element(
+        screen.getByRole("radio", {
+          name: /^Masked.*Not sent with the AI tool you chose/,
+        }),
+      )
+      .toBeInTheDocument();
+    await press(modes.getByRole("button", { name: "Unmasked" }));
+    expect(commands.setThreadMode).toHaveBeenCalledWith({
+      environmentId,
+      input: { threadId: threadRef.threadId, privacyMode: "unmasked" },
+    });
   });
 
   it("offers the three modes beside the message box, and in the chip's menu where it is narrow", async () => {
@@ -319,6 +376,26 @@ describe("the status beside the message box", () => {
       environmentId,
       input: { threadId: threadRef.threadId, privacyMode: "masked" },
     });
+  });
+
+  it("keeps the mode while changes of the AI wait, and says what to do first", async () => {
+    setup(status({ unmaskedWarningRead: true }));
+    // The server refuses a change of mode then: it would lose what is waiting.
+    copy.useChatCopyStatus.mockReturnValue({ held: [{ id: "h1" }] });
+    await using screen = await render(chip("claudeAgent"));
+    const modes = screen.getByRole("group", { name: "How this chat is sent" });
+    await expect.element(modes.getByRole("button", { name: "Masked" })).toBeEnabled();
+    const unmasked = modes.getByRole("button", { name: "Unmasked" });
+    await expect.element(unmasked).toBeDisabled();
+    await expect
+      .element(unmasked)
+      .toHaveAttribute("title", "Apply or discard the changes that are waiting for you first.");
+    expect(commands.setThreadMode).not.toHaveBeenCalled();
+
+    // Settled: the three modes are offered again.
+    copy.useChatCopyStatus.mockReturnValue({ held: [] });
+    await screen.rerender(chip("claudeAgent"));
+    await expect.element(unmasked).toBeEnabled();
   });
 
   it("asks once before the first unmasked chat, and changes nothing until the person agrees", async () => {
@@ -378,7 +455,7 @@ describe("the status beside the message box", () => {
     expect(screen.container.querySelector("[data-chat-privacy-status]")).toBeNull();
 
     entities.useThreadRunPrivacy.mockReturnValue([
-      { runId, privacy: { state: "unmasked", reason: "direct" } },
+      { runId, privacy: { state: "unmasked", reason: "off" } },
     ]);
     await screen.rerender(chip("claudeAgent"));
     await expect

@@ -77,12 +77,12 @@ const headlineText = (headline: TurnPrivacyHeadline, gt: Translate): string => {
   switch (headline.kind) {
     case "replaced":
       return gt(
-        "{count, plural, one {{count} value de-identified before sending} other {{count} values de-identified before sending}}",
+        "{count, plural, one {{count} value de-identified before your AI saw it} other {{count} values de-identified before your AI saw them}}",
         { count: headline.count },
       );
     case "redacted":
       return gt(
-        "{count, plural, one {{count} value removed before sending} other {{count} values removed before sending}}",
+        "{count, plural, one {{count} value removed before your AI saw it} other {{count} values removed before your AI saw them}}",
         { count: headline.count },
       );
     case "nothingFound":
@@ -151,6 +151,7 @@ export function TurnPrivacyLine({
   const listing = useSealedDocuments(local && sealedFiles !== undefined ? projectId : null);
   if (record === undefined) return null;
   const headline = turnPrivacyHeadline(record);
+  if (headline === null) return null;
   const Icon = HEADLINE_ICONS[headline.kind];
   const calm = headline.kind === "replaced" || headline.kind === "nothingFound";
   const asked = sealedFiles === undefined ? 0 : sealedFiles.askedCount;
@@ -253,12 +254,9 @@ function ReplacedSection({
         <>
           {record.removed === true ? (
             <Note>
-              {gt(
-                "This chat was redacted: each value was sent as [REDACTED], not as its stand-in.",
-              )}
+              {gt("This chat was redacted: each value was removed, not replaced by a stand-in.")}
             </Note>
           ) : null}
-          <Note>{gt("Includes earlier messages, which are sent again with each turn.")}</Note>
           {listed === null ? (
             <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
               {record.replaced.map((entry) => (
@@ -338,24 +336,14 @@ function ReplacedSection({
   );
 }
 
-function Rows({ rows }: { readonly rows: ReadonlyArray<string> }) {
-  return (
-    <ul className="list-disc space-y-1 ps-5 text-sm">
-      {rows.map((row) => (
-        <li key={row}>{row}</li>
-      ))}
-    </ul>
-  );
-}
-
-/** What went out changed, what was held back, and what went out as written, as counted. */
-function SentSections({
+/** For a turn that did not run in a copy: what was held back, as counted. */
+function NotSentSection({
   record,
 }: {
   readonly record: Extract<PrivacyTurnRecord, { state: "masked" }>;
 }) {
   const gt = useGT();
-  const notSent = [
+  const rows = [
     record.withheld > 0
       ? gt(
           "{count, plural, one {{count} image or file withheld} other {{count} images or files withheld}}",
@@ -368,17 +356,15 @@ function SentSections({
         })
       : null,
   ].filter((row) => row !== null);
+  if (rows.length === 0) return null;
   return (
-    <>
-      {notSent.length === 0 ? null : (
-        <Section title={gt("Not sent", { $context: "heading: what DoeDesk held back in a turn" })}>
-          <Rows rows={notSent} />
-        </Section>
-      )}
-      <Section title={gt("Sent as written")}>
-        <Note>{gt("Anything DoeDesk did not recognize was sent as written.")}</Note>
-      </Section>
-    </>
+    <Section title={gt("Not sent", { $context: "heading: what DoeDesk held back in a turn" })}>
+      <ul className="list-disc space-y-1 ps-5 text-sm">
+        {rows.map((row) => (
+          <li key={row}>{row}</li>
+        ))}
+      </ul>
+    </Section>
   );
 }
 
@@ -545,14 +531,9 @@ function TurnPrivacyInspect({
             <>
               <ReplacedSection record={record} runId={runId} local={local} />
               {record.copy === undefined ? (
-                <SentSections record={record} />
+                <NotSentSection record={record} />
               ) : (
-                <WorkingCopySection
-                  copy={record.copy}
-                  threadId={threadRef.threadId}
-                  environmentId={environmentId}
-                  local={local}
-                />
+                <WorkingCopySection copy={record.copy} threadRef={threadRef} />
               )}
             </>
           ) : record.state === "unmasked" ? (
@@ -560,13 +541,9 @@ function TurnPrivacyInspect({
               <Note>
                 {record.reason === "chat"
                   ? gt("This chat was unmasked, so your messages and files were sent as they are.")
-                  : record.reason === "off"
-                    ? gt(
-                        "De-identification was off, so your messages and files were sent as they are.",
-                      )
-                    : gt(
-                        "De-identification was off for this AI tool, so your messages and files were sent as they are.",
-                      )}
+                  : gt(
+                      "De-identification was off, so your messages and files were sent as they are.",
+                    )}
               </Note>
               {local && record.reason !== "chat" ? (
                 <div className="-ms-2.5">
@@ -583,19 +560,7 @@ function TurnPrivacyInspect({
                 </div>
               ) : null}
             </Section>
-          ) : (
-            <Section
-              title={gt("Unconfirmed", {
-                $context: "heading: a reply whose de-identification could not be confirmed",
-              })}
-            >
-              <Note>
-                {gt(
-                  "DoeDesk could not confirm this turn was de-identified. The AI tool may have sent it as written.",
-                )}
-              </Note>
-            </Section>
-          )}
+          ) : null}
           {sealedFiles !== undefined && sealedFiles.askedCount > 0 ? (
             <SealedFilesSection
               sealedFiles={sealedFiles}

@@ -20,9 +20,6 @@ const client = vi.hoisted(() => ({
   useUsageData: vi.fn(),
 }));
 vi.mock("~/privacy/privacyClient", () => client);
-vi.mock("./ProviderMasking", () => ({
-  ProviderMaskingNoticeOnce: () => null,
-}));
 vi.mock("./TermsAcceptanceSheet", () => ({
   TermsAcceptanceSheet: () => null,
   termsAcceptanceDue: () => false,

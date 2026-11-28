@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { Locator } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
-import { ImageHandlingSection, RedactionsSection } from "./ImageRedaction";
+import { ReadingToolSection, RedactionsSection } from "./ImageRedaction";
 import { describeRedaction } from "./ImageRedaction.logic";
 
 const client = vi.hoisted(() => ({
@@ -54,7 +54,7 @@ const setup = () => {
 };
 
 describe("the reading tool", () => {
-  it("says what a record holds", () => {
+  it("says what a record of a sent file holds", () => {
     expect(describeRedaction(record())).toBe("Image sent redacted, 15 boxes");
     expect(describeRedaction(record({ valueBoxes: 1, unreadableBoxes: 0 }))).toBe(
       "Image sent redacted, 1 box",
@@ -67,9 +67,12 @@ describe("the reading tool", () => {
 
   it("turns the reading tool off when its switch is pressed", async () => {
     setup();
-    await using screen = await render(<ImageHandlingSection status={status()} />, {
+    await using screen = await render(<ReadingToolSection status={status()} />, {
       router: false,
     });
+    await expect
+      .element(screen.getByRole("switch", { name: "Reading tool for agents" }))
+      .toBeChecked();
     await press(screen.getByRole("switch", { name: "Reading tool for agents" }));
     await vi.waitFor(() =>
       expect(client.setPrivacyPreference).toHaveBeenCalledWith({
@@ -79,10 +82,10 @@ describe("the reading tool", () => {
     );
   });
 
-  it("locks the switch while masking is off", async () => {
+  it("locks the switch while de-identification is off", async () => {
     setup();
     await using screen = await render(
-      <ImageHandlingSection status={status({ mode: "off", active: false })} />,
+      <ReadingToolSection status={status({ mode: "off", active: false })} />,
       { router: false },
     );
     await expect

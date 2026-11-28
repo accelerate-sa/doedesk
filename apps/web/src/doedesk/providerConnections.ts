@@ -1,12 +1,11 @@
-import { isolateLeftToRight } from "@t3tools/shared/textDirection";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
 
 /**
- * Words for how DoeDesk connects to each AI company. Kept in one place so that Settings, the
- * once-only notice and the provider warnings say the same thing. The copy rule: each sentence
- * says who does what to what.
+ * Words for how DoeDesk connects to each AI company. Kept in one place so that the chat, Settings
+ * and the provider warnings say the same thing. The copy rule: each sentence says who does what
+ * to what.
  */
 export interface ProviderWords {
   // Each may be a `msg()` string; resolve with `resolveProviderWords` before showing one.
@@ -50,62 +49,9 @@ export const resolveProviderWords = (
   company: resolve(words.company),
 });
 
-const sentenceWords = (words: ProviderWords, resolve: MessageResolver) => {
-  const { name, tool, company } = resolveProviderWords(words, resolve);
-  return { name, tool, company, Company: capitalize(company), Tool: capitalize(tool) };
-};
-
-/** The notice shown once when masking is first on for a provider, and again from Settings. */
-export const maskingNotice = (
-  words: ProviderWords,
-  resolve: MessageResolver = m,
-): ReadonlyArray<string> => {
-  const { name, tool, company, Company, Tool } = sentenceWords(words, resolve);
-  return [
-    resolve(
-      msg("DoeDesk runs {tool} with your own sign-in. {Tool} sends your requests to {company}.", {
-        tool,
-        Tool,
-        company,
-      }),
-    ),
-    resolve(
-      msg(
-        "Before a request leaves this computer, DoeDesk replaces the personal details in it with stand-ins such as {example}, and replaces images and PDFs with the text read from them. DoeDesk puts the real details back in the reply.",
-        { example: isolateLeftToRight("DOE_PERSON_AB12C") },
-      ),
-    ),
-    resolve(
-      msg("{Company} can tell that DoeDesk changed the request after {tool} wrote it.", {
-        Company,
-        tool,
-      }),
-    ),
-    resolve(
-      msg(
-        "DoeDesk found no rule of {company} against this, and no report of an account that {company} restricted for it. DoeDesk cannot promise that {company} will not restrict your account.",
-        { company },
-      ),
-    ),
-    resolve(
-      msg(
-        "If losing this account would hurt you, connect {name} with an API key or a business plan instead. Those are the lower-risk ways to connect.",
-        { name },
-      ),
-    ),
-  ];
-};
-
-export const maskingNoticeTitle = (words: ProviderWords, resolve: MessageResolver = m): string =>
-  resolve(
-    msg("What DoeDesk changes in what {company} receives", {
-      company: sentenceWords(words, resolve).company,
-    }),
-  );
-
-/** Said at the point where the user turns masking off for one provider. */
+/** Said at the point where the person chooses to send a chat unmasked. */
 export const stopMaskingWarning = (words: ProviderWords, resolve: MessageResolver = m): string => {
-  const { tool, company } = sentenceWords(words, resolve);
+  const { tool, company } = resolveProviderWords(words, resolve);
   return resolve(
     msg(
       "DoeDesk will send your requests to {company} exactly as {tool} writes them. Names and other personal details in your messages and files will reach {company}.",
@@ -113,20 +59,6 @@ export const stopMaskingWarning = (words: ProviderWords, resolve: MessageResolve
     ),
   );
 };
-
-export const maskedRowText = (words: ProviderWords, resolve: MessageResolver = m): string => {
-  const { tool, company } = sentenceWords(words, resolve);
-  return resolve(
-    msg("DoeDesk masks personal details in what {tool} sends to {company}.", { tool, company }),
-  );
-};
-
-export const directRowText = (words: ProviderWords, resolve: MessageResolver = m): string =>
-  resolve(
-    msg("Not masked. {Company} receives your messages and files as they are.", {
-      Company: sentenceWords(words, resolve).Company,
-    }),
-  );
 
 /**
  * Providers that sign in to a consumer plan outside the plan owner's own program. They are
@@ -152,7 +84,3 @@ export const consumerLoginWarning = (
 /** Whether the provider is offered when adding one. A provider already added stays visible. */
 export const isProviderOffered = (driver: string, developerMode: boolean): boolean =>
   developerMode || CONSUMER_LOGIN_WARNINGS[driver] === undefined;
-
-function capitalize(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}

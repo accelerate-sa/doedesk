@@ -69,6 +69,7 @@ import {
   ChevronRightIcon,
   CornerLeftUpIcon,
   FileSearchIcon,
+  FilesIcon,
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
@@ -259,6 +260,7 @@ import {
   sourceControlHostIcon,
 } from "./CommandPaletteAddProject";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
+import { useOpenChatFiles } from "~/privacy/chatCopy";
 import { useOpenChatMode } from "~/privacy/chatPrivacyMode";
 import { CHAT_MODE_DESCRIPTIONS, CHAT_MODE_LABELS, CHAT_MODES } from "./privacy/chatModeLabels";
 import {
@@ -801,6 +803,7 @@ function OpenCommandPaletteDialog(props: {
   );
   const currentProjectCwd = currentProject?.workspaceRoot ?? null;
   const openChatMode = useOpenChatMode();
+  const openChatFiles = useOpenChatFiles();
   const currentThreadActionItems = useCommandPaletteThreadActions({
     threadRef: activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
     projectCwd: currentProjectCwd,
@@ -1659,6 +1662,18 @@ function OpenCommandPaletteDialog(props: {
         run: async () => choose(mode),
       });
     }
+  }
+
+  // The files the AI has in the open chat, where the chat is de-identified.
+  if (openChatFiles !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "action:chat-files",
+      searchTerms: ["files", "documents", "folder", "attach", "privacy", "what the AI can see"],
+      title: gt("Files your AI can see in this chat"),
+      icon: <FilesIcon className={ITEM_ICON_CLASS} />,
+      run: async () => openChatFiles.open(),
+    });
   }
 
   actionItems.push({

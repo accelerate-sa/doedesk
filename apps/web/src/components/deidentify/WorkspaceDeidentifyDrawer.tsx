@@ -1,3 +1,8 @@
+import {
+  type ReviewStop,
+  reviewStopOf,
+  reviewStopPolicy,
+} from "@t3tools/client-runtime/state/chat-copy";
 import type {
   DeidentifyPolicy,
   DeidentifyWorkspace,
@@ -10,13 +15,14 @@ import { useEffect, useId, useState } from "react";
 import { FileName } from "~/components/FileName";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
+import { Radio, RadioGroup } from "~/components/ui/radio-group";
 import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
-import { Switch } from "~/components/ui/switch";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
 import { type DeidentifyClient, liveDeidentifyClient } from "~/privacy/deidentifyClient";
+import { rememberDeidentifyPolicy } from "~/privacy/deidentifyPolicy";
 
 import { FoundCount } from "./DeidentifyControls";
 import { DeidentifyStudioDialog } from "./DeidentifyStudioDialog";
@@ -34,6 +40,32 @@ const FILTERS: ReadonlyArray<{ readonly value: QueueFilter; readonly label: stri
   { value: "reviewed", label: msg("Reviewed") },
   { value: "all", label: msg("All", { $context: "all files" }) },
 ];
+
+/** What happens before a message gives the AI new files of this folder: one of three. */
+const REVIEW_STOPS: ReadonlyArray<{
+  readonly value: ReviewStop;
+  readonly label: string;
+  readonly detail: string;
+}> = [
+  {
+    value: "ask",
+    label: msg("Ask me each time"),
+    detail: msg("You are shown what will be given, and review it or send."),
+  },
+  {
+    value: "strict",
+    label: msg("Always require my review"),
+    detail: msg("No message is sent while a file in this folder has not been reviewed."),
+  },
+  {
+    value: "off",
+    label: msg("Do not ask"),
+    detail: msg("Files are checked automatically and given without stopping."),
+  },
+];
+
+const isReviewStop = (value: unknown): value is ReviewStop =>
+  REVIEW_STOPS.some((stop) => stop.value === value);
 
 /** A few files for each request, so the list fills in while a long folder is checked. */
 const SCAN_BATCH = 3;
@@ -86,8 +118,7 @@ function FileRow({ file, onOpen }: { file: DeidentifyWorkspaceFile; onOpen: () =
 function DrawerBody({ client, projectId }: { client: DeidentifyClient; projectId: string }) {
   const gt = useGT();
   const m = useMessages();
-  const requireId = useId();
-  const sendId = useId();
+  const stopLabelId = useId();
   const [listing, setListing] = useState<DeidentifyWorkspace | null>(null);
   const [filter, setFilter] = useState<QueueFilter>("needsReview");
   const [query, setQuery] = useState("");
@@ -127,7 +158,10 @@ function DrawerBody({ client, projectId }: { client: DeidentifyClient; projectId
   const setPolicy = async (policy: Partial<DeidentifyPolicy>, current: Listing) => {
     setListing({ ...current, policy: { ...current.policy, ...policy } });
     const saved = await client.policy({ projectId, policy });
-    if (saved !== null) setListing({ ...current, policy: saved });
+    if (saved === null) return;
+    setListing({ ...current, policy: saved });
+    // The message box of this folder's chats follows the choice at once.
+    rememberDeidentifyPolicy(projectId, saved);
   };
 
   if (listing === null) {
@@ -216,28 +250,27 @@ function DrawerBody({ client, projectId }: { client: DeidentifyClient; projectId
         </ul>
       )}
       <div className="flex shrink-0 flex-col gap-2 border-t px-4 py-3 text-xs">
-        <label className="flex items-center justify-between gap-3" htmlFor={requireId}>
-          <T>Require review before AI</T>
-          <Switch
-            checked={listing.policy.requireReviewBeforeAi}
-            id={requireId}
-            onCheckedChange={(checked) =>
-              void setPolicy({ requireReviewBeforeAi: checked }, listing)
-            }
-            size="sm"
-          />
-        </label>
-        <label className="flex items-center justify-between gap-3" htmlFor={sendId}>
-          <T>Review attachments before sending</T>
-          <Switch
-            checked={listing.policy.alwaysReviewBeforeSend}
-            id={sendId}
-            onCheckedChange={(checked) =>
-              void setPolicy({ alwaysReviewBeforeSend: checked }, listing)
-            }
-            size="sm"
-          />
-        </label>
+        <p className="font-medium" id={stopLabelId}>
+          <T>Before a message gives your AI new files</T>
+        </p>
+        <RadioGroup
+          aria-labelledby={stopLabelId}
+          data-review-stop-choice={reviewStopOf(listing.policy)}
+          onValueChange={(value) => {
+            if (isReviewStop(value)) void setPolicy(reviewStopPolicy(value), listing);
+          }}
+          value={reviewStopOf(listing.policy)}
+        >
+          {REVIEW_STOPS.map((stop) => (
+            <label className="flex items-start gap-2" key={stop.value}>
+              <Radio value={stop.value} />
+              <span className="flex min-w-0 flex-col">
+                <span>{m(stop.label)}</span>
+                <span className="text-muted-foreground">{m(stop.detail)}</span>
+              </span>
+            </label>
+          ))}
+        </RadioGroup>
       </div>
       <DeidentifyStudioDialog
         client={client}

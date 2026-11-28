@@ -4,7 +4,6 @@ import * as Equal from "effect/Equal";
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
-import { useProviderNoticeBeforeSend } from "../privacy/providerNoticeGate";
 import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
@@ -1797,7 +1796,6 @@ export function useComposerSend(input: ComposerSendInput) {
   };
 
   const onSendLatest = useStableCallback(onSend);
-  const providerNoticeBeforeSend = useProviderNoticeBeforeSend(environmentId);
   const waitBeforeSend = async <T>(pending: Promise<T>) => {
     const finishWatching = watchComposerSendEdits(composerDraftTarget);
     const fanoutSelectionsAtom = draftFanoutSelectionsAtom(routeThreadKey);
@@ -1838,18 +1836,10 @@ export function useComposerSend(input: ComposerSendInput) {
   const sendWithEnvironmentRefreshLatest = useStableCallback(sendWithEnvironmentRefresh);
   const onSendWithRouting = async (...args: Parameters<typeof onSend>) => {
     args[0]?.preventDefault();
-    // The first message to a provider waits for its masking notice to be read.
-    const notice = sendInFlightRef.current
-      ? null
-      : providerNoticeBeforeSend(composerRef.current?.getSendContext().selectedProvider);
-    if (notice !== null && !(await notice)) return;
     const workspaceDefault =
       draftId && !sendInFlightRef.current ? readPendingWorkspaceDefault(draftId) : null;
     if (workspaceDefault === null) {
-      // After a wait the composer may have rendered again: send through the latest closure.
-      return notice === null
-        ? sendWithEnvironmentRefresh(...args)
-        : sendWithEnvironmentRefreshLatest(...args);
+      return sendWithEnvironmentRefresh(...args);
     }
     const { draftReady, sameRoute } = await waitBeforeSend(workspaceDefault);
     if (!draftReady || !sameRoute) return;

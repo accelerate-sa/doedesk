@@ -30,6 +30,7 @@ import type {
   TurnItemId,
 } from "@t3tools/contracts";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
+import type { ConfinementRefusal } from "@t3tools/client-runtime/state/chat-copy";
 import type { ThreadRunPrivacy } from "@t3tools/client-runtime/state/thread-privacy";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -294,7 +295,22 @@ export function useThreadCheckpointSummaries(
   );
 }
 
-/** What the privacy gateway did for each recorded turn of a chat, oldest first. */
+const NO_CONFINEMENT_REFUSAL_ATOM = Atom.make<ConfinementRefusal | null>(null).pipe(
+  Atom.withLabel("web-no-confinement-refusal"),
+);
+
+/** The server's refusal of a chat's latest turn because its AI tool cannot be de-identified. */
+export function useThreadConfinementRefusal(
+  ref: ScopedThreadRef | null,
+): ConfinementRefusal | null {
+  return useAtomValue(
+    ref === null
+      ? NO_CONFINEMENT_REFUSAL_ATOM
+      : environmentThreadDetails.confinementRefusalAtom(ref),
+  );
+}
+
+/** What was done for the privacy of each recorded turn of a chat, oldest first. */
 export function useThreadRunPrivacy(ref: ScopedThreadRef | null): ReadonlyArray<ThreadRunPrivacy> {
   return useAtomValue(
     ref === null ? EMPTY_RUN_PRIVACY_ATOM : environmentThreadDetails.runPrivacyAtom(ref),

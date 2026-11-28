@@ -42,6 +42,10 @@ vi.mock("react", () => ({
 vi.mock("@tanstack/react-router", () => ({
   useRouter: () => ({ navigate: async () => recordEffect("project-settings") }),
 }));
+// No chat in these tests has changes of its AI waiting.
+vi.mock("../privacy/waitingChanges", () => ({
+  useWaitingChangesWarning: () => async () => null,
+}));
 vi.mock("../state/session", () => ({
   readEnvironmentScope: (environmentId: string, scope: string) =>
     scope === AuthOrchestrationOperateScope && state.granted.has(environmentId),

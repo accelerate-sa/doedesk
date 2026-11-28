@@ -16,7 +16,7 @@ import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entitie
 import { createThreadVisitTracker } from "@t3tools/client-runtime/state/thread-visits";
 import { useChildThreadInputs, useThreadReportedModelSelection } from "../../state/entities";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
-import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import {
   effectiveSnoozed,
   threadWokeAt,
@@ -181,6 +181,7 @@ import type {
 } from "../../lib/threadActivity";
 import { PendingApprovalCard } from "./PendingApprovalCard";
 import { ComposerErrorNotice } from "./ComposerErrorNotice";
+import { ChatCopyNotices } from "./ChatCopyNotices";
 import { ChatModeNotice } from "./ChatModeNotice";
 import { ManagedRuntimeModeNotice } from "./ManagedRuntimeModeNotice";
 import { FreshSessionNotice } from "./FreshSessionNotice";
@@ -1761,6 +1762,35 @@ function ThreadDetailBody(
                       <FreshSessionNotice threadKey={selectedThreadKey} />
                     ) : null}
                     <ChatModeNotice mode={props.selectedThread.privacyMode} />
+                    {props.draftMode ? null : (
+                      <ChatCopyNotices
+                        threadRef={props.selectedThreadDetailRef}
+                        mode={props.selectedThread.privacyMode}
+                        provider={props.serverConfig?.providers.find(
+                          (provider) =>
+                            provider.instanceId === props.selectedThread.modelSelection.instanceId,
+                        )}
+                        canOperateThread={props.canOperateThread}
+                        onOpenPrivacy={() => {
+                          Keyboard.dismiss();
+                          navigation.navigate("ThreadPrivacy", {
+                            environmentId: props.environmentId,
+                            threadId: props.selectedThread.id,
+                          });
+                        }}
+                        onChooseTool={() => {
+                          if (props.composerDraftKey === null) return;
+                          Keyboard.dismiss();
+                          navigation.dispatch(
+                            StackActions.push("ThreadSettingsSheet", {
+                              environmentId: props.environmentId,
+                              threadId: props.selectedThread.id,
+                              draftKey: props.composerDraftKey,
+                            }),
+                          );
+                        }}
+                      />
+                    )}
                     {props.canOperateThread ? (
                       <ManagedRuntimeModeNotice
                         threadKey={selectedThreadKey}

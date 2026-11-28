@@ -97,10 +97,12 @@ const SKIPPED_FOLDERS: ReadonlySet<string> = new Set(["node_modules", "dist", "b
 const ATTACHMENT_NAMESPACE = "@attachment";
 const STAGED_NAMESPACE = "@staged";
 
+// A person at the screen is stopped once before new files are given, unless the folder says
+// not to. The stop is the client's: a turn started without one simply proceeds.
 const DEFAULT_POLICY: DeidentifyPolicy = {
   defaultMode: "mask",
   requireReviewBeforeAi: false,
-  alwaysReviewBeforeSend: false,
+  alwaysReviewBeforeSend: true,
 };
 
 const FAILURE_MESSAGES: Readonly<Record<DeidentifyFailureReason, string>> = {
@@ -440,7 +442,8 @@ const make = Effect.gen(function* () {
     return {
       defaultMode: stored.defaultMode === "redact" ? "redact" : DEFAULT_POLICY.defaultMode,
       requireReviewBeforeAi: stored.requireReviewBeforeAi === true,
-      alwaysReviewBeforeSend: stored.alwaysReviewBeforeSend === true,
+      alwaysReviewBeforeSend:
+        stored.alwaysReviewBeforeSend ?? DEFAULT_POLICY.alwaysReviewBeforeSend,
     };
   };
 

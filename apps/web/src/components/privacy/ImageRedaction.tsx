@@ -18,17 +18,12 @@ import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { describeRedaction } from "./ImageRedaction.logic";
 
-/** Whether agents may read an image or PDF as masked text. */
-export function ImageHandlingSection({ status }: { readonly status: PrivacyStatus }) {
+/** Whether agents may ask the app to read a picture or PDF as de-identified text. */
+export function ReadingToolSection({ status }: { readonly status: PrivacyStatus }) {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const [busy, setBusy] = useState(false);
   const masking = status.mode !== "off";
-  // Promise chains rather than try/finally, which React Compiler cannot optimize.
-  const change = (preference: Parameters<typeof setPrivacyPreference>[0]) => {
-    setBusy(true);
-    return setPrivacyPreference(preference).finally(() => setBusy(false));
-  };
   return (
     <SettingsSection {...searchableSetting("privacy-images")} title={gt("Images and documents")}>
       <SettingsRow
@@ -41,7 +36,12 @@ export function ImageHandlingSection({ status }: { readonly status: PrivacyStatu
             aria-label={gt("Reading tool for agents")}
             checked={status.readingTool !== false}
             disabled={busy || !masking}
-            onCheckedChange={(offered) => void change({ kind: "readingTool", offered })}
+            onCheckedChange={(offered) => {
+              setBusy(true);
+              void setPrivacyPreference({ kind: "readingTool", offered }).finally(() =>
+                setBusy(false),
+              );
+            }}
           />
         }
       />

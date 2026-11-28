@@ -29,6 +29,9 @@ export function WhatLeavesOverview({ status }: { readonly status: PrivacyStatus 
           "Names, ID numbers, emails and phone numbers that DoeDesk finds are swapped for stand-ins before they reach your AI company.",
         ),
         gt(
+          "Your AI works on a de-identified copy of the files you give a chat, and sees nothing else in the folder. Its work is brought back to your folder with your real values.",
+        ),
+        gt(
           "Amounts, dates and the wording of your documents still reach your AI company as written, so your AI works as it normally does.",
         ),
         localOnlyDetect

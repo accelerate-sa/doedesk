@@ -96,7 +96,6 @@ const setup = (overrides: Partial<PrivacyStatus> = {}) => {
     vaultSize,
     problem: null,
     profileAnswered: true,
-    directProviders: [],
     ...overrides,
   };
   world.write({ privacy: { kind: "ready", status }, turns: [], primary: environmentId });
