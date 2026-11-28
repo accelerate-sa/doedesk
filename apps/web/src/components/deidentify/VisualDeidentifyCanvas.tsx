@@ -1,13 +1,12 @@
-import {
-  DEIDENTIFY_REDACTED_LABEL,
-  type DeidentifyAction,
-  type DeidentifyItem,
-  type DeidentifyLayer,
-  type DeidentifyLayerChange,
-  type DeidentifyOfficeMedia,
-  type DeidentifyPagePreview,
-  type DeidentifyPoint,
-  type DeidentifyTarget,
+import type {
+  DeidentifyAction,
+  DeidentifyItem,
+  DeidentifyLayer,
+  DeidentifyLayerChange,
+  DeidentifyOfficeMedia,
+  DeidentifyPagePreview,
+  DeidentifyPoint,
+  DeidentifyTarget,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { MinusIcon, PlusIcon, QrCodeIcon } from "lucide-react";
@@ -26,7 +25,7 @@ import { cn } from "~/lib/utils";
 import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 
 import { ActionControl, useDeidentifyPicture } from "./DeidentifyControls";
-import { itemLabel } from "./deidentifyLabels";
+import { itemLabel, REDACTED_SHOWN } from "./deidentifyLabels";
 import {
   type Box,
   type BoxCorner,
@@ -170,9 +169,7 @@ function ItemBox({
           dir="ltr"
         >
           {item.origin === "code" ? <QrCodeIcon className="size-3 shrink-0" /> : null}
-          {item.action === "mask"
-            ? (standInOf(item) ?? itemLabel(item, m))
-            : DEIDENTIFY_REDACTED_LABEL}
+          {item.action === "mask" ? (standInOf(item) ?? itemLabel(item, m)) : m(REDACTED_SHOWN)}
         </span>
       )}
       {item.action === "keep" && item.origin === "code" ? (

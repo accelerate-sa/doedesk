@@ -1,4 +1,4 @@
-import type { DeidentifyItem } from "@t3tools/contracts";
+import { DEIDENTIFY_REDACTED_LABEL, type DeidentifyItem } from "@t3tools/contracts";
 import { decodeOptions, gtFallback } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -6,7 +6,7 @@ import { m, type MessageResolver, setActiveLocale } from "~/i18n/messages";
 import arabic from "~/i18n/translations/ar.json";
 import english from "~/i18n/translations/en.json";
 
-import { itemLabel } from "./deidentifyLabels";
+import { itemLabel, REDACTED_SHOWN } from "./deidentifyLabels";
 
 /** Says a message as the Arabic catalog has it, found there by its English text. */
 const inArabic = ((message: string, variables: Record<string, unknown> = {}) => {
@@ -52,6 +52,20 @@ describe("what a code is called in the list", () => {
     expect(itemLabel(phone, inArabic)).toBe("باركود: رقم هاتف وبريد إلكتروني");
     expect(itemLabel(card, inArabic)).toBe("رمز QR: بطاقة جهة اتصال");
     expect(itemLabel(link, inArabic)).toBe("رمز QR: رابط تحقق (alah.li)");
+  });
+
+  it("says in Arabic what a person reads, and leaves what the copy holds as it is", () => {
+    const iban: DeidentifyItem = {
+      id: "v1",
+      source: "auto",
+      action: "redact",
+      kind: "IBAN",
+      label: "IBAN",
+      target: { type: "region", page: 0, polygon: [] },
+    };
+    expect(itemLabel(iban, inArabic)).toBe("آيبان");
+    expect(inArabic(REDACTED_SHOWN)).toBe("[مطموس]");
+    expect(m(REDACTED_SHOWN)).toBe(DEIDENTIFY_REDACTED_LABEL);
   });
 
   it("falls back to the server's words for a code it was told nothing more about", () => {
