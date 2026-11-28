@@ -185,9 +185,9 @@ as it was, when:
 - your folder already has a file with the name your AI gave a new one;
 - the file is open in Word, Excel or PowerPoint, is read-only, or its drive cannot be reached;
 - your AI edited a PDF or a picture, where real values cannot be put back;
-- your AI rewrote a part of a Word, Excel or PowerPoint file from which values had been removed
-  and not replaced by stand-ins, as in a Redacted chat, or changed a picture that had been
-  partly covered;
+- your AI changed a paragraph or a cell of a Word, Excel or PowerPoint file from which a value
+  had been removed and not replaced by a stand-in, or changed a picture that had been partly
+  covered;
 - it removed most of the files it was given.
 
 Each waiting change says which of these it is and offers what fits: **Use the AI's version**,
@@ -197,10 +197,19 @@ file**, which keeps both: your file stays as it is and the AI's version is writt
 keeps working on its own version meanwhile. Deleting the chat discards what is still waiting.
 The privacy mode cannot be changed while changes wait: settle them first.
 
-An edit of a Word, Excel or PowerPoint file is carried over whenever its copy differed from
-your file by stand-ins alone, which is the usual case in a Masked chat. Everything your AI did
-not touch, such as styles, comments, tracked changes, charts and pictures, is your own file's,
-unchanged.
+An edit of a Word, Excel or PowerPoint file is carried into your own file paragraph by
+paragraph and cell by cell. What your AI did not touch is your file's, unchanged: every other
+paragraph and cell, with any value you redacted still in it, and styles, comments, tracked
+changes, charts and pictures. A paragraph or a cell your AI changed gets your real values back
+in place of its stand-ins. So you can redact an account number in a contract and ask for an edit
+to another clause: the clause is edited in your file, and the account number is where it was.
+
+What waits instead is a change to the very paragraph or cell that had a value removed: a
+removed value is kept nowhere, so it cannot be put into the AI's new wording. The waiting change
+shows which paragraph or cell that was. In a Redacted chat every personal value is removed, so
+this applies to each paragraph that held one: an edit to a paragraph with no personal value in
+it is carried over, and an edit to a paragraph that named someone waits, with **Save as a new
+file** as the way to keep it. Use a Masked chat for a file you want edited in place.
 
 What became of each change is kept with the chat: applied, discarded, or saved as a new file
 and under which name, and when. You see it on every device that shows the chat. The list holds

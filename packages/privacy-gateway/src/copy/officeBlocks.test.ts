@@ -84,8 +84,11 @@ describe("a Word file with one value removed", () => {
     expect(handed).toContain(`IBAN [REDACTED] in the name of ${person}.`);
     expect(handed).not.toContain(IBAN);
 
+    // The agent's program also writes the part's first line its own way, which is no change.
     const report = await edit("word/document.xml", (xml) =>
-      xml.replace("The term is one year", "The term is two years"),
+      xml
+        .replace(/^<\?xml[^?]*\?>\s*/u, "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n")
+        .replace("The term is one year", "The term is two years"),
     );
 
     expect(report).toEqual({ applied: [{ kind: "edited", real: "contract.docx" }], held: [] });
@@ -315,6 +318,44 @@ describe("a workbook and a deck with one value removed", () => {
       { real: "payments.xlsx", reason: "removedValues", savable: true, where: `B2: ${IBAN}` },
     ]);
     expect(w.bytesInReal("payments.xlsx").equals(carried)).toBe(true);
+  });
+
+  it("judges a workbook whole when the agent's program numbered its strings anew", async () => {
+    using w = world();
+    w.put(
+      "staff.xlsx",
+      await xlsxOf({
+        Staff: [
+          ["Client", "Amount"],
+          [NAME, 1000],
+          ["Total", 1000],
+        ],
+      }),
+    );
+    await w.sync();
+    // The copy blanked the name's string and wrote the stand-in into the cell. The agent's
+    // program drops the blank and numbers the rest again: no cell points where it did.
+    w.edit(
+      "staff.xlsx",
+      await rewritten(w.bytesInCopy("staff.xlsx"), {
+        "xl/sharedStrings.xml": (xml) => xml.replace("<si><t></t></si>", ""),
+        "xl/worksheets/sheet1.xml": (xml) =>
+          xml
+            .replace('t="s"><v>3</v>', 't="s"><v>2</v>')
+            .replace("<v>1000</v></c></row></sheetData>", "<v>1100</v></c></row></sheetData>"),
+      }),
+    );
+
+    expect((await w.back()).held).toEqual([]);
+    const [sheet] = await readSpreadsheet({
+      path: "staff.xlsx",
+      bytes: w.bytesInReal("staff.xlsx"),
+    });
+    expect(sheet?.rows.map((row) => row.cells)).toEqual([
+      ["Client", "Amount"],
+      [NAME, "1000"],
+      ["Total", "1100"],
+    ]);
   });
 
   it("carries an edit of one paragraph of a slide, and holds one of the paragraph that had the value", async () => {

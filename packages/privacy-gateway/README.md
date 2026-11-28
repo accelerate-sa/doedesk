@@ -47,9 +47,13 @@ measurements are in the operations document above; these are easy to get wrong:
   person changed.
 - **An Office edit needs the copy as it was handed over.** `syncCopy` keeps it under `base/`
   in the state folder (a clone where the disk clones). `mergeOfficeEdit` takes a part the agent
-  did not change from the person's file, and a part it changed only when the copy of that part
-  differed by stand-ins alone. A workbook's sheets and its table of strings are one part for
-  this: cells point into the table by number.
+  did not change from the person's file, and merges a changed one paragraph by paragraph or
+  cell by cell (`officeBlocks.ts`). A block that matches the copy's goes back as the person's
+  own, so the comparison may be loose; a block the agent wrote goes back as written, so the
+  check that its predecessor lost nothing may not be. When blocks cannot be lined up for
+  certain the answer is `unsure` and the part is judged whole: never widen that into a guess.
+  A workbook's cells point into its table of strings by number, so the table is merged place
+  by place and never reordered.
 - **Sweeping.** `/Users/Shared/DoeDesk` is shared by every DoeDesk on the computer. A place
   carries the mark of the server that made it, and `sweepCopyPlaces` removes no other's.
 - **Another program.** A third CLI needs a builder of its own beside `claudeCopySession` and
