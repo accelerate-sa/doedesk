@@ -194,12 +194,19 @@ describe("sidebar project folder new thread", () => {
   });
 });
 
+// Browser workers can reuse the origin after other files have persisted composer drafts.
+function isolateComposerDrafts() {
+  const previous = useComposerDraftStore.getState();
+  useComposerDraftStore.setState(useComposerDraftStore.getInitialState(), true);
+  return { [Symbol.dispose]: () => useComposerDraftStore.setState(previous, true) };
+}
+
 // regression: #38623 unsent drafts are listed above threads but mod+1..9 skipped them
 describe("sidebar numbered jumps", () => {
   it("numbers the unsent draft at the top before the threads below it", async () => {
+    using _drafts = isolateComposerDrafts();
     const initial = useComposerDraftStore.getState();
     using stack = new DisposableStack();
-    stack.defer(() => useComposerDraftStore.setState(initial, true));
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
     __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
@@ -235,10 +242,13 @@ describe("sidebar numbered jumps", () => {
     await expect.element(draftRow).toBeInTheDocument();
     await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
     await userEvent.keyboard("{Control>}");
-    await expect.element(screen.getByText(ltr("Ctrl+1"))).toBeVisible();
-    await expect.element(draftRow.getByText(ltr("Ctrl+1"))).toBeVisible();
-    await expect.element(screen.getByText(ltr("Ctrl+2"))).toBeVisible();
-    await userEvent.keyboard("{/Control}");
+    try {
+      await expect.element(screen.getByText(ltr("Ctrl+1"))).toBeVisible();
+      await expect.element(draftRow.getByText(ltr("Ctrl+1"))).toBeVisible();
+      await expect.element(screen.getByText(ltr("Ctrl+2"))).toBeVisible();
+    } finally {
+      await userEvent.keyboard("{/Control}");
+    }
 
     // Previous thread from the open thread steps up to the draft above it.
     await userEvent.keyboard("{Control>}{Shift>}{BracketLeft}{/Shift}{/Control}");
@@ -268,6 +278,7 @@ function threadShell(projectId: ProjectId, index: number): EnvironmentThreadShel
 describe("sidebar render isolation", () => {
   // regression: #33100 Cmd+J re-rendered every sidebar row, which took hundreds of ms with many threads
   it("does not re-render thread rows when a quick Mod shortcut opens and focuses the terminal", async () => {
+    using _drafts = isolateComposerDrafts();
     using stack = new DisposableStack();
     const activeProject = project("active");
     const threads = Array.from({ length: 5 }, (_, index) => threadShell(activeProject.id, index));
