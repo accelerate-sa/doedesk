@@ -17,6 +17,7 @@ import {
   REDACTED_LABEL,
   Vault,
 } from "@t3tools/privacy-gateway";
+import { boardDeckPptx, longContractDocx, payrollXlsx } from "@t3tools/privacy-gateway/fixtures";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -385,6 +386,86 @@ describe("DeidentificationService", () => {
         assert.strictEqual(error.reason, "invalid");
       }),
     ),
+  );
+
+  it.effect(
+    "sends how an Office file is laid out: its outline at once, its pages as asked for",
+    () =>
+      withService(({ service, write, file }) =>
+        Effect.gen(function* () {
+          write("contracts/long.docx", yield* Effect.promise(() => longContractDocx(30)));
+          write("decks/board.pptx", yield* Effect.promise(boardDeckPptx));
+          write("payroll/march.xlsx", yield* Effect.promise(payrollXlsx));
+
+          const contract = yield* service.inspect({ file: file("contracts/long.docx") });
+          assert.strictEqual(contract.preview.type, "office");
+          if (contract.preview.type !== "office") return;
+          assert.strictEqual(contract.preview.outline?.type, "pages");
+          if (contract.preview.outline?.type !== "pages") return;
+          assert.strictEqual(contract.preview.outline.pages.length, 30);
+
+          // However many pages are asked for, one answer carries a screen or two of them.
+          const some = yield* service.officeLayout({
+            file: file("contracts/long.docx"),
+            want: { type: "pages", from: 10, count: 500 },
+          });
+          assert.strictEqual(some.content.type, "pages");
+          if (some.content.type !== "pages") return;
+          assert.deepStrictEqual(
+            some.content.pages.map((page) => page.index),
+            [10, 11, 12, 13, 14, 15, 16, 17],
+          );
+          const header = yield* service.officeLayout({
+            file: file("contracts/long.docx"),
+            want: { type: "part", part: "word/header1.xml" },
+          });
+          assert.strictEqual(header.content.type, "blocks");
+          const missing = yield* service
+            .officeLayout({
+              file: file("contracts/long.docx"),
+              want: { type: "part", part: "word/styles.xml" },
+            })
+            .pipe(Effect.flip);
+          assert.strictEqual(missing.reason, "invalid");
+
+          // Slides and their notes are numbered as they are shown, not by their parts' names.
+          const deck = yield* service.inspect({ file: file("decks/board.pptx") });
+          if (deck.preview.type !== "office") return assert.fail("a deck is an Office file");
+          assert.strictEqual(deck.preview.outline?.type, "slides");
+          assert.deepStrictEqual(
+            deck.preview.parts
+              .filter((part) => part.role === "notes")
+              .map((part) => [part.name, part.number]),
+            [
+              ["ppt/notesSlides/notesSlide1.xml", 2],
+              ["ppt/notesSlides/notesSlide2.xml", 4],
+            ],
+          );
+          const slide = yield* service.officeLayout({
+            file: file("decks/board.pptx"),
+            want: { type: "part", part: "ppt/slides/slide2.xml" },
+          });
+          assert.strictEqual(slide.content.type, "slide");
+
+          // A workbook's cells come with how they look; what they hold is as it was.
+          const workbook = yield* service.inspect({ file: file("payroll/march.xlsx") });
+          if (workbook.preview.type !== "sheets") return assert.fail("a workbook has sheets");
+          const [march, arabic] = workbook.preview.sheets;
+          assert.strictEqual(march?.look?.rtl, false);
+          assert.strictEqual(arabic?.look?.rtl, true);
+          assert.deepStrictEqual(march?.look?.merges[0], {
+            row: 0,
+            column: 0,
+            rows: 1,
+            columns: 5,
+          });
+          assert.deepStrictEqual(march?.rows[2]?.cells.slice(2, 4), ["46082", "38500"]);
+          assert.deepStrictEqual(march?.rows[2]?.shown?.slice(2, 4), [
+            "1 Mar 2026",
+            "SAR 38,500.00",
+          ]);
+        }),
+      ),
   );
 
   it.effect("lists a folder's files, scans them in a batch and keeps the folder's policy", () =>

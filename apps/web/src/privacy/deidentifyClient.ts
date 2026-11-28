@@ -3,6 +3,8 @@ import {
   type DeidentifyFileRef,
   type DeidentifyInspectResult,
   type DeidentifyLayerChange,
+  type DeidentifyOfficeLayoutResult,
+  type DeidentifyOfficeLayoutWant,
   type DeidentifyPolicy,
   type DeidentifyPolicyRequest,
   type DeidentifyStageResult,
@@ -26,6 +28,11 @@ export interface DeidentifyClient {
     file: DeidentifyFileRef,
     changes: ReadonlyArray<DeidentifyLayerChange>,
   ) => Promise<DeidentifyUpdateResult>;
+  /** A piece of how a Word or PowerPoint file is laid out: some pages, a header, one slide. */
+  readonly layout: (
+    file: DeidentifyFileRef,
+    want: DeidentifyOfficeLayoutWant,
+  ) => Promise<DeidentifyOfficeLayoutResult>;
   /** A page or picture as an address an `<img>` can show. The caller revokes it when done. */
   readonly picture: (url: string, revision: string) => Promise<string | null>;
   /** Saves the de-identified copy to the person's downloads. False when it could not be made. */
@@ -98,6 +105,8 @@ export const liveDeidentifyClient: DeidentifyClient = {
     answerOf<DeidentifyInspectResult>(post("/inspect", { file, ...options }), FAILED),
   update: (file, changes) =>
     answerOf<DeidentifyUpdateResult>(post("/layer/update", { file, changes }), FAILED),
+  layout: (file, want) =>
+    answerOf<DeidentifyOfficeLayoutResult>(post("/layout", { file, want }), FAILED),
   picture: async (url, revision) => {
     try {
       const response = await send(`${url}&rev=${encodeURIComponent(revision)}`);

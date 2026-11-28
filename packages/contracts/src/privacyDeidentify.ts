@@ -161,12 +161,51 @@ const PagePreview = Schema.Struct({
 });
 export type DeidentifyPagePreview = typeof PagePreview.Type;
 
+const SheetCellStyle = Schema.Struct({
+  bold: Schema.optional(Schema.Boolean),
+  italic: Schema.optional(Schema.Boolean),
+  color: Schema.optional(Schema.String),
+  fill: Schema.optional(Schema.String),
+  align: Schema.optional(Schema.Literals(["left", "center", "right"])),
+});
+export type DeidentifySheetCellStyle = typeof SheetCellStyle.Type;
+
+/** How a sheet looks beside what its cells hold. Only a workbook has one; a .csv file does not. */
+const SheetLook = Schema.Struct({
+  rtl: Schema.Boolean,
+  /** A column's width in characters, by its index. Null where the sheet states none. */
+  widths: Schema.Array(Schema.NullOr(Schema.Number)),
+  merges: Schema.Array(
+    Schema.Struct({
+      row: Schema.Number,
+      column: Schema.Number,
+      rows: Schema.Number,
+      columns: Schema.Number,
+    }),
+  ),
+  /** Number 0 is a plain cell. */
+  styles: Schema.Array(SheetCellStyle),
+});
+
 const SheetPreview = Schema.Struct({
   name: Schema.String,
   columnCount: Schema.Number,
-  rows: Schema.Array(Schema.Struct({ index: Schema.Number, cells: Schema.Array(Schema.String) })),
+  rows: Schema.Array(
+    Schema.Struct({
+      index: Schema.Number,
+      cells: Schema.Array(Schema.String),
+      /** Each cell's style, by its number in the sheet's `look.styles`. */
+      styles: Schema.optional(Schema.Array(Schema.Number)),
+      /**
+       * A cell's value as its number format writes it (a date, an amount), where that differs
+       * from the value. It is only shown: items count into `cells`.
+       */
+      shown: Schema.optional(Schema.Array(Schema.NullOr(Schema.String))),
+    }),
+  ),
   /** Rows the sheet has in all; more than `rows` holds when the sheet is long. */
   rowCount: Schema.Number,
+  look: Schema.optional(SheetLook),
 });
 export type DeidentifySheetPreview = typeof SheetPreview.Type;
 
@@ -198,6 +237,316 @@ const OfficeMediaPreview = Schema.Struct({
 });
 export type DeidentifyOfficeMedia = typeof OfficeMediaPreview.Type;
 
+/**
+ * How a Word or PowerPoint file looks, for showing it as pages and slides. A stretch of text is
+ * named by where it stands in its part's `text`, the count an item's target uses, so a mark is
+ * drawn on exactly the characters a copy replaces. Lengths are in points; colours are `#rrggbb`
+ * or `#rrggbbaa`.
+ */
+const OfficeTextStyle = Schema.Struct({
+  font: Schema.optional(Schema.String),
+  size: Schema.optional(Schema.Number),
+  bold: Schema.optional(Schema.Boolean),
+  italic: Schema.optional(Schema.Boolean),
+  underline: Schema.optional(Schema.Boolean),
+  strike: Schema.optional(Schema.Boolean),
+  color: Schema.optional(Schema.String),
+  highlight: Schema.optional(Schema.String),
+  position: Schema.optional(Schema.Literals(["super", "sub"])),
+  caps: Schema.optional(Schema.Boolean),
+});
+export type DeidentifyOfficeTextStyle = typeof OfficeTextStyle.Type;
+
+const OfficePictureLabel = Schema.Literals(["chart", "diagram", "object"]);
+
+const OfficeInline = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("text"),
+    start: Schema.Number,
+    end: Schema.Number,
+    style: Schema.Number,
+    /**
+     * Text the file holds and its program does not show: a field's code, a second copy kept for
+     * older programs, hidden text. It is drawn only where something in it is marked.
+     */
+    quiet: Schema.optional(Schema.Literals(["code", "copy", "hidden"])),
+    /** Deleted with changes tracked: still in the file. */
+    deleted: Schema.optional(Schema.Boolean),
+  }),
+  /** Text that is not in this part: a list's number, what a slide takes from its layout. */
+  Schema.Struct({ type: Schema.Literal("static"), text: Schema.String, style: Schema.Number }),
+  Schema.Struct({ type: Schema.Literal("break") }),
+  Schema.Struct({ type: Schema.Literal("tab") }),
+  Schema.Struct({
+    type: Schema.Literal("picture"),
+    /** The embedded picture's part. Null for one that is drawn as a labelled box. */
+    media: Schema.NullOr(Schema.String),
+    width: Schema.Number,
+    height: Schema.Number,
+    label: Schema.optional(OfficePictureLabel),
+  }),
+]);
+export type DeidentifyOfficeInline = typeof OfficeInline.Type;
+
+const OfficeBorder = Schema.Struct({
+  width: Schema.Number,
+  color: Schema.String,
+  style: Schema.optional(Schema.Literals(["dashed", "dotted", "double"])),
+});
+export type DeidentifyOfficeBorder = typeof OfficeBorder.Type;
+
+/** The edges of a box. `start` is the left edge of left-to-right content. */
+const OfficeEdges = Schema.Struct({
+  top: Schema.optional(OfficeBorder),
+  bottom: Schema.optional(OfficeBorder),
+  start: Schema.optional(OfficeBorder),
+  end: Schema.optional(OfficeBorder),
+});
+export type DeidentifyOfficeEdges = typeof OfficeEdges.Type;
+
+const OfficeParagraph = Schema.Struct({
+  type: Schema.Literal("paragraph"),
+  align: Schema.optional(Schema.Literals(["start", "center", "end", "justify", "left", "right"])),
+  rtl: Schema.optional(Schema.Boolean),
+  indent: Schema.optional(
+    Schema.Struct({ start: Schema.Number, end: Schema.Number, first: Schema.Number }),
+  ),
+  before: Schema.optional(Schema.Number),
+  after: Schema.optional(Schema.Number),
+  /** Line height as a multiple of the text's size. */
+  line: Schema.optional(Schema.Number),
+  lineExact: Schema.optional(Schema.Number),
+  marker: Schema.optional(Schema.Struct({ text: Schema.String, style: Schema.Number })),
+  fill: Schema.optional(Schema.String),
+  borders: Schema.optional(OfficeEdges),
+  /** Tabs push what follows to the middle and the far edge: a letterhead's "name ... page". */
+  spread: Schema.optional(Schema.Boolean),
+  /** The style an empty paragraph is as tall as. */
+  style: Schema.Number,
+  inlines: Schema.Array(OfficeInline),
+});
+export type DeidentifyOfficeParagraph = typeof OfficeParagraph.Type;
+
+export interface DeidentifyOfficeCell {
+  readonly span?: number | undefined;
+  readonly rowSpan?: number | undefined;
+  readonly fill?: string | undefined;
+  readonly borders?: DeidentifyOfficeEdges | undefined;
+  readonly valign?: "middle" | "bottom" | undefined;
+  /** Top, end, bottom, start. */
+  readonly padding?: readonly [number, number, number, number] | undefined;
+  readonly blocks: ReadonlyArray<DeidentifyOfficeBlock>;
+}
+
+export interface DeidentifyOfficeTable {
+  readonly type: "table";
+  readonly rtl?: boolean | undefined;
+  readonly align?: "center" | "end" | undefined;
+  readonly indent?: number | undefined;
+  readonly columns: ReadonlyArray<number>;
+  readonly rows: ReadonlyArray<{
+    readonly height?: number | undefined;
+    readonly cells: ReadonlyArray<DeidentifyOfficeCell>;
+  }>;
+}
+
+/** A text box: text in a frame of its own, set in the flow where it is anchored. */
+export interface DeidentifyOfficeBox {
+  readonly type: "box";
+  readonly width?: number | undefined;
+  readonly fill?: string | undefined;
+  readonly border?: DeidentifyOfficeBorder | undefined;
+  readonly blocks: ReadonlyArray<DeidentifyOfficeBlock>;
+}
+
+export type DeidentifyOfficeBlock =
+  | DeidentifyOfficeParagraph
+  | DeidentifyOfficeTable
+  | DeidentifyOfficeBox;
+
+const OfficeBlock: Schema.Codec<DeidentifyOfficeBlock> = Schema.suspend(() =>
+  Schema.Union([OfficeParagraph, OfficeTable, OfficeBox]),
+);
+
+const OfficeTable: Schema.Codec<DeidentifyOfficeTable> = Schema.Struct({
+  type: Schema.Literal("table"),
+  rtl: Schema.optional(Schema.Boolean),
+  align: Schema.optional(Schema.Literals(["center", "end"])),
+  indent: Schema.optional(Schema.Number),
+  columns: Schema.Array(Schema.Number),
+  rows: Schema.Array(
+    Schema.Struct({
+      height: Schema.optional(Schema.Number),
+      cells: Schema.Array(
+        Schema.Struct({
+          span: Schema.optional(Schema.Number),
+          rowSpan: Schema.optional(Schema.Number),
+          fill: Schema.optional(Schema.String),
+          borders: Schema.optional(OfficeEdges),
+          valign: Schema.optional(Schema.Literals(["middle", "bottom"])),
+          padding: Schema.optional(
+            Schema.Tuple([Schema.Number, Schema.Number, Schema.Number, Schema.Number]),
+          ),
+          blocks: Schema.Array(OfficeBlock),
+        }),
+      ),
+    }),
+  ),
+});
+
+const OfficeBox: Schema.Codec<DeidentifyOfficeBox> = Schema.Struct({
+  type: Schema.Literal("box"),
+  width: Schema.optional(Schema.Number),
+  fill: Schema.optional(Schema.String),
+  border: Schema.optional(OfficeBorder),
+  blocks: Schema.Array(OfficeBlock),
+});
+
+/** Text of another part set on a page: a footnote, an endnote, a comment. */
+const OfficeNote = Schema.Struct({
+  part: Schema.String,
+  kind: Schema.Literals(["footnote", "endnote", "comment"]),
+  mark: Schema.String,
+  blocks: Schema.Array(OfficeBlock),
+});
+export type DeidentifyOfficeNote = typeof OfficeNote.Type;
+
+const OfficePage = Schema.Struct({
+  index: Schema.Number,
+  part: Schema.String,
+  width: Schema.Number,
+  height: Schema.Number,
+  margin: Schema.Struct({
+    top: Schema.Number,
+    end: Schema.Number,
+    bottom: Schema.Number,
+    start: Schema.Number,
+    header: Schema.Number,
+    footer: Schema.Number,
+  }),
+  /** The parts drawn at the page's head and foot. Their blocks are asked for by name. */
+  header: Schema.NullOr(Schema.String),
+  footer: Schema.NullOr(Schema.String),
+  blocks: Schema.Array(OfficeBlock),
+  notes: Schema.Array(OfficeNote),
+});
+export type DeidentifyOfficePage = typeof OfficePage.Type;
+
+const OfficeFill = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("solid"), color: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("gradient"),
+    /** Degrees clockwise from left-to-right. */
+    angle: Schema.Number,
+    stops: Schema.Array(Schema.Struct({ at: Schema.Number, color: Schema.String })),
+  }),
+  Schema.Struct({ type: Schema.Literal("picture"), media: Schema.String }),
+]);
+export type DeidentifyOfficeFill = typeof OfficeFill.Type;
+
+const OfficeShape = Schema.Struct({
+  x: Schema.Number,
+  y: Schema.Number,
+  width: Schema.Number,
+  height: Schema.Number,
+  rotation: Schema.optional(Schema.Number),
+  flipH: Schema.optional(Schema.Boolean),
+  flipV: Schema.optional(Schema.Boolean),
+  geometry: Schema.optional(
+    Schema.Literals(["ellipse", "roundRect", "line", "triangle", "diamond"]),
+  ),
+  fill: Schema.optional(OfficeFill),
+  line: Schema.optional(OfficeBorder),
+  text: Schema.optional(
+    Schema.Struct({
+      anchor: Schema.Literals(["top", "middle", "bottom"]),
+      /** Start, top, end, bottom. */
+      insets: Schema.Tuple([Schema.Number, Schema.Number, Schema.Number, Schema.Number]),
+      wrap: Schema.Boolean,
+      blocks: Schema.Array(OfficeParagraph),
+    }),
+  ),
+  picture: Schema.optional(
+    Schema.Struct({
+      media: Schema.NullOr(Schema.String),
+      label: Schema.optional(OfficePictureLabel),
+    }),
+  ),
+  table: Schema.optional(OfficeTable),
+});
+export type DeidentifyOfficeShape = typeof OfficeShape.Type;
+
+const OfficeSlide = Schema.Struct({
+  part: Schema.String,
+  background: Schema.NullOr(OfficeFill),
+  shapes: Schema.Array(OfficeShape),
+  /** Text of the slide's part that no shape draws. It is shown under the slide where marked. */
+  unseen: Schema.Array(OfficeParagraph),
+  notes: Schema.NullOr(
+    Schema.Struct({ part: Schema.String, blocks: Schema.Array(OfficeParagraph) }),
+  ),
+});
+export type DeidentifyOfficeSlide = typeof OfficeSlide.Type;
+
+/** A file's shape before any of it is drawn: how many pages or slides, and how large. */
+const OfficeOutline = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("pages"),
+    pages: Schema.Array(
+      Schema.Struct({
+        width: Schema.Number,
+        height: Schema.Number,
+        /** The stretches of each part's text the page shows: what brings an item's page up. */
+        places: Schema.Array(
+          Schema.Struct({ part: Schema.String, start: Schema.Number, end: Schema.Number }),
+        ),
+      }),
+    ),
+    /** Parts with text that no page shows. They are listed after the last one. */
+    loose: Schema.Array(Schema.String),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("slides"),
+    width: Schema.Number,
+    height: Schema.Number,
+    /** In the order they are shown. */
+    slides: Schema.Array(
+      Schema.Struct({ part: Schema.String, notes: Schema.NullOr(Schema.String) }),
+    ),
+    loose: Schema.Array(Schema.String),
+  }),
+]);
+export type DeidentifyOfficeOutline = typeof OfficeOutline.Type;
+
+/** A piece of a file's layout: some of its pages, a header or footer, or one slide. */
+export const DeidentifyOfficeLayoutWant = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("pages"), from: Schema.Number, count: Schema.Number }),
+  Schema.Struct({ type: Schema.Literal("part"), part: Schema.String }),
+]);
+export type DeidentifyOfficeLayoutWant = typeof DeidentifyOfficeLayoutWant.Type;
+
+export const DeidentifyOfficeLayoutRequest = Schema.Struct({
+  file: DeidentifyFileRef,
+  want: DeidentifyOfficeLayoutWant,
+});
+export type DeidentifyOfficeLayoutRequest = typeof DeidentifyOfficeLayoutRequest.Type;
+
+export const DeidentifyOfficeLayoutPiece = Schema.Struct({
+  ok: Schema.Literal(true),
+  /** The styles `style` numbers name, in this piece. */
+  styles: Schema.Array(OfficeTextStyle),
+  content: Schema.Union([
+    Schema.Struct({ type: Schema.Literal("pages"), pages: Schema.Array(OfficePage) }),
+    Schema.Struct({
+      type: Schema.Literal("blocks"),
+      part: Schema.String,
+      blocks: Schema.Array(OfficeBlock),
+    }),
+    Schema.Struct({ type: Schema.Literal("slide"), slide: OfficeSlide }),
+  ]),
+});
+export type DeidentifyOfficeLayoutPiece = typeof DeidentifyOfficeLayoutPiece.Type;
+
 export const DeidentifyPreview = Schema.Union([
   Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }),
   Schema.Struct({ type: Schema.Literal("pages"), pages: Schema.Array(PagePreview) }),
@@ -206,6 +555,8 @@ export const DeidentifyPreview = Schema.Union([
     type: Schema.Literal("office"),
     parts: Schema.Array(OfficePartPreview),
     media: Schema.Array(OfficeMediaPreview),
+    /** Left out for a file whose layout could not be read: it is shown as its text. */
+    outline: Schema.optional(OfficeOutline),
   }),
 ]);
 export type DeidentifyPreview = typeof DeidentifyPreview.Type;
@@ -226,6 +577,12 @@ export const DeidentifyFailure = Schema.Struct({
   reason: DeidentifyFailureReason,
 });
 export type DeidentifyFailure = typeof DeidentifyFailure.Type;
+
+export const DeidentifyOfficeLayoutResult = Schema.Union([
+  DeidentifyOfficeLayoutPiece,
+  DeidentifyFailure,
+]);
+export type DeidentifyOfficeLayoutResult = typeof DeidentifyOfficeLayoutResult.Type;
 
 export const DeidentifyInspectRequest = Schema.Struct({
   file: DeidentifyFileRef,

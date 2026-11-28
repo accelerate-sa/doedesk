@@ -1,15 +1,19 @@
 import type {
   DeidentifyAction,
+  DeidentifyFileRef,
   DeidentifyLayer,
   DeidentifyLayerChange,
   DeidentifyOfficeMedia,
+  DeidentifyOfficeOutline,
   DeidentifyOfficePart,
 } from "@t3tools/contracts";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { ArrowLeftIcon, ImageIcon } from "lucide-react";
+import { lazy, Suspense } from "react";
 
 import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 
@@ -17,6 +21,10 @@ import { useDeidentifyPicture } from "./DeidentifyControls";
 import { hiddenCount, occurrencesOf, spansIn } from "./deidentifyModel";
 import { MarkedText } from "./MarkedText";
 import { mediaPicture, VisualDeidentifyCanvas } from "./VisualDeidentifyCanvas";
+
+// Pages and slides are drawn by code only a Word or PowerPoint file needs: it is fetched when
+// the first one is opened.
+const OfficeLayoutView = lazy(() => import("./office/OfficeLayoutView"));
 
 const ROLE_LABELS = {
   body: null,
@@ -87,11 +95,14 @@ function MediaThumbnail({
 }
 
 /**
- * A Word document as its text, or a PowerPoint file slide by slide, with the pictures it holds
- * in a strip underneath. A picture opens on the same canvas a PDF page does.
+ * A Word document as its pages, or a PowerPoint file slide by slide, with the pictures it holds
+ * in a strip underneath. A picture opens on the same canvas a PDF page does. A file whose layout
+ * could not be read is shown as its text, part by part, and is marked the same way.
  */
 export function OfficeDeidentifyView({
   client,
+  file,
+  outline,
   parts,
   media,
   layer,
@@ -105,6 +116,9 @@ export function OfficeDeidentifyView({
   onChanges,
 }: {
   readonly client: DeidentifyClient;
+  readonly file: DeidentifyFileRef;
+  /** How the file is laid out. Undefined for a file that is shown as its text. */
+  readonly outline: DeidentifyOfficeOutline | undefined;
   readonly parts: ReadonlyArray<DeidentifyOfficePart>;
   readonly media: ReadonlyArray<DeidentifyOfficeMedia>;
   /** The slide that is shown, counted from 1. A Word document has none. */
@@ -140,11 +154,13 @@ export function OfficeDeidentifyView({
     );
 
   const mark = (
-    part: DeidentifyOfficePart,
+    partName: string,
     range: { readonly start: number; readonly end: number },
     action: DeidentifyAction,
     everywhere: boolean,
   ) => {
+    const part = parts.find((candidate) => candidate.name === partName);
+    if (part === undefined) return;
     const words = part.text.slice(range.start, range.end);
     const places = everywhere
       ? parts.flatMap((other) =>
@@ -172,102 +188,153 @@ export function OfficeDeidentifyView({
     );
   };
 
+  const partCard = (part: DeidentifyOfficePart) => {
+    const caption = ROLE_LABELS[part.role];
+    return (
+      <section
+        className={cn(
+          "rounded-lg border bg-background shadow-sm",
+          part.role === "slide" ? "min-h-64 p-8" : "p-6",
+          caption !== null && "bg-background/70",
+        )}
+        data-part={part.name}
+        key={part.name}
+      >
+        {caption === null ? null : (
+          <h3 className="mb-2 text-muted-foreground text-xs">{m(caption)}</h3>
+        )}
+        <MarkedText
+          className="text-sm leading-7"
+          onAction={(id, action) => onChanges([{ type: "setItemAction", id, action }])}
+          onMark={(range, action, everywhere) => mark(part.name, range, action, everywhere)}
+          onRemove={(id) => onChanges([{ type: "removeItem", id }])}
+          onSelect={onSelect}
+          selectedId={selectedId}
+          spans={spansIn(layer.items, part.text.length, (item) =>
+            item.target.type === "xml" && item.target.part === part.name ? item.target : undefined,
+          )}
+          text={part.text}
+          view={view}
+        />
+      </section>
+    );
+  };
+
+  const canvas =
+    picture === undefined ? null : (
+      <VisualDeidentifyCanvas
+        client={client}
+        current={0}
+        layer={layer}
+        onChanges={onChanges}
+        onCurrent={() => undefined}
+        onSelect={onSelect}
+        pictures={[picture]}
+        selectedId={selectedId}
+        view={view}
+      />
+    );
+
   const backLabel = gt("Back to the document");
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex min-h-0 flex-1">
-        {picture !== undefined ? (
-          <VisualDeidentifyCanvas
-            client={client}
-            current={0}
-            layer={layer}
-            onChanges={onChanges}
-            onCurrent={() => undefined}
-            onSelect={onSelect}
-            pictures={[picture]}
-            selectedId={selectedId}
-            view={view}
-          />
+      <div className="relative flex min-h-0 flex-1">
+        {outline === undefined ? (
+          picture !== undefined ? (
+            canvas
+          ) : (
+            <>
+              {isDeck && slides.length > 1 ? (
+                <div
+                  aria-label={gt("Slides")}
+                  className="flex w-24 shrink-0 flex-col gap-2 overflow-y-auto border-e bg-muted/30 p-2"
+                  role="navigation"
+                >
+                  {slides.map((part) => {
+                    const count = itemsOn(part.name);
+                    return (
+                      <button
+                        aria-current={part.number === slide ? "page" : undefined}
+                        aria-label={gt("Slide {number}", { number: part.number })}
+                        className={cn(
+                          "relative aspect-video w-full shrink-0 rounded-md border bg-background text-muted-foreground text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                          part.number === slide
+                            ? "border-ring ring-1 ring-ring"
+                            : "border-border hover:border-foreground/30",
+                        )}
+                        key={part.name}
+                        onClick={() => {
+                          onSelect(null);
+                          onSlide(part.number);
+                        }}
+                        type="button"
+                      >
+                        {part.number}
+                        {count > 0 ? (
+                          <span className="absolute end-1 top-1 rounded-full bg-warning px-1 text-3xs font-medium text-black">
+                            {count}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+              <div className="min-h-0 min-w-0 flex-1 overflow-auto bg-muted/40 p-4 scrollbar-gutter-both">
+                <div className="mx-auto flex max-w-3xl flex-col gap-3">{shown.map(partCard)}</div>
+              </div>
+            </>
+          )
         ) : (
           <>
-            {isDeck && slides.length > 1 ? (
-              <div
-                aria-label={gt("Slides")}
-                className="flex w-24 shrink-0 flex-col gap-2 overflow-y-auto border-e bg-muted/30 p-2"
-                role="navigation"
+            {/* The pages stay as they are under an open picture: closing it returns to the place. */}
+            <div className="flex min-h-0 min-w-0 flex-1" inert={picture !== undefined}>
+              <Suspense
+                fallback={
+                  <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center bg-muted/40">
+                    <Spinner className="size-4" />
+                  </div>
+                }
               >
-                {slides.map((part) => {
-                  const count = itemsOn(part.name);
-                  return (
-                    <button
-                      aria-current={part.number === slide ? "page" : undefined}
-                      aria-label={gt("Slide {number}", { number: part.number })}
-                      className={cn(
-                        "relative aspect-video w-full shrink-0 rounded-md border bg-background text-muted-foreground text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                        part.number === slide
-                          ? "border-ring ring-1 ring-ring"
-                          : "border-border hover:border-foreground/30",
-                      )}
-                      key={part.name}
-                      onClick={() => {
-                        onSelect(null);
-                        onSlide(part.number);
-                      }}
-                      type="button"
-                    >
-                      {part.number}
-                      {count > 0 ? (
-                        <span className="absolute end-1 top-1 rounded-full bg-warning px-1 text-3xs font-medium text-black">
-                          {count}
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-            <div className="min-h-0 min-w-0 flex-1 overflow-auto bg-muted/40 p-4 scrollbar-gutter-both">
-              <div className="mx-auto flex max-w-3xl flex-col gap-3">
-                {shown.map((part) => {
-                  const caption = ROLE_LABELS[part.role];
-                  return (
-                    <section
-                      className={cn(
-                        "rounded-lg border bg-background shadow-sm",
-                        part.role === "slide" ? "min-h-64 p-8" : "p-6",
-                        caption !== null && "bg-background/70",
-                      )}
-                      data-part={part.name}
-                      key={part.name}
-                    >
-                      {caption === null ? null : (
-                        <h3 className="mb-2 text-muted-foreground text-xs">{m(caption)}</h3>
-                      )}
-                      <MarkedText
-                        className="text-sm leading-7"
-                        onAction={(id, action) =>
-                          onChanges([{ type: "setItemAction", id, action }])
-                        }
-                        onMark={(range, action, everywhere) =>
-                          mark(part, range, action, everywhere)
-                        }
-                        onRemove={(id) => onChanges([{ type: "removeItem", id }])}
-                        onSelect={onSelect}
-                        selectedId={selectedId}
-                        spans={spansIn(layer.items, part.text.length, (item) =>
-                          item.target.type === "xml" && item.target.part === part.name
-                            ? item.target
-                            : undefined,
-                        )}
-                        text={part.text}
-                        view={view}
-                      />
-                    </section>
-                  );
-                })}
-              </div>
+                <OfficeLayoutView
+                  client={client}
+                  file={file}
+                  key={layer.fileRevision}
+                  layer={layer}
+                  loose={
+                    outline.loose.length === 0 ? null : (
+                      <div className="flex w-full max-w-3xl flex-col gap-3 self-center">
+                        <h3 className="text-muted-foreground text-xs">
+                          <T>Also in this file</T>
+                        </h3>
+                        {parts.filter((part) => outline.loose.includes(part.name)).map(partCard)}
+                      </div>
+                    )
+                  }
+                  media={media}
+                  onAction={(id, action) => onChanges([{ type: "setItemAction", id, action }])}
+                  onMark={(range, action, everywhere) =>
+                    mark(range.part, range, action, everywhere)
+                  }
+                  onOpenMedia={(part) => {
+                    onSelect(null);
+                    onOpenMedia(part);
+                  }}
+                  onRemove={(id) => onChanges([{ type: "removeItem", id }])}
+                  onSelect={onSelect}
+                  onSlide={onSlide}
+                  outline={outline}
+                  parts={parts}
+                  selectedId={selectedId}
+                  slide={slide}
+                  view={view}
+                />
+              </Suspense>
             </div>
+            {picture === undefined ? null : (
+              <div className="absolute inset-0 z-[2] flex bg-background">{canvas}</div>
+            )}
           </>
         )}
       </div>

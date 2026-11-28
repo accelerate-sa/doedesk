@@ -10,6 +10,7 @@ import {
   scrubProperties,
   writePackage,
 } from "./ooxml.ts";
+import { readSheetLooks, type SheetLook } from "./spreadsheetLook.ts";
 import {
   type DeidentifyContext,
   type Detection,
@@ -527,6 +528,16 @@ export const readSpreadsheet = async (file: {
   isCsv(file.path)
     ? csvSheets(parseCsv(file.bytes.toString("utf8")))
     : (await readWorkbook(file.bytes)).sheets.map(modelOf);
+
+/** How each sheet of an .xlsx file looks, by its name. A .csv file has no look of its own. */
+export const readSpreadsheetLooks = async (file: {
+  readonly path: string;
+  readonly bytes: Buffer;
+}): Promise<ReadonlyMap<string, SheetLook>> => {
+  if (isCsv(file.path)) return new Map();
+  const workbook = await readWorkbook(file.bytes);
+  return readSheetLooks(workbook.zip, workbook.sheets);
+};
 
 const detectIn = async (
   sheets: ReadonlyArray<SheetModel>,

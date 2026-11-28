@@ -1,0 +1,942 @@
+{
+  "name": "decks/board-update.pptx",
+  "parts": [
+    {
+      "name": "ppt/notesSlides/notesSlide1.xml",
+      "text": "Introduce Tariq Bensalem in person. His national ID is 1098765432.\n"
+    },
+    {
+      "name": "ppt/notesSlides/notesSlide2.xml",
+      "text": "If asked, Huda Al-Qahtani has the audited figures. Call 0551234567.\n"
+    },
+    {
+      "name": "ppt/slides/slide1.xml",
+      "text": "Board Update: Q1 2026\nPrepared by Huda Al-Qahtani, Chief Financial Officer\nhuda.alqahtani@najdharbor.example.com\n"
+    },
+    {
+      "name": "ppt/slides/slide2.xml",
+      "text": "People and accounts\nTariq Bensalem leads the coastal route study\nContract NHL-2026-0418, signed 14 March\nMariam Haddad joins finance as senior analyst\nReports to Huda Al-Qahtani\nContractor account\nSA0080000000608010167519\n"
+    },
+    {
+      "name": "ppt/slides/slide3.xml",
+      "text": "Payroll for March\nEmployee\tNet pay (SAR)\tIBAN\nHuda Al-Qahtani\t38,500.00\tSA0045000000123456789012\nMariam Haddad\t21,750.00\tSA0080000000608010167519\nTariq Bensalem\t45,000.00\tSA0080000000608010167519\nTotal paid\t105,250.00\n"
+    },
+    {
+      "name": "ppt/slides/slide4.xml",
+      "text": "Revenue by quarter\nUp 18% on last year\nFigures checked by Mariam Haddad\n"
+    },
+    {
+      "name": "ppt/slides/slide5.xml",
+      "text": "الأشخاص والحسابات\nيقود طارق بن سالم دراسة المسارات الساحلية\nتنضم هدى القحطاني إلى لجنة المراجعة\nحساب المتعاقد: SA0080000000608010167519\n"
+    }
+  ],
+  "media": [
+    { "part": "ppt/media/logo.png", "width": 240, "height": 240 },
+    { "part": "ppt/media/quay.png", "width": 640, "height": 400 }
+  ],
+  "outline": {
+    "type": "slides",
+    "width": 960,
+    "height": 540,
+    "slides": [
+      { "part": "ppt/slides/slide1.xml", "notes": null },
+      { "part": "ppt/slides/slide2.xml", "notes": "ppt/notesSlides/notesSlide1.xml" },
+      { "part": "ppt/slides/slide3.xml", "notes": null },
+      { "part": "ppt/slides/slide4.xml", "notes": "ppt/notesSlides/notesSlide2.xml" },
+      { "part": "ppt/slides/slide5.xml", "notes": null }
+    ],
+    "loose": []
+  },
+  "pieces": [
+    {
+      "want": { "type": "part", "part": "ppt/slides/slide1.xml" },
+      "piece": {
+        "styles": [
+          { "font": "Cambria", "size": 48, "bold": true, "color": "#ffffff" },
+          { "font": "Calibri", "size": 20, "color": "#dce6f2" }
+        ],
+        "content": {
+          "type": "slide",
+          "slide": {
+            "part": "ppt/slides/slide1.xml",
+            "background": {
+              "type": "gradient",
+              "angle": 45,
+              "stops": [
+                { "at": 0, "color": "#1f3864" },
+                { "at": 1, "color": "#2f6f9f" }
+              ]
+            },
+            "shapes": [
+              {
+                "x": 120,
+                "y": 150,
+                "width": 720,
+                "height": 115.75,
+                "text": {
+                  "anchor": "bottom",
+                  "insets": [7.2, 3.6, 7.2, 3.6],
+                  "wrap": true,
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "align": "center",
+                      "line": 1,
+                      "style": 0,
+                      "inlines": [{ "type": "text", "start": 0, "end": 21, "style": 0 }]
+                    }
+                  ]
+                }
+              },
+              {
+                "x": 120,
+                "y": 282,
+                "width": 720,
+                "height": 102,
+                "text": {
+                  "anchor": "top",
+                  "insets": [7.2, 3.6, 7.2, 3.6],
+                  "wrap": true,
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "align": "center",
+                      "line": 1,
+                      "style": 1,
+                      "inlines": [{ "type": "text", "start": 22, "end": 74, "style": 1 }]
+                    },
+                    {
+                      "type": "paragraph",
+                      "align": "center",
+                      "line": 1,
+                      "style": 1,
+                      "inlines": [{ "type": "text", "start": 75, "end": 112, "style": 1 }]
+                    }
+                  ]
+                }
+              }
+            ],
+            "unseen": [],
+            "notes": null
+          }
+        }
+      }
+    },
+    {
+      "want": { "type": "part", "part": "ppt/slides/slide2.xml" },
+      "piece": {
+        "styles": [
+          { "font": "Calibri", "size": 11, "color": "#000000" },
+          { "font": "Calibri", "size": 18, "color": "#000000" },
+          { "font": "Cambria", "size": 36, "bold": true, "color": "#1f3864" },
+          { "font": "Calibri", "size": 24, "color": "#000000" },
+          { "font": "Calibri", "size": 20, "color": "#000000" },
+          { "font": "Calibri", "size": 14, "bold": true, "color": "#000000" },
+          { "font": "Calibri", "size": 14, "color": "#000000" },
+          { "size": 12, "color": "#000000" }
+        ],
+        "content": {
+          "type": "slide",
+          "slide": {
+            "part": "ppt/slides/slide2.xml",
+            "background": { "type": "solid", "color": "#ffffff" },
+            "shapes": [
+              {
+                "x": 0,
+                "y": 0,
+                "width": 960,
+                "height": 18,
+                "fill": { "type": "solid", "color": "#1f3864" }
+              },
+              {
+                "x": 870,
+                "y": 36,
+                "width": 54,
+                "height": 54,
+                "picture": { "media": "ppt/media/logo.png" }
+              },
+              {
+                "x": 48,
+                "y": 496.8,
+                "width": 576,
+                "height": 25.2,
+                "text": {
+                  "anchor": "top",
+                  "insets": [7.2, 3.6, 7.2, 3.6],
+                  "wrap": true,
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "line": 1,
+                      "style": 1,
+                      "inlines": [
+                        {
+                          "type": "static",
+                          "text": "Najd Harbor Logistics · Board papers · Confidential",
+                          "style": 0
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "x": 48,
+                "y": 36,
+                "width": 792,
+                "height": 90,
+                "text": {
+                  "anchor": "middle",
+                  "insets": [7.2, 3.6, 7.2, 3.6],
+                  "wrap": true,
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "line": 1,
+                      "style": 2,
+                      "inlines": [{ "type": "text", "start": 0, "end": 19, "style": 2 }]
+                    }
+                  ]
+                }
+              },
+              {
+                "x": 48,
+                "y": 138,
+                "width": 480,
+                "height": 252,
+                "text": {
+                  "anchor": "top",
+                  "insets": [7.2, 3.6, 7.2, 3.6],
+                  "wrap": true,
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "indent": { "start": 27, "end": 0, "first": -22.5 },
+                      "line": 1,
+                      "marker": { "text": "•", "style": 3 },
+                      "style": 3,
+                      "inlines": [{ "type": "text", "start": 20, "end": 64, "style": 3 }]
+                    },
+                    {
+                      "type": "paragraph",
+                      "indent": { "start": 58.5, "end": 0, "first": -22.5 },
+                      "line": 1,
+                      "marker": { "text": "•", "style": 4 },
+                      "style": 4,
+                      "inlines": [{ "type": "text", "start": 65, "end": 104, "style": 4 }]
+                    },
+                    {
+                      "type": "paragraph",
+                      "indent": { "start": 27, "end": 0, "first": -22.5 },
+                      "line": 1,
+                      "marker": { "text": "•", "style": 3 },
+                      "style": 3,
+                      "inlines": [{ "type": "text", "start": 105, "end": 150, "style": 3 }]
+                    },
+                    {
+                      "type": "paragraph",
+                      "indent": { "start": 58.5, "end": 0, "first": -22.5 },
+                      "line": 1,
+                      "marker": { "text": "•", "style": 4 },
+                      "style": 4,
+                      "inlines": [{ "type": "text", "start": 151, "end": 177, "style": 4 }]
+                    }
+                  ]
+                }
+              },
+              {
+                "x": 552,
+                "y": 138,
+                "width": 360,
+                "height": 225,
+                "picture": { "media": "ppt/media/quay.png" }
+              },
+              {
+                "x": 552,
+                "y": 378,
+                "width": 360,
+                "height": 66,
+                "fill": { "type": "solid", "color": "#fff2cc" },
+                "line": { "width": 1, "color": "#bf9000" },
+                "text": {
+                  "anchor": "top",
+                  "insets": [7.2, 3.6, 7.2, 3.6],
+                  "wrap": true,
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "line": 1,
+                      "style": 1,
+                      "inlines": [{ "type": "text", "start": 178, "end": 196, "style": 5 }]
+                    },
+                    {
+                      "type": "paragraph",
+                      "line": 1,
+                      "style": 1,
+                      "inlines": [{ "type": "text", "start": 197, "end": 221, "style": 6 }]
+                    }
+                  ]
+                }
+              }
+            ],
+            "unseen": [],
+            "notes": {
+              "part": "ppt/notesSlides/notesSlide1.xml",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "line": 1,
+                  "style": 7,
+                  "inlines": [{ "type": "text", "start": 0, "end": 66, "style": 7 }]
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "want": { "type": "part", "part": "ppt/slides/slide3.xml" },
+      "piece": {
+        "styles": [
+          { "font": "Calibri", "size": 11, "color": "#000000" },
+          { "font": "Calibri", "size": 18, "color": "#000000" },
+          { "font": "Cambria", "size": 36, "bold": true, "color": "#1f3864" },
+          { "font": "Calibri", "size": 16, "bold": true, "color": "#ffffff" },
+          { "font": "Calibri", "size": 18, "bold": true, "color": "#ffffff" },
+          { "font": "Calibri", "size": 16, "color": "#000000" },
+          { "font": "Calibri", "size": 16, "bold": true, "color": "#000000" }
+        ],
+        "content": {
+          "type": "slide",
+          "slide": {
+            "part": "ppt/slides/slide3.xml",
+            "background": { "type": "solid", "color": "#ffffff" },
+            "shapes": [
+              {
+                "x": 0,
+                "y": 0,
+                "width": 960,
+                "height": 18,
+                "fill": { "type": "solid", "color": "#1f3864" }
+              },
+              {
+                "x": 870,
+                "y": 36,
+                "width": 54,
+                "height": 54,
+                "picture": { "media": "ppt/media/logo.png" }
+              },
+              {
+                "x": 48,
+                "y": 496.8,
+                "width": 576,
+                "height": 25.2,
+                "text": {
+                  "anchor": "top",
+                  "insets": [7.2, 3.6, 7.2, 3.6],
+                  "wrap": true,
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "line": 1,
+                      "style": 1,
+                      "inlines": [
+                        {
+                          "type": "static",
+                          "text": "Najd Harbor Logistics · Board papers · Confidential",
+                          "style": 0
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "x": 48,
+                "y": 36,
+                "width": 792,
+                "height": 90,
+                "text": {
+                  "anchor": "middle",
+                  "insets": [7.2, 3.6, 7.2, 3.6],
+                  "wrap": true,
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "line": 1,
+                      "style": 2,
+                      "inlines": [{ "type": "text", "start": 0, "end": 17, "style": 2 }]
+                    }
+                  ]
+                }
+              },
+              {
+                "x": 48,
+                "y": 150,
+                "width": 864,
+                "height": 180,
+                "table": {
+                  "type": "table",
+                  "columns": [288, 216, 360],
+                  "rows": [
+                    {
+                      "height": 36,
+                      "cells": [
+                        {
+                          "fill": "#1f3864",
+                          "borders": {
+                            "top": { "width": 1, "color": "#ffffff" },
+                            "bottom": { "width": 1, "color": "#ffffff" },
+                            "start": { "width": 1, "color": "#ffffff" },
+                            "end": { "width": 1, "color": "#ffffff" }
+                          },
+                          "padding": [3.6, 7.2, 3.6, 7.2],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 4,
+                              "inlines": [{ "type": "text", "start": 18, "end": 26, "style": 3 }]
+                            }
+                          ]
+                        },
+                        {
+                          "fill": "#1f3864",
+                          "borders": {
+                            "top": { "width": 1, "color": "#ffffff" },
+                            "bottom": { "width": 1, "color": "#ffffff" },
+                            "start": { "width": 1, "color": "#ffffff" },
+                            "end": { "width": 1, "color": "#ffffff" }
+                          },
+                          "padding": [3.6, 7.2, 3.6, 7.2],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 4,
+                              "inlines": [{ "type": "text", "start": 27, "end": 40, "style": 3 }]
+                            }
+                          ]
+                        },
+                        {
+                          "fill": "#1f3864",
+                          "borders": {
+                            "top": { "width": 1, "color": "#ffffff" },
+                            "bottom": { "width": 1, "color": "#ffffff" },
+                            "start": { "width": 1, "color": "#ffffff" },
+                            "end": { "width": 1, "color": "#ffffff" }
+                          },
+                          "padding": [3.6, 7.2, 3.6, 7.2],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 4,
+                              "inlines": [{ "type": "text", "start": 41, "end": 45, "style": 3 }]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "height": 36,
+                      "cells": [
+                        {
+                          "fill": "#a5afc1",
+                          "borders": {
+                            "top": { "width": 1, "color": "#ffffff" },
+                            "bottom": { "width": 1, "color": "#ffffff" },
+                            "start": { "width": 1, "color": "#ffffff" },
+                            "end": { "width": 1, "color": "#ffffff" }
+                          },
+                          "padding": [3.6, 7.2, 3.6, 7.2],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 46, "end": 61, "style": 5 }]
+                            }
+                          ]
+                        },
+                        {
+                          "fill": "#a5afc1",
+                          "borders": {
+                            "top": { "width": 1, "color": "#ffffff" },
+                            "bottom": { "width": 1, "color": "#ffffff" },
+                            "start": { "width": 1, "color": "#ffffff" },
+                            "end": { "width": 1, "color": "#ffffff" }
+                          },
+                          "padding": [3.6, 7.2, 3.6, 7.2],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 62, "end": 71, "style": 5 }]
+                            }
+                          ]
+                        },
+                        {
+                          "fill": "#a5afc1",
+                          "borders": {
+                            "top": { "width": 1, "color": "#ffffff" },
+                            "bottom": { "width": 1, "color": "#ffffff" },
+                            "start": { "width": 1, "color": "#ffffff" },
+                            "end": { "width": 1, "color": "#ffffff" }
+                          },
+                          "padding": [3.6, 7.2, 3.6, 7.2],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 72, "end": 96, "style": 5 }]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "height": 36,
+                      "cells": [
+                        {
+                          "fill": "#d2d7e0",
+                          "borders": {
+                            "top": { "width": 1, "color": "#ffffff" },
+                            "bottom": { "width": 1, "color": "#ffffff" },
+                            "start": { "width": 1, "color": "#ffffff" },
+                            "end": { "width": 1, "color": "#ffffff" }
+                          },
+                          "padding": [3.6, 7.2, 3.6, 7.2],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 97, "end": 110, "style": 5 }]
+                            }
+                          ]
+                        },
+                        {
+                          "fill": "#d2d7e0",
+                          "borders": {
+                            "top": { "width": 1, "color": "#ffffff" },
+                            "bottom": { "width": 1, "color": "#ffffff" },
+                            "start": { "width": 1, "color": "#ffffff" },
+                            "end": { "width": 1, "color": "#ffffff" }
+                          },
+                          "padding": [3.6, 7.2, 3.6, 7.2],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 111, "end": 120, "style": 5 }]
+                            }
+                          ]
+                        },
+                        {
+                          "fill": "#d2d7e0",
+                          "borders": {
+                            "top": { "width": 1, "color": "#ffffff" },
+                            "bottom": { "width": 1, "color": "#ffffff" },
+                            "start": { "width": 1, "color": "#ffffff" },
+                            "end": { "width": 1, "color": "#ffffff" }
+                          },
+                          "padding": [3.6, 7.2, 3.6, 7.2],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 121, "end": 145, "style": 5 }]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "height": 36,
+                      "cells": [
+                        {
+                          "fill": "#a5afc1",
+                          "borders": {
+                            "top": { "width": 1, "color": "#ffffff" },
+                            "bottom": { "width": 1, "color": "#ffffff" },
+                            "start": { "width": 1, "color": "#ffffff" },
+                            "end": { "width": 1, "color": "#ffffff" }
+                          },
+                          "padding": [3.6, 7.2, 3.6, 7.2],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 146, "end": 160, "style": 5 }]
+                            }
+                          ]
+                        },
+                        {
+                          "fill": "#a5afc1",
+                          "borders": {
+                            "top": { "width": 1, "color": "#ffffff" },
+                            "bottom": { "width": 1, "color": "#ffffff" },
+                            "start": { "width": 1, "color": "#ffffff" },
+                            "end": { "width": 1, "color": "#ffffff" }
+                          },
+                          "padding": [3.6, 7.2, 3.6, 7.2],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 161, "end": 170, "style": 5 }]
+                            }
+                          ]
+                        },
+                        {
+                          "fill": "#a5afc1",
+                          "borders": {
+                            "top": { "width": 1, "color": "#ffffff" },
+                            "bottom": { "width": 1, "color": "#ffffff" },
+                            "start": { "width": 1, "color": "#ffffff" },
+                            "end": { "width": 1, "color": "#ffffff" }
+                          },
+                          "padding": [3.6, 7.2, 3.6, 7.2],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 171, "end": 195, "style": 5 }]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "height": 36,
+                      "cells": [
+                        {
+                          "span": 2,
+                          "fill": "#d2d7e0",
+                          "borders": {
+                            "top": { "width": 1, "color": "#ffffff" },
+                            "bottom": { "width": 1, "color": "#ffffff" },
+                            "start": { "width": 1, "color": "#ffffff" },
+                            "end": { "width": 1, "color": "#ffffff" }
+                          },
+                          "padding": [3.6, 7.2, 3.6, 7.2],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 196, "end": 206, "style": 6 }]
+                            }
+                          ]
+                        },
+                        {
+                          "fill": "#d2d7e0",
+                          "borders": {
+                            "top": { "width": 1, "color": "#ffffff" },
+                            "bottom": { "width": 1, "color": "#ffffff" },
+                            "start": { "width": 1, "color": "#ffffff" },
+                            "end": { "width": 1, "color": "#ffffff" }
+                          },
+                          "padding": [3.6, 7.2, 3.6, 7.2],
+                          "blocks": [
+                            {
+                              "type": "paragraph",
+                              "line": 1,
+                              "style": 1,
+                              "inlines": [{ "type": "text", "start": 207, "end": 217, "style": 6 }]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "unseen": [],
+            "notes": null
+          }
+        }
+      }
+    },
+    {
+      "want": { "type": "part", "part": "ppt/slides/slide4.xml" },
+      "piece": {
+        "styles": [
+          { "font": "Calibri", "size": 11, "color": "#000000" },
+          { "font": "Calibri", "size": 18, "color": "#000000" },
+          { "font": "Cambria", "size": 36, "bold": true, "color": "#1f3864" },
+          { "font": "Calibri", "size": 20, "bold": true, "color": "#ffffff" },
+          { "font": "Calibri", "size": 18, "color": "#ffffff" },
+          { "font": "Calibri", "size": 14, "color": "#ffffff" },
+          { "size": 12, "color": "#000000" }
+        ],
+        "content": {
+          "type": "slide",
+          "slide": {
+            "part": "ppt/slides/slide4.xml",
+            "background": { "type": "solid", "color": "#ffffff" },
+            "shapes": [
+              {
+                "x": 0,
+                "y": 0,
+                "width": 960,
+                "height": 18,
+                "fill": { "type": "solid", "color": "#1f3864" }
+              },
+              {
+                "x": 870,
+                "y": 36,
+                "width": 54,
+                "height": 54,
+                "picture": { "media": "ppt/media/logo.png" }
+              },
+              {
+                "x": 48,
+                "y": 496.8,
+                "width": 576,
+                "height": 25.2,
+                "text": {
+                  "anchor": "top",
+                  "insets": [7.2, 3.6, 7.2, 3.6],
+                  "wrap": true,
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "line": 1,
+                      "style": 1,
+                      "inlines": [
+                        {
+                          "type": "static",
+                          "text": "Najd Harbor Logistics · Board papers · Confidential",
+                          "style": 0
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "x": 48,
+                "y": 36,
+                "width": 792,
+                "height": 90,
+                "text": {
+                  "anchor": "middle",
+                  "insets": [7.2, 3.6, 7.2, 3.6],
+                  "wrap": true,
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "line": 1,
+                      "style": 2,
+                      "inlines": [{ "type": "text", "start": 0, "end": 18, "style": 2 }]
+                    }
+                  ]
+                }
+              },
+              {
+                "x": 48,
+                "y": 138,
+                "width": 552,
+                "height": 324,
+                "picture": { "media": null, "label": "chart" }
+              },
+              {
+                "x": 630,
+                "y": 180,
+                "width": 282,
+                "height": 144,
+                "geometry": "roundRect",
+                "fill": { "type": "solid", "color": "#1f3864" },
+                "line": { "width": 1, "color": "#101c32" },
+                "text": {
+                  "anchor": "middle",
+                  "insets": [7.2, 3.6, 7.2, 3.6],
+                  "wrap": true,
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "align": "center",
+                      "line": 1,
+                      "style": 4,
+                      "inlines": [{ "type": "text", "start": 19, "end": 38, "style": 3 }]
+                    },
+                    {
+                      "type": "paragraph",
+                      "align": "center",
+                      "line": 1,
+                      "style": 4,
+                      "inlines": [{ "type": "text", "start": 39, "end": 71, "style": 5 }]
+                    }
+                  ]
+                }
+              }
+            ],
+            "unseen": [],
+            "notes": {
+              "part": "ppt/notesSlides/notesSlide2.xml",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "line": 1,
+                  "style": 6,
+                  "inlines": [{ "type": "text", "start": 0, "end": 67, "style": 6 }]
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "want": { "type": "part", "part": "ppt/slides/slide5.xml" },
+      "piece": {
+        "styles": [
+          { "font": "Calibri", "size": 11, "color": "#000000" },
+          { "font": "Calibri", "size": 18, "color": "#000000" },
+          { "font": "Times New Roman", "size": 36, "bold": true, "color": "#1f3864" },
+          { "font": "Arial", "size": 24, "color": "#000000" },
+          { "font": "Calibri", "size": 24, "color": "#000000" },
+          { "font": "Arial", "size": 16, "color": "#000000" },
+          { "font": "Arial", "size": 18, "color": "#000000" }
+        ],
+        "content": {
+          "type": "slide",
+          "slide": {
+            "part": "ppt/slides/slide5.xml",
+            "background": { "type": "solid", "color": "#ffffff" },
+            "shapes": [
+              {
+                "x": 0,
+                "y": 0,
+                "width": 960,
+                "height": 18,
+                "fill": { "type": "solid", "color": "#1f3864" }
+              },
+              {
+                "x": 870,
+                "y": 36,
+                "width": 54,
+                "height": 54,
+                "picture": { "media": "ppt/media/logo.png" }
+              },
+              {
+                "x": 48,
+                "y": 496.8,
+                "width": 576,
+                "height": 25.2,
+                "text": {
+                  "anchor": "top",
+                  "insets": [7.2, 3.6, 7.2, 3.6],
+                  "wrap": true,
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "line": 1,
+                      "style": 1,
+                      "inlines": [
+                        {
+                          "type": "static",
+                          "text": "Najd Harbor Logistics · Board papers · Confidential",
+                          "style": 0
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "x": 48,
+                "y": 36,
+                "width": 792,
+                "height": 90,
+                "text": {
+                  "anchor": "middle",
+                  "insets": [7.2, 3.6, 7.2, 3.6],
+                  "wrap": true,
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "align": "right",
+                      "rtl": true,
+                      "line": 1,
+                      "style": 2,
+                      "inlines": [{ "type": "text", "start": 0, "end": 17, "style": 2 }]
+                    }
+                  ]
+                }
+              },
+              {
+                "x": 48,
+                "y": 138,
+                "width": 864,
+                "height": 342,
+                "text": {
+                  "anchor": "top",
+                  "insets": [7.2, 3.6, 7.2, 3.6],
+                  "wrap": true,
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "align": "right",
+                      "rtl": true,
+                      "indent": { "start": 27, "end": 0, "first": -22.5 },
+                      "line": 1,
+                      "marker": { "text": "•", "style": 4 },
+                      "style": 3,
+                      "inlines": [{ "type": "text", "start": 18, "end": 59, "style": 3 }]
+                    },
+                    {
+                      "type": "paragraph",
+                      "align": "right",
+                      "rtl": true,
+                      "indent": { "start": 27, "end": 0, "first": -22.5 },
+                      "line": 1,
+                      "marker": { "text": "•", "style": 4 },
+                      "style": 3,
+                      "inlines": [{ "type": "text", "start": 60, "end": 95, "style": 3 }]
+                    }
+                  ]
+                }
+              },
+              {
+                "x": 48,
+                "y": 360,
+                "width": 432,
+                "height": 54,
+                "fill": { "type": "solid", "color": "#fff2cc" },
+                "text": {
+                  "anchor": "top",
+                  "insets": [7.2, 3.6, 7.2, 3.6],
+                  "wrap": true,
+                  "blocks": [
+                    {
+                      "type": "paragraph",
+                      "align": "right",
+                      "rtl": true,
+                      "line": 1,
+                      "style": 6,
+                      "inlines": [{ "type": "text", "start": 96, "end": 135, "style": 5 }]
+                    }
+                  ]
+                }
+              }
+            ],
+            "unseen": [],
+            "notes": null
+          }
+        }
+      }
+    }
+  ]
+}

@@ -3,10 +3,13 @@ import { Pseudonymizer } from "../pseudonymizer.ts";
 import { encodeRasterAs, type Raster, sniffImageFormat } from "../redaction/raster.ts";
 import { Vault } from "../vault.ts";
 import { docxFormat } from "./formats/docx.ts";
+import { openDocxLayout } from "./formats/docxLayout.ts";
+import type { OfficeLayout } from "./formats/officeLayout.ts";
 import type { OfficeFormat } from "./formats/office.ts";
 import { openPackage, partsMatching, readPart, readTextPart } from "./formats/ooxml.ts";
 import { paintable, paintItems } from "./formats/pictures.ts";
 import { pptxFormat } from "./formats/pptx.ts";
+import { openPptxLayout } from "./formats/pptxLayout.ts";
 import { type DeidentifyContext, extensionOf, type SourceFile } from "./formats/shared.ts";
 import type { LayerItem, NormalizedPoint } from "./layer.ts";
 import { openPdf } from "./pdfPages.ts";
@@ -181,4 +184,15 @@ export const readOfficeDocument = async (
     }),
   );
   return { parts, media };
+};
+
+/**
+ * How a Word or PowerPoint file is laid out, for showing it as pages or slides. The file is only
+ * read. The outline comes at once; a page or a slide is read when it is asked for.
+ */
+export const openOfficeLayout = async (file: SourceFile): Promise<OfficeLayout> => {
+  const format = officeFormatOf(file.path);
+  if (format === undefined) throw new PreviewPlaceError("The file is not an Office document.");
+  const zip = await openPackage(file.bytes, format.name);
+  return format === docxFormat ? openDocxLayout(zip) : openPptxLayout(zip);
 };

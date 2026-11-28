@@ -6,6 +6,10 @@ import type {
   DeidentifyItem,
   DeidentifyLayer,
   DeidentifyLayerChange,
+  DeidentifyOfficeLayoutPiece,
+  DeidentifyOfficeLayoutWant,
+  DeidentifyOfficeOutline,
+  DeidentifyOfficePart,
   DeidentifyPreview,
   DeidentifyWorkspaceFile,
 } from "@t3tools/contracts";
@@ -16,6 +20,9 @@ import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 
 import { act, render } from "../../../test/render";
 import { DeidentifyStudioDialog } from "./DeidentifyStudioDialog";
+import arabicContract from "./office/fixtures/contract-ar.json";
+import contract from "./office/fixtures/contract.json";
+import deck from "./office/fixtures/deck.json";
 import { WorkspaceDeidentifyDrawer } from "./WorkspaceDeidentifyDrawer";
 
 const IBAN = "SA0380000000608010167519";
@@ -34,11 +41,184 @@ const found = (id: string, preview: string, target: DeidentifyItem["target"]): D
   target,
 });
 
+type LayoutPiece = Omit<DeidentifyOfficeLayoutPiece, "ok">;
+
 interface FakeFile {
   readonly family: DeidentifyLayer["family"];
   readonly preview: DeidentifyPreview;
   readonly items: ReadonlyArray<DeidentifyItem>;
+  /** A Word or PowerPoint file's layout, piece by piece as the server would send it. */
+  readonly layout?: (want: DeidentifyOfficeLayoutWant) => LayoutPiece | undefined;
 }
+
+/**
+ * What the server sends the studio for a fixture file: the gateway's own tests keep these files
+ * equal to what its reader makes of the real documents (`officeLayout.test.ts`).
+ */
+interface OfficeFixture {
+  readonly parts: ReadonlyArray<{ readonly name: string; readonly text: string }>;
+  readonly media: ReadonlyArray<{
+    readonly part: string;
+    readonly width?: number;
+    readonly height?: number;
+  }>;
+  readonly outline: DeidentifyOfficeOutline;
+  readonly pieces: ReadonlyArray<{
+    readonly want: DeidentifyOfficeLayoutWant;
+    readonly piece: LayoutPiece;
+  }>;
+}
+
+const OFFICE_ROLES: ReadonlyArray<readonly [RegExp, DeidentifyOfficePart["role"]]> = [
+  [/header/u, "header"],
+  [/footer/u, "footer"],
+  [/footnotes/u, "footnotes"],
+  [/comments/u, "comments"],
+  [/notesSlide/u, "notes"],
+  [/slide/u, "slide"],
+];
+
+/** A Word or PowerPoint fixture as a file of the fake server, with values found where they stand. */
+const officeFile = (
+  family: "docx" | "pptx",
+  source: unknown,
+  marks: ReadonlyArray<readonly [id: string, part: string, words: string]>,
+): FakeFile => {
+  const fixture = source as OfficeFixture;
+  const { outline } = fixture;
+  const numberOf = (name: string): number =>
+    outline.type === "slides"
+      ? outline.slides.findIndex((slide) => slide.part === name || slide.notes === name) + 1
+      : 1;
+  return {
+    family,
+    preview: {
+      type: "office",
+      outline,
+      parts: fixture.parts.map((part) => ({
+        ...part,
+        role: OFFICE_ROLES.find(([pattern]) => pattern.test(part.name))?.[1] ?? "body",
+        number: numberOf(part.name),
+      })),
+      media: fixture.media.map((media) => ({
+        part: media.part,
+        name: media.part.slice(media.part.lastIndexOf("/") + 1),
+        size:
+          media.width === undefined || media.height === undefined
+            ? null
+            : { width: media.width, height: media.height },
+        urls: {
+          original: `/picture?part=${media.part}&view=original`,
+          deidentified: `/picture?part=${media.part}&view=deidentified`,
+        },
+      })),
+    },
+    items: marks.map(([id, part, words]) => {
+      const start = fixture.parts.find((entry) => entry.name === part)?.text.indexOf(words) ?? -1;
+      if (start === -1) throw new Error(`${part} does not say ${words}`);
+      return found(id, words, { type: "xml", part, start, end: start + words.length });
+    }),
+    layout: (want) => {
+      if (want.type === "part") {
+        return fixture.pieces.find(
+          (entry) => entry.want.type === "part" && entry.want.part === want.part,
+        )?.piece;
+      }
+      const all = fixture.pieces.find((entry) => entry.want.type === "pages")?.piece;
+      return all === undefined || all.content.type !== "pages"
+        ? undefined
+        : {
+            ...all,
+            content: {
+              type: "pages",
+              pages: all.content.pages.slice(want.from, want.from + want.count),
+            },
+          };
+    },
+  };
+};
+
+const BODY = "word/document.xml";
+const SCHEDULE_IBAN = "SA0080000000608010167519";
+
+const CONTRACT_FILE = officeFile("docx", contract, [
+  ["cell", BODY, SCHEDULE_IBAN],
+  ["head", "word/header1.xml", "Najd Harbor Logistics Co."],
+  ["note", "word/footnotes.xml", "Tariq Bensalem"],
+  ["name", BODY, "Huda Al-Qahtani"],
+]);
+
+const ARABIC_CONTRACT_FILE = officeFile("docx", arabicContract, [
+  ["cell", BODY, SCHEDULE_IBAN],
+  ["head", "word/header1.xml", "شركة ميناء نجد للخدمات اللوجستية"],
+]);
+
+const DECK_FILE = officeFile("pptx", deck, [
+  ["box", "ppt/slides/slide2.xml", SCHEDULE_IBAN],
+  ["said", "ppt/notesSlides/notesSlide1.xml", "1098765432"],
+  ["row", "ppt/slides/slide3.xml", "Mariam Haddad"],
+  ["arabic", "ppt/slides/slide5.xml", SCHEDULE_IBAN],
+]);
+
+/** A document of many pages, each a line of its own: what a long contract costs to open. */
+const longDocument = (pages: number): FakeFile => {
+  const lines = Array.from({ length: pages }, (_, index) => `Clause on page ${index + 1}.`);
+  const text = `${lines.join("\n")}\n`;
+  const starts = lines.map(
+    (_, index) => lines.slice(0, index).join("\n").length + (index > 0 ? 1 : 0),
+  );
+  const last = starts.at(-1) ?? 0;
+  return {
+    family: "docx",
+    preview: {
+      type: "office",
+      parts: [{ name: BODY, role: "body", number: 1, text }],
+      media: [],
+      outline: {
+        type: "pages",
+        loose: [],
+        pages: lines.map((_, index) => ({
+          width: 595,
+          height: 842,
+          places: [
+            { part: BODY, start: starts[index] ?? 0, end: starts[index + 1] ?? text.length },
+          ],
+        })),
+      },
+    },
+    items: [found("far", "Clause", { type: "xml", part: BODY, start: last, end: last + 6 })],
+    layout: (want) =>
+      want.type !== "pages"
+        ? undefined
+        : {
+            styles: [{ size: 11 }],
+            content: {
+              type: "pages",
+              pages: lines.slice(want.from, want.from + want.count).map((line, offset) => {
+                const index = want.from + offset;
+                const start = starts[index] ?? 0;
+                return {
+                  index,
+                  part: BODY,
+                  width: 595,
+                  height: 842,
+                  margin: { top: 72, end: 72, bottom: 72, start: 72, header: 36, footer: 36 },
+                  header: null,
+                  footer: null,
+                  notes: [],
+                  blocks: [
+                    {
+                      type: "paragraph",
+                      style: 0,
+                      inlines: [{ type: "text", start, end: start + line.length, style: 0 }],
+                    },
+                  ],
+                };
+              }),
+            },
+          },
+  };
+};
 
 const TEXT_FILE: FakeFile = {
   family: "text",
@@ -93,6 +273,52 @@ const SHEET_FILE: FakeFile = {
   items: [],
 };
 
+/** A payroll workbook as the server sends it: a merged title, a filled header, dates, two sheets. */
+const WORKBOOK_FILE: FakeFile = {
+  family: "xlsx",
+  preview: {
+    type: "sheets",
+    sheets: [
+      {
+        name: "March 2026",
+        columnCount: 3,
+        rowCount: 3,
+        rows: [
+          { index: 0, cells: ["Payroll for March 2026", "", ""], styles: [1, 0, 0] },
+          { index: 1, cells: ["Employee", "Paid on", "IBAN"], styles: [2, 2, 2] },
+          {
+            index: 2,
+            cells: ["Huda Al-Qahtani", "46082", IBAN],
+            styles: [0, 0, 0],
+            shown: [null, "1 Mar 2026", null],
+          },
+        ],
+        look: {
+          rtl: false,
+          widths: [28, 14, 30],
+          merges: [{ row: 0, column: 0, rows: 1, columns: 3 }],
+          styles: [
+            {},
+            { bold: true, align: "center" },
+            { bold: true, color: "#ffffff", fill: "#1f3864" },
+          ],
+        },
+      },
+      {
+        name: "الرواتب",
+        columnCount: 2,
+        rowCount: 2,
+        rows: [
+          { index: 0, cells: ["الموظف", "الآيبان"] },
+          { index: 1, cells: ["هدى القحطاني", IBAN] },
+        ],
+        look: { rtl: true, widths: [], merges: [], styles: [{}] },
+      },
+    ],
+  },
+  items: [],
+};
+
 const keyOf = (file: DeidentifyFileRef): string =>
   file.kind === "workspace"
     ? file.path
@@ -104,6 +330,7 @@ const keyOf = (file: DeidentifyFileRef): string =>
 const fakeClient = (files: Readonly<Record<string, FakeFile>>) => {
   const layers = new Map<string, DeidentifyLayer>();
   const pictures: Array<string> = [];
+  const asked: Array<DeidentifyOfficeLayoutWant> = [];
   let made = 0;
   const layerOf = (key: string): DeidentifyLayer => {
     const file = files[key];
@@ -213,6 +440,11 @@ const fakeClient = (files: Readonly<Record<string, FakeFile>>) => {
       layers.set(key, layer);
       return { ok: true, layer };
     },
+    layout: async (file, want) => {
+      asked.push(want);
+      const piece = files[keyOf(file)]?.layout?.(want);
+      return piece === undefined ? { ok: false, reason: "invalid" } : { ok: true, ...piece };
+    },
     picture: async (url) => {
       pictures.push(url);
       return PICTURE;
@@ -227,7 +459,7 @@ const fakeClient = (files: Readonly<Record<string, FakeFile>>) => {
     },
     policy: async () => policy,
   };
-  return { client, layers, pictures };
+  return { client, layers, pictures, asked };
 };
 
 const workspaceFile = (path: string): DeidentifyFileRef => ({
@@ -342,6 +574,41 @@ describe("de-identification studio", () => {
     expect(layers.get("people.csv")?.items).toHaveLength(0);
   });
 
+  it("shows a workbook as it is dressed, and marks its cells by what they hold", async () => {
+    const { screen, layers } = await openStudio("payroll.xlsx", { "payroll.xlsx": WORKBOOK_FILE });
+    await using _screen = screen;
+    const cellAt = (place: string) =>
+      document.querySelector<HTMLTableCellElement>(`[data-cell="${place}"]`);
+    await expect.poll(() => cellAt("0:0")).not.toBeNull();
+    // The title runs over the columns it is merged across; the cells under it are not drawn.
+    expect(cellAt("0:0")?.colSpan).toBe(3);
+    expect(cellAt("0:1")).toBeNull();
+    expect(cellAt("0:0")?.getBoundingClientRect().width).toBeCloseTo(
+      (cellAt("2:0")?.getBoundingClientRect().width ?? 0) +
+        (cellAt("2:1")?.getBoundingClientRect().width ?? 0) +
+        (cellAt("2:2")?.getBoundingClientRect().width ?? 0),
+      0,
+    );
+    expect(getComputedStyle(cellAt("1:0") as Element).backgroundColor).toBe("rgb(31, 56, 100)");
+    // A date reads as the sheet writes it. The mark is on the cell, which holds the number.
+    expect(cellAt("2:1")?.textContent).toBe("1 Mar 2026");
+    await userEvent.click(cellAt("2:1") as Element);
+    await page
+      .getByTestId("deidentify-cells-actions")
+      .getByRole("button", { name: "Mask cells" })
+      .click();
+    await expect
+      .poll(() => layers.get("payroll.xlsx")?.items[0]?.target)
+      .toMatchObject({ type: "cells", startRow: 2, startColumn: 1, endRow: 2, endColumn: 1 });
+
+    // A sheet that runs right to left has its first column at the right.
+    await page.getByRole("group", { name: "Sheets" }).getByText("الرواتب").click();
+    await expect.poll(() => cellAt("1:0")?.textContent).toBe("هدى القحطاني");
+    const first = cellAt("1:0")?.getBoundingClientRect();
+    const second = cellAt("1:1")?.getBoundingClientRect();
+    expect(first?.left).toBeGreaterThan(second?.left ?? Infinity);
+  });
+
   it("marks words selected with the mouse, once or wherever they stand", async () => {
     const { screen, layers } = await openStudio("letter.txt", { "letter.txt": TEXT_FILE });
     await using _screen = screen;
@@ -448,5 +715,239 @@ describe("de-identification studio", () => {
     await expect.element(last.getByRole("button", { name: "Next file" })).toBeDisabled();
     await userEvent.keyboard("[[");
     await expect.element(page.getByRole("dialog", { name: "people.csv" })).toBeVisible();
+  });
+});
+
+describe("Word and PowerPoint files in the studio", () => {
+  const actions = () => page.getByTestId("deidentify-span-actions");
+  const markOf = (id: string, within: ParentNode = document) =>
+    within.querySelector<HTMLElement>(`[data-item-id="${id}"]`);
+  const boundsOf = (selector: string, within: ParentNode = document) => {
+    const element = within.querySelector(selector);
+    if (element === null) throw new Error(`nothing matches ${selector}`);
+    return element.getBoundingClientRect();
+  };
+
+  it("shows a contract as its pages, and switches a mark in a table cell and in the letterhead", async () => {
+    const { screen, layers } = await openStudio("agreement.docx", {
+      "agreement.docx": CONTRACT_FILE,
+    });
+    await using _screen = screen;
+    const pages = () => [...document.querySelectorAll("[data-slot=deidentify-office-page]")];
+    await expect.poll(() => pages().length).toBe(2);
+    await expect.poll(() => markOf("head")).not.toBeNull();
+
+    // A page of the file: A4 upright, the letterhead over the text, the footer at its foot.
+    const sheet = pages()[0] as Element;
+    const paper = sheet.getBoundingClientRect();
+    expect(paper.width / paper.height).toBeCloseTo(595.3 / 841.9, 1);
+    const head = boundsOf("[data-office-region=header]", sheet);
+    const body = boundsOf("[data-office-region=body]", sheet);
+    const foot = boundsOf("[data-office-region=footer]", sheet);
+    expect(head.bottom).toBeLessThanOrEqual(body.top + 1);
+    expect(foot.bottom).toBeCloseTo(paper.bottom, 0);
+    const title = page.getByText("SERVICE AGREEMENT").element().getBoundingClientRect();
+    expect((title.left + title.right) / 2).toBeCloseTo((paper.left + paper.right) / 2, -1);
+    // The footnote stands at the foot of the page that refers to it, the comment beside it.
+    expect(boundsOf("[data-office-region=footnotes]", sheet).top).toBeGreaterThan(body.bottom - 1);
+    expect(boundsOf("[data-office-region=comments]").left).toBeGreaterThanOrEqual(paper.right);
+
+    // The value found in the schedule is marked inside its cell, and switched from there.
+    const cell = markOf("cell") as HTMLElement;
+    expect(cell.closest("td")).not.toBeNull();
+    expect(cell.textContent).toBe(SCHEDULE_IBAN);
+    await cell.click();
+    await actions().getByRole("button", { name: "Redact" }).click();
+    await expect.poll(() => markOf("cell")?.getAttribute("data-action")).toBe("redact");
+    expect(layers.get("agreement.docx")?.items[0]?.action).toBe("redact");
+
+    // The letterhead is one part drawn on every page: its mark is switched on all of them.
+    expect(markOf("head", sheet)?.closest("[data-office-region=header]")).not.toBeNull();
+    await (markOf("head", sheet) as HTMLElement).click();
+    await actions().getByRole("button", { name: "Keep" }).click();
+    await expect
+      .poll(() => pages().map((each) => markOf("head", each)?.getAttribute("data-action")))
+      .toEqual(["keep", "keep"]);
+
+    // Words selected on the page are marked where they stand in the file.
+    const clause = page.getByText("The study covers the ports", { exact: false });
+    const node = clause.element().firstChild as Text;
+    const start = (node.textContent ?? "").indexOf("Jubail");
+    await act(() => {
+      window.getSelection()?.setBaseAndExtent(node, start, node, start + 6);
+      node.parentElement?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+    await page
+      .getByTestId("deidentify-selection-actions")
+      .getByRole("button", { name: "Mask", exact: true })
+      .click();
+    const written = (contract as unknown as OfficeFixture).parts.find((part) => part.name === BODY);
+    const at = written?.text.indexOf("Jubail") ?? -1;
+    await expect
+      .poll(
+        () => layers.get("agreement.docx")?.items.find((item) => item.source === "manual")?.target,
+      )
+      .toEqual({ type: "xml", part: BODY, start: at, end: at + 6 });
+
+    // As the copy: what stands in each value's place, in the cell and at the foot of the page.
+    await page.getByRole("button", { name: "De-identified" }).click();
+    await expect
+      .poll(() => sheet.querySelector("td [data-stand-in=redact]")?.textContent)
+      .toBe("[REDACTED]");
+    expect(
+      sheet.querySelector("[data-office-region=footnotes] [data-stand-in=mask]"),
+    ).not.toBeNull();
+    // A kept value reads as it is written.
+    expect(sheet.querySelector("[data-office-region=header]")?.textContent).toContain(
+      "Najd Harbor Logistics Co.",
+    );
+    expect(sheet.textContent).not.toContain(SCHEDULE_IBAN);
+  });
+
+  it("keeps a right-to-left contract right to left, and its marks where they are", async () => {
+    const { screen } = await openStudio("agreement-ar.docx", {
+      "agreement-ar.docx": ARABIC_CONTRACT_FILE,
+    });
+    await using _screen = screen;
+    await expect.poll(() => markOf("head")).not.toBeNull();
+    const sheet = document.querySelector("[data-slot=deidentify-office-page]") as Element;
+    const paper = sheet.getBoundingClientRect();
+
+    // The table is mirrored: its first column stands at the right, its text starts at the right.
+    const table = sheet.querySelector("[data-slot=deidentify-office-table]") as HTMLTableElement;
+    expect(table.dir).toBe("rtl");
+    const [first, , last] = [...table.rows[0]!.cells].map((cell) => cell.getBoundingClientRect());
+    expect(first!.left).toBeGreaterThan(last!.left);
+    const heading = page.getByText("نطاق الخدمات").element();
+    expect(heading.closest("p")?.dir).toBe("rtl");
+    expect(heading.getBoundingClientRect().right).toBeCloseTo(
+      paper.right - (72 * paper.width) / 595.3,
+      -1,
+    );
+
+    const cell = markOf("cell") as HTMLElement;
+    expect(cell.closest("td")).toBe(table.rows[1]!.cells[2]);
+    await cell.click();
+    await actions().getByRole("button", { name: "Redact" }).click();
+    await expect.poll(() => markOf("cell")?.getAttribute("data-action")).toBe("redact");
+
+    const head = markOf("head") as HTMLElement;
+    expect(head.textContent).toBe("شركة ميناء نجد للخدمات اللوجستية");
+    await head.click();
+    await actions().getByRole("button", { name: "Keep" }).click();
+    await expect.poll(() => markOf("head")?.getAttribute("data-action")).toBe("keep");
+  });
+
+  it("shows a deck slide by slide, and switches a mark in a text box, a table and the notes", async () => {
+    const { screen, asked, layers } = await openStudio("board.pptx", { "board.pptx": DECK_FILE });
+    await using _screen = screen;
+    const stage = () =>
+      document.querySelector(
+        "[data-slot=deidentify-office-surface] [data-slot=deidentify-office-slide]",
+      );
+    await expect.poll(() => stage()?.getAttribute("data-part")).toBe("ppt/slides/slide1.xml");
+    const slide = (stage() as Element).getBoundingClientRect();
+    expect(slide.width / slide.height).toBeCloseTo(16 / 9, 2);
+    // The title stands where its layout puts it: across the middle, centred.
+    const title = page.getByText("Board Update: Q1 2026").last().element().getBoundingClientRect();
+    expect((title.left + title.right) / 2).toBeCloseTo((slide.left + slide.right) / 2, -1);
+    expect(title.top).toBeGreaterThan(slide.top + slide.height * 0.3);
+    expect(title.bottom).toBeLessThan(slide.top + slide.height * 0.55);
+
+    // The strip moves between slides, and says how much each still hides.
+    const strip = page.getByRole("navigation", { name: "Slides" });
+    await expect
+      .element(strip.getByRole("button", { name: "Slide 2" }))
+      .toHaveAttribute("data-hidden", "2");
+    await strip.getByRole("button", { name: "Slide 2" }).click();
+    await expect.poll(() => stage()?.getAttribute("data-part")).toBe("ppt/slides/slide2.xml");
+    const shown = stage() as Element;
+    await expect.poll(() => markOf("box", shown)).not.toBeNull();
+    const here = shown.getBoundingClientRect();
+
+    // The text box is where the file puts it: right of the bullets, under the picture.
+    const box = (markOf("box", shown) as HTMLElement).getBoundingClientRect();
+    const bullets = page.getByText("leads the coastal route study", { exact: false }).last();
+    expect(box.left).toBeGreaterThan(bullets.element().getBoundingClientRect().right - 40);
+    expect(box.left).toBeGreaterThan(here.left + here.width * 0.55);
+    const photo = boundsOf('[data-media="ppt/media/quay.png"]', shown);
+    expect(photo.width / photo.height).toBeCloseTo(360 / 225, 1);
+    expect(box.top).toBeGreaterThan(photo.bottom);
+    // What the master draws on every slide is shown, and is not the slide's to mark.
+    expect(shown.textContent).toContain("Board papers · Confidential");
+
+    await (markOf("box", shown) as HTMLElement).click();
+    await actions().getByRole("button", { name: "Redact" }).click();
+    await expect.poll(() => markOf("box", shown)?.getAttribute("data-action")).toBe("redact");
+
+    // The speaker's notes are under the slide, and marked the same way.
+    const notes = page.getByRole("region", { name: "Speaker notes" });
+    await expect.element(notes).toBeVisible();
+    expect(notes.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(here.bottom);
+    const said = markOf("said", notes.element()) as HTMLElement;
+    await said.click();
+    await actions().getByRole("button", { name: "Keep" }).click();
+    await expect.poll(() => markOf("said")?.getAttribute("data-action")).toBe("keep");
+    expect(layers.get("board.pptx")?.items.map((item) => item.action)).toEqual([
+      "redact",
+      "keep",
+      "mask",
+      "mask",
+    ]);
+
+    // An item chosen from the list brings its slide up: here, a name in a table's cell.
+    await page
+      .getByRole("complementary", { name: "Items" })
+      .getByRole("button", { name: /Mariam Haddad$/u })
+      .click();
+    await expect.poll(() => stage()?.getAttribute("data-part")).toBe("ppt/slides/slide3.xml");
+    await expect.poll(() => markOf("row", stage() as Element)?.closest("td")).not.toBeNull();
+    // A chart is a box of its own size that says what it is.
+    await strip.getByRole("button", { name: "Slide 4" }).click();
+    await expect.element(page.getByRole("img", { name: "Chart" })).toBeVisible();
+
+    // A slide in Arabic reads from the right, and its text box is marked like any other.
+    await strip.getByRole("button", { name: "Slide 5" }).click();
+    await expect.poll(() => stage()?.getAttribute("data-part")).toBe("ppt/slides/slide5.xml");
+    const arabic = stage() as Element;
+    await expect.poll(() => markOf("arabic", arabic)).not.toBeNull();
+    const line = page.getByText("يقود طارق بن سالم", { exact: false }).last().element();
+    expect(line.closest("p")?.dir).toBe("rtl");
+    expect(line.getBoundingClientRect().right).toBeGreaterThan(here.left + here.width * 0.8);
+    await (markOf("arabic", arabic) as HTMLElement).click();
+    await actions().getByRole("button", { name: "Redact" }).click();
+    await expect.poll(() => markOf("arabic", arabic)?.getAttribute("data-action")).toBe("redact");
+
+    // Each slide was asked for once, however often it was drawn large or small.
+    const parts = asked.flatMap((want) => (want.type === "part" ? [want.part] : []));
+    expect(new Set(parts).size).toBe(parts.length);
+  });
+
+  it("draws only the pages near the screen of a long document", async () => {
+    const { screen, asked } = await openStudio("long.docx", { "long.docx": longDocument(200) });
+    await using _screen = screen;
+    const drawn = () => document.querySelectorAll("[data-slot=deidentify-office-page]").length;
+    await expect.poll(drawn).toBeGreaterThan(0);
+    // Two hundred pages have their places in the column, and a handful are drawn.
+    expect(document.querySelectorAll("[data-page]")).toHaveLength(200);
+    expect(drawn()).toBeLessThan(8);
+    const first = asked.flatMap((want) => (want.type === "pages" ? [want.from] : []));
+    expect(Math.max(...first)).toBeLessThan(12);
+
+    // An item on the last page, chosen from the list, brings that page up and shows its mark.
+    await page
+      .getByRole("complementary", { name: "Items" })
+      .getByRole("button", { name: /Clause$/u })
+      .click();
+    await expect.poll(() => document.querySelector('[data-item-id="far"]')).not.toBeNull();
+    await expect
+      .poll(() => document.querySelector('[data-page="199"] [data-item-id="far"]'))
+      .not.toBeNull();
+    const pages = asked.flatMap((want) => (want.type === "pages" ? [want.from] : []));
+    expect(pages).toContain(196);
+    // What was passed on the way was never fetched, and the first pages were taken down again.
+    expect(new Set(pages).size).toBeLessThan(10);
+    await expect.poll(drawn).toBeLessThan(8);
+    expect(document.querySelector('[data-page="0"] [data-slot=deidentify-office-page]')).toBeNull();
   });
 });
