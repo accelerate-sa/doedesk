@@ -579,6 +579,32 @@ const registerWithRealFileSystem = (run: ThemeIconRun) =>
     ),
   );
 
+// Give these Linux fixtures two distinct on-disk names even on case-insensitive APFS.
+const withCaseSensitiveIconPaths = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const upper = "com.doedesk.DoeDesk.png";
+    const encoded = "upper-case-app-id.png";
+    const diskPath = (file: string) =>
+      path.basename(file) === upper ? path.join(path.dirname(file), encoded) : file;
+    return yield* effect.pipe(
+      Effect.provideService(FileSystem.FileSystem, {
+        ...fs,
+        readDirectory: (folder, options) =>
+          fs
+            .readDirectory(folder, options)
+            .pipe(
+              Effect.map((entries) => entries.map((name) => (name === encoded ? upper : name))),
+            ),
+        readFile: (file) => fs.readFile(diskPath(file)),
+        writeFile: (file, bytes, options) => fs.writeFile(diskPath(file), bytes, options),
+        stat: (file) => fs.stat(diskPath(file)),
+        utimes: (file, atime, mtime) => fs.utimes(diskPath(file), atime, mtime),
+      }),
+    );
+  });
+
 const themeIconFixture = (source: Uint8Array) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -631,7 +657,7 @@ it.layer(NodeServices.layer)("DesktopLinuxUrlHandler theme icons", (it) => {
       }
       assert.isFalse(yield* fileSystem.exists(fixture.cachePath));
       assert.equal(iconCacheRuns(run), 0);
-    }),
+    }).pipe(withCaseSensitiveIconPaths),
   );
 
   it.effect("replaces same-length stale icons and refreshes an existing cache once", () =>
@@ -663,7 +689,7 @@ it.layer(NodeServices.layer)("DesktopLinuxUrlHandler theme icons", (it) => {
         run.commands.filter(({ command }) => command === "gtk-update-icon-cache"),
         [{ command: "gtk-update-icon-cache", args: ["-f", "-t", fixture.hicolorDir] }],
       );
-    }),
+    }).pipe(withCaseSensitiveIconPaths),
   );
 
   it.effect("refreshes when this launch changed an icon even if the cache looks newer", () =>
