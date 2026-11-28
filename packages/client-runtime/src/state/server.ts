@@ -1528,6 +1528,12 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverRunStorageCleanup,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
+    /** Adds to or takes from a chat's de-identified copy, or settles changes that were held. */
+    updatePrivacyWorkingCopy: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:update-privacy-working-copy",
+      tag: WS_METHODS.privacyWorkingCopyUpdate,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
     prepareTriage: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:prepare-triage",
       tag: WS_METHODS.serverPrepareTriage,
