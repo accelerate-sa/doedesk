@@ -167,6 +167,25 @@ export const itemLabel = (item: DeidentifyItem, resolve: MessageResolver): strin
   return known === undefined ? item.label : resolve(known);
 };
 
+const NUMBERED = msg("{label} {number}");
+
+/**
+ * What stands for a masked value where the copy is shown before one has been made: its kind
+ * and its number among the file's values of that kind, so two people are not both "Name".
+ */
+export const numberedLabel = (
+  item: DeidentifyItem,
+  numbered: { readonly kind: string; readonly number: number } | undefined,
+  resolve: MessageResolver,
+): string => {
+  if (numbered === undefined) return itemLabel(item, resolve);
+  const known = KIND_LABELS[numbered.kind];
+  return resolve(NUMBERED, {
+    label: known === undefined ? item.label : resolve(known),
+    number: numbered.number,
+  });
+};
+
 export const FAMILY_ICONS: Readonly<Record<DeidentifyFamily, LucideIcon>> = {
   text: FileTextIcon,
   image: FileImageIcon,

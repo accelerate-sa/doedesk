@@ -13,13 +13,18 @@ import type {
   DeidentifyPreview,
   DeidentifyWorkspaceFile,
 } from "@t3tools/contracts";
+import { getTranslationsSnapshot, GTProvider } from "gt-react";
+import type { ReactNode } from "react";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import { initializeI18n } from "~/i18n/initializeI18n";
 import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 
 import { act, render } from "../../../test/render";
 import { DeidentifyStudioDialog } from "./DeidentifyStudioDialog";
+import { PreSendDeidentificationHost } from "./PreSendDeidentificationHost";
+import type { PreSendController, PreSendEntry } from "./usePreSendDeidentification";
 import arabicContract from "./office/fixtures/contract-ar.json";
 import contract from "./office/fixtures/contract.json";
 import deck from "./office/fixtures/deck.json";
@@ -567,19 +572,164 @@ const openStudio = async (
   files: Readonly<Record<string, FakeFile>>,
   // A window as wide as a desktop's: the list of items stays beside the file.
   window: readonly [width: number, height: number] = [1280, 800],
+  wrap: (ui: ReactNode) => ReactNode = (ui) => ui,
 ) => {
   await page.viewport(...window);
   const fake = fakeClient(files);
   const screen = await render(
-    <DeidentifyStudioDialog
-      client={fake.client}
-      file={workspaceFile(path)}
-      onOpenChange={() => undefined}
-      open
-    />,
+    wrap(
+      <DeidentifyStudioDialog
+        client={fake.client}
+        file={workspaceFile(path)}
+        onOpenChange={() => undefined}
+        open
+      />,
+    ),
   );
   return { ...fake, screen };
 };
+
+const INTERFACES = [
+  { language: "en", dir: "ltr" },
+  { language: "ar", dir: "rtl" },
+] as const;
+
+/** The app in one of its languages: its words, and the direction its pages run in. */
+const inInterface = async ({ language, dir }: (typeof INTERFACES)[number]) => {
+  initializeI18n(() => {});
+  const translations = language === "en" ? null : await getTranslationsSnapshot(language);
+  document.documentElement.dir = dir;
+  return {
+    wrap: (ui: ReactNode): ReactNode =>
+      translations === null ? (
+        ui
+      ) : (
+        <GTProvider locale={language} translations={translations}>
+          {ui}
+        </GTProvider>
+      ),
+    [Symbol.dispose]: () => document.documentElement.removeAttribute("dir"),
+  };
+};
+
+/** Where `words` are drawn inside `within`, however many elements their letters are in. */
+const drawnAt = (within: Element, words: string): DOMRect => {
+  const walker = document.createTreeWalker(within, NodeFilter.SHOW_TEXT);
+  const nodes: Array<{ readonly node: Text; readonly from: number }> = [];
+  let text = "";
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    nodes.push({ node: node as Text, from: text.length });
+    text += node.textContent ?? "";
+  }
+  const start = text.indexOf(words);
+  if (start === -1) throw new Error(`"${words}" is not drawn in "${text}"`);
+  const holder = (offset: number, endOfWords: boolean) => {
+    const found = nodes.findLast((entry) =>
+      endOfWords ? entry.from < offset : entry.from <= offset,
+    );
+    if (found === undefined) throw new Error("no text is drawn");
+    return [found.node, offset - found.from] as const;
+  };
+  const range = document.createRange();
+  range.setStart(...holder(start, false));
+  range.setEnd(...holder(start + words.length, true));
+  return range.getBoundingClientRect();
+};
+
+const PHONE = "+966 55 010 0142";
+const REFERENCE = "INV-2026/014";
+const MANAGER = "خالد العتيبي";
+const DEPUTY = "سعد الحربي";
+
+/**
+ * An Arabic letter as a Word file holds it: the parties' names, then lines that each hold a
+ * phone number and a reference, every line a word longer so that one of them reaches the
+ * margin inside the number. The number is written in two runs, as Word writes what was edited.
+ */
+const arabicLetter = (): FakeFile => {
+  const lines = [
+    `ويمثلها مديرها العام ${MANAGER} ونائبه ${DEPUTY}، ووقّع عنها ${MANAGER}.`,
+    ...Array.from(
+      { length: 14 },
+      (_, index) =>
+        `${"البند ".repeat(index + 4)}للتواصل هاتف ${PHONE} والمرجع ${REFERENCE} داخل المملكة.`,
+    ),
+  ];
+  const text = `${lines.join("\n")}\n`;
+  const starts = lines.map(
+    (_, index) => lines.slice(0, index).join("\n").length + (index > 0 ? 1 : 0),
+  );
+  const person = (id: string, words: string, from = 0): DeidentifyItem => {
+    const start = text.indexOf(words, from);
+    return {
+      id,
+      source: "auto",
+      action: "mask",
+      kind: "PERSON",
+      label: "Name",
+      preview: words,
+      target: { type: "xml", part: BODY, start, end: start + words.length },
+    };
+  };
+  return {
+    family: "docx",
+    preview: {
+      type: "office",
+      parts: [{ name: BODY, role: "body", number: 1, text }],
+      media: [],
+      outline: {
+        type: "pages",
+        loose: [],
+        pages: [{ width: 595, height: 842, places: [{ part: BODY, start: 0, end: text.length }] }],
+      },
+    },
+    items: [
+      person("manager", MANAGER),
+      person("deputy", DEPUTY),
+      person("signed", MANAGER, text.indexOf(DEPUTY)),
+    ],
+    layout: (want) =>
+      want.type !== "pages"
+        ? undefined
+        : {
+            styles: [{ size: 11 }],
+            content: {
+              type: "pages",
+              pages: [
+                {
+                  index: 0,
+                  part: BODY,
+                  width: 595,
+                  height: 842,
+                  margin: { top: 72, end: 72, bottom: 72, start: 72, header: 36, footer: 36 },
+                  header: null,
+                  footer: null,
+                  notes: [],
+                  blocks: lines.map((line, index) => {
+                    const start = starts[index] ?? 0;
+                    const end = start + line.length;
+                    const phone = line.indexOf(PHONE);
+                    const cut = phone === -1 ? end : start + phone + 7;
+                    return {
+                      type: "paragraph" as const,
+                      style: 0,
+                      rtl: true,
+                      inlines: [
+                        { type: "text" as const, start, end: cut, style: 0 },
+                        ...(cut < end
+                          ? [{ type: "text" as const, start: cut, end, style: 0 }]
+                          : []),
+                      ],
+                    };
+                  }),
+                },
+              ],
+            },
+          },
+  };
+};
+
+const ARABIC_NAMED = "اتفاقية تسوية.docx";
 
 /** A drag across the page, in shares of its width and height. */
 const drag = async (
@@ -1326,5 +1476,131 @@ describe("Word and PowerPoint files in the studio", () => {
     expect(new Set(pages).size).toBeLessThan(10);
     await expect.poll(drawn).toBeLessThan(8);
     expect(document.querySelector('[data-page="0"] [data-slot=deidentify-office-page]')).toBeNull();
+  });
+});
+
+describe.each(INTERFACES)("right-to-left content in the $language interface", (shown) => {
+  const arabic = shown.language === "ar";
+
+  it("keeps a phone number and a reference in an Arabic line in order and on one line", async () => {
+    using app = await inInterface(shown);
+    const { screen } = await openStudio(
+      ARABIC_NAMED,
+      { [ARABIC_NAMED]: arabicLetter() },
+      undefined,
+      app.wrap,
+    );
+    await using _screen = screen;
+    const lines = () =>
+      [...document.querySelectorAll("[data-slot=deidentify-office-page] p")].filter((line) =>
+        line.textContent?.includes(PHONE),
+      );
+    await expect.poll(() => lines().length).toBe(14);
+    for (const line of lines()) {
+      // Left to right as it is dialled, the country code first, and never cut by the margin.
+      const number = drawnAt(line, PHONE);
+      const code = drawnAt(line, "+966");
+      const last = drawnAt(line, "0142");
+      expect(code.left).toBeLessThan(last.left);
+      expect(code.left).toBeCloseTo(number.left, 0);
+      expect(last.right).toBeCloseTo(number.right, 0);
+      expect(number.height).toBeLessThan(code.height * 1.5);
+      const reference = drawnAt(line, REFERENCE);
+      expect(drawnAt(line, "INV-").left).toBeLessThan(drawnAt(line, "/014").left);
+      expect(reference.height).toBeLessThan(code.height * 1.5);
+    }
+    // The line itself still runs from the right: the number stands left of the words before it.
+    const first = lines()[0] as Element;
+    expect(drawnAt(first, PHONE).right).toBeLessThan(drawnAt(first, "هاتف").left);
+  });
+
+  it("tells two people apart where the copy is shown, and one person from themselves never", async () => {
+    using app = await inInterface(shown);
+    const { screen } = await openStudio(
+      ARABIC_NAMED,
+      { [ARABIC_NAMED]: arabicLetter() },
+      undefined,
+      app.wrap,
+    );
+    await using _screen = screen;
+    await page.getByRole("button", { name: arabic ? "مخفي البيانات" : "De-identified" }).click();
+    const standIns = () =>
+      [...document.querySelectorAll("[data-slot=deidentify-office-page] [data-stand-in=mask]")].map(
+        (standIn) => standIn.textContent,
+      );
+    await expect
+      .poll(standIns)
+      .toEqual(arabic ? ["اسم 1", "اسم 2", "اسم 1"] : ["Name 1", "Name 2", "Name 1"]);
+    // Each reads as one label: its number after its word, in the label's own direction.
+    const [label] = document.querySelectorAll("[data-stand-in=mask]");
+    const word = drawnAt(label as Element, arabic ? "اسم" : "Name");
+    const number = drawnAt(label as Element, "1");
+    if (arabic) expect(number.right).toBeLessThanOrEqual(word.left + 1);
+    else expect(number.left).toBeGreaterThanOrEqual(word.right - 1);
+  });
+
+  it("draws an Arabic file's name with its type after it, in the studio and before sending", async () => {
+    using app = await inInterface(shown);
+    const typeFollows = (name: Element) => {
+      const words = drawnAt(name, "اتفاقية تسوية");
+      const type = drawnAt(name, ".docx");
+      // After the name on the side the interface ends: never in front of it.
+      if (arabic) expect(type.right).toBeLessThanOrEqual(words.left + 1);
+      else expect(type.left).toBeGreaterThanOrEqual(words.right - 1);
+      // The name's own words read from the right, and the type from the left.
+      expect(drawnAt(name, "اتفاقية").left).toBeGreaterThan(drawnAt(name, "تسوية").left);
+      expect(drawnAt(name, ".").left).toBeLessThan(drawnAt(name, "docx").left);
+    };
+    {
+      const { screen } = await openStudio(
+        ARABIC_NAMED,
+        { [ARABIC_NAMED]: arabicLetter() },
+        undefined,
+        app.wrap,
+      );
+      await using _screen = screen;
+      await expect.poll(() => document.querySelector("[role=dialog] .file-name")).not.toBeNull();
+      typeFollows(document.querySelector("[role=dialog] .file-name") as Element);
+    }
+
+    const entry = (name: string, itemCount: number): PreSendEntry => ({
+      id: name,
+      name,
+      status: "ready",
+      itemCount,
+      openStudio: () => undefined,
+    });
+    const controller: PreSendController = {
+      deidentify: fakeClient({}).client,
+      entries: [],
+      entryOf: () => undefined,
+      guardSend: () => true,
+      waitingOn: [entry(ARABIC_NAMED, 6), entry("statement.pdf", 1)],
+      sendHeld: () => undefined,
+      releaseHeld: () => undefined,
+      reviewWaiting: () => undefined,
+      studio: null,
+    };
+    await using _list = await render(
+      app.wrap(<PreSendDeidentificationHost chatMode="mask" controller={controller} />),
+    );
+    const rows = page.getByRole("list").getByRole("listitem");
+    await expect.element(rows.first()).toBeVisible();
+    typeFollows(rows.first().element().querySelector(".file-name") as Element);
+    // The count says what it counts, to the eye and to a screen reader.
+    await expect
+      .element(
+        rows
+          .first()
+          .getByRole("img", { name: arabic ? "فيه 6 معلومات شخصية" : "6 personal details found" }),
+      )
+      .toHaveTextContent(arabic ? "6 معلومات" : "6 found");
+    await expect
+      .element(
+        rows.nth(1).getByRole("img", {
+          name: arabic ? "فيه معلومة شخصية واحدة" : "1 personal detail found",
+        }),
+      )
+      .toHaveTextContent(arabic ? "معلومة واحدة" : "1 found");
   });
 });

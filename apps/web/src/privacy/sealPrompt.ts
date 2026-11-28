@@ -37,6 +37,11 @@ export interface SealRequest {
    * server seals that; otherwise the copy is sealed and the person is told what stays readable.
    */
   readonly file?: File;
+  /**
+   * The file `file` was made from, when the app changed its bytes to send it: a picture made
+   * smaller. It is the one looked for in the folder; `file` is what is sealed when it is not there.
+   */
+  readonly source?: File | undefined;
   /** Called once sealed, with the handle the AI knows the document by. */
   readonly onSealed?: (handle: string) => void;
   /** Called when the person took the sealing back with Undo, after the file was unsealed. */
@@ -247,12 +252,18 @@ export const performSeal = async (
         })
       : request.file === undefined
         ? Promise.reject(new Error("nothing to seal"))
-        : fileToBase64(request.file).then((data) =>
+        : Promise.all([
+            fileToBase64(request.file),
+            request.source === undefined ? undefined : digestOf(request.source),
+          ]).then(([data, madeFrom]) =>
             changeSealedDocuments({
               action: "add",
               projectId: request.projectId,
               name: request.name,
               data,
+              ...(madeFrom === undefined || request.source === undefined
+                ? {}
+                : { madeFrom: { name: request.source.name || request.name, ...madeFrom } }),
               ...neutral,
             }),
           )
@@ -310,6 +321,25 @@ export const performSeal = async (
   return null;
 };
 
+const digests = new WeakMap<File, Promise<{ readonly sha256: string; readonly size: number }>>();
+
+/** A file's digest and size, read once: the server finds the folder's own file by them. */
+const digestOf = (file: File): Promise<{ readonly sha256: string; readonly size: number }> => {
+  const known = digests.get(file);
+  if (known !== undefined) return known;
+  const read = file.arrayBuffer().then((buffer) => {
+    const bytes = new Uint8Array(buffer);
+    return {
+      sha256: [...sha256(bytes)].map((byte) => byte.toString(16).padStart(2, "0")).join(""),
+      size: bytes.length,
+    };
+  });
+  digests.set(file, read);
+  // A file that could not be read is read again the next time it is asked for.
+  read.catch(() => digests.delete(file));
+  return read;
+};
+
 /** What the server knows of the file before it is sealed. `failed`: it could not say. */
 const inspectSeal = async (
   request: SealRequest,
@@ -335,13 +365,13 @@ const inspectSeal = async (
   const { file } = request;
   if (file === undefined) return { copy: "unknown", labels: [] };
   try {
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    // A picture made smaller to send is looked for by the file it was made from.
+    const lookedFor = request.source ?? file;
     const result = await changeSealedDocuments({
       action: "inspectCopy",
       projectId: request.projectId,
-      name: request.name,
-      sha256: [...sha256(bytes)].map((byte) => byte.toString(16).padStart(2, "0")).join(""),
-      size: bytes.length,
+      name: (request.source?.name ?? "") || request.name,
+      ...(await digestOf(lookedFor)),
     });
     return {
       copy: result.copy ?? "unknown",

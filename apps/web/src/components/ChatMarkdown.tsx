@@ -99,6 +99,7 @@ import {
   renderCodexInlineDirectivesAsMarkdown,
 } from "../markdown/markdownText";
 import { renderSkillInlineMarkdownChildren } from "./chat/SkillInlineText";
+import { sealedHandlesIn } from "./privacy/sealedFiles.logic";
 import {
   resolveMarkdownMediaPreview,
   type ExpandedImagePreview,
@@ -1954,13 +1955,14 @@ function hastClassName(node: HastElement): string | undefined {
   return Array.isArray(className) ? className.join(" ") : (className as string | undefined);
 }
 
-// Paragraphs and list items turn skill and model mentions in their text into chips, except in
-// code and links, as SkillInlineText does.
+// Paragraphs and list items turn skill and model mentions and sealed files' handles in their
+// text into chips, except in code and links, as SkillInlineText does.
 function hastTextHasChip(node: HastElement, skills: ReadonlyArray<ServerProviderSkill>): boolean {
   return node.children.some((child) =>
     child.type === "text"
       ? (skills.length > 0 && !matchInlineSkills(child.value, skills).next().done) ||
-        collectComposerModelMentions(child.value).length > 0
+        collectComposerModelMentions(child.value).length > 0 ||
+        sealedHandlesIn(child.value).length > 0
       : child.type === "element" &&
         child.tagName !== "code" &&
         child.tagName !== "a" &&

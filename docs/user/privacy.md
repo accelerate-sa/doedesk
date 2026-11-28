@@ -371,7 +371,9 @@ asked about yet. All of that reaches your AI company. The file's own name does n
   sealing says when a file is of a kind DoeDesk cannot read.
 - A file attached to a message reaches DoeDesk as a copy. Before it is sealed, DoeDesk looks in
   the folder for the file itself. If exactly one file there has the same contents and the same
-  name, that file is sealed: it moves out of the folder like any other. If DoeDesk cannot tell
+  name, that file is sealed: it moves out of the folder like any other. An image DoeDesk made
+  smaller or converted before sending is looked for as the file you attached, not as the
+  smaller copy. If DoeDesk cannot tell
   which file is meant, or the file is not in the folder, only the attached copy is sealed, and
   the confirmation names the files in the folder that your AI can still open; seal those from
   the file list with **Seal…**. A file that is nowhere in the folder stays on your computer

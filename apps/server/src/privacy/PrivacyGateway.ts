@@ -164,6 +164,7 @@ export class PrivacyGateway extends Context.Service<
       name: string,
       bytes: Buffer,
       label?: SealLabelChoice,
+      madeFrom?: Parameters<PrivacyController["sealAttached"]>[5],
     ) => Effect.Effect<Awaited<ReturnType<PrivacyController["sealAttached"]>>>;
     /** Seals the file at a path on this machine and moves it out of its folder. */
     readonly sealFile: (
@@ -535,7 +536,9 @@ export const serviceOver = (
         name: string,
         bytes: Buffer,
         label?: SealLabelChoice,
-      ) => Effect.promise(() => controller.sealAttached(project, root, name, bytes, label)),
+        madeFrom?: Parameters<PrivacyController["sealAttached"]>[5],
+      ) =>
+        Effect.promise(() => controller.sealAttached(project, root, name, bytes, label, madeFrom)),
     ),
     sealFile: Effect.fn("PrivacyGateway.sealFile")(
       (project: string, filePath: string, label?: SealLabelChoice) =>

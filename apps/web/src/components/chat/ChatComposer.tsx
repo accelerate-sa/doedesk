@@ -133,6 +133,7 @@ import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./ComposerBannerStack";
 import {
   attachmentsToReleaseOnUploadCapabilityLoss,
+  composerImageSourceFile,
   composerOtherFilesForPresentation,
   fileAttachmentCapabilityBlockReason,
   fileAttachmentStagingLimit,
@@ -233,6 +234,7 @@ import { PreSendDeidentificationHost } from "../deidentify/PreSendDeidentificati
 import { usePreSendDeidentification } from "../deidentify/usePreSendDeidentification";
 import { useFolderSealing } from "../privacy/useFolderSealing";
 import { fileNameOf } from "../privacy/sealedFiles.logic";
+import { useSealedFileNames } from "../privacy/sealedFileNames";
 import { mentionedPathSource, replaceMentionedPath } from "./composerMentionedPaths";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { attachedFilePathInFolder, requestSeal } from "~/privacy/sealPrompt";
@@ -755,6 +757,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     isPreviewableComposerVideo(file, environmentId),
   );
   const sealing = useFolderSealing(environmentId, activeProjectId);
+  const sealedFileNames = useSealedFileNames(activeProjectId, prompt);
   const uploadsByImageId = useAttachmentUploadStore((state) => state.uploadsByImageId);
   const preSendDeidentification = usePreSendDeidentification({
     environmentId,
@@ -3071,13 +3074,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     putBackInDraft: () => void,
   ) => {
     if (activeProjectId === null) return;
+    // An image made smaller to send is not the file: the file it was made from is.
+    const source = composerImageSourceFile(attached.file);
     // A file attached from inside the folder is sealed where it lies, or it stays readable there.
-    const path = attachedFilePathInFolder(attached.file, gitCwd);
+    const path = attachedFilePathInFolder(source ?? attached.file, gitCwd);
     requestSeal({
       projectId: activeProjectId,
       name: attached.name,
       ai: sealAi,
-      ...(path === undefined ? { file: attached.file } : { path }),
+      ...(path === undefined ? { file: attached.file, source } : { path }),
       onUndone: (handle) => {
         setPrompt(withoutHandle(handle));
         putBackInDraft();
@@ -3957,6 +3962,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       prompt={prompt}
                       skills={selectedProviderSkills}
                       contextRecords={composerContextRecords}
+                      sealedFileNames={sealedFileNames}
                       theme={resolvedTheme}
                     />
                   ) : showProviderUnavailable ? (
@@ -4134,6 +4140,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     buildContextClipboardFragment={buildContextClipboardFragmentStable}
                     importContextFragment={importContextFragmentStable}
                     skills={selectedProviderSkills}
+                    sealedFileNames={sealedFileNames}
                     className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
                     onChange={onPromptChangeStable}
                     onCommandKeyDown={onComposerCommandKeyStable}

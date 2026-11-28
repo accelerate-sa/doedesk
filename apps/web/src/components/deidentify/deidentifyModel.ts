@@ -214,6 +214,53 @@ export const occurrencesOf = (
 export const standInOf = (item: DeidentifyItem): string | undefined =>
   item.action === "mask" ? item.replacement : undefined;
 
+/**
+ * Two spellings with one key are one value, and get one stand-in when a copy is made. Kept
+ * equal to the vault's `normalizeForVault`, which is where stand-ins are made.
+ */
+const valueKey = (value: string): string =>
+  value
+    .normalize("NFKC")
+    .replace(/[\u064B-\u0652\u0670\u0640]/gu, "")
+    .replace(/[\u0623\u0625\u0622]/gu, "\u0627")
+    .replace(/\s+/gu, " ")
+    .trim()
+    .toLowerCase();
+
+export interface StandInNumber {
+  /** The kind the value was first found as: one value has one stand-in whatever it is found as. */
+  readonly kind: string;
+  readonly number: number;
+}
+
+/**
+ * What tells a file's masked values apart before a copy has given each its stand-in: every
+ * different value counted within its kind, in the order the file holds them. The same value has
+ * the same number wherever it stands, as it will have the same stand-in.
+ */
+export const standInNumbersOf = (
+  items: ReadonlyArray<DeidentifyItem>,
+): ReadonlyMap<string, StandInNumber> => {
+  const byValue = new Map<string, StandInNumber>();
+  const perKind = new Map<string, number>();
+  const numbers = new Map<string, StandInNumber>();
+  for (const item of items) {
+    if (item.action !== "mask" || item.source === "manual") continue;
+    if (item.origin !== undefined && item.origin !== "value") continue;
+    const key = valueKey(item.preview ?? "");
+    if (key === "") continue;
+    let numbered = byValue.get(key);
+    if (numbered === undefined) {
+      const number = (perKind.get(item.kind) ?? 0) + 1;
+      perKind.set(item.kind, number);
+      numbered = { kind: item.kind, number };
+      byValue.set(key, numbered);
+    }
+    numbers.set(item.id, numbered);
+  }
+  return numbers;
+};
+
 /** A, B, …, Z, AA, AB: a column as a spreadsheet names it. */
 export const columnLetter = (index: number): string => {
   let letters = "";

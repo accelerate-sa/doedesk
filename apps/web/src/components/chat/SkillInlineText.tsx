@@ -9,6 +9,8 @@ import { useRightPanelStore } from "~/rightPanelStore";
 import { SKILL_CHIP_ICON_SVG } from "../composerInlineChip";
 import { ContextChipPopover } from "../contextChipParts";
 import { Button } from "../ui/button";
+import { SealedHandleInText } from "../privacy/SealedFileName";
+import { sealedHandlesIn } from "../privacy/sealedFiles.logic";
 import { PopoverClose } from "../ui/popover";
 import { ModelMentionChip } from "./ModelMentionChip";
 
@@ -45,6 +47,19 @@ function SkillInlineText(props: {
           instanceId={mention.instanceId}
           model={mention.model}
           source={mention.source}
+        />
+      ),
+    });
+  }
+  for (const mention of sealedHandlesIn(props.text)) {
+    chips.push({
+      start: mention.start,
+      end: mention.end,
+      node: (
+        <SealedHandleInText
+          key={`${mention.start}:sealed`}
+          handle={mention.handle}
+          threadRef={props.threadRef}
         />
       ),
     });

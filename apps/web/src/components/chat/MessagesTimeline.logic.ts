@@ -106,6 +106,36 @@ function workEntryIsActiveTurnActivity(entry: WorkLogEntry): boolean {
   );
 }
 
+/**
+ * "Worked for 1.8s": one sentence for each shape of duration, with its numbers, and not a
+ * sentence put around a duration that is already words. A language that counts in words needs
+ * the number to choose them: Arabic says "two seconds" as one word and "less than a second" for
+ * milliseconds. Rounds as `formatDuration` does, so English reads as it did.
+ */
+export function workedForLabel(durationMs: number, resolve: MessageResolver = m): string {
+  if (!Number.isFinite(durationMs) || durationMs < 0) {
+    return resolve(msg("Worked for {ms}ms", { ms: 0 }));
+  }
+  if (durationMs < 1_000) {
+    return resolve(msg("Worked for {ms}ms", { ms: Math.max(1, Math.round(durationMs)) }));
+  }
+  if (durationMs < 10_000) {
+    return resolve(msg("Worked for {seconds}s", { seconds: Math.round(durationMs / 100) / 10 }));
+  }
+  const totalSeconds = Math.round(durationMs / 1_000);
+  if (totalSeconds < 60) return resolve(msg("Worked for {seconds}s", { seconds: totalSeconds }));
+  const hours = Math.floor(totalSeconds / 3_600);
+  const minutes = Math.floor((totalSeconds % 3_600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours === 0) return resolve(msg("Worked for {minutes}m {seconds}s", { minutes, seconds }));
+  if (minutes > 0) {
+    return resolve(msg("Worked for {hours}h {minutes}m {seconds}s", { hours, minutes, seconds }));
+  }
+  return seconds > 0
+    ? resolve(msg("Worked for {hours}h {seconds}s", { hours, seconds }))
+    : resolve(msg("Worked for {hours}h", { hours }));
+}
+
 function singleToolCallLabel(entry: WorkLogEntry, resolve: MessageResolver): string {
   if (entry.itemType === "reasoning") {
     return entry.detail?.trim().replace(/\s+/g, " ") || resolve(msg("Thought"));
@@ -1259,8 +1289,8 @@ function deriveTurnFolds(input: {
       ? duration
         ? resolve(msg("You stopped after {duration}", { duration }))
         : resolve(msg("You stopped this response"))
-      : duration
-        ? resolve(msg("Worked for {duration}", { duration }))
+      : elapsedMs !== null
+        ? workedForLabel(elapsedMs, resolve)
         : resolve(msg("Worked"));
 
     // The top row keeps the whole turn's time, steers included. Work after a

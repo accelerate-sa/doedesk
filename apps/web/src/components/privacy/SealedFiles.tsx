@@ -12,6 +12,7 @@ import { cn } from "~/lib/utils";
 import { changeSealedDocuments } from "~/privacy/privacyClient";
 import { requestSealFolder, requestUnseal, requestUnsealFolder } from "~/privacy/sealPrompt";
 import { useEnvironment } from "~/state/environments";
+import { FileName } from "../FileName";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { groupSealedListing, type SealedFolderGroup, worthReadingAgain } from "./sealedFiles.logic";
@@ -100,14 +101,15 @@ function SealedFileRow({
         {origin !== undefined && onOpen !== undefined ? (
           <button
             type="button"
-            dir="auto"
             className="file-name min-w-0 flex-1 truncate text-start hover:underline focus-visible:outline-2"
             onClick={() => onOpen(origin)}
           >
-            {label}
+            <FileName name={label} />
           </button>
         ) : (
-          <bdi className="file-name min-w-0 flex-1 truncate">{label}</bdi>
+          <span className="file-name min-w-0 flex-1 truncate">
+            <FileName name={label} />
+          </span>
         )}
         <span dir="ltr" className="shrink-0 font-mono text-2xs text-muted-foreground">
           {document.handle}

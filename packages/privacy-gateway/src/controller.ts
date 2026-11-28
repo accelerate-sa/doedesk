@@ -684,8 +684,9 @@ export interface PrivacyController {
   ) => Promise<FolderCopies>;
   /**
    * Seals a file that came as a copy. Where the folder holds the file itself, that file is sealed
-   * where it lies (`original`); otherwise the copy is, and `readable` names what stays in the
-   * folder for an agent to open. Without `root` the copy is sealed and nothing is looked for.
+   * where it lies (`original`); otherwise the copy is, and `readable` names what stays readable.
+   * Without `root` nothing is looked for. `madeFrom` is the file a changed copy (a picture made
+   * smaller) came from: the folder is searched by that file's bytes and name.
    */
   readonly sealAttached: (
     project: string,
@@ -693,6 +694,7 @@ export interface PrivacyController {
     name: string,
     bytes: Buffer,
     label?: SealLabelChoice,
+    madeFrom?: { readonly name: string; readonly sha256: string; readonly size: number },
   ) => Promise<
     (Extract<SealFileResult, { ok: true }> & FolderCopies) | Extract<SealFileResult, { ok: false }>
   >;
@@ -2476,7 +2478,16 @@ export const startPrivacyController = async (
     sealFile: sealFileInPlace,
     attachedFileInFolder: (root, name, sha256, size) =>
       findFolderCopies(root, { name, sha256, size }, sameFileName),
-    sealAttached: async (project, root, name, bytes, label) => {
+    sealAttached: async (project, root, name, bytes, label, madeFrom) => {
+      // A picture the app made smaller has other bytes than its file: the file is found by its own.
+      const source =
+        root === null || madeFrom === undefined
+          ? undefined
+          : (await findFolderCopies(root, madeFrom, sameFileName)).original;
+      if (source !== undefined) {
+        const result = await sealFileInPlace(project, source, label);
+        return result.ok ? { ...result, original: source, readable: [], complete: true } : result;
+      }
       const copies =
         root === null
           ? { readable: [], complete: true }

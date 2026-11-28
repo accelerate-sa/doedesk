@@ -11,6 +11,7 @@ import { T, useMessages } from "gt-react";
 import { createContext, type ReactNode, use, useEffect, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
+import { cutAtLtrRuns, groupByLtrRun, ltrRunsIn, type TextRange } from "~/lib/ltrRuns";
 import { cn } from "~/lib/utils";
 import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 
@@ -364,6 +365,56 @@ export function OfficeText({
       {pieces}
     </span>
   );
+}
+
+type TextInline = Extract<DeidentifyOfficeInline, { type: "text" }>;
+
+const isShownText = (inline: DeidentifyOfficeInline | undefined): inline is TextInline =>
+  inline?.type === "text" && inline.quiet === undefined;
+
+/**
+ * A paragraph's inlines with each left-to-right value in it as one group, however many
+ * stretches the file wrote the value in: a phone number in an Arabic line keeps its order.
+ */
+export function useInlineRuns(
+  inlines: ReadonlyArray<DeidentifyOfficeInline>,
+  rightToLeft: boolean,
+): ReadonlyArray<{
+  readonly run: TextRange | null;
+  readonly inlines: ReadonlyArray<DeidentifyOfficeInline>;
+}> {
+  const marks = useOfficeMarks();
+  const part = use(PartContext);
+  if (part === null) return [{ run: null, inlines }];
+  const text = marks.textOf(part);
+  const groups: Array<{
+    readonly run: TextRange | null;
+    readonly inlines: ReadonlyArray<DeidentifyOfficeInline>;
+  }> = [];
+  for (let index = 0; index < inlines.length;) {
+    const first = inlines[index];
+    if (!isShownText(first)) {
+      if (first !== undefined) groups.push({ run: null, inlines: [first] });
+      index += 1;
+      continue;
+    }
+    // Stretches that follow one another in the part's text are read as one.
+    const stretch = [first];
+    for (let next = inlines[index + stretch.length]; isShownText(next);) {
+      if (next.start !== (stretch.at(-1) as TextInline).end) break;
+      stretch.push(next);
+      next = inlines[index + stretch.length];
+    }
+    index += stretch.length;
+    const from = first.start;
+    const runs = ltrRunsIn(text.slice(from, (stretch.at(-1) as TextInline).end), rightToLeft).map(
+      (run) => ({ start: run.start + from, end: run.end + from }),
+    );
+    for (const group of groupByLtrRun(cutAtLtrRuns(stretch, runs))) {
+      groups.push({ run: group.run, inlines: group.cuts.map((cut) => cut.piece) });
+    }
+  }
+  return groups;
 }
 
 /**

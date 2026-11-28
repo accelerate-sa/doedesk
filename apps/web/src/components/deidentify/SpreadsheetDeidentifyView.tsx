@@ -18,9 +18,11 @@ import {
   useState,
 } from "react";
 
+import { LtrRun } from "~/components/LtrRun";
 import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
+import { cutAtLtrRuns, groupByLtrRun, ltrRunsIn } from "~/lib/ltrRuns";
 import { cn } from "~/lib/utils";
 
 import { ActionControl, markTone, StandIn } from "./DeidentifyControls";
@@ -97,6 +99,24 @@ const columnWidth = (characters: number | null | undefined): number | undefined 
     ? undefined
     : Math.max(56, Math.min(480, Math.round(characters * 7 + 16)));
 
+/** A cell's words with no mark in them, each left-to-right value in its own order. */
+function PlainCellText({ text }: { readonly text: string }): ReactNode {
+  const runs = ltrRunsIn(text);
+  if (runs.length === 0) return text;
+  return groupByLtrRun(cutAtLtrRuns([{ start: 0, end: text.length }], runs)).map((group) => {
+    const [cut] = group.cuts;
+    if (cut === undefined) return null;
+    const slice = text.slice(cut.piece.start, cut.piece.end);
+    return group.run === null ? (
+      slice
+    ) : (
+      <LtrRun key={cut.piece.start} run={group.run}>
+        {slice}
+      </LtrRun>
+    );
+  });
+}
+
 /** One cell's text, with the values found inside it marked or stood in for. */
 function CellText({
   text,
@@ -113,35 +133,47 @@ function CellText({
     return view === "deidentified" && whole.action !== "keep" && text !== "" ? (
       <StandIn item={whole} />
     ) : (
-      text
+      <PlainCellText text={text} />
     );
   }
-  if (stretches.length === 0) return text;
+  if (stretches.length === 0) return <PlainCellText text={text} />;
   const spans = spansIn(stretches, text.length, (item) =>
     item.target.type === "cells" && item.target.start !== undefined && item.target.end !== undefined
       ? { start: item.target.start, end: item.target.end }
       : undefined,
   );
-  return segmentsOf(text.length, spans).map((segment) => {
-    const slice = text.slice(segment.start, segment.end);
-    const { item } = segment;
-    if (item === undefined) return <span key={segment.start}>{slice}</span>;
-    if (view === "deidentified") {
-      return item.action === "keep" ? (
-        <span key={segment.start}>{slice}</span>
-      ) : (
-        <StandIn item={item} key={segment.start} />
+  return groupByLtrRun(
+    cutAtLtrRuns(
+      segmentsOf(text.length, spans).map((segment) => ({ ...segment, from: segment.start })),
+      ltrRunsIn(text),
+    ),
+  ).map((group) => {
+    const drawn = group.cuts.map(({ piece: segment }) => {
+      const slice = text.slice(segment.start, segment.end);
+      const { item } = segment;
+      if (item === undefined) return <span key={segment.start}>{slice}</span>;
+      if (view === "deidentified") {
+        if (item.action === "keep") return <span key={segment.start}>{slice}</span>;
+        // What stands in a value's place is drawn once, where the value starts.
+        return segment.start === segment.from ? <StandIn item={item} key={segment.start} /> : null;
+      }
+      return (
+        <mark
+          className={cn("rounded-xs bg-transparent text-inherit", markTone(item.action))}
+          data-action={item.action}
+          data-item-id={item.id}
+          key={segment.start}
+        >
+          {slice}
+        </mark>
       );
-    }
-    return (
-      <mark
-        className={cn("rounded-xs bg-transparent text-inherit", markTone(item.action))}
-        data-action={item.action}
-        data-item-id={item.id}
-        key={segment.start}
-      >
-        {slice}
-      </mark>
+    });
+    return group.run === null ? (
+      drawn
+    ) : (
+      <LtrRun key={`run:${group.cuts[0]?.piece.start}`} run={group.run}>
+        {drawn}
+      </LtrRun>
     );
   });
 }

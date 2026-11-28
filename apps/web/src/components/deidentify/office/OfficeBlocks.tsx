@@ -9,6 +9,7 @@ import { msg, useMessages } from "gt-react";
 import { ImageIcon } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 
+import { LtrRun } from "~/components/LtrRun";
 import { cn } from "~/lib/utils";
 
 import { hiddenCount } from "../deidentifyModel";
@@ -16,6 +17,7 @@ import { OfficeChart } from "./OfficeChart";
 import {
   OfficePart,
   OfficeText,
+  useInlineRuns,
   useOfficeMarks,
   useOfficePicture,
   useOfficeStyle,
@@ -158,13 +160,35 @@ const cutAtTabs = (
 const SPREAD_ALIGN = ["text-start", "text-center", "text-end"] as const;
 
 /* oxlint-disable react/no-array-index-key -- A laid-out piece never changes: its blocks and inlines keep their order. */
+function Inlines({
+  list,
+  rightToLeft,
+}: {
+  readonly list: ReadonlyArray<DeidentifyOfficeInline>;
+  readonly rightToLeft: boolean;
+}) {
+  return useInlineRuns(list, rightToLeft).map((group, groupIndex) => {
+    const drawn = group.inlines.map((inline, index) => (
+      <Inline inline={inline} key={`${groupIndex}:${index}`} />
+    ));
+    return group.run === null ? (
+      drawn
+    ) : (
+      <LtrRun key={groupIndex} run={group.run}>
+        {drawn}
+      </LtrRun>
+    );
+  });
+}
+
 export function OfficeParagraph({ block }: { readonly block: DeidentifyOfficeParagraph }) {
   const own = useOfficeStyle(block.style);
   const markerStyle = useOfficeStyle(block.marker?.style ?? -1);
   const shown = useParagraphShown(block.inlines);
   const first = block.indent?.first ?? 0;
-  const inlines = (list: ReadonlyArray<DeidentifyOfficeInline>): ReactNode =>
-    list.map((inline, index) => <Inline inline={inline} key={index} />);
+  const inlines = (list: ReadonlyArray<DeidentifyOfficeInline>): ReactNode => (
+    <Inlines list={list} rightToLeft={block.rtl === true} />
+  );
   // Two tabs with nothing between them push the rest to the far edge: two groups, not three.
   const cut = block.spread === true ? cutAtTabs(block.inlines) : null;
   const groups =

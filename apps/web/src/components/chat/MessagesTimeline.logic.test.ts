@@ -25,6 +25,10 @@ import {
 } from "../../test-fixtures";
 import type { TurnDiffSummary } from "../../types";
 import { describe, expect, it } from "vite-plus/test";
+import { decodeOptions, gtFallback } from "gt-react";
+import arCatalog from "../../i18n/translations/ar.json";
+import enCatalog from "../../i18n/translations/en.json";
+import type { MessageResolver } from "../../i18n/messages";
 import { MessageId, RunId } from "@t3tools/contracts";
 import {
   computeStableMessagesTimelineRows,
@@ -38,6 +42,7 @@ import {
   type MessagesTimelineRow,
   workEntryDisplayLabel,
   workEntryReadOutput,
+  workedForLabel,
 } from "./MessagesTimeline.logic";
 import { workEntryIconName } from "./TimelineWorkEntryRow.logic";
 
@@ -5259,5 +5264,36 @@ describe("workEntryReadOutput", () => {
         "/workspace/t3code",
       ),
     ).toBe("/workspace/t3code/src/app.ts\n~/.claude/CLAUDE.md\n~/.gitconfig");
+  });
+});
+
+describe("workedForLabel", () => {
+  const arabic: MessageResolver = ((message: string) => {
+    const decoded = decodeOptions(message);
+    const source = String(decoded?.$_source);
+    const key = Object.keys(enCatalog).find(
+      (candidate) => (enCatalog as Record<string, unknown>)[candidate] === source,
+    );
+    const target = (arCatalog as Record<string, unknown>)[key ?? ""];
+    return gtFallback(String(target), { ...decoded, $locale: "ar", $_fallback: source });
+  }) as MessageResolver;
+
+  it("keeps the English wording", () => {
+    expect(workedForLabel(729)).toBe("Worked for 729ms");
+    expect(workedForLabel(1_800)).toBe("Worked for 1.8s");
+    expect(workedForLabel(22_000)).toBe("Worked for 22s");
+    expect(workedForLabel(60_000)).toBe("Worked for 1m 0s");
+  });
+
+  it("counts in Arabic words", () => {
+    expect(workedForLabel(729, arabic)).toBe("استغرق أقل من ثانية");
+    expect(workedForLabel(1_800, arabic)).toBe("استغرق 1.8 ثانية");
+    expect(workedForLabel(1_000, arabic)).toBe("استغرق ثانية واحدة");
+    expect(workedForLabel(2_000, arabic)).toBe("استغرق ثانيتين");
+    expect(workedForLabel(5_000, arabic)).toBe("استغرق 5 ثوانٍ");
+    expect(workedForLabel(22_000, arabic)).toBe("استغرق 22 ثانية");
+    expect(workedForLabel(60_000, arabic)).toBe("استغرق دقيقة");
+    expect(workedForLabel(125_000, arabic)).toBe("استغرق دقيقتين و5 ثوانٍ");
+    expect(workedForLabel(3_600_000, arabic)).toBe("استغرق ساعة");
   });
 });

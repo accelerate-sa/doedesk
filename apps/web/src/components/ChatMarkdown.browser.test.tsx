@@ -130,6 +130,13 @@ vi.mock(import("./chat/MermaidDiagram"), async (original) => {
   };
 });
 
+// The sealed files this computer holds for the chat's project, by handle.
+const sealedNames = vi.hoisted(() => new Map<string, string>());
+vi.mock(import("./privacy/sealedFileNames"), async (original) => ({
+  ...(await original()),
+  useSealedFileName: (_threadRef, handle) => sealedNames.get(handle),
+}));
+
 const appearance = vi.hoisted(() => ({
   value: "light" as "light" | "dark",
   listeners: new Set<() => void>(),
@@ -191,6 +198,7 @@ function setup() {
   parsedSources.length = 0;
   settingsOverrides.mathRenderingEnabled = false;
   nativeFileDrag.enabled = false;
+  sealedNames.clear();
   renderDiagram.mockReset();
   threadWorktrees.clear();
   workspaceSearch.mockReset().mockResolvedValue(AsyncResult.success({ entries: [] }));
@@ -744,6 +752,89 @@ describe("ChatMarkdown skill chips", () => {
       .toBeVisible();
     expect(buttonsLabelled(screen.container, "Model gpt-4o. Show details")).toEqual([]);
     expect(screen.container.textContent).toBe("Ask (GPT-6.1), not model:openai/gpt-4o.");
+  });
+});
+
+/** Where `words` are drawn inside `within`, in one text node. */
+function drawnAt(within: Element, words: string): DOMRect {
+  const walker = document.createTreeWalker(within, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    const start = (node.textContent ?? "").indexOf(words);
+    if (start === -1) continue;
+    const range = document.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, start + words.length);
+    return range.getBoundingClientRect();
+  }
+  throw new Error(`"${words}" is not drawn`);
+}
+
+describe.each([{ dir: "ltr" }, { dir: "rtl" }] as const)(
+  "ChatMarkdown sealed files in a $dir interface",
+  ({ dir }) => {
+    it("shows a sealed file by its name and a lock, with its handle after it", async () => {
+      setup();
+      document.documentElement.dir = dir;
+      using _direction = {
+        [Symbol.dispose]: () => document.documentElement.removeAttribute("dir"),
+      };
+      sealedNames.set("DOC_1", "اتفاقية تسوية.docx").set("DOC_2", "lease.pdf");
+      // The message as it was sent: what the AI was told is the handles.
+      await using screen = await renderText("Compare DOC_1 with DOC_2, not DOC_9 or `DOC_2`.", {
+        className: "user-message-markdown",
+        extensions: USER_MESSAGE,
+      });
+      const files = () => [...screen.container.querySelectorAll<HTMLElement>("[data-sealed-file]")];
+      await expect
+        .poll(() => files().map((file) => file.dataset.sealedFile))
+        .toEqual(["DOC_1", "DOC_2"]);
+      const [arabic, latin] = files() as [HTMLElement, HTMLElement];
+      for (const file of [arabic, latin]) {
+        // A lock, then the name, then the handle: the line is English, so left to right.
+        const lock = file.querySelector("svg")?.getBoundingClientRect();
+        const name = file.querySelector(".file-name")?.getBoundingClientRect();
+        const handle = drawnAt(file, file.dataset.sealedFile ?? "");
+        expect(lock?.right).toBeLessThanOrEqual((name?.left ?? 0) + 1);
+        expect(name?.right).toBeLessThanOrEqual(handle.left + 1);
+      }
+      expect(latin.querySelector(".file-name")?.textContent).toBe("lease.pdf");
+      // The Arabic name reads from the right and its type comes after it, not in front.
+      expect(drawnAt(arabic, "اتفاقية").left).toBeGreaterThan(drawnAt(arabic, "تسوية").left);
+      expect(drawnAt(arabic, ".docx").left).toBeGreaterThanOrEqual(
+        drawnAt(arabic, "اتفاقية تسوية").right - 1,
+      );
+      // A handle no file has, and one written as code, stay as they are written.
+      expect(screen.container.textContent).toContain("not DOC_9 or DOC_2.");
+    });
+  },
+);
+
+describe("ChatMarkdown right-to-left replies", () => {
+  it("keeps a phone number in an Arabic reply in order and on one line", async () => {
+    setup();
+    // Each line a word longer, so one of them reaches the edge inside the number.
+    const lines = Array.from(
+      { length: 12 },
+      (_, index) => `${"البند ".repeat(index + 3)}للتواصل هاتف +966 55 010 0142 داخل المملكة.`,
+    );
+    await using screen = await render(
+      <div className="w-96">
+        <ChatMarkdown cwd="/tmp/project" text={lines.join("\n\n")} />
+      </div>,
+    );
+    const paragraphs = [...screen.container.querySelectorAll("p")];
+    expect(paragraphs).toHaveLength(12);
+    for (const paragraph of paragraphs) {
+      expect(paragraph.dir).toBe("rtl");
+      const number = drawnAt(paragraph, "+966 55 010 0142");
+      const code = drawnAt(paragraph, "+966");
+      const last = drawnAt(paragraph, "0142");
+      expect(code.left).toBeLessThan(last.left);
+      expect(number.height).toBeLessThan(code.height * 1.5);
+    }
+    // The line still runs from the right: the number stands left of the word before it.
+    const short = paragraphs[0] as Element;
+    expect(drawnAt(short, "0142").right).toBeLessThanOrEqual(drawnAt(short, "هاتف").left + 1);
   });
 });
 

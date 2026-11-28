@@ -30,6 +30,24 @@ describe("rehypeTextDirection", () => {
     expect(code.properties.dir).toBe("ltr");
   });
 
+  it("keeps a phone number in an Arabic line in its own order and on one line", () => {
+    const [paragraph, english] = directed(
+      element("p", [text("اتصل على +966 55 010 0142 اليوم")]),
+      element("p", [text("Call +966 55 010 0142 today")]),
+    );
+    expect(paragraph!.children).toEqual([
+      text("اتصل على "),
+      {
+        type: "element",
+        tagName: "bdi",
+        properties: { dir: "ltr", dataLtrRun: "", className: ["whitespace-nowrap"] },
+        children: [text("+966 55 010 0142")],
+      },
+      text(" اليوم"),
+    ]);
+    expect(english!.children).toEqual([text("Call +966 55 010 0142 today")]);
+  });
+
   it("leaves code blocks to their own left-to-right frame", () => {
     const code = element("code", [text("// احسب المجموع هنا")]);
     const [pre] = directed(element("pre", [code]));

@@ -70,6 +70,7 @@ function Composer({
   disabled = false,
   placeholder = "",
   placeholderSuffix,
+  sealedFileNames,
 }: {
   value: string;
   richTextEnabled: boolean;
@@ -81,6 +82,7 @@ function Composer({
   disabled?: boolean;
   placeholder?: string;
   placeholderSuffix?: ComposerPromptEditorProps["placeholderSuffix"];
+  sealedFileNames?: ComposerPromptEditorProps["sealedFileNames"];
 }) {
   const [prompt, setPrompt] = useState({ value, cursor: value.length });
   return (
@@ -94,6 +96,7 @@ function Composer({
       disabled={disabled}
       placeholder={placeholder}
       placeholderSuffix={placeholderSuffix}
+      sealedFileNames={sealedFileNames}
       onChange={(...args) => {
         setPrompt({ value: args[0], cursor: args[1] });
         onChange?.(...args);
@@ -1459,3 +1462,64 @@ it("lets a one-line placeholder's button take clicks and passes the rest to the 
   await userEvent.click(screen.getByRole("button", { name: "Tab" }));
   expect(onClick).toHaveBeenCalledOnce();
 });
+
+it.each([{ dir: "ltr" }, { dir: "rtl" }] as const)(
+  "shows a sealed file by its name and a lock before its handle, in a $dir interface",
+  async ({ dir }) => {
+    document.documentElement.dir = dir;
+    using _direction = { [Symbol.dispose]: () => document.documentElement.removeAttribute("dir") };
+    const prompt = "Compare DOC_1 with DOC_2 and DOC_9 ";
+    const onChange = vi.fn<ComposerPromptEditorProps["onChange"]>();
+    const names = new Map([
+      ["DOC_1", "اتفاقية تسوية.docx"],
+      ["DOC_2", "lease.pdf"],
+    ]);
+    await using screen = await render(
+      <Composer
+        value={prompt}
+        richTextEnabled
+        skills={[]}
+        sealedFileNames={names}
+        onChange={onChange}
+      />,
+    );
+    const editor = editorIn(screen.container);
+    const labels = () => [...screen.container.querySelectorAll<HTMLElement>("[data-sealed-file]")];
+    // A handle no sealed file has stays as it is written.
+    await vi.waitFor(() =>
+      expect(labels().map((label) => label.dataset.sealedFile)).toEqual(["DOC_1", "DOC_2"]),
+    );
+    const rectOf = (within: Element, words: string) => {
+      const walker = document.createTreeWalker(within, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        const start = (node.textContent ?? "").indexOf(words);
+        if (start === -1) continue;
+        const range = document.createRange();
+        range.setStart(node, start);
+        range.setEnd(node, start + words.length);
+        return range.getBoundingClientRect();
+      }
+      throw new Error(`"${words}" is not drawn`);
+    };
+    const [arabic, latin] = labels() as [HTMLElement, HTMLElement];
+    expect(arabic.querySelector("svg")).not.toBeNull();
+    expect(latin.textContent).toBe("lease.pdf");
+    // The name comes first on the line and the handle after it, smaller.
+    const handle = rectOf(editor.view.dom, "DOC_2");
+    expect(latin.getBoundingClientRect().right).toBeLessThanOrEqual(handle.left + 1);
+    expect(handle.height).toBeLessThan(rectOf(editor.view.dom, "Compare").height);
+    // An Arabic name reads from the right, and its type follows it on the side this line of
+    // the message ends: the line is English, so on the right whichever way the interface runs.
+    expect(rectOf(arabic, "اتفاقية").left).toBeGreaterThan(rectOf(arabic, "تسوية").left);
+    expect(rectOf(arabic, ".docx").left).toBeGreaterThanOrEqual(
+      rectOf(arabic, "اتفاقية تسوية").right - 1,
+    );
+
+    // What the message says, and so what the AI is sent, is the handle and nothing of the name.
+    expect(serializeEditorDoc(editor.state.doc).value).toBe(prompt);
+    await userEvent.click(editor.view.dom);
+    await userEvent.keyboard("{Control>}{End}{/Control}now");
+    await vi.waitFor(() => expect(onChange.mock.lastCall?.[0]).toBe(`${prompt}now`));
+    expect(labels()).toHaveLength(2);
+  },
+);

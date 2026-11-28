@@ -1138,7 +1138,21 @@ const SEALING_OFFERED = {
   "/api/privacy/sealed": {
     ok: true,
     message: null,
-    listing: { documents: [], outputs: [], clear: { mostOnOneDocument: 0, perDocument: 100 } },
+    listing: {
+      // The file the test seals, as the list holds it from then on.
+      documents: [
+        {
+          handle: "DOC_7",
+          name: "payroll_full_2026.csv",
+          mediaType: "text/csv",
+          characters: 240,
+          lines: 3,
+          addedAt: "2026-11-28T09:00:00.000Z",
+        },
+      ],
+      outputs: [],
+      clear: { mostOnOneDocument: 0, perDocument: 100 },
+    },
     // What a file is given when it is sealed; a listing ignores it.
     handle: "DOC_7",
     output: null,
@@ -1248,7 +1262,14 @@ it("offers to seal a file however it was attached, and suggests it for a payroll
   await expect.element(confirm).toBeEnabled();
   await act(() => (confirm.element() as HTMLElement).click());
   await vi.waitFor(() => expect(draftText()).toBe("DOC_7 "));
-  await expect.element(editor).toHaveTextContent("DOC_7");
+  // The person is shown which file that is: its own name with a lock, in front of the handle.
+  await expect.element(editor).toHaveTextContent("payroll_full_2026.csvDOC_7");
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-sealed-file="DOC_7"]')?.textContent).toBe(
+      "payroll_full_2026.csv",
+    ),
+  );
+  expect(document.querySelector('[data-sealed-file="DOC_7"] svg')).not.toBeNull();
   await expectSealActions(0, 0);
   // What the editor writes back once it has caught up is still the handle alone.
   await userEvent.click(editor);

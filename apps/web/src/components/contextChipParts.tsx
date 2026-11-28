@@ -18,6 +18,7 @@ import { PierreEntryIcon } from "./chat/PierreEntryIcon";
 import { middleTruncateAttachmentName } from "./composerInlineChip";
 import { PullRequestContextDetails } from "./PullRequestContextDetails";
 import { ContextChip, ContextChipLabel, type ContextChipKind } from "./ContextChip";
+import { FileName } from "./FileName";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "./ui/popover";
 import { PullRequestLinkPreview } from "./pullRequest/PullRequestLinkPreview";
 import { usePullRequestPreviewTarget } from "~/lib/openPullRequestLink";
@@ -184,11 +185,8 @@ export function ImageChipButton({
         <ImageIcon />
       )}
       <ContextChipLabel className="flex items-baseline gap-[0.33em]">
-        <span
-          dir="auto"
-          className="min-w-0 max-w-72 overflow-x-clip text-ellipsis whitespace-nowrap"
-        >
-          {middleTruncateAttachmentName(name)}
+        <span className="min-w-0 max-w-72 overflow-x-clip text-ellipsis whitespace-nowrap">
+          <FileName name={middleTruncateAttachmentName(name)} />
         </span>
         <span className="shrink-0 text-3xs text-current">{size}</span>
         {suffix ? <span className="text-3xs text-current">{suffix}</span> : null}
@@ -330,11 +328,8 @@ function FileChipContent(props: {
         <PierreEntryIcon pathValue={props.name} kind="file" theme={props.theme} />
       )}
       <ContextChipLabel className="flex items-baseline gap-[0.33em]">
-        <span
-          dir="auto"
-          className="min-w-0 max-w-72 overflow-x-clip text-ellipsis whitespace-nowrap"
-        >
-          {middleTruncateAttachmentName(props.name)}
+        <span className="min-w-0 max-w-72 overflow-x-clip text-ellipsis whitespace-nowrap">
+          <FileName name={middleTruncateAttachmentName(props.name)} />
         </span>
         <span className="shrink-0 text-3xs text-current">{props.size}</span>
         {props.suffix ? <span className="text-3xs text-current">{props.suffix}</span> : null}

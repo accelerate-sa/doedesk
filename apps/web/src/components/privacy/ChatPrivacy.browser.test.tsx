@@ -164,6 +164,18 @@ describe("the badge under a turn and its detail", () => {
     expect(screen.container.querySelector("[data-turn-sealed-asked]")?.textContent).toBe("2");
     await press(badge);
     await expect.element(screen.getByText("Sara_AlDossari_payroll.csv")).toBeInTheDocument();
+    // Each file is a lock and its own name, with the handle the AI was told after them.
+    const asked = [...document.querySelectorAll("li")].filter((row) =>
+      row.textContent?.includes("Sara_AlDossari_payroll.csv"),
+    )[0] as HTMLElement;
+    const [lock, name, handle] = [
+      asked.querySelector("svg"),
+      asked.querySelector(".file-name"),
+      asked.querySelector("code"),
+    ].map((part) => part?.getBoundingClientRect());
+    expect(handle && asked.querySelector("code")?.textContent).toBe("DOC_2");
+    expect(lock?.right).toBeLessThanOrEqual((name?.left ?? 0) + 1);
+    expect(name?.right).toBeLessThanOrEqual((handle?.left ?? 0) + 1);
     // Beside the file's own name, which stays on this computer, the name that was sent for it.
     await expect.element(screen.getByText("[PERSON_K2M4P]_payroll.csv")).toBeInTheDocument();
     // Said once: a locator that found the line twice would not resolve.
