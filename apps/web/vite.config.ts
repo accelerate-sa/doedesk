@@ -137,6 +137,7 @@ const browserTestProject = {
     name: "browser",
     // Leave capacity for the shared Chromium and Vite server to deliver input and render frames.
     maxWorkers: 2,
+    sequence: { groupOrder: 1 },
     include: ["src/**/*.browser.test.{ts,tsx}"],
     hookTimeout: 15_000,
     testTimeout: 15_000,
