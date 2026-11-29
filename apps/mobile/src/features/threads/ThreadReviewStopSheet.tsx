@@ -399,31 +399,30 @@ function HeldStop(props: {
                 </Text>
               </>
             )}
+            <View className="gap-2 pt-4">
+              {typeof layer === "string" || tooMany ? (
+                <Button
+                  fullWidth
+                  tone="secondary"
+                  disabled={layer === "loading"}
+                  label={
+                    reviewing.index + 1 < reviewing.queue.length
+                      ? gt("Next file")
+                      : gt("Back to the files")
+                  }
+                  onPress={() => open(reviewing.queue, reviewing.index + 1)}
+                />
+              ) : (
+                <Button
+                  fullWidth
+                  tone="primary"
+                  disabled={busy}
+                  label={gt("Mark as reviewed")}
+                  onPress={() => void markReviewed()}
+                />
+              )}
+            </View>
           </ScrollView>
-          <View
-            className="flex-row justify-end gap-2 border-t border-border px-5 pt-3"
-            style={bottom}
-          >
-            {typeof layer === "string" || tooMany ? (
-              <Button
-                tone="secondary"
-                disabled={layer === "loading"}
-                label={
-                  reviewing.index + 1 < reviewing.queue.length
-                    ? gt("Next file")
-                    : gt("Back to the files")
-                }
-                onPress={() => open(reviewing.queue, reviewing.index + 1)}
-              />
-            ) : (
-              <Button
-                tone="primary"
-                disabled={busy}
-                label={gt("Mark as reviewed")}
-                onPress={() => void markReviewed()}
-              />
-            )}
-          </View>
         </ScreenContent>
       </View>
     );
@@ -492,35 +491,34 @@ function HeldStop(props: {
                 : gt("Files you have not opened are checked automatically.")}
             </Text>
           )}
+          <View className="gap-2 pt-4">
+            {allReviewed ? (
+              <Button fullWidth tone="primary" label={gt("Send")} onPress={props.onSend} />
+            ) : (
+              <>
+                {waiting.length === 0 ? null : (
+                  <Button
+                    fullWidth
+                    tone="primary"
+                    disabled={checking}
+                    label={gt("Review", {
+                      $context: "verb, opens the files a message gives the AI, to go through them",
+                    })}
+                    onPress={() => open(waiting, 0)}
+                  />
+                )}
+                {request.kind === "ask" ? (
+                  <Button
+                    fullWidth
+                    tone={waiting.length === 0 ? "primary" : "secondary"}
+                    label={gt("Send")}
+                    onPress={props.onSend}
+                  />
+                ) : null}
+              </>
+            )}
+          </View>
         </ScrollView>
-        <View
-          className="flex-row justify-end gap-2 border-t border-border px-5 pt-3"
-          style={bottom}
-        >
-          {allReviewed ? (
-            <Button tone="primary" label={gt("Send")} onPress={props.onSend} />
-          ) : (
-            <>
-              {request.kind === "ask" ? (
-                <Button
-                  tone={waiting.length === 0 ? "primary" : "secondary"}
-                  label={gt("Send")}
-                  onPress={props.onSend}
-                />
-              ) : null}
-              {waiting.length === 0 ? null : (
-                <Button
-                  tone="primary"
-                  disabled={checking}
-                  label={gt("Review", {
-                    $context: "verb, opens the files a message gives the AI, to go through them",
-                  })}
-                  onPress={() => open(waiting, 0)}
-                />
-              )}
-            </>
-          )}
-        </View>
       </ScreenContent>
     </View>
   );

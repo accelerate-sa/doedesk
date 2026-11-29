@@ -120,6 +120,10 @@ function resolveAppVariant(value: string | undefined): AppVariant {
 
 const variant = VARIANT_CONFIG[APP_VARIANT];
 const easProjectId = repoEnv.DOEDESK_EAS_PROJECT_ID?.trim() || undefined;
+// Observe's native module is started with every other at launch and refuses to start without a
+// project id, which stops the app on its first screen. A build that names no project carries the
+// nil id: nothing is sent to it, since updates stay off and Observe's endpoint is the relay's.
+const NO_EAS_PROJECT_ID = "00000000-0000-0000-0000-000000000000";
 // Copied thread links open the app, once the host serves the matching association files.
 const HOSTED_APP_HOST = "app.doedesk.com";
 const iosBundleIdentifier = isIosPersonalTeamBuild
@@ -554,7 +558,7 @@ const config: ExpoConfig = {
       tracesToken: repoEnv.EXPO_PUBLIC_OTLP_TRACES_TOKEN ?? null,
     },
     eas: {
-      ...(easProjectId === undefined ? {} : { projectId: easProjectId }),
+      projectId: easProjectId ?? NO_EAS_PROJECT_ID,
       observe: { endpointUrl: observeEndpointUrl },
     },
   },

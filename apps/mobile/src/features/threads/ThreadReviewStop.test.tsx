@@ -209,7 +209,7 @@ it("lists what a message gives, checks what nothing has looked at, and sends whe
   expect(text).toContain("photo.jpg");
   expect(text).toContain("notes1 of 1 reviewed by you");
   expect(text).toContain("Files you have not opened are checked automatically.");
-  expect(view.labels()).toEqual(["Close the sheet", "Send", "Review"]);
+  expect(view.labels()).toEqual(["Close the sheet", "Review", "Send"]);
 
   await view.press("Send");
   expect(await view.decided).toBe(true);
