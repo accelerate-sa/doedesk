@@ -14,6 +14,7 @@ describe("buildPeriodColumns", () => {
         byProvider: new Map([
           ["codex" as const, { costUsd: 10, totalTokens: 100 }],
           ["claude" as const, { costUsd: 20, totalTokens: 200 }],
+          // A tool DoeDesk does not offer has no band, whatever its history holds.
           ["opencode" as const, { costUsd: 5, totalTokens: 50 }],
           ["antigravity" as const, { costUsd: 7, totalTokens: 70 }],
         ]),
@@ -36,7 +37,6 @@ describe("buildPeriodColumns", () => {
     expect(first?.bands).toEqual([
       { provider: "codex", value: 10 },
       { provider: "claude", value: 20 },
-      { provider: "opencode", value: 5 },
       { provider: "antigravity", value: 7 },
     ]);
   });
