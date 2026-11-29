@@ -4,7 +4,7 @@ DoeDesk shows setup when you open a new installation. Existing workspaces skip
 it. Setup asks one thing per step, in English or Arabic: the language, how names
 and numbers are masked, your DoeDesk account, two optional questions about your
 work, usage data where it applies, and the AI to use. In Developer mode it also
-offers folders from your Claude Code, Codex, and Pi history, and the phone app.
+offers folders from your Claude Code and Codex history, and the phone app.
 Steps that do not apply are left out.
 
 Setup remembers where you are. If you quit, it reopens at the same step with
@@ -47,7 +47,6 @@ is found, it reads **Set up an AI** and opens by itself:
   when it can.
 - Other agents, and agents that could not load, open their page in
   **Settings → AI accounts**.
-- **Browse** opens the ACP Registry for more agents.
 
 In Developer mode on the desktop app, when the folder of the `t3` command is not
 on your `PATH`, **Add to PATH** adds one line to your shell's startup file.
@@ -88,7 +87,7 @@ app with a code from **Settings → Sharing & access**.
 
 ## Projects
 
-DoeDesk finds directories that Claude Code, Codex or Pi has used. Git repositories
+DoeDesk finds directories that Claude Code or Codex has used. Git repositories
 are listed first, newest activity on top. When the remote is on GitHub, the
 group shows the repository as `owner/name`. Clones with the same remote share
 one group. Directories that are not git repositories sit under "Other folders".
@@ -106,13 +105,8 @@ anything under `Downloads` are not offered.
 A large or malformed history can reach the scan limit. DoeDesk keeps the
 projects it found and warns when projects or conversations may be missing.
 
-Imported projects include Claude, Codex and Pi conversations active within the last
-30 days. You can continue those conversations in DoeDesk. Pi is off by default:
-open **Add more** and select **Turn on** next to Pi, and the page looks for
-its sessions too. Pi sessions
-are read from each enabled Pi provider's session directory, which follows
-`PI_CODING_AGENT_SESSION_DIR` and `PI_CODING_AGENT_DIR` in its environment. A
-Pi conversation imports its active branch, the one Pi reopens.
+Imported projects include Claude and Codex conversations active within the last
+30 days. You can continue those conversations in DoeDesk.
 
 Conversation import is best effort. DoeDesk keeps the first user prompt and the
 newest remaining visible user and assistant messages, with 200 messages total.

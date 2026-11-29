@@ -58,6 +58,11 @@ import { MuseUsageHome } from "@t3tools/provider-muse/server";
 import { makeScanCacheWriter, SCAN_CACHE_FILE_NAME } from "./usageScanCache.ts";
 
 vi.mock("node:fs/promises", { spy: true });
+// DoeDesk keeps T3 Code's usage readers for tools it does not offer; these cases run all of them.
+vi.mock("@t3tools/contracts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@t3tools/contracts")>()),
+  isOfferedProviderDriver: () => true,
+}));
 vi.mock("../../../../packages/provider-muse/src/server/sdk.ts", async (importOriginal) => {
   const original = await importOriginal<typeof MuseSdk>();
   return {

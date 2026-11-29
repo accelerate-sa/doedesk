@@ -53,13 +53,14 @@ macOS, Windows, and Linux AppImage builds update automatically. The user guide s
 
 ## Which AI tools work on confidential files
 
-| AI tool                            | Mac                        | Linux                      | Windows                    |
-| ---------------------------------- | -------------------------- | -------------------------- | -------------------------- |
-| Claude                             | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked |
-| Codex (ChatGPT)                    | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Unmasked only              |
-| OpenCode                           | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Unmasked only              |
-| Pi (Developer mode)                | Masked, Redacted, Unmasked | Unmasked only              | Unmasked only              |
-| Gemini, Cursor, Grok, Kiro, others | Unmasked only              | Unmasked only              | Unmasked only              |
+| AI tool                                   | Mac                        | Linux                      | Windows                    |
+| ----------------------------------------- | -------------------------- | -------------------------- | -------------------------- |
+| Claude                                    | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked |
+| Codex (ChatGPT)                           | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Unmasked only              |
+| OpenCode                                  | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Unmasked only              |
+| Gemini (Antigravity, Developer mode only) | Unmasked only              | Unmasked only              | Unmasked only              |
+
+These four are the AI tools DoeDesk offers.
 
 A tool that cannot be kept to the files you give a chat is never used silently: the message is not sent, and the chat offers another tool or an Unmasked chat. See [Which AI tools work on confidential files](./docs/user/ai-tools.md), [DoeDesk on Windows](./docs/user/windows.md) and [What DoeDesk does not protect](./docs/user/limits.md).
 

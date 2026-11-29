@@ -7,6 +7,7 @@ import {
   AgentSessionScanError,
   ClaudeSettings,
   CodexSettings,
+  isOfferedProviderDriver,
   ProviderDriverKind,
   ProviderInstanceId,
   resolveProviderInstanceEnabled,
@@ -181,6 +182,12 @@ const selectCwdPath = createTranscriptJsonSelector(
   }),
 );
 const decodeCodexTurnMetadata = Schema.decodeUnknownOption(CodexTurnMetadata);
+
+/** The tools whose history is read: the ones DoeDesk offers. */
+export const SCANNED_SOURCES = (["claudeAgent", "codex", "pi"] as const).filter(
+  isOfferedProviderDriver,
+);
+
 export const decodeImportedTranscriptPayload = Schema.decodeUnknownOption(
   Schema.Struct({
     cwd: Schema.optional(Schema.String),
@@ -1922,7 +1929,7 @@ export const make = Effect.gen(function* () {
     let truncated = false;
     let metadataTruncated = false;
 
-    for (const source of ["claudeAgent", "codex", "pi"] as const) {
+    for (const source of SCANNED_SOURCES) {
       const instances: Array<{
         readonly instanceId: ProviderInstanceId;
         readonly config: ProviderInstanceConfig;

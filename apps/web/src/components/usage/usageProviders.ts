@@ -1,6 +1,6 @@
 import type { UsageProviderKind } from "@t3tools/contracts";
 
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { isOfferedProviderDriver, ProviderDriverKind } from "@t3tools/contracts";
 
 import type { UsageMetric } from "./usageShortcuts";
 
@@ -49,7 +49,10 @@ export const PROVIDER_PRESENTATION = {
   },
 } satisfies Record<UsageProviderKind, UsageProviderPresentation>;
 
-export const PROVIDER_ORDER = Object.keys(PROVIDER_PRESENTATION) as UsageProviderKind[];
+/** The tools the Usage page lists: the ones DoeDesk offers. */
+export const PROVIDER_ORDER = (Object.keys(PROVIDER_PRESENTATION) as UsageProviderKind[]).filter(
+  (provider) => isOfferedProviderDriver(PROVIDER_PRESENTATION[provider].driverKind),
+);
 
 export function providersWithUsage(
   totals: readonly {

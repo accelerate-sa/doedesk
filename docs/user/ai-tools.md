@@ -1,19 +1,17 @@
 # Which AI tools work on confidential files
 
-DoeDesk runs the AI tool you already have: Claude, Codex (ChatGPT) and others. A chat can be
-**Masked** or **Redacted** only with a tool that DoeDesk can keep to the files you give that
-chat, on the computer the chat runs on. Every tool can be used in an **Unmasked** chat, which
-sends your files as written. The three modes are explained in
+DoeDesk offers four AI tools: Claude, Codex (ChatGPT), OpenCode, and Gemini through Google's
+Antigravity. A chat can be **Masked** or **Redacted** only with a tool that DoeDesk can keep to
+the files you give that chat, on the computer the chat runs on. Every one of the four can be
+used in an **Unmasked** chat, which sends your files as written. The three modes are explained in
 [Privacy](./privacy.md#choosing-how-a-chat-is-sent).
 
-| AI tool                               | Mac                        | Linux                      | Windows                    |
-| ------------------------------------- | -------------------------- | -------------------------- | -------------------------- |
-| Claude                                | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked |
-| Codex (ChatGPT)                       | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Unmasked only              |
-| OpenCode                              | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Unmasked only              |
-| Pi                                    | Masked, Redacted, Unmasked | Unmasked only              | Unmasked only              |
-| Gemini (Antigravity)                  | Unmasked only              | Unmasked only              | Unmasked only              |
-| Cursor, Grok, Kiro and any other tool | Unmasked only              | Unmasked only              | Unmasked only              |
+| AI tool              | Mac                        | Linux                      | Windows                    |
+| -------------------- | -------------------------- | -------------------------- | -------------------------- |
+| Claude               | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked |
+| Codex (ChatGPT)      | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Unmasked only              |
+| OpenCode             | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Unmasked only              |
+| Gemini (Antigravity) | Unmasked only              | Unmasked only              | Unmasked only              |
 
 - **Unmasked only** means the tool has not yet been shown to stay inside the files you give it
   on that system. DoeDesk does not use it for a Masked or Redacted chat until it has.
@@ -22,8 +20,7 @@ sends your files as written. The three modes are explained in
 - OpenCode means OpenCode 1 with the server DoeDesk starts for it. OpenCode 2, and an OpenCode
   server you run yourself, are Unmasked only.
 - On Windows, read [DoeDesk on Windows](./windows.md) first.
-- Gemini and Pi are offered only in Developer mode. See
-  [Gemini and Pi](#gemini-and-pi) below.
+- Gemini is offered only in Developer mode. See [Gemini](#gemini) below.
 
 ## If the chat says a tool cannot be used
 
@@ -54,17 +51,12 @@ The sentence ends with the reason. What to do for each:
 A chat that runs on another computer follows that computer's system, not the one you are
 reading on.
 
-## Gemini and Pi
+## Gemini
 
-DoeDesk offers two sign-ins only after you turn on **Developer mode** in **Settings →
-General**, and shows a warning where you set them up:
-
-- **Gemini, through Google's Antigravity.** Google has said that using an Antigravity sign-in
-  with tools other than its own breaks its terms, and has suspended accounts for it. DoeDesk
-  cannot make this safe. Use an API key if the Google account matters to you. Gemini cannot be
-  used in a Masked or Redacted chat yet.
-- **Pi**, when it signs in to a Claude, ChatGPT, Gemini or Copilot plan as a program of its
-  own. Anthropic and Google say that using a plan this way breaks their terms. An API key in Pi
-  does not have this problem.
+DoeDesk offers Gemini, through Google's Antigravity, only after you turn on **Developer mode**
+in **Settings → General**, and shows a warning where you set it up. Google has said that using
+an Antigravity sign-in with tools other than its own breaks its terms, and has suspended
+accounts for it. DoeDesk cannot make this safe. Use an API key if the Google account matters to
+you. Gemini cannot be used in a Masked or Redacted chat yet.
 
 See also [Can using DoeDesk get my AI account banned?](./faq.md#can-using-doedesk-get-my-ai-account-banned)

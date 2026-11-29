@@ -106,3 +106,23 @@ Traps that have broken multiple adapters:
   available) rather than generic failures.
 - **Symlinked workspaces.** Test symlinked paths (such as macOS `/tmp`); providers that compare
   canonical paths break if cwd handling disagrees.
+
+## Drivers DoeDesk offers
+
+DoeDesk offers four of T3 Code's drivers, named in
+[`offeredProviders.ts`](../../packages/contracts/src/offeredProviders.ts). The other adapters stay
+in the tree so that taking a new T3 Code version does not conflict, and are hidden rather than
+removed.
+
+- **Go through the list, never around it.** The server's driver list
+  ([`builtInDrivers.ts`](../../apps/server/src/provider/builtInDrivers.ts)) and the clients'
+  provider registry
+  ([`providerClients.ts`](../../packages/client-runtime/src/providerClients.ts)) are filtered by
+  it. Any other list of tools (usage, discovery, history import, policy templates) filters by
+  `isOfferedProviderDriver` too. A driver T3 Code adds is hidden until it is added to the list.
+- **A hidden driver's instance is unavailable, not an error.** Settings or a chat that name one
+  load as an unavailable provider. Lookups by driver (name, icon) still answer for every driver.
+- **ACP Registry.** The driver stays registered because the dev replay provider and scenario
+  agents run on it. It has no default instance and no client offers adding one.
+- **T3 Code's tests of hidden adapters keep running.** A test file that exercises a hidden driver
+  mocks `isOfferedProviderDriver` to return true, so its cases merge unchanged.

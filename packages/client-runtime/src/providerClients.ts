@@ -2,11 +2,16 @@ import {
   AntigravitySettings,
   ClaudeSettings,
   CodexSettings,
+  isOfferedProviderDriver,
   isProviderDriverKind,
   ProviderDriverKind,
 } from "@t3tools/contracts";
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
-import { makeProviderClientRegistry, type ProviderIcon } from "@t3tools/provider-core/client";
+import {
+  makeProviderClientRegistry,
+  type ProviderClientRegistry,
+  type ProviderIcon,
+} from "@t3tools/provider-core/client";
 import { modelShortName } from "@t3tools/provider-core/modelShortName";
 import { cursorClient } from "@t3tools/provider-cursor/client";
 import { fxClient } from "@t3tools/provider-fx/client";
@@ -27,7 +32,7 @@ export const openRouterIcon: ProviderIcon = {
   ],
 };
 
-export const providerClients = makeProviderClientRegistry([
+const knownProviderClients = makeProviderClientRegistry([
   {
     driverKind: ProviderDriverKind.make("codex"),
     label: "Codex",
@@ -58,6 +63,17 @@ export const providerClients = makeProviderClientRegistry([
   piClient,
   acpRegistryClient,
 ]);
+
+/**
+ * `definitions` is what a client lists and offers: DoeDesk's offered tools only. `get` answers
+ * for every driver, so a chat or a setting that names a hidden tool keeps its name and icon.
+ */
+export const providerClients: ProviderClientRegistry = {
+  definitions: knownProviderClients.definitions.filter((definition) =>
+    isOfferedProviderDriver(definition.driverKind),
+  ),
+  get: knownProviderClients.get,
+};
 
 export function getProviderClient(driver: string | null | undefined) {
   return isProviderDriverKind(driver) ? providerClients.get(driver) : undefined;

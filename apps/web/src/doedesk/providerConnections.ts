@@ -1,3 +1,4 @@
+import { isOfferedProviderDriver } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -62,7 +63,8 @@ export const stopMaskingWarning = (words: ProviderWords, resolve: MessageResolve
 
 /**
  * Providers that sign in to a consumer plan outside the plan owner's own program. They are
- * offered only in Developer mode, and carry this warning wherever they are set up.
+ * offered only in Developer mode, and carry this warning wherever they are set up. Pi is no
+ * longer offered in any mode; its warning stays for a Pi provider added before that.
  */
 const CONSUMER_LOGIN_WARNINGS: Readonly<Record<string, string>> = {
   antigravity: msg(
@@ -81,6 +83,10 @@ export const consumerLoginWarning = (
   return warning === undefined ? undefined : resolve(warning);
 };
 
-/** Whether the provider is offered when adding one. A provider already added stays visible. */
+/**
+ * Whether the provider is offered when adding one: it is one of DoeDesk's tools, and its sign-in
+ * is not one kept for Developer mode. A provider already added stays visible.
+ */
 export const isProviderOffered = (driver: string, developerMode: boolean): boolean =>
-  developerMode || CONSUMER_LOGIN_WARNINGS[driver] === undefined;
+  isOfferedProviderDriver(driver) &&
+  (developerMode || CONSUMER_LOGIN_WARNINGS[driver] === undefined);

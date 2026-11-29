@@ -1,8 +1,8 @@
-import type { UsageProviderKind } from "@t3tools/contracts";
+import { isOfferedProviderDriver, type UsageProviderKind } from "@t3tools/contracts";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { providerColors } from "./providerColors";
 
-export const PROVIDER_ORDER: readonly UsageProviderKind[] = [
+const USAGE_PROVIDER_KINDS: readonly UsageProviderKind[] = [
   "codex",
   "claude",
   "grok",
@@ -12,6 +12,11 @@ export const PROVIDER_ORDER: readonly UsageProviderKind[] = [
   "pi",
   "muse",
 ];
+
+/** The tools the Usage screen lists: the ones DoeDesk offers. */
+export const PROVIDER_ORDER = USAGE_PROVIDER_KINDS.filter((kind) =>
+  isOfferedProviderDriver(kind === "claude" ? "claudeAgent" : kind),
+);
 
 export function usageProviderKind(driver: string): UsageProviderKind | null {
   if (driver === "claudeAgent") return "claude";

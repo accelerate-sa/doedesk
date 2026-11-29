@@ -88,27 +88,20 @@ to stay on. In a Masked chat the phone shows real values restored by that comput
 
 ## Providers
 
-DoeDesk can run more AI tools than the three above. Open **Settings → AI accounts**, select the
-computer, and turn on the ones you use. Installation and sign-in always happen on the computer
+DoeDesk offers four AI tools. Open **Settings → AI accounts**, select the computer, and turn on
+the ones you use. Installation and sign-in always happen on the computer
 the chats run on.
 
-| Provider         | Install and authenticate                                                                                                 | Guide                                     |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
-| **Codex**        | Connect with ChatGPT in Settings, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. | [Codex](./providers-codex.md)             |
-| **Claude**       | Install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`.                               | [Claude](./providers-claude.md)           |
-| **OpenCode**     | Install [OpenCode](https://opencode.ai) and run `opencode auth login`.                                                   | [OpenCode](./providers-opencode.md)       |
-| **Cursor**       | Sign in in Settings or install [Cursor CLI](https://cursor.com/cli) and run `agent login`.                               | [Cursor](./cursor.md)                     |
-| **Grok Build**   | Install [Grok Build CLI](https://x.ai/cli) and run `grok login`.                                                         | [Grok](./providers-grok.md)               |
-| **Kiro**         | Install [Kiro CLI](https://kiro.dev/docs/cli/) and run `kiro-cli login`.                                                 | [Kiro](./providers-kiro.md)               |
-| **Muse Code**    | Install [Muse Code](https://dev.meta.ai/docs/muse-code) and run `muse login`.                                            | [Muse Code](./providers-muse.md)          |
-| **fx**           | Install [fx](https://fx.sh) and run `fx login`.                                                                          | [fx](./providers-fx.md)                   |
-| **ACP Registry** | Add GitHub Copilot and other agents in **Settings → AI accounts → Add provider → Show more**.                            | [ACP](./providers-acp.md)                 |
-| **Antigravity**  | Developer mode only. Install the managed runtime and sign in with Google in Settings.                                    | [Antigravity](./providers-antigravity.md) |
-| **Pi**           | Developer mode only. Install [Pi](./providers-pi.md) (Node.js 22.19+) and run `pi` → `/login`.                           | [Pi](./providers-pi.md)                   |
+| Provider        | Install and authenticate                                                                                                 | Guide                                     |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
+| **Codex**       | Connect with ChatGPT in Settings, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. | [Codex](./providers-codex.md)             |
+| **Claude**      | Install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`.                               | [Claude](./providers-claude.md)           |
+| **OpenCode**    | Install [OpenCode](https://opencode.ai) and run `opencode auth login`.                                                   | [OpenCode](./providers-opencode.md)       |
+| **Antigravity** | Developer mode only. Install the managed runtime and sign in with Google in Settings.                                    | [Antigravity](./providers-antigravity.md) |
 
-Only Claude, Codex, OpenCode and Pi can be used on confidential files, and not on every system:
-see [Which AI tools work on confidential files](./ai-tools.md). Antigravity and Pi carry a
-warning about their sign-ins, explained there.
+Only Claude, Codex and OpenCode can be used on confidential files, and not on every system:
+see [Which AI tools work on confidential files](./ai-tools.md). Antigravity carries a warning
+about its sign-in, explained there.
 
 - **Binary path**: If a CLI isn't on the server's `PATH` (common with version managers), set **Binary path** in the provider's settings.
 - **Updates**: Click **Update now** on outdated provider cards (supports Homebrew, mise `latest`, npm/pnpm/Yarn/Bun/Volta/Vite+, or the CLI's own updater; update Nix, Chocolatey, or pinned mise installs manually).
@@ -122,19 +115,12 @@ If a working CLI times out during DoeDesk's readiness check, increase its probe 
 T3CODE_CODEX_PROBE_TIMEOUT_MS=60000 T3CODE_CLAUDE_PROBE_TIMEOUT_MS=60000 t3 serve
 ```
 
-| Provider     | Environment variable                   |
-| ------------ | -------------------------------------- |
-| Codex        | `T3CODE_CODEX_PROBE_TIMEOUT_MS`        |
-| Claude       | `T3CODE_CLAUDE_PROBE_TIMEOUT_MS`       |
-| Cursor       | `T3CODE_CURSOR_PROBE_TIMEOUT_MS`       |
-| Antigravity  | `T3CODE_ANTIGRAVITY_PROBE_TIMEOUT_MS`  |
-| Grok         | `T3CODE_GROK_PROBE_TIMEOUT_MS`         |
-| Kiro         | `T3CODE_KIRO_PROBE_TIMEOUT_MS`         |
-| fx           | `T3CODE_FX_PROBE_TIMEOUT_MS`           |
-| Pi           | `T3CODE_PI_PROBE_TIMEOUT_MS`           |
-| Muse Code    | `T3CODE_MUSE_PROBE_TIMEOUT_MS`         |
-| OpenCode     | `T3CODE_OPENCODE_PROBE_TIMEOUT_MS`     |
-| ACP Registry | `T3CODE_ACP_REGISTRY_PROBE_TIMEOUT_MS` |
+| Provider    | Environment variable                  |
+| ----------- | ------------------------------------- |
+| Codex       | `T3CODE_CODEX_PROBE_TIMEOUT_MS`       |
+| Claude      | `T3CODE_CLAUDE_PROBE_TIMEOUT_MS`      |
+| Antigravity | `T3CODE_ANTIGRAVITY_PROBE_TIMEOUT_MS` |
+| OpenCode    | `T3CODE_OPENCODE_PROBE_TIMEOUT_MS`    |
 
 ## Next steps
 
