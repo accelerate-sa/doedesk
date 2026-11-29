@@ -785,8 +785,9 @@ Region**, beside the worker, or in the question DoeDesk asks before sealing a fi
 ## Which AI tools are covered
 
 A chat can be Masked or Redacted with every AI tool DoeDesk can keep to a chat's files on your
-computer: today Claude, Codex and OpenCode on a Mac and on Linux, and Claude on Windows. A tool that cannot be kept to them is never used without telling you. Your message is
-not sent, the chat says so, and you choose another tool or send the chat Unmasked.
+computer: today Claude and Codex on a Mac and on Linux, and Claude on Windows. A tool that
+cannot be kept to them is never used without telling you. Your message is not sent, the chat
+says so, and you choose another tool or send the chat Unmasked.
 
 The table for every tool and system, and what to do when a chat says a tool cannot be used, is
 in [Which AI tools work on confidential files](./ai-tools.md). What is different on Windows is

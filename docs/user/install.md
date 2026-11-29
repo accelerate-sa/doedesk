@@ -44,7 +44,6 @@ You need one AI tool that is installed and signed in. Set it up on the welcome p
 | ------------------- | ----------------------------------------------------------------------------------------------------------- |
 | **Claude**          | **Install** or **Sign in** on the welcome page opens a terminal with the command ready to run.              |
 | **Codex (ChatGPT)** | **Continue with ChatGPT** signs you in with your ChatGPT account. **Use existing CLI** uses your own Codex. |
-| **OpenCode**        | Install [OpenCode](https://opencode.ai) and run `opencode auth login`, then turn it on in **AI accounts**.  |
 
 Which of them can be used on confidential files depends on your computer: see
 [Which AI tools work on confidential files](./ai-tools.md).
@@ -88,7 +87,7 @@ to stay on. In a Masked chat the phone shows real values restored by that comput
 
 ## Providers
 
-DoeDesk offers four AI tools. Open **Settings → AI accounts**, select the computer, and turn on
+DoeDesk offers three AI tools. Open **Settings → AI accounts**, select the computer, and turn on
 the ones you use. Installation and sign-in always happen on the computer
 the chats run on.
 
@@ -96,11 +95,10 @@ the chats run on.
 | --------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
 | **Codex**       | Connect with ChatGPT in Settings, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. | [Codex](./providers-codex.md)             |
 | **Claude**      | Install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`.                               | [Claude](./providers-claude.md)           |
-| **OpenCode**    | Install [OpenCode](https://opencode.ai) and run `opencode auth login`.                                                   | [OpenCode](./providers-opencode.md)       |
 | **Antigravity** | Developer mode only. Install the managed runtime and sign in with Google in Settings.                                    | [Antigravity](./providers-antigravity.md) |
 
-Only Claude, Codex and OpenCode can be used on confidential files, and not on every system:
-see [Which AI tools work on confidential files](./ai-tools.md). Antigravity carries a warning
+Only Claude and Codex can be used on confidential files, and not on every system: see
+[Which AI tools work on confidential files](./ai-tools.md). Antigravity carries a warning
 about its sign-in, explained there.
 
 - **Binary path**: If a CLI isn't on the server's `PATH` (common with version managers), set **Binary path** in the provider's settings.
@@ -120,7 +118,6 @@ T3CODE_CODEX_PROBE_TIMEOUT_MS=60000 T3CODE_CLAUDE_PROBE_TIMEOUT_MS=60000 t3 serv
 | Codex       | `T3CODE_CODEX_PROBE_TIMEOUT_MS`       |
 | Claude      | `T3CODE_CLAUDE_PROBE_TIMEOUT_MS`      |
 | Antigravity | `T3CODE_ANTIGRAVITY_PROBE_TIMEOUT_MS` |
-| OpenCode    | `T3CODE_OPENCODE_PROBE_TIMEOUT_MS`    |
 
 ## Next steps
 

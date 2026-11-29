@@ -9,7 +9,7 @@ DoeDesk supports running parallel agents—either spawned natively by a provider
 | **T3-delegated subagent**    | Agent calls `delegate_task` (supports choosing another provider/model, an isolated git worktree, or a [linked machine](./remote-access.md#link-another-environment)) | Yes—has its own composer                    | In the child thread (and surfaced via parent)            |
 | **Provider-native subagent** | Spawned internally by Claude, Codex, or Antigravity                                                                                                                  | Read-only—message the parent thread instead | Bubbles up to the parent thread with the subagent's name |
 
-> Tip: Type `@` and part of a model name (such as `@opus` or `@opus:opencode`) in your prompt to tell the agent which model to delegate to without changing the current thread's model.
+> Tip: Type `@` and part of a model name (such as `@opus` or `@opus:claude`) in your prompt to tell the agent which model to delegate to without changing the current thread's model.
 
 ## Follow and manage subagents
 

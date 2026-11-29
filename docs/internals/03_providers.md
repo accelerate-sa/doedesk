@@ -109,7 +109,7 @@ Traps that have broken multiple adapters:
 
 ## Drivers DoeDesk offers
 
-DoeDesk offers four of T3 Code's drivers, named in
+DoeDesk offers three of T3 Code's drivers, named in
 [`offeredProviders.ts`](../../packages/contracts/src/offeredProviders.ts). The other adapters stay
 in the tree so that taking a new T3 Code version does not conflict, and are hidden rather than
 removed.
