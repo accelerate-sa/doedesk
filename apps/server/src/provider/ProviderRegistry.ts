@@ -455,8 +455,11 @@ const correlateSnapshotWithSource = (
       ),
     );
   }
-  // The server's answer, the same for every instance of a driver: clients only show it.
-  return Effect.succeed({ ...snapshot, confinement: providerConfinement(snapshot.driver) });
+  // The server's answer: clients only show it.
+  return Effect.succeed({
+    ...snapshot,
+    confinement: providerConfinement(snapshot.driver, snapshot.instanceId),
+  });
 };
 
 const snapshotInstanceKey = (provider: ServerProvider): ProviderInstanceId => {

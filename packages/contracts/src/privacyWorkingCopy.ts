@@ -280,14 +280,15 @@ export class WorkingCopyError extends Schema.TaggedError<WorkingCopyError>()("Wo
         return `${names === "" ? "A file" : names} could not be given to your AI, so your message was not sent. ${next}`;
       }
       case "toolNotConfinable": {
+        if (this.confinement === "signInUnreachable") {
+          return "This AI tool keeps its sign-in where it could not reach it from a de-identified copy of your files, so your message was not sent. Sign in to it again in Settings, under AI accounts, then send again.";
+        }
         const why =
           this.confinement === "operatingSystem"
             ? "DoeDesk cannot keep an AI tool to a de-identified copy of your files on this operating system yet"
             : this.confinement === "sandboxMissing"
               ? "The program that keeps an AI tool to a de-identified copy of your files is missing on this computer"
-              : this.confinement === "signInUnreachable"
-                ? "This AI tool keeps its sign-in where it could not reach it from a de-identified copy of your files"
-                : "This AI tool cannot be kept to a de-identified copy of your files on this computer";
+              : "This AI tool cannot be kept to a de-identified copy of your files on this computer";
         return `${why}, so your message was not sent. Choose an AI tool that can, or switch this chat to Unmasked.`;
       }
     }

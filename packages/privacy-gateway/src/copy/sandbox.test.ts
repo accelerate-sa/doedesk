@@ -26,7 +26,7 @@ import {
   STAND_IN_TOOL,
   tryEverything,
 } from "./sandbox.testkit.ts";
-import { CONFINED_TOOLS } from "./tools.ts";
+import { CONFINED_TOOLS, confinableTool } from "./tools.ts";
 import { isAllowedHost, startTunnel } from "./tunnel.ts";
 
 const temp = (): { readonly path: string } & Disposable => {
@@ -203,6 +203,23 @@ describe("the sandbox the app writes", () => {
     );
     expect(ran.stdout.trim()).toBe("unset|yes|--mode|-e");
     expect(ran.status).toBe(7);
+  });
+});
+
+describe("the programs the app confines", () => {
+  it("offers Gemini where a real chat of it ran confined, and reaches only Google's measured hosts", () => {
+    expect(confinableTool("antigravity", "darwin")).toBe(CONFINED_TOOLS.antigravity);
+    expect(confinableTool("antigravity", "linux")).toBe("notProven");
+    expect(confinableTool("antigravity", "win32")).toBe("operatingSystem");
+    const hosts = CONFINED_TOOLS.antigravity?.hosts ?? [];
+    // Its model list and chats: a sibling of `cloudcode-pa.googleapis.com`, not a subdomain.
+    expect(isAllowedHost(hosts, "daily-cloudcode-pa.googleapis.com")).toBe(true);
+    expect(isAllowedHost(hosts, "oauth2.googleapis.com")).toBe(true);
+    // The account's name, usage reports, and Google's other services are left out.
+    for (const host of ["www.googleapis.com", "play.googleapis.com", "googleapis.com"]) {
+      expect(isAllowedHost(hosts, host), host).toBe(false);
+    }
+    expect(CONFINED_TOOLS.antigravity?.services ?? []).toEqual([]);
   });
 });
 

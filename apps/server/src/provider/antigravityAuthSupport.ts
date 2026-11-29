@@ -1,3 +1,5 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off - asked on every provider snapshot and turn start, which are synchronous.
+import * as NodeFS from "node:fs";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - Effect's symlink has no type argument, and Windows needs a junction to link without elevation.
 import * as NodeFSP from "node:fs/promises";
 
@@ -108,6 +110,22 @@ const ANTIGRAVITY_PERSONAL_AUTH: AntigravityAuthConfig = {
 
 export function antigravityAuthUsesBrowser(authMethod: AntigravityAuthMethod): boolean {
   return authMethod === "oauth-personal" || authMethod === "oauth-business";
+}
+
+/** The Google sign-in as runtime 1.5.20 keeps it in the profile's `antigravity-acp` folder. */
+export const ANTIGRAVITY_TOKEN_FILE = "antigravity-oauth-token";
+
+/**
+ * Whether the program can sign in when confined to a chat's copy. A Google sign-in made before
+ * DoeDesk set `AGY_CLI_FORCE_FILE_TOKEN_STORAGE`, or in Antigravity itself, is in the Keychain,
+ * which a confined program cannot reach. A key reaches it as a variable.
+ */
+export function antigravitySignInReachableWhenConfined(
+  authMethod: AntigravityAuthMethod,
+  /** `ANTIGRAVITY_TOKEN_FILE` in the profile's `antigravity-acp` folder. */
+  tokenPath: string,
+): boolean {
+  return !antigravityAuthUsesBrowser(authMethod) || NodeFS.existsSync(tokenPath);
 }
 
 export function antigravityAuthLabel(authMethod: AntigravityAuthMethod): string {
@@ -471,7 +489,7 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
     platform,
     geminiHome,
     acpDirectory,
-    tokenPath: path.join(acpDirectory, "acp_token.json"),
+    tokenPath: path.join(acpDirectory, ANTIGRAVITY_TOKEN_FILE),
     tempDirectory,
     browserCommand,
     ...(caBundlePath === undefined ? {} : { caBundlePath }),

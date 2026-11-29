@@ -10,14 +10,15 @@ used in an **Unmasked** chat, which sends your files as written. The three modes
 | -------------------- | -------------------------- | -------------------------- | -------------------------- |
 | Claude               | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked |
 | Codex (ChatGPT)      | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Unmasked only              |
-| Gemini (Antigravity) | Unmasked only              | Unmasked only              | Unmasked only              |
+| Gemini (Antigravity) | Masked, Redacted, Unmasked | Unmasked only              | Unmasked only              |
 
 - **Unmasked only** means the tool has not yet been shown to stay inside the files you give it
   on that system. DoeDesk does not use it for a Masked or Redacted chat until it has.
 - On Linux, Masked and Redacted chats need the `bubblewrap` package, and with Claude also
   `socat`. Install them with your system's package manager.
 - On Windows, read [DoeDesk on Windows](./windows.md) first.
-- Gemini cannot be used in a Masked or Redacted chat yet. See [Gemini](#gemini) below.
+- Gemini can be used in Masked and Redacted chats on a Mac. If you signed in to it before, you
+  may have to sign in again first. See [Gemini](#gemini) below.
 
 ## If the chat says a tool cannot be used
 
@@ -52,6 +53,13 @@ reading on.
 
 DoeDesk uses your Gemini subscription through Antigravity, Google's own program, which is the
 way Google allows a Gemini subscription to be used. Add it under **Settings → AI accounts**.
-Gemini cannot be used in a Masked or Redacted chat yet: a chat with it is sent as written.
+
+On a Mac, Gemini can be used in Masked and Redacted chats. On Linux and Windows it is Unmasked
+only for now.
+
+If you signed in to Gemini before updating DoeDesk, or signed in through Antigravity itself, your
+sign-in may be kept where a Masked chat cannot reach it. The chat then says "…its sign-in cannot
+be reached from one." Sign in to Gemini again under **Settings → AI accounts** (sign out first if
+it shows you as signed in), then send again.
 
 See also [Can using DoeDesk get my AI account banned?](./faq.md#can-using-doedesk-get-my-ai-account-banned)

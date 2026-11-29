@@ -57,7 +57,7 @@ macOS, Windows, and Linux AppImage builds update automatically. The user guide s
 | -------------------- | -------------------------- | -------------------------- | -------------------------- |
 | Claude               | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked |
 | Codex (ChatGPT)      | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Unmasked only              |
-| Gemini (Antigravity) | Unmasked only              | Unmasked only              | Unmasked only              |
+| Gemini (Antigravity) | Masked, Redacted, Unmasked | Unmasked only              | Unmasked only              |
 
 These three are the AI tools DoeDesk offers.
 

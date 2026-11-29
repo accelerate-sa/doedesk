@@ -64,16 +64,17 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
   },
   antigravity: {
     name: "antigravity",
-    // Read from the program's own text, not measured. The real program was started confined by
-    // the app up to "authenticate"; no chat was run, since its sign-in here is in the Keychain.
-    // The first real chat fixes this list, and until then `ranOn` is empty and none is offered.
+    // Measured with runtime 1.5.20 on macOS, from the tunnel's record and the program's log. Left
+    // off, and the chat still runs: `www.googleapis.com` (the account's name), `play.googleapis.com`
+    // (usage reports), `aicode.googleapis.com` (a settings fetch that falls back to the first host).
+    // Agent Platform needs Google Cloud credentials from outside the profile, so it gets no host.
     hosts: [
-      "cloudcode-pa.googleapis.com",
+      // A Google-account sign-in: its account check, its model list and the chat itself.
+      "daily-cloudcode-pa.googleapis.com",
+      // The same sign-in renewed an hour after it was made: without it the chat cannot sign in.
       "oauth2.googleapis.com",
+      // A sign-in with a Gemini API key sends its chat here (measured with a made-up key).
       "generativelanguage.googleapis.com",
-      "aiplatform.googleapis.com",
-      "aicode.googleapis.com",
-      "businessaicode.googleapis.com",
     ],
     // One file of 226 MB that unpacks itself into the temp folder it is given.
     standalone: true,
@@ -94,7 +95,8 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
     // The profile the app keeps for it, sign-in included, outside the person's own `~/.gemini`.
     carries: ["GEMINI_HOME"],
     folderOptions: ["--gemini-dir"],
-    ranOn: [],
+    // A real chat with Gemini 4 Neon, signed in with a Google account kept in the profile's file.
+    ranOn: ["darwin"],
   },
 };
 

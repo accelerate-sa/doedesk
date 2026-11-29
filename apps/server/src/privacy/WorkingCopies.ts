@@ -79,8 +79,11 @@ export class WorkingCopySources extends Context.Service<
     /** Where copies are made. Its path names no account, client or project. */
     readonly copyRoot: string;
     readonly attachmentsDir: string;
-    /** How a chat of this provider is carried now. */
-    readonly masking: (driver: string) => Effect.Effect<PrivacyGateway.ChatMasking>;
+    /** How a chat of this provider, and of this instance of it, is carried now. */
+    readonly masking: (
+      driver: string,
+      instanceId?: string,
+    ) => Effect.Effect<PrivacyGateway.ChatMasking>;
     /** The detector, the vault and the reader. Undefined while privacy is not set up. */
     readonly context: Effect.Effect<DeidentifyContext | undefined>;
     /**
@@ -144,6 +147,7 @@ export class WorkingCopies extends Context.Service<
       readonly real: string | null;
       readonly mode: ChatPrivacyMode;
       readonly driver: string;
+      readonly instanceId?: string | undefined;
       /**
        * The permission mode the turn starts in. In `approval-required` what the agent does
        * waits for the person; in any other it is carried to their folder when the turn ends.
@@ -576,7 +580,7 @@ const make = Effect.gen(function* () {
       const masking =
         input.mode === "unmasked"
           ? ({ kind: "off" } as const)
-          : yield* sources.masking(input.driver);
+          : yield* sources.masking(input.driver, input.instanceId);
       if (masking.kind === "unconfinable") {
         // Nothing is made and nothing is started: the turn is not sent in the real folder either.
         return yield* new WorkingCopyError({

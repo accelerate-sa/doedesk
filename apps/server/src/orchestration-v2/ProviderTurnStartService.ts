@@ -1030,6 +1030,7 @@ export const layer: Layer.Layer<
               real: realCwd,
               mode: projection.thread.privacyMode ?? "masked",
               driver: providerThread.driver,
+              instanceId: providerThread.providerInstanceId,
               runtimeMode: resolvedPolicy.success.runtimeMode,
               ...(projection.thread.lineage.relationshipToParent === "fork" &&
               projection.thread.lineage.parentThreadId !== null

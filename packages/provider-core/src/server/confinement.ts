@@ -18,7 +18,10 @@ export type ProviderConfinementReason =
   | "operatingSystem"
   /** The operating system's sandbox program is missing or may not be used. */
   | "sandboxMissing"
-  /** The program's sign-in is kept where a confined program cannot reach it. */
+  /**
+   * The program's sign-in is kept where a confined program cannot reach it. Signing in again in
+   * the app keeps it where one can.
+   */
   | "signInUnreachable";
 
 export type ProviderConfinement =
@@ -87,8 +90,32 @@ export const setConfinementSource = (next: ConfinementSource): void => {
   source = next;
 };
 
+/** By provider instance: false while the program's sign-in is where a confined one cannot reach. */
+const signInChecks = new Map<string, () => boolean>();
+
+/**
+ * Set by a provider whose sign-in may be kept where a confined program cannot reach it, such as
+ * the Keychain. Returns the function that removes the check.
+ */
+export const setConfinedSignInCheck = (instanceId: string, reachable: () => boolean) => {
+  signInChecks.set(instanceId, reachable);
+  return () => {
+    if (signInChecks.get(instanceId) === reachable) signInChecks.delete(instanceId);
+  };
+};
+
 /** Whether this provider's program can be confined on this computer, and why not. */
-export const providerConfinement = (driver: string): ProviderConfinement => source.of(driver);
+export const providerConfinement = (
+  driver: string,
+  /** The instance, whose sign-in may be out of a confined program's reach. */
+  instanceId?: string,
+): ProviderConfinement => {
+  const answer = source.of(driver);
+  if (!answer.confinable || instanceId === undefined) return answer;
+  return signInChecks.get(instanceId)?.() === false
+    ? { confinable: false, reason: "signInUnreachable" }
+    : answer;
+};
 
 /**
  * For the place a provider starts its program. In a person's own folder the answer is undefined

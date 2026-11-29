@@ -79,9 +79,9 @@ const FIXED: ReadonlyMap<string, string> = new Map([
     ),
   ],
   [
-    "This AI tool keeps its sign-in where it could not reach it from a de-identified copy of your files, so your message was not sent. Choose an AI tool that can, or switch this chat to Unmasked.",
+    "This AI tool keeps its sign-in where it could not reach it from a de-identified copy of your files, so your message was not sent. Sign in to it again in Settings, under AI accounts, then send again.",
     msg(
-      "This AI tool keeps its sign-in where it could not reach it from a de-identified copy of your files, so your message was not sent. Choose an AI tool that can, or switch this chat to Unmasked.",
+      "This AI tool keeps its sign-in where it could not reach it from a de-identified copy of your files, so your message was not sent. Sign in to it again in Settings, under AI accounts, then send again.",
     ),
   ],
   [

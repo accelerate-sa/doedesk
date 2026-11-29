@@ -1,6 +1,6 @@
 # Antigravity
 
-> Gemini through Antigravity cannot be used in a Masked or Redacted chat yet: a chat with it is sent as written. See [Which AI tools work on confidential files](./ai-tools.md).
+> Gemini through Antigravity can be used in Masked and Redacted chats on a Mac. On Linux and Windows it is Unmasked only for now. If a Masked chat says its sign-in cannot be reached, sign in to Antigravity again in **Settings → AI accounts**: a sign-in made before this update, or in Antigravity itself, is kept where a Masked chat cannot read it. See [Which AI tools work on confidential files](./ai-tools.md).
 
 DoeDesk runs Google's official Antigravity ACP agent on your selected environment, with a T3-managed CLI installation and sign-in separate from your terminal or IDE.
 

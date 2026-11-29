@@ -1,7 +1,10 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { Pseudonymizer, startPrivacyController, Vault } from "@t3tools/privacy-gateway";
-import { setConfinementSource } from "@t3tools/provider-core/server/confinement";
+import {
+  setConfinedSignInCheck,
+  setConfinementSource,
+} from "@t3tools/provider-core/server/confinement";
 import {
   mergeProviderInstanceEnvironment,
   setProviderEnvironmentOverlay,
@@ -161,6 +164,14 @@ it.layer(NodeServices.layer)("how a chat of a provider is carried", (it) => {
       for (const [driver, reason] of Object.entries(reasons)) {
         expect(yield* mac.maskingFor(driver), driver).toEqual({ kind: "unconfinable", reason });
       }
+      // An instance whose sign-in a confined program cannot reach, of a driver that can be.
+      const remove = setConfinedSignInCheck("signed-in-elsewhere", () => false);
+      expect(yield* mac.maskingFor("opencode", "signed-in-elsewhere")).toEqual({
+        kind: "unconfinable",
+        reason: "signInUnreachable",
+      });
+      expect(yield* mac.maskingFor("opencode", "another")).toEqual({ kind: "copy" });
+      remove();
 
       // A title is written from de-identified text in a masked and in a redacted chat.
       expect(yield* mac.textMasking("masked")).toBeDefined();

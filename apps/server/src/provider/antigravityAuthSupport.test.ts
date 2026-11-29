@@ -21,6 +21,8 @@ import * as AcpErrors from "effect-acp/errors";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 
 import {
+  ANTIGRAVITY_TOKEN_FILE,
+  antigravitySignInReachableWhenConfined,
   ANTIGRAVITY_AUTH_BROWSER_MARKER,
   ANTIGRAVITY_AUTH_STDOUT_PREFIX,
   ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE,
@@ -51,7 +53,7 @@ describe("Antigravity process environment", () => {
     platform: "linux",
     geminiHome: "/t3/userdata/providers/antigravity/profile",
     acpDirectory: "/t3/userdata/providers/antigravity/profile/antigravity-acp",
-    tokenPath: "/t3/userdata/providers/antigravity/profile/antigravity-acp/acp_token.json",
+    tokenPath: "/t3/userdata/providers/antigravity/profile/antigravity-acp/antigravity-oauth-token",
     tempDirectory: "/t3/userdata/providers/antigravity/profile/antigravity-acp/tmp",
     browserCommand: "managed-browser-helper",
   };
@@ -164,7 +166,8 @@ describe("Antigravity process environment", () => {
       platform: "win32",
       geminiHome: "C:\\state\\providers\\antigravity\\profile",
       acpDirectory: "C:\\state\\providers\\antigravity\\profile\\antigravity-acp",
-      tokenPath: "C:\\state\\providers\\antigravity\\profile\\antigravity-acp\\acp_token.json",
+      tokenPath:
+        "C:\\state\\providers\\antigravity\\profile\\antigravity-acp\\antigravity-oauth-token",
       tempDirectory: "C:\\state\\providers\\antigravity\\profile\\antigravity-acp\\tmp",
       browserCommand: "managed-browser-helper",
     };
@@ -636,6 +639,38 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
       yield* prepareAntigravityProfile({ profileDirectory: profile.geminiHome });
       expect(yield* fs.readFileString(profile.tokenPath)).toBe("synthetic-token-fixture");
     }),
+  );
+
+  it.effect(
+    "tells a Google sign-in kept in the profile's file from one only the Keychain holds",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const temporaryDirectory = yield* fs.makeTempDirectoryScoped();
+        const profile = yield* prepareAntigravityProfile({
+          profileDirectory: path.join(temporaryDirectory, "profile"),
+        });
+        // The file runtime 1.5.20 writes with AGY_CLI_FORCE_FILE_TOKEN_STORAGE.
+        expect(profile.tokenPath).toBe(
+          path.join(temporaryDirectory, "profile", "antigravity-acp", ANTIGRAVITY_TOKEN_FILE),
+        );
+        // Signed in before the file was used, or in Antigravity itself: a confined chat cannot sign in.
+        expect(antigravitySignInReachableWhenConfined("oauth-personal", profile.tokenPath)).toBe(
+          false,
+        );
+        expect(antigravitySignInReachableWhenConfined("oauth-business", profile.tokenPath)).toBe(
+          false,
+        );
+        // A key reaches the program as a variable, with no file.
+        expect(antigravitySignInReachableWhenConfined("gemini-api-key", profile.tokenPath)).toBe(
+          true,
+        );
+        yield* fs.writeFileString(profile.tokenPath, "synthetic-token-fixture");
+        expect(antigravitySignInReachableWhenConfined("oauth-personal", profile.tokenPath)).toBe(
+          true,
+        );
+      }),
   );
 
   it.effect.skipIf(!symlinksSupported)(

@@ -1,3 +1,4 @@
+import { setConfinedSignInCheck } from "@t3tools/provider-core/server/confinement";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   AntigravitySettings,
@@ -39,9 +40,11 @@ import * as AntigravityInstallation from "../AntigravityInstallation.ts";
 import { brokenRuntimeError } from "../providerCompatibility.ts";
 import * as AntigravityUsage from "./AntigravityUsage.ts";
 import {
+  ANTIGRAVITY_TOKEN_FILE,
   antigravityAuthConfigIssue,
   antigravityAuthLabel,
   antigravityAuthUsesBrowser,
+  antigravitySignInReachableWhenConfined,
   buildAntigravityAcpSpawnInput,
   isAntigravitySignInRequiredError,
   prepareAntigravityProfile,
@@ -188,6 +191,16 @@ export const AntigravityDriver: ProviderDriver<
       ),
     );
     const profileDirectory = directories.profile;
+    // A Masked chat says the sign-in cannot be reached, not that no browser is available.
+    const tokenPath = path.join(profileDirectory, "antigravity-acp", ANTIGRAVITY_TOKEN_FILE);
+    yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        setConfinedSignInCheck(instanceId, () =>
+          antigravitySignInReachableWhenConfined(auth.authMethod, tokenPath),
+        ),
+      ),
+      (remove) => Effect.sync(remove),
+    );
     // Only a session reports whether agy offers Auto, so keep the last answer across restarts.
     const runtimeModesPath = path.join(profileDirectory, "t3-runtime-modes.json");
     const rememberedRuntimeModes = yield* fileSystem.readFileString(runtimeModesPath).pipe(

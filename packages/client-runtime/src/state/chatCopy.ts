@@ -661,7 +661,7 @@ const NOT_CONFINABLE_REASONS: Readonly<Record<string, (tool: string) => string>>
     ),
   signInUnreachable: (tool) =>
     msg(
-      "{tool} cannot be used in a Masked or Redacted chat: its sign-in cannot be reached from one.",
+      "{tool} cannot be used in a Masked or Redacted chat: its sign-in cannot be reached from one. Sign in to {tool} again in Settings, under AI accounts, then send again.",
       { tool },
     ),
 };

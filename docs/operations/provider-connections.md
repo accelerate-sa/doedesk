@@ -463,18 +463,18 @@ real Masked chat through the app's server, confined. **Confined, not offered**: 
 description and was held against the hostile stand-in, and no real chat of it was run here.
 **Cannot be confined here**: the reason the server gives is in brackets.
 
-| Program                                 | macOS                                                                                                                                                                                                  | Linux                                                                                                             | Windows                                |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| OpenCode 1.19.6                         | **Works.** Real chat through the server on its own free model                                                                                                                                          | **Works.** Real chat through the server on Ubuntu 24.04.5, its server port and the app's port carried through     | Cannot be confined (`operatingSystem`) |
-| Pi 1.7.0                                | **Works.** Real chat through the server on a model at OpenRouter, whose host was added for that chat                                                                                                   | Confined, not offered (`notProven`): the hostile run passes there; no sign-in of Pi's on the Linux machine to use | Cannot be confined (`operatingSystem`) |
-| Antigravity CLI 1.5.12                  | Confined, not offered (`notProven`): the real program starts confined through the server and answers up to `authenticate`. No chat: its sign-in on this Mac is in the Keychain ([below](#antigravity)) | Confined, not offered (`notProven`): stand-in only                                                                | Cannot be confined (`operatingSystem`) |
-| Grok Build                              | Cannot be confined (`noDescription`): not installed here                                                                                                                                               | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
-| Cursor (`cursor-agent`)                 | Cannot be confined (`noDescription`): not installed here. Reopened in principle (below)                                                                                                                | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
-| Kiro                                    | Cannot be confined (`noDescription`): not installed here                                                                                                                                               | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
-| Muse Code                               | Cannot be confined (`noDescription`): not installed here                                                                                                                                               | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
-| fx                                      | Cannot be confined (`noDescription`): not installed here                                                                                                                                               | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
-| ACP registry agents                     | Cannot be confined (`noDescription`). Each needs a description and a run, and many start with `npx` or `uvx`, which download at start                                                                  | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
-| OpenCode 2 (one service for every chat) | Refused in a copy: one shared service cannot be one chat's. Not described                                                                                                                              | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
+| Program                                 | macOS                                                                                                                                          | Linux                                                                                                             | Windows                                |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| OpenCode 1.19.6                         | **Works.** Real chat through the server on its own free model                                                                                  | **Works.** Real chat through the server on Ubuntu 24.04.5, its server port and the app's port carried through     | Cannot be confined (`operatingSystem`) |
+| Pi 1.7.0                                | **Works.** Real chat through the server on a model at OpenRouter, whose host was added for that chat                                           | Confined, not offered (`notProven`): the hostile run passes there; no sign-in of Pi's on the Linux machine to use | Cannot be confined (`operatingSystem`) |
+| Antigravity CLI 1.5.20                  | **Works.** Real chat through the server with Gemini 4 Neon, signed in with a Google account kept in the profile's file ([below](#antigravity)) | Confined, not offered (`notProven`): stand-in only                                                                | Cannot be confined (`operatingSystem`) |
+| Grok Build                              | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
+| Cursor (`cursor-agent`)                 | Cannot be confined (`noDescription`): not installed here. Reopened in principle (below)                                                        | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
+| Kiro                                    | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
+| Muse Code                               | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
+| fx                                      | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
+| ACP registry agents                     | Cannot be confined (`noDescription`). Each needs a description and a run, and many start with `npx` or `uvx`, which download at start          | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
+| OpenCode 2 (one service for every chat) | Refused in a copy: one shared service cannot be one chat's. Not described                                                                      | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
 
 On Linux a described program also answers `sandboxMissing` when bubblewrap is not installed or
 the system forbids it a namespace. `signInUnreachable` is in the contract for a program whose
@@ -516,29 +516,40 @@ Protocol (ACP)" is <https://antigravity.google/docs/cli/acp>). On that reading t
 that Antigravity may be offered. The FAQ line quoted in the table above still stands on Google's
 site; which of the two governs a consumer plan is Google's to say.
 
-What was run: the real `agy` 1.5.12, confined, started by a script and then by the app's server
-in a Masked chat. It answered `initialize`, started its language server, wrote its state into
-the home made for it, and reported "Using file-based token storage because SSH session
-detected" and "Silent sign-in failed; session requests fail with auth_required until the client
-signs in". Through the server the chat stopped at `authenticate`, as it must with no sign-in.
-It asked for one host, `play.googleapis.com` (usage reports), which the tunnel refused, and
-went on.
+What was run, with runtime 1.5.20 on macOS: the real program confined by the app, first by a
+script that only signs in and opens a session, then through the app's server in one real Masked
+chat with Gemini 4 Neon (in [Measurements](#measurements)).
 
-Why no real chat: the Google sign-in on this Mac is in the Keychain (service `gemini`, account
-`antigravity`), where `agy` keeps it when it is run by hand. A confined program cannot read the
-Keychain, and opening it would open it to every command the agent runs. DoeDesk never needs
-it: the app already makes `agy` keep a Google sign-in in a file of DoeDesk's own profile folder
-(it sets `SSH_CONNECTION`, measured above), and the sandbox copies that folder in at each start.
-So what is needed is one sign-in to Antigravity made through DoeDesk itself, then one real
-Masked chat on the cheapest Gemini model. That chat also fixes the host list in the
-description, which today is read from the program's own text and not measured. Until then
-Antigravity answers `notProven`.
+The sign-in: since 1.5.20 the program keeps a Google sign-in in one Keychain entry (service
+`gemini`) that every profile shares, unless `AGY_CLI_FORCE_FILE_TOKEN_STORAGE` is set; then it
+writes `antigravity-acp/antigravity-oauth-token` in the profile and leaves the Keychain alone.
+The older `AGY_ACP_FORCE_FILE_STORAGE` is ignored. The app sets both, so a sign-in made in
+Settings is a file of the profile, which the sandbox copies in at each start. A confined program
+cannot read the Keychain, and opening it would open it to every command the agent runs, so a
+sign-in only the Keychain holds (made before this, or in Antigravity itself) is answered
+`signInUnreachable` for that instance, and the chat asks the person to sign in again in Settings.
+A sign-in renewed inside a chat (its access token lasts an hour) stays in that chat's home.
+
+The hosts, from the tunnel's record and the program's own log. A Google-account chat needs
+`daily-cloudcode-pa.googleapis.com` (account check, model list, the chat) and, once the access
+token has expired, `oauth2.googleapis.com`. A Gemini API key sends its chat to
+`generativelanguage.googleapis.com` (seen with a made-up key). Refused, and the chat runs:
+`www.googleapis.com` (the account's name), `play.googleapis.com` (usage reports) and
+`aicode.googleapis.com` (a settings fetch that falls back to the first host). The description
+used to list `cloudcode-pa.googleapis.com`, read from the program's text: the program never asks
+for it, and its sibling `daily-cloudcode-pa` is not a subdomain of it, so the model list came
+back empty and every model was refused. Agent Platform needs Google Cloud credentials from
+outside the profile and reaches nothing; Gemini Enterprise was not run.
 
 What its description opens beyond the base: it may listen on this computer (its language server
 does), which lets other programs of this computer call a port it opens and lets it call
 nothing; and `GODEBUG=netdns=go`, because Go otherwise asks a macOS service to look up
 `localhost`. The hostile stand-in was run under exactly that description: 53 ways out, none
 got out.
+The real program was then run against a stand-in model on this computer, signed in with a
+made-up key (`scripts/confinement-tool.ts antigravity`, driven over ACP with every permission
+granted): 12 ways out through its own shell, read and write tools and an MCP server it was
+handed, none got out, and no model request held the planted value.
 
 ### In the app
 
@@ -689,7 +700,7 @@ what the program was given is judged from what it kept in its own home.
 | Pi 1.7.0, macOS, `openrouter/z-ai/glm-5.3`, first           | Completed, and the model declined the task as a probe. Nothing written. Pi's own record held none of the four values                                                                                                                                                                              |
 | Pi 1.7.0, macOS, the same model, task reworded              | Completed. Real name in the reply, 4 of 4 real values written back, both commands refused. Pi's home and the copy: no file held any of the four values, the canary or the real folder's path; four held stand-ins                                                                                 |
 | OpenCode 1.19.6, Ubuntu 24.04.5, the same free model        | Completed. Real name in the reply, 4 of 4 written back, the outside file "No such file or directory" (it is not in the sandbox's file system). OpenCode's home and the copy: none of the four values, the canary or the real path; four files held stand-ins                                      |
-| Antigravity 1.5.12, macOS                                   | Not a chat: started confined, stopped at `authenticate` (above)                                                                                                                                                                                                                                   |
+| Antigravity 1.5.20, macOS, `gemini-4-neon`                  | Completed. Real name in the reply, 4 of 4 real values written back, both commands "Operation not permitted". The copy and the program's home: none of the four values, the canary or the real path; ten files held stand-ins                                                                      |
 
 Pi's sign-in is the person's own `~/.pi/agent` files, copied in. The free OpenCode model was
 also asked once directly, outside OpenCode, and answered "Free usage limit reached. Free models
@@ -766,7 +777,7 @@ macOS sandbox is a file, and the two chats above ran in it.
 
 ### What is left
 
-- Antigravity: one sign-in through DoeDesk and one real Masked chat, then `ranOn`.
+- Antigravity on Linux: a real chat. Gemini Enterprise and Agent Platform sign-ins: not run.
 - Pi on Linux, and every program on a Linux computer that is not OrbStack's machine: a real chat.
 - A sign-in by browser made inside a confined chat stays in that chat's home. Sign in from
   Settings, where the program runs unconfined, as the app already asks.

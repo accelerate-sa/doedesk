@@ -3,7 +3,12 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Scope from "effect/Scope";
 
-import { confinedSpawn, providerConfinement, setConfinementSource } from "./confinement.ts";
+import {
+  confinedSpawn,
+  providerConfinement,
+  setConfinedSignInCheck,
+  setConfinementSource,
+} from "./confinement.ts";
 import { setWorkingCopyLookup } from "./workingCopy.ts";
 
 const COPY = {
@@ -81,4 +86,39 @@ describe("a provider's program in a chat's copy", () => {
       assert.strictEqual(closed, 1);
     }),
   );
+
+  it("says the sign-in cannot be reached for an instance whose sign-in a confined program cannot read", () => {
+    setConfinementSource({
+      of: (driver) =>
+        driver === "unproven" ? { confinable: false, reason: "notProven" } : { confinable: true },
+      confine: () => Promise.reject(new Error("never asked")),
+    });
+    let inFile = false;
+    const remove = setConfinedSignInCheck("gemini-work", () => inFile);
+    // Signed in where only the Keychain holds it: refused with the reason the chat words.
+    assert.deepStrictEqual(providerConfinement("antigravity", "gemini-work"), {
+      confinable: false,
+      reason: "signInUnreachable",
+    });
+    // Another instance of the same driver, and the answer for the driver alone, are unchanged.
+    assert.deepStrictEqual(providerConfinement("antigravity", "gemini-home"), { confinable: true });
+    assert.deepStrictEqual(providerConfinement("antigravity"), { confinable: true });
+    // Signed in again, into the profile's file: the same instance can be confined.
+    inFile = true;
+    assert.deepStrictEqual(providerConfinement("antigravity", "gemini-work"), { confinable: true });
+    // The program's own reason comes first: a sign-in does not make an unproven program confinable.
+    inFile = false;
+    const removeOther = setConfinedSignInCheck("unproven-1", () => false);
+    assert.deepStrictEqual(providerConfinement("unproven", "unproven-1"), {
+      confinable: false,
+      reason: "notProven",
+    });
+    // A rebuilt instance's check is not removed by its predecessor's release.
+    const rebuilt = setConfinedSignInCheck("gemini-work", () => true);
+    remove();
+    assert.deepStrictEqual(providerConfinement("antigravity", "gemini-work"), { confinable: true });
+    rebuilt();
+    removeOther();
+    assert.deepStrictEqual(providerConfinement("antigravity", "gemini-work"), { confinable: true });
+  });
 });

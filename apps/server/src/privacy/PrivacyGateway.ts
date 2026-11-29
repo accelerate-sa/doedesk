@@ -99,8 +99,8 @@ export class PrivacyGateway extends Context.Service<
     readonly accountToken: (audience: string) => Effect.Effect<string | null>;
     /** What was done for a turn that just ended, to keep on the turn. Undefined: nothing to say. */
     readonly recordTurn: (input: TurnInput) => Effect.Effect<PrivacyTurnRecord | undefined>;
-    /** How a chat of this provider is carried now. */
-    readonly maskingFor: (driver: string) => Effect.Effect<ChatMasking>;
+    /** How a chat of this provider, and of this instance of it, is carried now. */
+    readonly maskingFor: (driver: string, instanceId?: string) => Effect.Effect<ChatMasking>;
     /**
      * How the app masks text it hands an AI tool itself for a chat in this mode, such as the
      * text a title is written from. Undefined when it goes as written: the chat is unmasked,
@@ -508,7 +508,7 @@ export const serviceOver = (
   changes: Pick<PrivacyGateway["Service"], "routingChanges" | "sealedChanges">,
 ): PrivacyGateway["Service"] =>
   PrivacyGateway.of({
-    maskingFor: Effect.fn("PrivacyGateway.maskingFor")((driver: string) =>
+    maskingFor: Effect.fn("PrivacyGateway.maskingFor")((driver: string, instanceId?: string) =>
       Effect.sync((): ChatMasking => {
         const status = controller.status();
         // Masking off, or off for this provider, is plain: the agent works in the real folder.
@@ -516,7 +516,7 @@ export const serviceOver = (
           return { kind: "off" };
         }
         // The one answer to "can this tool be kept in a copy here": the seam every provider asks.
-        const confinement = providerConfinement(driver);
+        const confinement = providerConfinement(driver, instanceId);
         return confinement.confinable
           ? { kind: "copy" }
           : { kind: "unconfinable", reason: confinement.reason };
