@@ -1,8 +1,20 @@
 # Releasing DoeDesk
 
-How the DoeDesk builds are made today. The Mac and iPhone apps are built on the owner's Mac, with
-Xcode, the repository's dependencies (`vp i`), and the signing identities in the login keychain.
-GitHub Actions builds the Windows and Linux apps from the same tag.
+How the DoeDesk builds are made today. Everything is built on the owner's Mac. The Mac and iPhone
+apps use Xcode, the repository's dependencies (`vp i`), and the signing identities in the login
+keychain. The Windows and Linux apps are built there in Linux containers. The release is then put
+together and uploaded by hand. Pushing a branch or a tag to GitHub builds nothing and checks
+nothing.
+
+A release, top to bottom:
+
+1. Pick the commit on `doedesk` and run [CI](#ci) on it.
+2. Build the [Windows and Linux apps](#windows-and-linux-apps) and the [Mac app](#mac-app) from
+   that commit.
+3. Install the Windows installer on a real Windows machine and run a chat.
+4. Put the files in one folder, check them, tag, and upload
+   ([The GitHub release](#the-github-release)).
+5. Build and deploy the [website](#website) so it shows the new version.
 
 ## Versions and when to release
 
@@ -16,8 +28,8 @@ on the `doedesk` branch; `main` on the fork follows upstream).
   start by naming the base: `Based on T3 Code v0.1.10.`
 - The updater downloads from `releases/download/v<version>/`, so the tag is `v<version>`
   (`v2026.11.0`), which never collides with T3 Code's `v0.x` tags. Tag a commit on `doedesk` and
-  push the tag: `git tag v2026.11.0 && git push origin v2026.11.0`. Never push tags to `upstream`.
-- GitHub Actions run only DoeDesk's own workflows (see [CI and Actions](#ci-and-actions)).
+  push the tag to `origin` only, never to `upstream`. The tag is pushed when the files are ready
+  (see [The GitHub release](#the-github-release)); pushing it starts no build.
 
 **Nothing goes to T3 Code.** Three guards, set up on 19 November 2026:
 
@@ -47,56 +59,51 @@ and computer, reword it, in the server and provider packages as well as the apps
 that assert it. A catalog key is a hash of its English, so a reworded string is a new key and
 reads in English in the other languages until someone translates it.
 
-## CI and Actions
+## CI
 
-Set up on 19 November 2026. All jobs run on [Blacksmith](https://blacksmith.sh) runners (the
-`blacksmith-sh` GitHub app is installed on the org): `blacksmith-{2,4,8,16}vcpu-ubuntu-2404` for
-Linux x64, `blacksmith-16vcpu-ubuntu-2404-arm` for Linux arm64, `blacksmith-4vcpu-windows-2025`
-(public beta) for the Windows checks.
+CI runs on the owner's Mac, not on GitHub. `doedesk-ci.yml` still lists the jobs (lint, format,
+knip, build, typecheck, tests, Rust, release smoke). A local runner runs each job, step for step,
+in an Ubuntu 24.04 container. The runner is not in this repository: it lives at
+`/Volumes/work/Projects/doedesk-notes/local-ci/`. Its `README.md` covers the settings, the caches,
+what to do when a job fails, and the steps that differ from a hosted run.
 
-- `doedesk-ci.yml`: lint, format, knip, build, typecheck, tests, Rust, release smoke, on every
-  push to `doedesk` and `ci-blacksmith`. Pull requests are off on the fork, so there is no PR run.
-- `doedesk-release.yml` (with `doedesk-release-desktop.yml`): the Windows and Linux apps, on a
-  pushed `v2026.11.0`-style tag or by hand. It builds only tags whose commit is on `doedesk`.
-- `doedesk-windows-tests.yml`: by hand, T3 Code's Windows test lane.
+```sh
+cd /Volumes/work/Projects/doedesk-notes/local-ci
+./local-ci.sh <commit or tag>          # every CI job, 20 to 30 minutes
+./local-ci.sh <commit or tag> test     # one job; --help lists them
+```
 
-Repository settings: Actions allow only GitHub's own actions plus `voidzero-dev/setup-vp`,
-`dtolnay/rust-toolchain` and `taiki-e/install-action`, each pinned by commit SHA (required);
-the workflow token is read-only and only the release's upload job gets `contents: write`.
-Pushing a branch or tag runs that commit's own workflow files, and the fork's other branches
-(including `main`) still carry T3 Code's. So never push T3 Code's branches or tags to `origin`,
-and do not use GitHub's "Sync fork" on `main`: it would run T3 Code's CI and bots here. Most of
-their deploy and release jobs check for T3 Code's repository and skip, and the action allowlist
-blocks many of their steps, but nothing disables them.
+Pass a commit or a tag, not a branch. A branch name is resolved once, when the script starts, so a
+branch that moves leaves you with results for a commit you did not mean. The script reads the
+commit from the Mac's clone, so nothing has to be pushed first. Each job's log and a `summary.md`
+(pass or fail per job) land in `runs/<ref>-<commit>-<time>/`. The script exits non-zero when a job
+failed.
 
 ## Windows and Linux apps
 
-Push the release tag (above), or run the workflow for an existing tag:
+The same runner builds them, following the steps of `doedesk-release.yml` and
+`doedesk-release-desktop.yml`:
 
 ```sh
-gh workflow run doedesk-release.yml -R accelerate-sa/doedesk --ref doedesk -f version=2026.11.0
-gh run watch -R accelerate-sa/doedesk      # add -f upload=false above to build without uploading
+LOCAL_CI_BUILD_VERSION=2026.11.0 ./local-ci.sh <commit or tag> builds   # 10 to 15 minutes
 ```
 
-It builds the JS bundle once, packages Linux x64 and arm64 (AppImage and deb) and Windows x64
-(NSIS, built on Linux and checked on a Windows runner; its two native programs, the resource
-monitor and `doedesk-confine.exe` from `native/confine`, are linked there with `cargo xwin`), checks that each app carries the original
-brand fonts and reads updates from `accelerate-sa/doedesk`, checks every update manifest's sha512
-and size, and attaches to the tag's release:
+Give the version: without `LOCAL_CI_BUILD_VERSION` the packages get the version in the commit's
+`apps/desktop/package.json`, which is not the release's.
 
-| File                                                         | What                                                                |
-| ------------------------------------------------------------ | ------------------------------------------------------------------- |
-| `DoeDesk-<version>-x64.exe`, `.exe.blockmap`, `latest.yml`   | Windows installer and its update feed                               |
-| `DoeDesk-x86_64.AppImage`, `DoeDesk-arm64.AppImage`          | AppImages (no version in the name, so the updater can replace them) |
-| `latest-linux.yml`, `latest-linux-arm64.yml`                 | Linux update feeds                                                  |
-| `DoeDesk-<version>-amd64.deb`, `DoeDesk-<version>-arm64.deb` | Debian packages                                                     |
-| `DoeDesk-x64.exe`, `DoeDesk-amd64.deb`, `DoeDesk-arm64.deb`  | Copies with fixed names for `doedesk.com/download`                  |
+It builds the JS bundle once, then packages Linux arm64 and x64 (AppImage and deb) and Windows x64
+(NSIS, built on Linux; its two native programs, the resource monitor and `doedesk-confine.exe`
+from `native/confine`, are linked there with `cargo xwin`). It checks that each app carries the
+original brand fonts and reads updates from `accelerate-sa/doedesk`, opens each Linux app once
+against a seeded database, and checks every update feed's sha512 and size. The files land in
+`builds/<ref>-<commit>/desktop-<platform>-<arch>/`. They are unsigned and nothing is uploaded.
+They carry the licensed brand fonts, which the runner reads from a folder on the Mac (see its
+README), so do not commit or share the `builds` folder.
 
-It uploads only these names, never replaces or deletes the Mac files, and re-running it replaces
-its own files. If the tag has no release yet it creates one as a **draft** with the notes
-`Based on T3 Code vX.Y.Z.` (the workflow cannot know the base): fill in the version and the notes,
-add the Mac files, then publish it yourself. Re-run a failed job
-from the run's page or with `gh run rerun <id> --failed`.
+No Windows program runs in these builds. So the Windows installer is checked on a real Windows
+machine before every release: install it, open DoeDesk, and run a chat to its end. A Masked chat
+with Claude Code also runs `doedesk-confine.exe`. This is the only check that the installed app
+and its native programs work on Windows.
 
 The Windows installer is **not code-signed**: there is no certificate yet, and SmartScreen warns
 on first run ("More info", "Run anyway"). The place to add signing is marked `WINDOWS CODE
@@ -105,20 +112,6 @@ SIGNING` in `doedesk-release-desktop.yml`.
 The Windows app has no WSL backend: T3 Code embeds its Linux CLI archive for it, and that archive
 cannot be built for DoeDesk (a Node single executable cannot load `sharp`, which the privacy
 gateway uses). For the same reason the releases carry no `t3` CLI archives.
-
-Secrets: `DOEDESK_BRAND_FONTS_01` to `_10` hold the six Thmanyah files as one base64 `tar.xz`,
-split because a secret holds at most 48 KB (the workflow reads up to `_12`). The jobs unpack them
-in the runner's temp folder; the JS bundle artifact is uploaded without them. To replace them,
-from the folder with the six files:
-
-```sh
-COPYFILE_DISABLE=1 tar --format=ustar --uid 0 --gid 0 --uname root --gname root -cf - thmanyah-serif-*.otf \
-  | xz -9e | base64 | tr -d '\n' > /tmp/fonts.b64 && split -b 45000 -a 2 /tmp/fonts.b64 /tmp/fonts.part.
-i=1; for f in /tmp/fonts.part.*; do gh secret set "DOEDESK_BRAND_FONTS_$(printf %02d $i)" -R accelerate-sa/doedesk < "$f"; i=$((i+1)); done
-rm /tmp/fonts.b64 /tmp/fonts.part.*
-```
-
-Delete any higher-numbered part left from a longer earlier set.
 
 ## Brand fonts
 
@@ -167,10 +160,70 @@ xcrun stapler staple release/DoeDesk-2026.11.0-arm64.dmg
 spctl -a -t exec -vv /Volumes/<mounted image>/DoeDesk.app   # "source=Notarized Developer ID"
 ```
 
-Stapling changes the disk image, so update its `sha512` and `size` in `release/latest-mac.yml`.
-Upload the disk image, the zip, both blockmaps and `latest-mac.yml` to the tag's GitHub release
-(the draft the release workflow made, if it ran first), plus a copy of the disk image named
-`DoeDesk-arm64.dmg`: `doedesk.com/download` links to the fixed names on the latest release.
+Stapling changes the disk image, so update its `sha512` and `size` in `release/latest-mac.yml`:
+
+```sh
+openssl dgst -sha512 -binary release/DoeDesk-2026.11.0-arm64.dmg | base64   # sha512
+stat -f %z release/DoeDesk-2026.11.0-arm64.dmg                              # size
+```
+
+The disk image, the zip, both blockmaps and `latest-mac.yml` go into the release.
+
+## The GitHub release
+
+Put every file in one folder: the five Mac files, and from each
+`builds/<ref>-<commit>/desktop-*/` folder the AppImage, the deb, the Windows installer with its
+blockmap, and the `latest*.yml` feed. Then add copies with fixed names, which
+`doedesk.com/download` links to on the latest release:
+
+```sh
+cd <folder>
+cp DoeDesk-2026.11.0-arm64.dmg DoeDesk-arm64.dmg
+cp DoeDesk-2026.11.0-x64.exe DoeDesk-x64.exe
+cp DoeDesk-2026.11.0-amd64.deb DoeDesk-amd64.deb
+cp DoeDesk-2026.11.0-arm64.deb DoeDesk-arm64.deb
+```
+
+The folder now holds the whole release:
+
+| File                                                                             | What                                                                |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `DoeDesk-<version>-arm64.dmg`, `.dmg.blockmap`                                   | Mac disk image                                                      |
+| `DoeDesk-<version>-arm64.zip`, `.zip.blockmap`, `latest-mac.yml`                 | Mac update and its feed                                             |
+| `DoeDesk-<version>-x64.exe`, `.exe.blockmap`, `latest.yml`                       | Windows installer and its update feed                               |
+| `DoeDesk-x86_64.AppImage`, `DoeDesk-arm64.AppImage`                              | AppImages (no version in the name, so the updater can replace them) |
+| `latest-linux.yml`, `latest-linux-arm64.yml`                                     | Linux update feeds                                                  |
+| `DoeDesk-<version>-amd64.deb`, `DoeDesk-<version>-arm64.deb`                     | Debian packages                                                     |
+| `DoeDesk-arm64.dmg`, `DoeDesk-x64.exe`, `DoeDesk-amd64.deb`, `DoeDesk-arm64.deb` | Copies with fixed names for `doedesk.com/download`                  |
+
+Check that every update feed matches the files beside it. Run this from the repository; it needs
+no install:
+
+```sh
+node scripts/doedesk-check-release.ts manifests --dir <folder>
+```
+
+It prints one line for each file a feed names and exits non-zero when a file is missing or its
+sha512 or size differs. Do not upload until it passes: an installed app refuses an update that
+does not match its feed.
+
+Then push the tag, create the release as a draft, upload, look it over, and publish:
+
+```sh
+git tag v2026.11.0 <commit> && git push origin v2026.11.0
+gh release create v2026.11.0 -R accelerate-sa/doedesk --verify-tag --draft \
+  --title "DoeDesk 2026.11.0" --notes-file <notes file>
+gh release upload v2026.11.0 -R accelerate-sa/doedesk <folder>/*
+gh release edit v2026.11.0 -R accelerate-sa/doedesk --draft=false --latest
+```
+
+The notes start with `Based on T3 Code vX.Y.Z.` Installed apps and the website see the release
+only once it is published as the latest.
+
+## Website
+
+`doedesk.com` takes the version from GitHub's latest release when the site is built. The site
+lives in a separate private repository: after publishing, build and deploy it there.
 
 ## iPhone app
 
@@ -205,3 +258,52 @@ over Wi-Fi can fail with "the tunnel was interrupted"; repeat it, or connect the
 For the simulator, build with `-sdk iphonesimulator` and `CODE_SIGN_IDENTITY=-`. Do not pass
 `CODE_SIGNING_ALLOWED=NO` there: without its entitlements the app cannot read the keychain and
 stays on "Loading environments".
+
+## Hand-started workflows
+
+The workflows in `.github/workflows/` are kept as a fallback. Each starts only by hand; no push
+starts one. Every job asks for a [Blacksmith](https://blacksmith.sh) hosted runner
+(`blacksmith-*-ubuntu-2404`, `-ubuntu-2404-arm`, `-windows-2025`). Those are paid for by use, and
+a release does not depend on them. If the org's Blacksmith account is not active, a started run
+stays queued and builds nothing: cancel it.
+
+- `doedesk-ci.yml`: the CI jobs. `gh workflow run doedesk-ci.yml -R accelerate-sa/doedesk --ref <branch>`
+- `doedesk-release.yml` (with `doedesk-release-desktop.yml`): the Windows and Linux apps for a tag
+  that is already on `origin` and whose commit is on `doedesk`. It also runs the packaged Windows
+  programs on a Windows runner, which the local builds cannot do.
+- `doedesk-windows-tests.yml`: T3 Code's Windows test lane.
+
+```sh
+gh workflow run doedesk-release.yml -R accelerate-sa/doedesk --ref doedesk -f version=2026.11.0
+gh run watch -R accelerate-sa/doedesk      # add -f upload=false above to build without uploading
+```
+
+With `upload` on, the release workflow attaches the Windows and Linux files of the table above to
+the tag's release. It never replaces or deletes the Mac files, and re-running it replaces its own
+files. If the tag has no release yet it creates one as a **draft** with the notes
+`Based on T3 Code vX.Y.Z.` Re-run a failed job from the run's page or with
+`gh run rerun <id> --failed`.
+
+Secrets, used only by these workflows: `DOEDESK_BRAND_FONTS_01` to `_10` hold the six Thmanyah
+files as one base64 `tar.xz`, split because a secret holds at most 48 KB (the workflow reads up to
+`_12`). The jobs unpack them in the runner's temp folder; the JS bundle artifact is uploaded
+without them. To replace them, from the folder with the six files:
+
+```sh
+COPYFILE_DISABLE=1 tar --format=ustar --uid 0 --gid 0 --uname root --gname root -cf - thmanyah-serif-*.otf \
+  | xz -9e | base64 | tr -d '\n' > /tmp/fonts.b64 && split -b 45000 -a 2 /tmp/fonts.b64 /tmp/fonts.part.
+i=1; for f in /tmp/fonts.part.*; do gh secret set "DOEDESK_BRAND_FONTS_$(printf %02d $i)" -R accelerate-sa/doedesk < "$f"; i=$((i+1)); done
+rm /tmp/fonts.b64 /tmp/fonts.part.*
+```
+
+Delete any higher-numbered part left from a longer earlier set.
+
+Repository settings: Actions allow only GitHub's own actions plus `voidzero-dev/setup-vp`,
+`dtolnay/rust-toolchain` and `taiki-e/install-action`, each pinned by commit SHA (required);
+the workflow token is read-only and only the release's upload job gets `contents: write`.
+
+DoeDesk's workflows start nothing on a push, but T3 Code's do, and the fork's other branches
+(including `main`) still carry them. So never push T3 Code's branches or tags to `origin`, and do
+not use GitHub's "Sync fork" on `main`: it would run T3 Code's CI and bots here. Most of their
+deploy and release jobs check for T3 Code's repository and skip, and the action allowlist blocks
+many of their steps, but nothing disables them.
