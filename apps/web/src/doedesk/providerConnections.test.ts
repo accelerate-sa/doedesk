@@ -3,8 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { isProviderOffered } from "./providerConnections";
 
 describe("isProviderOffered", () => {
-  it("offers Claude, Codex and OpenCode with Developer mode on or off", () => {
-    for (const driver of ["claudeAgent", "codex", "opencode"]) {
+  it("offers Claude and Codex with Developer mode on or off", () => {
+    for (const driver of ["claudeAgent", "codex"]) {
       expect(isProviderOffered(driver, false), driver).toBe(true);
       expect(isProviderOffered(driver, true), driver).toBe(true);
     }
@@ -16,7 +16,16 @@ describe("isProviderOffered", () => {
   });
 
   it("offers no other tool in either mode, Pi and the ACP Registry included", () => {
-    for (const driver of ["pi", "cursor", "grok", "kiro", "muse", "fx", "acpRegistry"]) {
+    for (const driver of [
+      "opencode",
+      "pi",
+      "cursor",
+      "grok",
+      "kiro",
+      "muse",
+      "fx",
+      "acpRegistry",
+    ]) {
       expect(isProviderOffered(driver, false), driver).toBe(false);
       expect(isProviderOffered(driver, true), driver).toBe(false);
     }

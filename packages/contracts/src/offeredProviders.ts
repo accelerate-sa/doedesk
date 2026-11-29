@@ -10,7 +10,6 @@ export const OFFERED_PROVIDER_DRIVERS: ReadonlyArray<ProviderDriverKind> = [
   "claudeAgent",
   "codex",
   "antigravity",
-  "opencode",
 ].map((driver) => ProviderDriverKind.make(driver));
 
 const OFFERED: ReadonlySet<string> = new Set(OFFERED_PROVIDER_DRIVERS);

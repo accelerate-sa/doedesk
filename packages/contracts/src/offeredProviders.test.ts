@@ -4,17 +4,25 @@ import { isOfferedProviderDriver, OFFERED_PROVIDER_DRIVERS } from "./offeredProv
 
 describe("OFFERED_PROVIDER_DRIVERS", () => {
   // Offering another AI tool is a product decision: it changes this list and this test together.
-  it("names the four AI tools DoeDesk offers", () => {
+  it("names the three AI tools DoeDesk offers", () => {
     expect([...OFFERED_PROVIDER_DRIVERS].toSorted()).toEqual([
       "antigravity",
       "claudeAgent",
       "codex",
-      "opencode",
     ]);
   });
 
   it("offers no other driver T3 Code ships", () => {
-    for (const driver of ["cursor", "grok", "kiro", "pi", "muse", "fx", "acpRegistry"]) {
+    for (const driver of [
+      "opencode",
+      "cursor",
+      "grok",
+      "kiro",
+      "pi",
+      "muse",
+      "fx",
+      "acpRegistry",
+    ]) {
       expect(isOfferedProviderDriver(driver), driver).toBe(false);
     }
   });
