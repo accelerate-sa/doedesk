@@ -216,11 +216,13 @@ jobs:
     permissions:
       contents: write
     steps:
-      # Only the checker script; nothing from the tag runs here.
+      # Only the checker script and the one file it imports; nothing from the tag runs here.
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          sparse-checkout: scripts/doedesk-check-release.ts
+          sparse-checkout: |
+            scripts/doedesk-check-release.ts
+            scripts/lib/packaged-sibling-files.ts
           sparse-checkout-cone-mode: false
 
       - name: Download packages

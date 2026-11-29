@@ -84,6 +84,7 @@ jobs:
           set -euo pipefail
           git fetch --no-tags --depth=1 origin "$WORKFLOW_SHA"
           git show "$WORKFLOW_SHA:scripts/doedesk-check-release.ts" > scripts/doedesk-check-release.ts
+          git show "$WORKFLOW_SHA:scripts/lib/packaged-sibling-files.ts" > scripts/lib/packaged-sibling-files.ts
 
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
