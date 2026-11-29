@@ -3,6 +3,7 @@ import type { DesktopUpdateState } from "@t3tools/contracts";
 
 import {
   canCheckForUpdate,
+  getDesktopManualUpdateNotice,
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateReleaseHistoryUrl,
   getDesktopUpdateActionError,
@@ -112,6 +113,30 @@ describe("desktop update button state", () => {
     const result = await install;
     expect(getDesktopUpdateActionError(result)).toBe("OSStatus error -60006.");
     expect(listeners.size).toBe(0);
+  });
+
+  it("sends an install that cannot replace itself to the download page", () => {
+    const state: DesktopUpdateState = {
+      ...baseState,
+      status: "available",
+      availableVersion: "1.1.0",
+      manualInstallOnly: true,
+    };
+    expect(resolveDesktopUpdateButtonAction(state)).toBe("open-download-page");
+    expect(getDesktopUpdateButtonTooltip(state)).toBe("A new version of DoeDesk is available");
+    expect(getDesktopManualUpdateNotice(state)?.detail).toContain(
+      "cannot update itself while it is on this disk",
+    );
+
+    // Never download or install, whatever the updater reports.
+    for (const status of ["downloaded", "error", "up-to-date", "idle"] as const) {
+      const other = { ...state, status, downloadedVersion: "1.1.0" };
+      expect(resolveDesktopUpdateButtonAction(other)).toBe("none");
+      expect(getDesktopManualUpdateNotice(other)).toBeNull();
+    }
+    const { manualInstallOnly: _manualInstallOnly, ...inPlace } = state;
+    expect(resolveDesktopUpdateButtonAction(inPlace)).toBe("download");
+    expect(getDesktopManualUpdateNotice(inPlace)).toBeNull();
   });
 
   it("never calls a build on the other track up to date", () => {

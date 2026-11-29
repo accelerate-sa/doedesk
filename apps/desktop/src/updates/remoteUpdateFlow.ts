@@ -1,5 +1,7 @@
 import type { DesktopUpdateRemoteOutcome, DesktopUpdateState } from "@t3tools/contracts";
 
+import { DESKTOP_DOWNLOAD_URL } from "./macUpdateVolume.ts";
+
 export type RemoteDesktopUpdateStep =
   | { readonly action: "check" }
   | { readonly action: "download" }
@@ -50,6 +52,14 @@ export function nextRemoteDesktopUpdateStep(
       action: "done",
       outcome: "failed",
       reason: `Update ${state.notAppliedVersion} did not apply on this machine. Retry it from the desktop app there.`,
+    };
+  }
+  // The desktop refuses to download or install here, so a remote request can only say why.
+  if (state.manualInstallOnly === true && state.status === "available") {
+    return {
+      action: "done",
+      outcome: "failed",
+      reason: `DoeDesk cannot update itself from the disk it is on. Download the new version from ${DESKTOP_DOWNLOAD_URL} on that machine, or move DoeDesk to its Applications folder.`,
     };
   }
   // Match install admission, including retained downloads after unrelated background or earlier install errors.

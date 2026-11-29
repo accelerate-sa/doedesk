@@ -17,6 +17,7 @@ vi.mock("electron", () => ({
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
+import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as DesktopApplicationMenu from "./DesktopApplicationMenu.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -63,15 +64,32 @@ const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
 interface MenuServices {
   readonly checkResult?: DesktopUpdateCheckResult;
   readonly shownMessageBox?: Deferred.Deferred<Electron.MessageBoxOptions>;
+  /** The dialog button pressed; the cancel button when absent. */
+  readonly dialogResponse?: number;
+  readonly openedUrls?: Array<unknown>;
 }
 
-const layerElectronDialog = ({ shownMessageBox }: MenuServices) =>
+const layerElectronShell = ({ openedUrls }: MenuServices) =>
+  Layer.succeed(ElectronShell.ElectronShell, {
+    openExternal: (url) =>
+      Effect.sync(() => {
+        openedUrls?.push(url);
+        return true;
+      }),
+    openSystemSettings: () => Effect.die("unexpected openSystemSettings"),
+    copyText: () => Effect.die("unexpected copyText"),
+  } satisfies ElectronShell.ElectronShell["Service"]);
+
+const layerElectronDialog = ({ shownMessageBox, dialogResponse }: MenuServices) =>
   Layer.succeed(ElectronDialog.ElectronDialog, {
     pickFolder: () => Effect.succeedNone,
     pickFiles: () => Effect.succeed([]),
     showMessageBox: (options) =>
       (shownMessageBox ? Deferred.succeed(shownMessageBox, options) : Effect.void).pipe(
-        Effect.as({ response: options.cancelId ?? 0, checkboxChecked: false }),
+        Effect.as({
+          response: dialogResponse ?? options.cancelId ?? 0,
+          checkboxChecked: false,
+        }),
       ),
     showErrorBox: () => Effect.void,
   } satisfies ElectronDialog.ElectronDialog["Service"]);
@@ -149,6 +167,7 @@ const configureMenu = (
         Layer.provideMerge(layerDesktopWindow(selectedAction)),
         Layer.provideMerge(layerDesktopUpdates(services)),
         Layer.provideMerge(layerElectronDialog(services)),
+        Layer.provideMerge(layerElectronShell(services)),
         Layer.provideMerge(layerElectronApp),
         Layer.provideMerge(
           DesktopEnvironment.layer({ ...environmentInput, ...environment }).pipe(
@@ -159,7 +178,10 @@ const configureMenu = (
     ),
   );
 
-const checkForUpdatesFromMacMenu = (state: Partial<DesktopUpdateState>) =>
+const checkForUpdatesFromMacMenu = (
+  state: Partial<DesktopUpdateState>,
+  services: Pick<MenuServices, "dialogResponse" | "openedUrls"> = {},
+) =>
   Effect.gen(function* () {
     const applicationMenuTemplate =
       yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
@@ -182,6 +204,7 @@ const checkForUpdatesFromMacMenu = (state: Partial<DesktopUpdateState>) =>
           },
         },
         shownMessageBox,
+        ...services,
       },
     );
 
@@ -402,6 +425,20 @@ describe("DesktopApplicationMenu", () => {
         availableVersion: "0.1.7",
       });
       assert.include(`${dialog.title ?? ""} ${dialog.message} ${dialog.detail ?? ""}`, "0.1.7");
+    }),
+  );
+
+  it.effect("sends an app that cannot update itself to the download page", () =>
+    Effect.gen(function* () {
+      const openedUrls: Array<unknown> = [];
+      // The updates stub dies on download, so the Download button must not reach the updater.
+      const dialog = yield* checkForUpdatesFromMacMenu(
+        { status: "available", availableVersion: "0.1.7", manualInstallOnly: true },
+        { dialogResponse: 0, openedUrls },
+      );
+      assert.include(dialog.message, "0.1.7");
+      assert.include(dialog.detail ?? "", "cannot update itself while it is on this disk");
+      assert.deepEqual(openedUrls, ["https://doedesk.com/download"]);
     }),
   );
 

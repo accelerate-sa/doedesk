@@ -10,6 +10,7 @@ import {
   type DesktopUpdateState,
 } from "@t3tools/contracts";
 import { errorTag } from "@t3tools/shared/observability";
+import * as NodeOS from "node:os";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -39,6 +40,7 @@ import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
+import { macAppBundlePath, macUpdaterCrossesVolumes } from "./macUpdateVolume.ts";
 import {
   normalizeDesktopUpdateReleaseNotes,
   releaseNotesOfOfferedVersion,
@@ -399,6 +401,24 @@ export const make = Effect.gen(function* () {
   // Any user can set the mock flag, so it never replaces an administrator's update source.
   const mockUpdates = config.mockUpdates && policy.message === null;
 
+  const deviceOf = (path: string) =>
+    fileSystem.stat(path).pipe(
+      Effect.map((info) => info.dev),
+      Effect.orElseSucceed(() => undefined),
+    );
+  // Squirrel.Mac stages the swap in the user's temp folder. Nothing else reaches it: with
+  // install-on-quit off, electron-updater hands it the download only in quitAndInstall.
+  const manualInstallOnly =
+    environment.platform === "darwin" && environment.isPackaged
+      ? macUpdaterCrossesVolumes({
+          platform: environment.platform,
+          appBundleDevice: yield* deviceOf(
+            macAppBundlePath(environment.resourcesPath, environment.path.resolve),
+          ),
+          stagingDevice: yield* deviceOf(NodeOS.tmpdir()),
+        })
+      : false;
+
   const appUpdateYmlConfigRef = yield* Ref.make<Option.Option<AppUpdateYmlConfig>>(Option.none());
   const activeUpdateActionRef = yield* Ref.make<Option.Option<UpdateAction>>(Option.none());
   const installRunningBackendsRef = yield* Ref.make<
@@ -663,6 +683,7 @@ export const make = Effect.gen(function* () {
   const downloadAvailableUpdate = Effect.fn("desktop.updates.downloadAvailableUpdate")(function* (
     refresh: boolean,
   ) {
+    if (manualInstallOnly) return { accepted: false, completed: false };
     const admission = yield* Effect.scoped(
       admitAfterCheck(
         Effect.gen(function* () {
@@ -838,6 +859,7 @@ export const make = Effect.gen(function* () {
     Ref.get(notAppliedVersionRef).pipe(
       Effect.map((notAppliedVersion) => ({
         ...createBaseUpdateState(channel, disabledReason, environment),
+        ...(manualInstallOnly ? { manualInstallOnly: true as const } : {}),
         // Callers fall back to the channel's reason only when nothing else turns updates off.
         ...(Option.isSome(disabledReason) &&
         disabledReason.value === Option.getOrUndefined(channelBlockedReason(channel))
@@ -1017,7 +1039,7 @@ export const make = Effect.gen(function* () {
   const installWithExpectedVersion = Effect.fn("desktop.updates.install")(function* (
     expectedVersion?: string,
   ) {
-    if (yield* Ref.get(desktopState.quitting)) {
+    if (manualInstallOnly || (yield* Ref.get(desktopState.quitting))) {
       return {
         accepted: false,
         completed: false,
@@ -1375,6 +1397,11 @@ export const make = Effect.gen(function* () {
         isArm64HostRunningIntelBuild(environment.runtimeInfo),
       );
 
+      if (manualInstallOnly) {
+        yield* logUpdaterWarning(
+          "the app is not on the volume the updater stages in; new versions open the download page",
+        );
+      }
       if (isArm64HostRunningIntelBuild(environment.runtimeInfo)) {
         yield* logUpdaterInfo(
           "Apple Silicon host detected while running Intel build; updates will switch to arm64 packages",

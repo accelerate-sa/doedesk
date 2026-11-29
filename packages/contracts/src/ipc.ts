@@ -299,6 +299,11 @@ export interface DesktopUpdateState {
   channelBlockedByPolicy?: true;
   /** The check failed only because this build's track differs from the saved `channel`. */
   trackMismatch?: { readonly buildChannel: DesktopUpdateChannel };
+  /**
+   * This install cannot replace itself, so download and install are refused and an offered
+   * release is fetched from the download page. Set on a Mac whose app is off the startup disk.
+   */
+  manualInstallOnly?: true;
 }
 
 export interface DesktopUpdateReleaseNote {
@@ -344,6 +349,7 @@ export const DesktopUpdateStateSchema = Schema.Struct({
   notAppliedVersion: Schema.optionalKey(Schema.String),
   channelBlockedByPolicy: Schema.optionalKey(Schema.Literal(true)),
   trackMismatch: Schema.optionalKey(Schema.Struct({ buildChannel: DesktopUpdateChannelSchema })),
+  manualInstallOnly: Schema.optionalKey(Schema.Literal(true)),
 });
 
 export const DesktopCliCommandStateSchema = Schema.Struct({

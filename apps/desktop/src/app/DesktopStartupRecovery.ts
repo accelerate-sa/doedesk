@@ -15,6 +15,7 @@ import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { m } from "../i18n/messages.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
+import { DESKTOP_DOWNLOAD_URL } from "../updates/macUpdateVolume.ts";
 import type { BackendStartupFailure } from "../backend/DesktopBackendManager.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopObservability from "./DesktopObservability.ts";
@@ -31,7 +32,8 @@ const { logInfo, logWarning } = DesktopObservability.makeComponentLogger(
 
 export type StartupRecoveryOffer =
   | { readonly _tag: "Checking" }
-  | { readonly _tag: "Update"; readonly version: string }
+  /** `manual` installs cannot replace themselves, so the button opens the download page. */
+  | { readonly _tag: "Update"; readonly version: string; readonly manual?: true }
   | { readonly _tag: "Downloading"; readonly version: string; readonly percent: number | null }
   | { readonly _tag: "Reinstall"; readonly version: string }
   | { readonly _tag: "Releases" }
@@ -57,7 +59,11 @@ export function resolveStartupRecoveryOffer(
     update.downloadedVersion ?? (update.status === "available" ? update.availableVersion : null);
   // A version that already failed to apply here would loop through install and relaunch.
   if (updateVersion !== null && updateVersion !== update.notAppliedVersion) {
-    return { _tag: "Update", version: updateVersion };
+    return {
+      _tag: "Update",
+      version: updateVersion,
+      ...(update.manualInstallOnly === true ? { manual: true as const } : {}),
+    };
   }
   // A newer release can know a key this one refuses; an older one or the releases page cannot help.
   if (managedPolicy) return { _tag: "ManagedPolicy" };
@@ -91,7 +97,9 @@ function describeOffer(offer: StartupRecoveryOffer): { text: string; action: str
         }),
         action: actionLink(
           "update",
-          m(msg("Update to {version}"), { version: offer.version }),
+          offer.manual
+            ? m(msg("Download {version}"), { version: offer.version })
+            : m(msg("Update to {version}"), { version: offer.version }),
           true,
         ),
       };
@@ -244,6 +252,10 @@ export const listen: Effect.Effect<
     switch (action) {
       case "update": {
         if (current._tag !== "Update") return;
+        if (current.manual) {
+          yield* electronShell.openExternal(DESKTOP_DOWNLOAD_URL);
+          return;
+        }
         let { downloadedVersion } = yield* updates.getState;
         if (downloadedVersion === null) {
           // The download re-checks first, so it can fetch a newer build than the one offered.

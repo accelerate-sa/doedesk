@@ -3,6 +3,7 @@ import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { ExternalLinkIcon } from "lucide-react";
 
 import {
+  getDesktopManualUpdateNotice,
   getDesktopUpdateReleaseHistoryUrl,
   getDesktopUpdateReleaseUrl,
 } from "../desktopUpdate.logic";
@@ -71,6 +72,7 @@ export function SidebarUpdateReleaseNotes({
   if (state.releaseNotes.length === 0) {
     return <>{tooltip}</>;
   }
+  const manualNotice = getDesktopManualUpdateNotice(state, m);
   const releasedAt = state.releaseNotes.find(
     (releaseNote) => releaseNote.version === state.availableVersion,
   )?.releasedAt;
@@ -81,7 +83,7 @@ export function SidebarUpdateReleaseNotes({
         {state.status === "available" ? (
           <div>
             <div className="whitespace-nowrap text-sm leading-5 font-medium">
-              <T>Update ready to download</T>
+              {manualNotice ? manualNotice.title : <T>Update ready to download</T>}
             </div>
             {state.availableVersion ? (
               <div className="mt-0.5 text-xs leading-4 text-muted-foreground">
@@ -89,6 +91,11 @@ export function SidebarUpdateReleaseNotes({
                   ? `${state.availableVersion} · ${formatReleaseAge(releasedAt, m)}`
                   : state.availableVersion}
               </div>
+            ) : null}
+            {manualNotice ? (
+              <p className="mt-2 text-xs leading-5 text-popover-foreground">
+                {manualNotice.detail}
+              </p>
             ) : null}
           </div>
         ) : (

@@ -1,4 +1,4 @@
-import type { DesktopUpdateState } from "@t3tools/contracts";
+import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -122,6 +122,37 @@ describe("SidebarUpdatePill release notes", () => {
     );
     await expect.element(page.getByText("One-time tasks.", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Plus 2 more bug fixes.")).toBeVisible();
+  });
+});
+
+describe("SidebarUpdatePill when the app cannot update itself", () => {
+  it("says why and opens the download page instead of downloading", async () => {
+    const openExternal = vi.fn(async () => true);
+    const downloadUpdate = vi.fn();
+    const installUpdate = vi.fn();
+    window.desktopBridge = {
+      openExternal,
+      downloadUpdate,
+      installUpdate,
+    } as unknown as DesktopBridge;
+    try {
+      setup({ ...nightlyUpdate(RELEASE_NOTES), manualInstallOnly: true });
+      await using _screen = await render(<SidebarUpdatePill />);
+      const button = page.getByRole("button", { name: /A new version of DoeDesk is available/ });
+      await userEvent.tab();
+      await expect
+        .element(page.getByText(/DoeDesk cannot update itself while it is on this disk/))
+        .toBeVisible();
+
+      await button.click();
+      await vi.waitFor(() =>
+        expect(openExternal).toHaveBeenCalledWith("https://doedesk.com/download"),
+      );
+      expect(downloadUpdate).not.toHaveBeenCalled();
+      expect(installUpdate).not.toHaveBeenCalled();
+    } finally {
+      delete window.desktopBridge;
+    }
   });
 });
 

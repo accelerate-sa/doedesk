@@ -50,4 +50,5 @@ Open **Settings → AI accounts** and click **Update now** on individual provide
 - **Version mismatch**: Update whichever side (app or server) the connection notice names.
 - **Failed update**: Retry once; confirm you updated the host machine (not just the client) and that only one server owns the T3 home directory.
 - **macOS Alpha → Beta**: Open `/Applications/DoeDesk (Beta).app` manually and re-pin it to the Dock.
+- **Mac app that cannot update itself**: DoeDesk on a Mac updates itself only from the startup disk, for example in Applications. On an external disk, or opened from the disk image, it tells you when a new version is out. Choose **Download** and replace the app with the new one, or move DoeDesk to Applications to get updates automatically.
 - **Desktop won't start**: Use the recovery window's **Update** button, install the linked last-working version, or **Copy details** for a bug report.

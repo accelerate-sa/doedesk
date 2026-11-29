@@ -12,10 +12,12 @@ import { makeComponentLogger } from "../app/DesktopObservability.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
+import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { applyLanguage, m, onLocaleChange } from "../i18n/messages.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
+import { DESKTOP_DOWNLOAD_URL } from "../updates/macUpdateVolume.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 
 export class DesktopApplicationMenuActionError extends Schema.TaggedError<DesktopApplicationMenuActionError>()(
@@ -40,7 +42,8 @@ export class DesktopApplicationMenu extends Context.Service<
 type DesktopApplicationMenuRuntimeServices =
   | DesktopUpdates.DesktopUpdates
   | DesktopWindow.DesktopWindow
-  | ElectronDialog.ElectronDialog;
+  | ElectronDialog.ElectronDialog
+  | ElectronShell.ElectronShell;
 
 const { logInfo: logUpdaterInfo } = makeComponentLogger("desktop-updater");
 
@@ -90,6 +93,7 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       buttons: [m(msg("OK"))],
     });
   } else if (updateState.status === "available") {
+    const manual = updateState.manualInstallOnly === true;
     const { response } = yield* electronDialog.showMessageBox({
       type: "info",
       title: m(msg("Update available")),
@@ -97,9 +101,15 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
         updateState.availableVersion === null
           ? m(msg("A new version of DoeDesk is available."))
           : m(msg("DoeDesk {version} is available."), { version: updateState.availableVersion }),
-      detail: m(msg("You're running DoeDesk {version}."), {
-        version: updateState.currentVersion,
-      }),
+      detail: manual
+        ? m(
+            msg(
+              "DoeDesk cannot update itself while it is on this disk. Download the new version and replace this one, or move DoeDesk to the Applications folder to get updates automatically.",
+            ),
+          )
+        : m(msg("You're running DoeDesk {version}."), {
+            version: updateState.currentVersion,
+          }),
       buttons: [
         m(msg("Download", { $context: "button, downloads an app update" })),
         m(msg("Later")),
@@ -107,7 +117,12 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       defaultId: 0,
       cancelId: 1,
     });
-    if (response === 0) yield* updates.download;
+    if (response !== 0) return;
+    if (manual) {
+      yield* (yield* ElectronShell.ElectronShell).openExternal(DESKTOP_DOWNLOAD_URL);
+    } else {
+      yield* updates.download;
+    }
   } else if (updateState.status === "downloading") {
     yield* electronDialog.showMessageBox({
       type: "info",

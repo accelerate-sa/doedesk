@@ -11,7 +11,8 @@ DoeDesk is a desktop app for Mac, Windows and Linux. Download it from
 | Linux   | `DoeDesk-x86_64.AppImage` or `DoeDesk-arm64.AppImage`, or the `.deb` | For Masked and Redacted chats, the `bubblewrap` package, and with Claude also `socat`.                                  |
 
 - **Mac:** open the `.dmg` and drag DoeDesk to Applications. The app is signed and notarized by
-  Apple.
+  Apple. Keep it on the Mac's startup disk: from an external disk or the disk image it cannot
+  update itself.
 - **Windows:** run the installer. It is not code-signed yet, so Windows shows a SmartScreen
   warning: choose **More info**, then **Run anyway**.
 - **Linux:** make the AppImage executable and run it (`chmod +x DoeDesk-*.AppImage`), or

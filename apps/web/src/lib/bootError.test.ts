@@ -134,6 +134,12 @@ describe("updateActionFor", () => {
     }
     expect(updateActionFor(undefined)).toBeNull();
   });
+
+  it("offers the download page when the install cannot replace itself", () => {
+    expect(
+      updateActionFor({ status: "available", manualInstallOnly: true } as DesktopUpdateState),
+    ).toEqual({ kind: "open-download-page" });
+  });
 });
 
 describe("bootErrorCopy", () => {

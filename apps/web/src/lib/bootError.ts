@@ -126,7 +126,10 @@ export async function resolveTriageCommand(bridge: DesktopBridge | undefined) {
 export function updateActionFor(state: DesktopUpdateState | null | undefined) {
   switch (state?.status) {
     case "available":
-      return { kind: "download" } as const;
+      // An install that cannot replace itself gets the download page instead.
+      return {
+        kind: state.manualInstallOnly === true ? "open-download-page" : "download",
+      } as const;
     case "downloading":
       return { kind: "downloading", percent: Math.round(state.downloadPercent ?? 0) } as const;
     case "downloaded":
@@ -304,7 +307,9 @@ function mountUpdateButton(
     button.hidden = action === null;
     // aria-disabled keeps keyboard focus on the button while the download runs.
     button.setAttribute("aria-disabled", String(action?.kind === "downloading"));
-    if (action?.kind === "download") button.textContent = copy.downloadUpdate;
+    if (action?.kind === "download" || action?.kind === "open-download-page") {
+      button.textContent = copy.downloadUpdate;
+    }
     if (action?.kind === "downloading") button.textContent = copy.downloadingUpdate(action.percent);
     if (action?.kind === "install") button.textContent = copy.restartToUpdate;
     const failure = !action
@@ -320,6 +325,12 @@ function mountUpdateButton(
     if (failure) announce(failure);
   };
   button.addEventListener("click", () => {
+    if (action?.kind === "open-download-page") {
+      bridge.openExternal(DOWNLOAD_URL).catch((error: unknown) => {
+        console.warn("Could not open the download page.", error);
+      });
+      return;
+    }
     const run =
       action?.kind === "install"
         ? bridge.installUpdate()

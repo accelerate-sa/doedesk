@@ -6,6 +6,7 @@ import {
   getDesktopUpdateDownloadedVersion,
   getDesktopUpdateReleaseUrl,
 } from "./desktopUpdate.logic";
+import { DESKTOP_DOWNLOAD_URL } from "../branding";
 import { m } from "../i18n/messages";
 import { toastManager } from "./ui/toast";
 
@@ -19,6 +20,15 @@ export async function openDesktopUpdateReleaseNotes(
     if (shell && (await shell.openExternal(releaseUrl))) return;
   } catch {}
   toastManager.add({ type: "error", title: m(msg("Unable to open release notes")) });
+}
+
+export async function openDesktopDownloadPage(
+  shell: DesktopUpdateShell | undefined,
+): Promise<void> {
+  try {
+    if (shell && (await shell.openExternal(DESKTOP_DOWNLOAD_URL))) return;
+  } catch {}
+  toastManager.add({ type: "error", title: m(msg("Unable to open the download page")) });
 }
 
 function ReleaseNotesLink({
