@@ -38,7 +38,7 @@ DoeDesk lets your AI work on confidential files without seeing who they are abou
 - **Arabic, English & Saudi-native detection:** Built from the ground up for bilingual workspaces — detects Arabic and English names, Saudi national/resident IDs, 70-series Unified Numbers, IBANs, bank account numbers, serials, shortlinks, and Arabic-Indic digits.
 - **Fail-closed & local vault:** The mapping vault never leaves your computer. A message or a file that cannot be checked is never given to your AI.
 - **Decoupled enterprise providers (zero lock-in):** Independently choose **OCR (8 providers)**, **Entity Detection (8 providers)**, and **Sealed Worker (3 providers)** in Settings — use DoeDesk Cloud, your own Azure / AWS / Google Cloud endpoints, or a fully self-hosted stack without signing out.
-- **Your own AI subscription:** Works with your existing Claude or ChatGPT (Codex) subscription, and with OpenCode — no token reselling or API markup. Which tool can be used on confidential files depends on the system: see the table below.
+- **Your own AI subscription:** Works with your existing Claude or ChatGPT (Codex) subscription — no token reselling or API markup. Which tool can be used on confidential files depends on the system: see the table below.
 - **Verifiable cloud infrastructure:** DoeDesk Cloud processes text and scans in stateless encrypted memory (AMD SEV-SNP confidential VM in Jeddah, Saudi Arabia), stores zero document content, publishes its server code at [accelerate-sa/doedesk-server](https://github.com/accelerate-sa/doedesk-server), and signs every production release into a public Sigstore transparency log (`https://api.doedesk.com/v1/release`).
 
 ## Install
@@ -57,10 +57,9 @@ macOS, Windows, and Linux AppImage builds update automatically. The user guide s
 | ----------------------------------------- | -------------------------- | -------------------------- | -------------------------- |
 | Claude                                    | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked |
 | Codex (ChatGPT)                           | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Unmasked only              |
-| OpenCode                                  | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Unmasked only              |
 | Gemini (Antigravity, Developer mode only) | Unmasked only              | Unmasked only              | Unmasked only              |
 
-These four are the AI tools DoeDesk offers.
+These three are the AI tools DoeDesk offers.
 
 A tool that cannot be kept to the files you give a chat is never used silently: the message is not sent, and the chat offers another tool or an Unmasked chat. See [Which AI tools work on confidential files](./docs/user/ai-tools.md), [DoeDesk on Windows](./docs/user/windows.md) and [What DoeDesk does not protect](./docs/user/limits.md).
 

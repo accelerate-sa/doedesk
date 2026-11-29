@@ -77,8 +77,8 @@ them:
 
 ### AI tools
 
-- [Claude](./providers-claude.md), [Codex](./providers-codex.md),
-  [OpenCode](./providers-opencode.md): the three for confidential files.
+- [Claude](./providers-claude.md) and [Codex](./providers-codex.md): the two for confidential
+  files.
 - [Antigravity (Gemini)](./providers-antigravity.md): Developer mode only, with a warning
   about its sign-in.
 - [Subagents and delegation](./subagents.md), [context when switching tools](./portable-handoffs.md),

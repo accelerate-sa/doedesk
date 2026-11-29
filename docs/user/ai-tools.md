@@ -1,8 +1,8 @@
 # Which AI tools work on confidential files
 
-DoeDesk offers four AI tools: Claude, Codex (ChatGPT), OpenCode, and Gemini through Google's
+DoeDesk offers three AI tools: Claude, Codex (ChatGPT), and Gemini through Google's
 Antigravity. A chat can be **Masked** or **Redacted** only with a tool that DoeDesk can keep to
-the files you give that chat, on the computer the chat runs on. Every one of the four can be
+the files you give that chat, on the computer the chat runs on. Every one of the three can be
 used in an **Unmasked** chat, which sends your files as written. The three modes are explained in
 [Privacy](./privacy.md#choosing-how-a-chat-is-sent).
 
@@ -10,15 +10,12 @@ used in an **Unmasked** chat, which sends your files as written. The three modes
 | -------------------- | -------------------------- | -------------------------- | -------------------------- |
 | Claude               | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked |
 | Codex (ChatGPT)      | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Unmasked only              |
-| OpenCode             | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Unmasked only              |
 | Gemini (Antigravity) | Unmasked only              | Unmasked only              | Unmasked only              |
 
 - **Unmasked only** means the tool has not yet been shown to stay inside the files you give it
   on that system. DoeDesk does not use it for a Masked or Redacted chat until it has.
 - On Linux, Masked and Redacted chats need the `bubblewrap` package, and with Claude also
   `socat`. Install them with your system's package manager.
-- OpenCode means OpenCode 1 with the server DoeDesk starts for it. OpenCode 2, and an OpenCode
-  server you run yourself, are Unmasked only.
 - On Windows, read [DoeDesk on Windows](./windows.md) first.
 - Gemini is offered only in Developer mode. See [Gemini](#gemini) below.
 
@@ -42,8 +39,8 @@ The sentence ends with the reason. What to do for each:
 
 | The chat says                                                                | What it means                                                            | What to do                                                                                                                               |
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| "…yet: DoeDesk cannot keep it to the files you give a chat."                 | DoeDesk has no way yet to hold this tool to a chat's files.              | Use Claude, Codex or OpenCode.                                                                                                           |
-| "…yet: it has not been tested on the kind of computer this chat runs on."    | The tool is held to a chat's files here, but no real chat has proved it. | Use Claude, Codex or OpenCode.                                                                                                           |
+| "…yet: DoeDesk cannot keep it to the files you give a chat."                 | DoeDesk has no way yet to hold this tool to a chat's files.              | Use Claude or Codex.                                                                                                                     |
+| "…yet: it has not been tested on the kind of computer this chat runs on."    | The tool is held to a chat's files here, but no real chat has proved it. | Use Claude or Codex.                                                                                                                     |
 | "…on the operating system of the computer this chat runs on."                | On Windows, only Claude can be used this way today.                      | Use Claude, or run the chat on a Mac or a Linux computer.                                                                                |
 | "…the computer this chat runs on is missing a program DoeDesk needs for it." | On Linux, `bubblewrap` or `socat` is not installed.                      | Install the missing package and send again. On Windows, install DoeDesk again from [doedesk.com/download](https://doedesk.com/download). |
 | "…its sign-in cannot be reached from one."                                   | The tool keeps its sign-in where a held tool cannot read it.             | Sign in to the tool again in **Settings → AI accounts**, then send again. If the chat says the same, use another tool.                   |
