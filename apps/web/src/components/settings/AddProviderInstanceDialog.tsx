@@ -176,7 +176,7 @@ export function AddProviderInstanceDialog({
   const [addingChatGptAccount, setAddingChatGptAccount] = useState(false);
   // Drivers the administrator's policy leaves out are not offered at all.
   const managedPolicy = useManagedPolicy(environmentId);
-  // Providers that sign in to a consumer plan outside its own program are for Developer mode.
+  // A provider whose sign-in carries a warning is for Developer mode.
   const developerMode = useDeveloperMode();
   const offered = (option: (typeof DRIVER_OPTIONS)[number]) =>
     isManagedDriverAllowed(managedPolicy, option.driverKind) &&

@@ -17,7 +17,7 @@ used in an **Unmasked** chat, which sends your files as written. The three modes
 - On Linux, Masked and Redacted chats need the `bubblewrap` package, and with Claude also
   `socat`. Install them with your system's package manager.
 - On Windows, read [DoeDesk on Windows](./windows.md) first.
-- Gemini is offered only in Developer mode. See [Gemini](#gemini) below.
+- Gemini cannot be used in a Masked or Redacted chat yet. See [Gemini](#gemini) below.
 
 ## If the chat says a tool cannot be used
 
@@ -50,10 +50,8 @@ reading on.
 
 ## Gemini
 
-DoeDesk offers Gemini, through Google's Antigravity, only after you turn on **Developer mode**
-in **Settings → General**, and shows a warning where you set it up. Google has said that using
-an Antigravity sign-in with tools other than its own breaks its terms, and has suspended
-accounts for it. DoeDesk cannot make this safe. Use an API key if the Google account matters to
-you. Gemini cannot be used in a Masked or Redacted chat yet.
+DoeDesk uses your Gemini subscription through Antigravity, Google's own program, which is the
+way Google allows a Gemini subscription to be used. Add it under **Settings → AI accounts**.
+Gemini cannot be used in a Masked or Redacted chat yet: a chat with it is sent as written.
 
 See also [Can using DoeDesk get my AI account banned?](./faq.md#can-using-doedesk-get-my-ai-account-banned)

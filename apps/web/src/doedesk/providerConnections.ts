@@ -62,14 +62,11 @@ export const stopMaskingWarning = (words: ProviderWords, resolve: MessageResolve
 };
 
 /**
- * Providers that sign in to a consumer plan outside the plan owner's own program. They are
- * offered only in Developer mode, and carry this warning wherever they are set up. Pi is no
- * longer offered in any mode; its warning stays for a Pi provider added before that.
+ * Providers that sign in to a consumer plan outside the plan owner's own program: Developer
+ * mode only, with this warning. Pi stays for a Pi provider added before it was hidden.
+ * Antigravity is not one: DoeDesk runs Google's own program, which Google allows.
  */
 const CONSUMER_LOGIN_WARNINGS: Readonly<Record<string, string>> = {
-  antigravity: msg(
-    "Google has said that using an Antigravity sign-in with tools other than its own breaks its terms, and Google has suspended accounts for it. DoeDesk cannot make this safe. Use an API key if the Google account matters to you.",
-  ),
   pi: msg(
     "pi signs in to Claude, ChatGPT, Gemini and Copilot plans as its own program. Anthropic and Google say that using a plan this way breaks their terms. An API key in pi does not have this problem.",
   ),

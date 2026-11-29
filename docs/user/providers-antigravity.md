@@ -1,6 +1,6 @@
 # Antigravity
 
-> **Developer mode only.** Google has said that using an Antigravity sign-in with tools other than its own breaks its terms, and has suspended accounts for it. DoeDesk cannot make this safe: use an API key if the Google account matters to you. Gemini through Antigravity cannot be used in a Masked or Redacted chat yet. See [Which AI tools work on confidential files](./ai-tools.md).
+> Gemini through Antigravity cannot be used in a Masked or Redacted chat yet: a chat with it is sent as written. See [Which AI tools work on confidential files](./ai-tools.md).
 
 DoeDesk runs Google's official Antigravity ACP agent on your selected environment, with a T3-managed CLI installation and sign-in separate from your terminal or IDE.
 

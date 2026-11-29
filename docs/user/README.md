@@ -79,8 +79,7 @@ them:
 
 - [Claude](./providers-claude.md) and [Codex](./providers-codex.md): the two for confidential
   files.
-- [Antigravity (Gemini)](./providers-antigravity.md): Developer mode only, with a warning
-  about its sign-in.
+- [Antigravity (Gemini)](./providers-antigravity.md): Unmasked chats only, for now.
 - [Subagents and delegation](./subagents.md), [context when switching tools](./portable-handoffs.md),
   [text generation models](./text-generation.md).
 

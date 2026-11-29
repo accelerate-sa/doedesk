@@ -95,11 +95,10 @@ the chats run on.
 | --------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
 | **Codex**       | Connect with ChatGPT in Settings, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. | [Codex](./providers-codex.md)             |
 | **Claude**      | Install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`.                               | [Claude](./providers-claude.md)           |
-| **Antigravity** | Developer mode only. Install the managed runtime and sign in with Google in Settings.                                    | [Antigravity](./providers-antigravity.md) |
+| **Antigravity** | Install the managed runtime and sign in with Google in Settings. Unmasked chats only, for now.                           | [Antigravity](./providers-antigravity.md) |
 
 Only Claude and Codex can be used on confidential files, and not on every system: see
-[Which AI tools work on confidential files](./ai-tools.md). Antigravity carries a warning
-about its sign-in, explained there.
+[Which AI tools work on confidential files](./ai-tools.md).
 
 - **Binary path**: If a CLI isn't on the server's `PATH` (common with version managers), set **Binary path** in the provider's settings.
 - **Updates**: Click **Update now** on outdated provider cards (supports Homebrew, mise `latest`, npm/pnpm/Yarn/Bun/Volta/Vite+, or the CLI's own updater; update Nix, Chocolatey, or pinned mise installs manually).

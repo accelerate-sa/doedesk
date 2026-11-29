@@ -18,10 +18,10 @@ confidential files depends on your computer: see
 
 ## Can using DoeDesk get my AI account banned?
 
-DoeDesk runs the AI company's own program, such as Claude Code or Codex, and changes nothing
-that program sends. It cannot promise what any AI company will decide about an account. One
-sign-in is different, and DoeDesk shows a warning for it and offers it only in Developer mode:
-Gemini through Google's Antigravity. See [Gemini](./ai-tools.md#gemini).
+DoeDesk runs the AI company's own program (Claude Code, Codex, or Google's Antigravity for
+Gemini) and changes nothing that program sends. That is the way each company allows its
+subscription to be used. DoeDesk cannot promise what any AI company will decide about an
+account.
 
 ## How much does DoeDesk cost?
 

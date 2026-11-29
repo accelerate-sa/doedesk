@@ -53,11 +53,11 @@ macOS, Windows, and Linux AppImage builds update automatically. The user guide s
 
 ## Which AI tools work on confidential files
 
-| AI tool                                   | Mac                        | Linux                      | Windows                    |
-| ----------------------------------------- | -------------------------- | -------------------------- | -------------------------- |
-| Claude                                    | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked |
-| Codex (ChatGPT)                           | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Unmasked only              |
-| Gemini (Antigravity, Developer mode only) | Unmasked only              | Unmasked only              | Unmasked only              |
+| AI tool              | Mac                        | Linux                      | Windows                    |
+| -------------------- | -------------------------- | -------------------------- | -------------------------- |
+| Claude               | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked |
+| Codex (ChatGPT)      | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Unmasked only              |
+| Gemini (Antigravity) | Unmasked only              | Unmasked only              | Unmasked only              |
 
 These three are the AI tools DoeDesk offers.
 

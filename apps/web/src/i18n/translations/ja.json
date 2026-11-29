@@ -3118,7 +3118,6 @@
   "042d0e492432cc1a": "the AI company that agent uses",
   "89969d9dc15da1cd": "the AI company {label} uses",
   "943f9e739bfc64a8": "DoeDesk will send your requests to {company} exactly as {tool} writes them. Names and other personal details in your messages and files will reach {company}.",
-  "287dfbe03618ee64": "Google has said that using an Antigravity sign-in with tools other than its own breaks its terms, and Google has suspended accounts for it. DoeDesk cannot make this safe. Use an API key if the Google account matters to you.",
   "5eedba356f861d2d": "pi signs in to Claude, ChatGPT, Gemini and Copilot plans as its own program. Anthropic and Google say that using a plan this way breaks their terms. An API key in pi does not have this problem.",
   "14185ad8c9e2efed": "Settled {count, plural, one {{count} chat} other {{count} chats}}",
   "3ed697bd63bb8b95": "Snoozed {count, plural, one {{count} chat} other {{count} chats}}",
