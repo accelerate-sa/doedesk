@@ -1,8 +1,9 @@
 import {
   isGivenPath,
   type NewlyGiven,
-  REVIEW_STOP_MAX_ROWS,
+  type ReviewStopFolderRow,
   reviewStopOf,
+  reviewStopRows,
 } from "@t3tools/client-runtime/state/chat-copy";
 import type {
   ChatPrivacyMode,
@@ -55,15 +56,9 @@ export interface PreSendEntry {
 type AttachmentEntry = PreSendEntry & { readonly status: AttachmentStatus };
 
 /** A folder, or more single files than are listed one by one, summed up in a line. */
-export interface PreSendFolderRow {
-  readonly id: string;
-  readonly kind: "wholeFolder" | "folder" | "files";
+export interface PreSendFolderRow extends Omit<ReviewStopFolderRow, "path"> {
   /** The folder's name. Null for the whole folder and for a sum of single files. */
   readonly name: string | null;
-  /** Null until the folder's files have been counted. */
-  readonly files: number | null;
-  /** Of them, those the person has reviewed. */
-  readonly reviewed: number | null;
 }
 
 /** What the person is shown before a message gives the AI files it has not been given before. */
@@ -140,9 +135,6 @@ const NONE_GIVEN: ReadonlyArray<string> = [];
 
 const WORKSPACE_ID = "workspace:";
 
-const under = (folder: string, path: string): boolean =>
-  folder === "" || path.startsWith(`${folder}/`);
-
 /** The folder's files a held message gives, as single rows and as folders summed up. */
 const givenRows = (
   items: ReadonlyArray<NewlyGiven>,
@@ -151,47 +143,13 @@ const givenRows = (
   readonly single: ReadonlyArray<string>;
   readonly folders: ReadonlyArray<PreSendFolderRow>;
 } => {
-  const single: Array<string> = [];
-  const folders: Array<PreSendFolderRow> = [];
-  const reviewedOf = (paths: ReadonlyArray<string>): number | null =>
-    listing === null
-      ? null
-      : listing.files.filter((file) => file.status === "reviewed" && paths.includes(file.path))
-          .length;
-  for (const item of items) {
-    const isFolder =
-      item.path === "" ||
-      item.kind === "folder" ||
-      (item.kind === "unknown" &&
-        listing !== null &&
-        !listing.files.some((file) => file.path === item.path) &&
-        listing.files.some((file) => under(item.path, file.path)));
-    if (!isFolder) {
-      single.push(item.path);
-      continue;
-    }
-    const inside = listing?.files.filter((file) => under(item.path, file.path)) ?? null;
-    folders.push({
-      id: `folder:${item.path}`,
-      kind: item.path === "" ? "wholeFolder" : "folder",
-      name: item.path === "" ? null : fileBasename(item.path),
-      files: inside?.length ?? null,
-      reviewed: inside?.filter((file) => file.status === "reviewed").length ?? null,
-    });
-  }
-  if (single.length <= REVIEW_STOP_MAX_ROWS) return { single, folders };
+  const rows = reviewStopRows(items, listing?.files ?? null);
   return {
-    single: [],
-    folders: [
-      ...folders,
-      {
-        id: "files",
-        kind: "files",
-        name: null,
-        files: single.length,
-        reviewed: reviewedOf(single),
-      },
-    ],
+    single: rows.single,
+    folders: rows.folders.map(({ path, ...folder }) => ({
+      ...folder,
+      name: path === null ? null : fileBasename(path),
+    })),
   };
 };
 

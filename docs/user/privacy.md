@@ -192,8 +192,13 @@ Where the stop is different:
   for review from here: they are checked automatically on that computer, and you review them in
   DoeDesk there. From here that folder's choice cannot be read, so the stop is shown each time;
   **Always require my review** is still kept by that computer.
-- A message sent from the phone, and a chat that an agent or a schedule starts, is not stopped:
-  its files are checked automatically, and only **Always require my review** holds it.
+- On the phone the stop lists the same files and offers the same three choices. **Review**
+  shows the personal details found in each file, by name, and you mask, redact or keep each one
+  and mark the file as reviewed. The phone does not show the file itself: to read the whole file
+  and mark something that was missed, review it in DoeDesk on a computer. A file with more than
+  150 details is reviewed on a computer too.
+- A chat that an agent or a schedule starts is not stopped: its files are checked automatically,
+  and only **Always require my review** holds it.
 
 A file you opened in the De-identification Studio goes in as you decided there: your choice for
 each value, and every word you marked yourself, whether or not you confirmed the review. In a

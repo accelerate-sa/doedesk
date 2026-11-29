@@ -262,6 +262,7 @@ import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
 import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts";
 import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as PrivacyGateway from "./privacy/PrivacyGateway.ts";
+import * as Deidentification from "./privacy/DeidentificationService.ts";
 import * as WorkingCopies from "./privacy/WorkingCopies.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
@@ -1621,6 +1622,10 @@ export const layerWsRpc = (
       const resourceTelemetry = yield* ResourceTelemetry.ResourceTelemetry;
       const privacyGateway = yield* PrivacyGateway.PrivacyGateway;
       const workingCopies = yield* WorkingCopies.WorkingCopies;
+      const deidentification = yield* Deidentification.DeidentificationService;
+      // A refusal is an answer the app says in its own words: the reason, nothing of the file.
+      const deidentifyRefusal = (error: Deidentification.DeidentificationError) =>
+        Effect.succeed({ ok: false as const, reason: error.reason });
       const relayClient = yield* RelayClient.RelayClient;
       // Webhook URLs start agents; expose them only to operate-scoped sessions while keeping tasks readable.
       const withVisibleWebhookUrls = (result: ScheduledTaskListResult): ScheduledTaskListResult =>
@@ -3786,6 +3791,26 @@ export const layerWsRpc = (
         [WS_METHODS.privacyWorkingCopyGet]: (input) => workingCopies.status(input.threadId),
         [WS_METHODS.privacyWorkingCopyUpdate]: (input) => workingCopies.update(input),
         [WS_METHODS.privacyWorkingCopyHeldPreview]: (input) => workingCopies.heldPreview(input),
+        [WS_METHODS.privacyDeidentifyWorkspace]: (input) =>
+          deidentification.workspace(input.projectId).pipe(
+            Effect.map((listing) => ({ ok: true as const, ...listing })),
+            Effect.catch(deidentifyRefusal),
+          ),
+        [WS_METHODS.privacyDeidentifyScan]: (input) =>
+          deidentification.scanWorkspace(input).pipe(
+            Effect.map((listing) => ({ ok: true as const, ...listing })),
+            Effect.catch(deidentifyRefusal),
+          ),
+        [WS_METHODS.privacyDeidentifyFound]: (input) =>
+          deidentification.found(input).pipe(
+            Effect.map((found) => ({ ok: true as const, ...found })),
+            Effect.catch(deidentifyRefusal),
+          ),
+        [WS_METHODS.privacyDeidentifyUpdate]: (input) =>
+          deidentification.updateLayer(input).pipe(
+            Effect.map((layer) => ({ ok: true as const, layer })),
+            Effect.catch(deidentifyRefusal),
+          ),
         [WS_METHODS.subscribePrivacyWorkingCopyChanges]: (_input) =>
           // A folder being added changes the count once a file.
           workingCopies.changes.pipe(Stream.debounce(Duration.millis(SEALED_CHANGE_DEBOUNCE_MS))),

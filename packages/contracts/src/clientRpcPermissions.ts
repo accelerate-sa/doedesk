@@ -63,6 +63,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.projectsCreateFromThread]: AuthOrchestrationOperateScope,
   // Changing what a chat's agent is given, and settling what it did, is operating the chat.
   [WS_METHODS.privacyWorkingCopyUpdate]: AuthOrchestrationOperateScope,
+  // Checking a folder's files sends their text to the detection service, and a review changes
+  // what the AI is given.
+  [WS_METHODS.privacyDeidentifyScan]: AuthOrchestrationOperateScope,
+  [WS_METHODS.privacyDeidentifyUpdate]: AuthOrchestrationOperateScope,
   [WS_METHODS.sourceControlCloneRepository]: AuthSourceControlWriteScope,
   [WS_METHODS.sourceControlPublishRepository]: AuthSourceControlWriteScope,
   [WS_METHODS.sourceControlStar]: AuthSourceControlWriteScope,

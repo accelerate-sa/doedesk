@@ -171,6 +171,13 @@ export class DeidentificationService extends Context.Service<
     readonly inspect: (
       input: DeidentifyInspectRequest,
     ) => Effect.Effect<DeidentifyInspection, DeidentificationError>;
+    /** `inspect` without the file's content as it is drawn: what was found, by name. */
+    readonly found: (
+      input: DeidentifyInspectRequest,
+    ) => Effect.Effect<
+      { readonly name: string; readonly layer: DeidentifyLayer },
+      DeidentificationError
+    >;
     readonly updateLayer: (
       input: DeidentifyUpdateRequest,
     ) => Effect.Effect<DeidentifyLayer, DeidentificationError>;
@@ -873,6 +880,21 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const found: DeidentificationService["Service"]["found"] = Effect.fn(
+    "DeidentificationService.found",
+  )(function* (input) {
+    const place = yield* located(input.file);
+    const context = yield* contextNow();
+    return yield* attempt(() =>
+      oneAtATime(place, async () => {
+        const layer = await currentLayer(place, readSource(place), context, {
+          rescan: input.rescan,
+        });
+        return { name: place.name, layer: wireLayer(layer) };
+      }),
+    );
+  });
+
   const updateLayer: DeidentificationService["Service"]["updateLayer"] = Effect.fn(
     "DeidentificationService.updateLayer",
   )(function* (input) {
@@ -1160,6 +1182,7 @@ const make = Effect.gen(function* () {
 
   return DeidentificationService.of({
     inspect,
+    found,
     updateLayer,
     officeLayout,
     preview,

@@ -12,15 +12,19 @@ import {
   confinementInChat,
   confinementRefusalOf,
   firstMessageIsEmptyHanded,
+  foundValueLabel,
   heldActionLabel,
   heldChangesOf,
   heldPreviewLines,
   heldReasonSentence,
+  hiddenValueCount,
   messageGivesFiles,
   newlyGivenOf,
   notConfinableSentence,
   reviewStopOf,
   reviewStopPolicy,
+  reviewStopRows,
+  reviewStopWaiting,
   settledChangesOf,
   settledSentence,
   settledSince,
@@ -542,5 +546,85 @@ describe("the stop before new files are given", () => {
         addedSinceSend: [],
       }),
     ).toEqual([{ path: "", kind: "folder" }]);
+  });
+});
+
+describe("what the stop before sending lists", () => {
+  const listing = [
+    { path: "letter.txt", status: "unreviewed" },
+    { path: "notes/claim.md", status: "reviewed" },
+    { path: "notes/draft.md", status: "notScanned" },
+    { path: "notes/photo.heic", status: "skipped" },
+    { path: "contracts/lease.docx", status: "stale" },
+  ] as const;
+
+  it("lists single files by path and sums a folder up, once the folder is listed", () => {
+    // Before the computer has listed the folder, a named path is taken for a file.
+    expect(reviewStopRows([{ path: "notes", kind: "unknown" }], null)).toEqual({
+      single: ["notes"],
+      folders: [],
+    });
+    expect(
+      reviewStopRows(
+        [
+          { path: "letter.txt", kind: "file" },
+          { path: "notes", kind: "unknown" },
+        ],
+        listing,
+      ),
+    ).toEqual({
+      single: ["letter.txt"],
+      folders: [{ id: "folder:notes", kind: "folder", path: "notes", files: 3, reviewed: 1 }],
+    });
+    expect(reviewStopRows([{ path: "", kind: "folder" }], listing).folders).toEqual([
+      { id: "folder:", kind: "wholeFolder", path: null, files: 5, reviewed: 1 },
+    ]);
+  });
+
+  it("sums more single files than fit into one line", () => {
+    const many = Array.from({ length: 9 }, (_, index) => ({
+      path: `file-${index}.txt`,
+      kind: "file" as const,
+    }));
+    expect(
+      reviewStopRows(many, [
+        { path: "file-0.txt", status: "reviewed" },
+        { path: "file-1.txt", status: "unreviewed" },
+      ]),
+    ).toEqual({
+      single: [],
+      folders: [{ id: "files", kind: "files", path: null, files: 9, reviewed: 1 }],
+    });
+  });
+
+  it("walks the files that still wait for a look, and none the computer leaves out", () => {
+    expect(
+      reviewStopWaiting(
+        [
+          { path: "notes", kind: "folder" },
+          { path: "letter.txt", kind: "file" },
+        ],
+        listing,
+      ),
+    ).toEqual(["letter.txt", "notes/draft.md"]);
+    expect(reviewStopWaiting([{ path: "", kind: "folder" }], listing)).toEqual([
+      "letter.txt",
+      "notes/draft.md",
+      "contracts/lease.docx",
+    ]);
+  });
+
+  it("names a found value by its kind, and a mark with no words by what it is", () => {
+    const item = { source: "auto", kind: "PERSON", label: "PERSON" } as const;
+    expect(foundValueLabel(item)).toBe("Name");
+    expect(foundValueLabel({ ...item, kind: "PASSPORT", label: "Passport" })).toBe("Passport");
+    expect(foundValueLabel({ ...item, source: "manual" })).toBe("Marked by hand");
+    expect(foundValueLabel({ ...item, origin: "unreadable" })).toBe("Unread writing");
+    expect(foundValueLabel({ ...item, origin: "code", label: "QR code with a link" })).toBe(
+      "QR code with a link",
+    );
+    expect(hiddenValueCount([{ action: "mask" }, { action: "keep" }, { action: "redact" }])).toBe(
+      2,
+    );
   });
 });

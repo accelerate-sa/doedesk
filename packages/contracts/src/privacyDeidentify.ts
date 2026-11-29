@@ -693,6 +693,19 @@ export type DeidentifyInspection = typeof DeidentifyInspection.Type;
 export const DeidentifyInspectResult = Schema.Union([DeidentifyInspection, DeidentifyFailure]);
 export type DeidentifyInspectResult = typeof DeidentifyInspectResult.Type;
 
+/**
+ * What was found in a file, without the file's content as it is drawn: for a device that
+ * reviews the values by name and does not show the document, such as a phone.
+ */
+export const DeidentifyFoundResult = Schema.Union([
+  Schema.Struct({ ok: Schema.Literal(true), name: Schema.String, layer: DeidentifyLayer }),
+  DeidentifyFailure,
+]);
+export type DeidentifyFoundResult = typeof DeidentifyFoundResult.Type;
+
+export const DeidentifyWorkspaceRequest = Schema.Struct({ projectId: Schema.String });
+export type DeidentifyWorkspaceRequest = typeof DeidentifyWorkspaceRequest.Type;
+
 export const DeidentifyLayerChange = Schema.Union([
   Schema.Struct({ type: Schema.Literal("setDefaultMode"), mode: DeidentifyMode }),
   Schema.Struct({

@@ -136,6 +136,7 @@ import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
 import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as PrivacyGateway from "./privacy/PrivacyGateway.ts";
+import * as Deidentification from "./privacy/DeidentificationService.ts";
 import * as WorkingCopies from "./privacy/WorkingCopies.ts";
 import * as ReviewService from "./review/ReviewService.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
@@ -865,6 +866,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ModelManifest.ModelManifest)({}),
   Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({}),
   Layer.mock(PrivacyGateway.PrivacyGateway)({}),
+  Layer.mock(Deidentification.DeidentificationService)({}),
   Layer.mock(WorkingCopies.WorkingCopies)({
     ofThread: () => undefined,
     display: () => undefined,

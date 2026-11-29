@@ -421,6 +421,15 @@ import {
   WorkingCopyUpdateRequest,
 } from "./privacyWorkingCopy.ts";
 import {
+  DeidentifyFoundResult,
+  DeidentifyInspectRequest,
+  DeidentifyScanRequest,
+  DeidentifyUpdateRequest,
+  DeidentifyUpdateResult,
+  DeidentifyWorkspace,
+  DeidentifyWorkspaceRequest,
+} from "./privacyDeidentify.ts";
+import {
   HostResourcesSnapshot,
   ResourceTelemetryHistory,
   ResourceTelemetryHistoryInput,
@@ -776,6 +785,10 @@ export const WS_METHODS = {
   privacyWorkingCopyUpdate: "privacy.workingCopy.update",
   privacyWorkingCopyHeldPreview: "privacy.workingCopy.heldPreview",
   subscribePrivacyWorkingCopyChanges: "subscribePrivacyWorkingCopyChanges",
+  privacyDeidentifyWorkspace: "privacy.deidentify.workspace",
+  privacyDeidentifyScan: "privacy.deidentify.scan",
+  privacyDeidentifyFound: "privacy.deidentify.found",
+  privacyDeidentifyUpdate: "privacy.deidentify.update",
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -2574,6 +2587,32 @@ const WsPrivacyWorkingCopyHeldPreviewRpc = Rpc.make(WS_METHODS.privacyWorkingCop
   error: Schema.Union([WorkingCopyError, EnvironmentAuthorizationError]),
 });
 
+// The review of a folder's files, for a device that reaches this computer only through these
+// calls. A refusal is an answer (`ok: false`), as on the routes the computer's own window uses.
+const WsPrivacyDeidentifyWorkspaceRpc = Rpc.make(WS_METHODS.privacyDeidentifyWorkspace, {
+  payload: DeidentifyWorkspaceRequest,
+  success: DeidentifyWorkspace,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsPrivacyDeidentifyScanRpc = Rpc.make(WS_METHODS.privacyDeidentifyScan, {
+  payload: DeidentifyScanRequest,
+  success: DeidentifyWorkspace,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsPrivacyDeidentifyFoundRpc = Rpc.make(WS_METHODS.privacyDeidentifyFound, {
+  payload: DeidentifyInspectRequest,
+  success: DeidentifyFoundResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsPrivacyDeidentifyUpdateRpc = Rpc.make(WS_METHODS.privacyDeidentifyUpdate, {
+  payload: DeidentifyUpdateRequest,
+  success: DeidentifyUpdateResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsSubscribePrivacyWorkingCopyChangesRpc = Rpc.make(
   WS_METHODS.subscribePrivacyWorkingCopyChanges,
   {
@@ -2837,6 +2876,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsPrivacyWorkingCopyUpdateRpc,
   WsPrivacyWorkingCopyHeldPreviewRpc,
   WsSubscribePrivacyWorkingCopyChangesRpc,
+  WsPrivacyDeidentifyWorkspaceRpc,
+  WsPrivacyDeidentifyScanRpc,
+  WsPrivacyDeidentifyFoundRpc,
+  WsPrivacyDeidentifyUpdateRpc,
   WsOrchestrationV2DispatchCommandRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,
   WsOrchestrationV2GetNativeChildWorkRpc,

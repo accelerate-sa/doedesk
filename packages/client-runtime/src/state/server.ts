@@ -1538,6 +1538,27 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.privacyWorkingCopyUpdate,
       concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
     }),
+    /**
+     * The review of a folder's files on the computer a chat runs on, for a device that reaches
+     * it only through these calls. Asked for when a message is about to give the AI new files.
+     */
+    listDeidentifyWorkspace: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-deidentify-workspace",
+      tag: WS_METHODS.privacyDeidentifyWorkspace,
+    }),
+    scanDeidentifyWorkspace: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:scan-deidentify-workspace",
+      tag: WS_METHODS.privacyDeidentifyScan,
+    }),
+    readDeidentifyFound: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:read-deidentify-found",
+      tag: WS_METHODS.privacyDeidentifyFound,
+    }),
+    updateDeidentifyLayer: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:update-deidentify-layer",
+      tag: WS_METHODS.privacyDeidentifyUpdate,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
     prepareTriage: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:prepare-triage",
       tag: WS_METHODS.serverPrepareTriage,

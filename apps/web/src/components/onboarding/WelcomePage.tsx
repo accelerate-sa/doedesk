@@ -645,7 +645,7 @@ const STEP_TITLES: Readonly<Record<OnboardingStep, readonly [title: string, lead
     masking: [
       msg("Choose how personal details are detected"),
       msg(
-        "Numbers and emails are checked on this computer. Names and addresses need one of these. Your real details never leave this computer.",
+        "Numbers and emails are checked on this computer. Names and addresses need one of these. Your AI is given stand-ins in their place, and only this computer can turn them back into the real details.",
       ),
     ],
     account: [

@@ -119,6 +119,35 @@ describe("DeidentificationService", () => {
     ),
   );
 
+  it.effect("names what a file holds for a device that does not show the file", () =>
+    withService(({ service, write, file }) =>
+      Effect.gen(function* () {
+        write("letter.txt", LETTER);
+        const found = yield* service.found({ file: file("letter.txt") });
+
+        // The layer a phone reviews is the one the studio shows, with no drawing of the file.
+        assert.deepStrictEqual(Object.keys(found).toSorted(), ["layer", "name"]);
+        assert.strictEqual(found.name, "letter.txt");
+        assert.strictEqual(itemOf(found.layer.items, IBAN).preview, IBAN);
+        const inspected = yield* service.inspect({ file: file("letter.txt") });
+        assert.deepStrictEqual(found.layer, inspected.layer);
+
+        // What is decided from there is what the studio and the copy see.
+        const reviewed = yield* service.updateLayer({
+          file: file("letter.txt"),
+          changes: [
+            { type: "setItemAction", id: itemOf(found.layer.items, EMAIL).id, action: "keep" },
+            { type: "setReviewState", state: "reviewed" },
+          ],
+        });
+        const again = yield* service.found({ file: file("letter.txt") });
+        assert.strictEqual(again.layer.reviewState, "reviewed");
+        assert.strictEqual(itemOf(again.layer.items, EMAIL).action, "keep");
+        assert.deepStrictEqual(again.layer, reviewed);
+      }),
+    ),
+  );
+
   it.effect("refuses a path that leads out of the project's folder", () =>
     withService(({ service, write, file, root }) =>
       Effect.gen(function* () {

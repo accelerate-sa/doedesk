@@ -1,5 +1,7 @@
 import type {
   ChatPrivacyMode,
+  DeidentifyItem,
+  DeidentifyWorkspaceFile,
   OrchestrationV2ThreadProjection,
   ServerProvider,
   ThreadId,
@@ -764,7 +766,7 @@ export interface NewlyGiven {
 }
 
 /** As many files as the stop lists one by one. More, or a folder, is summed up in a line. */
-export const REVIEW_STOP_MAX_ROWS = 8;
+const REVIEW_STOP_MAX_ROWS = 8;
 
 const folderPath = (path: string): string => {
   const trimmed = path.replace(/^(?:\.\/)+/u, "").replace(/\/+$/u, "");
@@ -832,6 +834,137 @@ export const newlyGivenOf = (input: {
       ),
   );
 };
+
+/** A folder, or more single files than are listed one by one, summed up in a line. */
+export interface ReviewStopFolderRow {
+  readonly id: string;
+  readonly kind: "wholeFolder" | "folder" | "files";
+  /** The folder's path from the person's folder. Null for the whole folder and for a sum of files. */
+  readonly path: string | null;
+  /** Null until the folder's files have been counted. */
+  readonly files: number | null;
+  /** Of them, those the person has reviewed. */
+  readonly reviewed: number | null;
+}
+
+type ListedFile = Pick<DeidentifyWorkspaceFile, "path" | "status">;
+
+/**
+ * What a held message gives, as the stop lists it: single files by path, and folders summed up.
+ * `listing` is the folder's files as the computer lists them, or null before it has answered;
+ * only it can tell a named folder from a named file.
+ */
+export const reviewStopRows = (
+  items: ReadonlyArray<NewlyGiven>,
+  listing: ReadonlyArray<ListedFile> | null,
+): {
+  readonly single: ReadonlyArray<string>;
+  readonly folders: ReadonlyArray<ReviewStopFolderRow>;
+} => {
+  const single: Array<string> = [];
+  const folders: Array<ReviewStopFolderRow> = [];
+  for (const item of items) {
+    const isFolder =
+      item.path === "" ||
+      item.kind === "folder" ||
+      (item.kind === "unknown" &&
+        listing !== null &&
+        !listing.some((file) => file.path === item.path) &&
+        listing.some((file) => covers(item.path, file.path)));
+    if (!isFolder) {
+      single.push(item.path);
+      continue;
+    }
+    const inside = listing?.filter((file) => covers(item.path, file.path)) ?? null;
+    folders.push({
+      id: `folder:${item.path}`,
+      kind: item.path === "" ? "wholeFolder" : "folder",
+      path: item.path === "" ? null : item.path,
+      files: inside?.length ?? null,
+      reviewed: inside?.filter((file) => file.status === "reviewed").length ?? null,
+    });
+  }
+  if (single.length <= REVIEW_STOP_MAX_ROWS) return { single, folders };
+  return {
+    single: [],
+    folders: [
+      ...folders,
+      {
+        id: "files",
+        kind: "files",
+        path: null,
+        files: single.length,
+        reviewed:
+          listing === null
+            ? null
+            : listing.filter((file) => file.status === "reviewed" && single.includes(file.path))
+                .length,
+      },
+    ],
+  };
+};
+
+/**
+ * The files a held message gives that still wait for the person's look, in the folder's order:
+ * each single file, and each file inside a folder that is given. A file the computer leaves out
+ * of the review is not among them.
+ */
+export const reviewStopWaiting = (
+  items: ReadonlyArray<NewlyGiven>,
+  listing: ReadonlyArray<ListedFile>,
+): ReadonlyArray<string> =>
+  listing
+    .filter(
+      (file) =>
+        file.status !== "reviewed" &&
+        file.status !== "skipped" &&
+        items.some((item) => covers(item.path, file.path)),
+    )
+    .map((file) => file.path);
+
+/** What a found value is, in the app's language. The server's own label is English. */
+export const FOUND_KIND_LABELS: Readonly<Record<string, string>> = {
+  PERSON: msg("Name", { $context: "a person's name" }),
+  ORG: msg("Organisation"),
+  LOCATION: msg("Place"),
+  ADDRESS: msg("Address"),
+  PHONE: msg("Phone number"),
+  EMAIL: msg("Email address"),
+  ID: msg("ID number"),
+  IBAN: msg("IBAN"),
+  ACCOUNT: msg("Account number"),
+  DATE: msg("Date"),
+  URL: msg("Link", { $context: "a web address" }),
+  AMOUNT: msg("Amount", { $context: "an amount of money" }),
+  PARCEL: msg("Parcel", { $context: "a parcel of land" }),
+  DEED: msg("Deed", { $context: "a title deed" }),
+  CASE: msg("Case", { $context: "a court case" }),
+};
+
+const MARKED_BY_HAND = msg("Marked by hand");
+const UNREAD_WRITING = msg("Unread writing");
+const UNREAD_MARKS = msg("Unread marks");
+
+/**
+ * What a found value is called where the file itself is not shown, as on a phone: its kind, or
+ * what the mark covers when there are no words to name.
+ */
+export const foundValueLabel = (
+  item: Pick<DeidentifyItem, "source" | "origin" | "kind" | "label">,
+  resolve: MFunctionType = mFallback,
+): string => {
+  if (item.source === "manual") return resolve(MARKED_BY_HAND);
+  if (item.origin === "unreadable") return resolve(UNREAD_WRITING);
+  if (item.origin === "ink") return resolve(UNREAD_MARKS);
+  // What a code holds only the server knows, and says in English in `label`.
+  if (item.origin === "code") return item.label;
+  const known = FOUND_KIND_LABELS[item.kind];
+  return known === undefined ? item.label : resolve(known);
+};
+
+/** How many of a file's found values the copy hides: all but those the person keeps. */
+export const hiddenValueCount = (items: ReadonlyArray<Pick<DeidentifyItem, "action">>): number =>
+  items.filter((item) => item.action !== "keep").length;
 
 /** What sending a chat unmasked means, asked where the app cannot know it was read before. */
 export const UNMASKED_CONSENT = msg(

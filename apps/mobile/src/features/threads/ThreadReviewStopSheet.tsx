@@ -1,0 +1,527 @@
+import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import {
+  foundValueLabel,
+  hiddenValueCount,
+  reviewedOfSentence,
+  reviewStopRows,
+  reviewStopWaiting,
+} from "@t3tools/client-runtime/state/chat-copy";
+import type {
+  DeidentifyAction,
+  DeidentifyFileRef,
+  DeidentifyItem,
+  DeidentifyLayer,
+  DeidentifyWorkspaceFile,
+} from "@t3tools/contracts";
+import { fileBasename } from "@t3tools/shared/path";
+import { useGT, useMessages } from "gt-react-native";
+import { useEffect, useState } from "react";
+import { ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import { ScreenContent } from "../../components/ui/ScreenContent";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { SheetHeader } from "../../components/ui/SheetHeader";
+import {
+  heldForReview,
+  type ReviewStopRequest,
+  settleReviewStop,
+  useReviewStopComputer,
+} from "../../state/review-stop";
+
+type StopTarget = { readonly requestId: string };
+
+/** `plain`: named only: a file that cannot be opened here, checked on the computer when sent. */
+type RowStatus = "checking" | "ready" | "stale" | "reviewed" | "plain";
+
+interface WaitingFile {
+  readonly id: string;
+  readonly name: string;
+  readonly ref: DeidentifyFileRef;
+}
+
+interface AttachmentFound {
+  readonly status: RowStatus;
+  readonly count: number;
+}
+
+/** More values than a phone lists one by one. Such a file is reviewed on the computer. */
+const MAX_LISTED_VALUES = 150;
+
+const WORKSPACE_ID = "workspace:";
+
+const fileStatus = (file: DeidentifyWorkspaceFile | undefined, counted: boolean): RowStatus => {
+  if (file === undefined || file.status === "skipped" || file.status === "notScanned") {
+    return counted ? "plain" : "checking";
+  }
+  if (file.status === "reviewed") return "reviewed";
+  return file.status === "stale" ? "stale" : "ready";
+};
+
+function StopRow(props: {
+  readonly name: string;
+  readonly folder: boolean;
+  readonly note: string | null;
+  readonly status: RowStatus | null;
+  readonly count: number;
+}) {
+  const gt = useGT();
+  return (
+    <View className="flex-row items-center gap-3 border-b border-border py-3">
+      <SymbolView
+        name={props.folder ? "folder" : "doc.text"}
+        size={15}
+        tintColorClassName="accent-foreground-muted"
+        type="monochrome"
+      />
+      <View className="min-w-0 flex-1">
+        <Text selectable className="text-sm text-foreground">
+          {props.name}
+        </Text>
+        {props.note === null ? null : (
+          <Text className="text-xs text-foreground-muted">{props.note}</Text>
+        )}
+      </View>
+      {props.status === "checking" ? <AppActivityIndicator /> : null}
+      {props.status === "reviewed" ? (
+        <SymbolView name="checkmark" size={14} tintColorClassName="accent-success" />
+      ) : null}
+      {props.count > 0 && props.status !== "reviewed" && props.status !== "checking" ? (
+        <Text className="text-xs text-foreground-muted">
+          {gt("{count, plural, one {{count} found} other {{count} found}}", {
+            count: props.count,
+          })}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function ValueRow(props: {
+  readonly item: DeidentifyItem;
+  readonly busy: boolean;
+  readonly onChoose: (action: DeidentifyAction) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { item } = props;
+  const label = foundValueLabel(item, m);
+  return (
+    <View className="gap-2 border-b border-border py-3">
+      <View>
+        {/* The value itself, as it stands in the person's file. It is shown on their devices only. */}
+        <Text selectable className="text-sm text-foreground">
+          {item.preview ?? label}
+        </Text>
+        {item.preview === undefined ? null : (
+          <Text className="text-xs text-foreground-muted">{label}</Text>
+        )}
+      </View>
+      <View pointerEvents={props.busy ? "none" : "auto"}>
+        <SegmentedControl
+          size="compact"
+          role="button"
+          selected={item.action}
+          onSelect={props.onChoose}
+          options={[
+            {
+              value: "mask",
+              label: gt("Mask", { $context: "verb, replaces a value with a stand-in" }),
+            },
+            {
+              value: "redact",
+              label: gt("Redact", { $context: "verb, removes a value for good" }),
+            },
+            { value: "keep", label: gt("Keep", { $context: "verb, leaves a value as it is" }) },
+          ]}
+        />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * The stop before a message from the phone gives the AI files it has not been given before:
+ * what will be given, and a way to go through what was found in each file. The phone shows the
+ * found values by name, not the document; the whole file is reviewed on the computer.
+ */
+export function ThreadReviewStopSheet({ route }: StaticScreenProps<StopTarget>) {
+  const navigation = useNavigation();
+  const { requestId } = route.params;
+  const [request] = useState(() => heldForReview(requestId));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a sheet the person swipes away lets the held message go
+  useEffect(
+    () => navigation.addListener("beforeRemove", () => settleReviewStop(requestId, false)),
+    [navigation, requestId],
+  );
+  if (request === null) return <GoneStop onClose={() => navigation.goBack()} />;
+  return (
+    <HeldStop
+      request={request}
+      onCancel={() => navigation.goBack()}
+      onSend={() => {
+        settleReviewStop(requestId, true);
+        navigation.goBack();
+      }}
+    />
+  );
+}
+
+/** The app was restarted with the sheet open: the message it held is in the message box again. */
+function GoneStop(props: { readonly onClose: () => void }) {
+  const gt = useGT();
+  return (
+    <View collapsable={false} className="flex-1 bg-sheet">
+      <SheetHeader title={gt("Review before sending")} onClose={props.onClose} />
+      <ScreenContent>
+        <Text className="px-5 pt-6 text-sm text-foreground-muted">
+          {gt("This message was not sent. Send it again from the chat.")}
+        </Text>
+      </ScreenContent>
+    </View>
+  );
+}
+
+function HeldStop(props: {
+  readonly request: ReviewStopRequest;
+  readonly onCancel: () => void;
+  readonly onSend: () => void;
+}) {
+  const insets = useSafeAreaInsets();
+  const gt = useGT();
+  const m = useMessages();
+  const { request } = props;
+  const computer = useReviewStopComputer(request.environmentId, request.projectId);
+  const [files, setFiles] = useState(request.files);
+  const [counted, setCounted] = useState(false);
+  const [attached, setAttached] = useState<Readonly<Record<string, AttachmentFound>>>({});
+  const [reviewing, setReviewing] = useState<{
+    readonly queue: ReadonlyArray<WaitingFile>;
+    readonly index: number;
+  } | null>(null);
+  const [layer, setLayer] = useState<DeidentifyLayer | "loading" | "failed">("loading");
+  const [busy, setBusy] = useState(false);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the computer to check the files this message gives, once, when the sheet opens
+  useEffect(() => {
+    let live = true;
+    const unchecked = reviewStopRows(request.items, request.files).single.filter((path) => {
+      const status = request.files.find((file) => file.path === path)?.status;
+      return status === "notScanned" || status === "stale";
+    });
+    void (async () => {
+      const next = unchecked.length === 0 ? null : await computer.scan(unchecked);
+      if (!live) return;
+      if (next !== null) setFiles(next);
+      setCounted(true);
+    })();
+    for (const attachment of request.attachments) {
+      const { ref } = attachment;
+      if (ref === null) continue;
+      void computer.found(ref).then((found) => {
+        if (!live) return;
+        setAttached((current) => ({
+          ...current,
+          [attachment.id]:
+            found === null
+              ? { status: "plain", count: 0 }
+              : {
+                  status:
+                    found.reviewState === "reviewed"
+                      ? "reviewed"
+                      : found.reviewState === "stale"
+                        ? "stale"
+                        : "ready",
+                  count: hiddenValueCount(found.items),
+                },
+        }));
+      });
+    }
+    return () => {
+      live = false;
+    };
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- The held message is fixed for the life of the sheet, and its files are checked once.
+  }, []);
+
+  const rows = reviewStopRows(request.items, files);
+  const attachmentRows = request.attachments.map((attachment) => {
+    const found: AttachmentFound =
+      attachment.ref === null
+        ? { status: "plain", count: 0 }
+        : (attached[attachment.id] ?? { status: "checking", count: 0 });
+    return { attachment, ...found };
+  });
+  const fileRows = rows.single.map((path) => {
+    const file = files.find((entry) => entry.path === path);
+    return { path, status: fileStatus(file, counted), count: file?.itemCount ?? 0 };
+  });
+  const waiting: ReadonlyArray<WaitingFile> = [
+    ...attachmentRows.flatMap(({ attachment, status }) =>
+      attachment.ref !== null && (status === "ready" || status === "stale")
+        ? [{ id: attachment.id, name: attachment.name, ref: attachment.ref }]
+        : [],
+    ),
+    ...reviewStopWaiting(request.items, files).map((path) => ({
+      id: `${WORKSPACE_ID}${path}`,
+      name: fileBasename(path),
+      ref: { kind: "workspace", projectId: request.projectId, path } satisfies DeidentifyFileRef,
+    })),
+  ];
+  const checking =
+    attachmentRows.some((row) => row.status === "checking") ||
+    fileRows.some((row) => row.status === "checking");
+  const allReviewed =
+    attachmentRows.every((row) => row.status === "reviewed") &&
+    fileRows.every((row) => row.status === "reviewed") &&
+    rows.folders.every((folder) => folder.files !== null && folder.reviewed === folder.files);
+
+  const open = (queue: ReadonlyArray<WaitingFile>, index: number) => {
+    const file = queue[index];
+    if (file === undefined) {
+      setReviewing(null);
+      return;
+    }
+    setReviewing({ queue, index });
+    setLayer("loading");
+    void computer.found(file.ref).then(async (found) => {
+      // A chat sends everything one way, so a file reviewed for it starts that way too. What
+      // the person chose for single values stays.
+      const agrees =
+        found === null || found.defaultMode === request.mode
+          ? found
+          : await computer.update(file.ref, [{ type: "setDefaultMode", mode: request.mode }]);
+      setLayer(agrees ?? found ?? "failed");
+    });
+  };
+
+  const current = reviewing?.queue[reviewing.index];
+
+  const choose = async (item: DeidentifyItem, action: DeidentifyAction) => {
+    if (current === undefined || action === item.action) return;
+    setBusy(true);
+    const next = await computer.update(current.ref, [
+      { type: "setItemAction", id: item.id, action },
+    ]);
+    setBusy(false);
+    if (next !== null) setLayer(next);
+  };
+
+  const markReviewed = async () => {
+    if (current === undefined || reviewing === null) return;
+    setBusy(true);
+    const next = await computer.update(current.ref, [
+      { type: "setReviewState", state: "reviewed" },
+    ]);
+    setBusy(false);
+    if (next === null) {
+      setLayer("failed");
+      return;
+    }
+    if (current.id.startsWith(WORKSPACE_ID)) {
+      const path = current.id.slice(WORKSPACE_ID.length);
+      setFiles((entries) =>
+        entries.map((file) => (file.path === path ? { ...file, status: "reviewed" } : file)),
+      );
+    } else {
+      setAttached((entries) => ({ ...entries, [current.id]: { status: "reviewed", count: 0 } }));
+    }
+    open(reviewing.queue, reviewing.index + 1);
+  };
+
+  const bottom = { paddingBottom: Math.max(insets.bottom, 16) + 8 };
+
+  if (reviewing !== null && current !== undefined) {
+    const items = typeof layer === "string" ? [] : layer.items;
+    const tooMany = items.length > MAX_LISTED_VALUES;
+    return (
+      <View collapsable={false} className="flex-1 bg-sheet">
+        <SheetHeader
+          title={current.name}
+          subtitle={
+            reviewing.queue.length > 1
+              ? gt("File {position} of {total}", {
+                  position: reviewing.index + 1,
+                  total: reviewing.queue.length,
+                })
+              : undefined
+          }
+          onCancel={() => setReviewing(null)}
+          accessibilityLabel={gt("Back to the files")}
+        />
+        <ScreenContent>
+          <ScrollView
+            nestedScrollEnabled
+            className="flex-1"
+            contentInsetAdjustmentBehavior="automatic"
+            contentContainerClassName="px-5"
+            contentContainerStyle={bottom}
+          >
+            {layer === "loading" ? (
+              <Text className="pt-6 text-center text-sm text-foreground-muted">
+                {gt("Checking this file…")}
+              </Text>
+            ) : layer === "failed" ? (
+              <Text className="pt-6 text-sm leading-normal text-foreground-muted">
+                {gt(
+                  "This file could not be opened for review from here. It is checked automatically when the message is sent.",
+                )}
+              </Text>
+            ) : (
+              <>
+                <Text className="pt-1 pb-2 text-sm leading-normal text-foreground-muted">
+                  {items.length === 0
+                    ? gt("No personal details were found in this file.")
+                    : gt(
+                        "These are the personal details found in this file, as they stand in it. Choose what your AI gets in place of each one.",
+                      )}
+                </Text>
+                {items.slice(0, MAX_LISTED_VALUES).map((item) => (
+                  <ValueRow
+                    key={item.id}
+                    item={item}
+                    busy={busy}
+                    onChoose={(action) => void choose(item, action)}
+                  />
+                ))}
+                <Text className="pt-3 text-xs leading-normal text-foreground-muted">
+                  {tooMany
+                    ? gt(
+                        "This file holds {count} personal details, more than a phone can list. Review it in DoeDesk on a computer.",
+                        { count: items.length },
+                      )
+                    : gt(
+                        "The phone lists what was found and does not show the file. To read the whole file and mark anything that was missed, review it in DoeDesk on a computer.",
+                      )}
+                </Text>
+              </>
+            )}
+          </ScrollView>
+          <View
+            className="flex-row justify-end gap-2 border-t border-border px-5 pt-3"
+            style={bottom}
+          >
+            {typeof layer === "string" || tooMany ? (
+              <Button
+                tone="secondary"
+                disabled={layer === "loading"}
+                label={
+                  reviewing.index + 1 < reviewing.queue.length
+                    ? gt("Next file")
+                    : gt("Back to the files")
+                }
+                onPress={() => open(reviewing.queue, reviewing.index + 1)}
+              />
+            ) : (
+              <Button
+                tone="primary"
+                disabled={busy}
+                label={gt("Mark as reviewed")}
+                onPress={() => void markReviewed()}
+              />
+            )}
+          </View>
+        </ScreenContent>
+      </View>
+    );
+  }
+
+  return (
+    <View collapsable={false} className="flex-1 bg-sheet">
+      <SheetHeader
+        title={allReviewed ? gt("Ready to send") : gt("Review before sending")}
+        onCancel={props.onCancel}
+      />
+      <ScreenContent>
+        <ScrollView
+          nestedScrollEnabled
+          className="flex-1"
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerClassName="px-5"
+          contentContainerStyle={bottom}
+        >
+          {attachmentRows.map(({ attachment, status, count }) => (
+            <StopRow
+              key={attachment.id}
+              name={attachment.name}
+              folder={false}
+              note={null}
+              status={status}
+              count={count}
+            />
+          ))}
+          {fileRows.map((row) => (
+            <StopRow
+              key={row.path}
+              name={fileBasename(row.path)}
+              folder={false}
+              note={null}
+              status={row.status}
+              count={row.count}
+            />
+          ))}
+          {rows.folders.map((folder) => (
+            <StopRow
+              key={folder.id}
+              name={
+                folder.kind === "wholeFolder"
+                  ? gt("The whole folder")
+                  : folder.kind === "files"
+                    ? gt("{count, plural, one {{count} file} other {{count} files}}", {
+                        count: folder.files ?? 0,
+                      })
+                    : fileBasename(folder.path ?? "")
+              }
+              folder
+              note={
+                folder.files === null || folder.reviewed === null
+                  ? null
+                  : reviewedOfSentence(folder.reviewed, folder.files, m)
+              }
+              status={null}
+              count={0}
+            />
+          ))}
+          {allReviewed ? null : (
+            <Text className="pt-3 text-xs leading-normal text-foreground-muted">
+              {request.kind === "strict"
+                ? gt("This folder requires your review before anything in it is sent.")
+                : gt("Files you have not opened are checked automatically.")}
+            </Text>
+          )}
+        </ScrollView>
+        <View
+          className="flex-row justify-end gap-2 border-t border-border px-5 pt-3"
+          style={bottom}
+        >
+          {allReviewed ? (
+            <Button tone="primary" label={gt("Send")} onPress={props.onSend} />
+          ) : (
+            <>
+              {request.kind === "ask" ? (
+                <Button
+                  tone={waiting.length === 0 ? "primary" : "secondary"}
+                  label={gt("Send")}
+                  onPress={props.onSend}
+                />
+              ) : null}
+              {waiting.length === 0 ? null : (
+                <Button
+                  tone="primary"
+                  disabled={checking}
+                  label={gt("Review", {
+                    $context: "verb, opens the files a message gives the AI, to go through them",
+                  })}
+                  onPress={() => open(waiting, 0)}
+                />
+              )}
+            </>
+          )}
+        </View>
+      </ScreenContent>
+    </View>
+  );
+}

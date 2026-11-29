@@ -222,6 +222,11 @@ export const RPC_REQUIRED_SCOPES = {
   // A held change is shown with the text of the person's file.
   [WS_METHODS.privacyWorkingCopyHeldPreview]: AuthFilesystemReadScope,
   [WS_METHODS.subscribePrivacyWorkingCopyChanges]: AuthOrchestrationReadScope,
+  // As the routes of the computer's own window: reviewing is operating the chat.
+  [WS_METHODS.privacyDeidentifyWorkspace]: AuthOrchestrationOperateScope,
+  [WS_METHODS.privacyDeidentifyScan]: AuthOrchestrationOperateScope,
+  [WS_METHODS.privacyDeidentifyFound]: AuthOrchestrationOperateScope,
+  [WS_METHODS.privacyDeidentifyUpdate]: AuthOrchestrationOperateScope,
   [WS_METHODS.vcsRefreshStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.gitResolvePullRequest]: AuthOrchestrationReadScope,
   [WS_METHODS.vcsListRefs]: AuthOrchestrationReadScope,

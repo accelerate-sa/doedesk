@@ -1,3 +1,4 @@
+import { FOUND_KIND_LABELS } from "@t3tools/client-runtime/state/chat-copy";
 import type {
   DeidentifyFailureReason,
   DeidentifyFamily,
@@ -20,24 +21,7 @@ import { columnLetter } from "./deidentifyModel";
 
 export { REDACTED_SHOWN } from "~/privacy/redactedShown";
 
-/** What a found value is, in the app's language. The server's own label is English. */
-const KIND_LABELS: Readonly<Record<string, string>> = {
-  PERSON: msg("Name", { $context: "a person's name" }),
-  ORG: msg("Organisation"),
-  LOCATION: msg("Place"),
-  ADDRESS: msg("Address"),
-  PHONE: msg("Phone number"),
-  EMAIL: msg("Email address"),
-  ID: msg("ID number"),
-  IBAN: msg("IBAN"),
-  ACCOUNT: msg("Account number"),
-  DATE: msg("Date"),
-  URL: msg("Link", { $context: "a web address" }),
-  AMOUNT: msg("Amount", { $context: "an amount of money" }),
-  PARCEL: msg("Parcel", { $context: "a parcel of land" }),
-  DEED: msg("Deed", { $context: "a title deed" }),
-  CASE: msg("Case", { $context: "a court case" }),
-};
+const KIND_LABELS = FOUND_KIND_LABELS;
 
 /** What a part of an Office file is called. A body and a slide need no name. */
 const PART_ROLE_LABELS: Readonly<Record<DeidentifyOfficePart["role"], string | null>> = {

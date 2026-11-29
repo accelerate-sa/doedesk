@@ -50,12 +50,13 @@ import {
   useComposerDraft,
   useComposerDraftResetGeneration,
 } from "../../state/use-composer-drafts";
+import { holdForReview, useReviewStopCheck } from "../../state/review-stop";
 import type { ComposerDocumentAttachment } from "../../lib/composerContext";
 import { useProject, useVisibleThreadShells } from "../../state/entities";
 import { useMentionableEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { useEnvironmentScopeDenied } from "../../state/session";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -551,6 +552,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     settingsSheetPresentation.onEditorFocusChange(false);
     onEditorFocusChange?.(false);
   };
+  const checkReviewStop = useReviewStopCheck({
+    environmentId: props.environmentId,
+    projectId: props.selectedThread.projectId,
+    threadRef: props.isDraft ? null : scopeThreadRef(props.environmentId, props.selectedThread.id),
+    mode: props.selectedThread.privacyMode,
+  });
   const handleSend = async (followUp?: ActiveTurnComposerAction) => {
     if (isSubmissionLocked || sendBlockedReason !== null) return;
     // Sending now would leave a still-converting pasted image out of the turn, so wait for it.
@@ -565,6 +572,20 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     inFlightThreadIdsRef.current.add(threadKey);
     await inputRef.current?.flushPendingInput();
     const draftAtSend = getComposerDraftSnapshot(composerDraftKey);
+    // A message that gives the AI files it has not been given before waits for the person.
+    const stop = await checkReviewStop({
+      text: draftAtSend.text,
+      attachments: draftAtSend.attachments,
+    });
+    if (stop !== null) {
+      const held = holdForReview(stop);
+      Keyboard.dismiss();
+      navigation.navigate("ThreadReviewStop", { requestId: held.id });
+      if (!(await held.decided)) {
+        inFlightThreadIdsRef.current.delete(threadKey);
+        return;
+      }
+    }
     const stillSendable = () => {
       const draft = getComposerDraftSnapshot(composerDraftKey);
       return (
