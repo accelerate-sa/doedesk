@@ -48,6 +48,15 @@ describe("resolveStartupRecoveryOffer", () => {
     ).toEqual({ _tag: "Update", version: "0.1.4" });
   });
 
+  it("offers the download page to an install that cannot replace itself", () => {
+    expect(
+      resolveStartupRecoveryOffer(
+        updateState({ status: "available", availableVersion: "0.1.4", manualInstallOnly: true }),
+        "0.1.2",
+      ),
+    ).toEqual({ _tag: "Update", version: "0.1.4", manual: true });
+  });
+
   it("waits for the update check before offering to go back", () => {
     expect(resolveStartupRecoveryOffer(updateState({ status: "checking" }), "0.1.2")).toEqual({
       _tag: "Checking",
@@ -280,6 +289,80 @@ it.effect("installs the build the update action downloaded, not the one it offer
       yield* Deferred.await(shown);
       navigate!({ preventDefault: () => {} }, "https://startup-recovery.invalid/update");
       expect(yield* Deferred.await(installed)).toBe("0.1.5");
+    }),
+  ).pipe(Effect.provide(DesktopState.layer)),
+);
+
+it.effect("opens the download page when the install cannot replace itself", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const opened = yield* Deferred.make<unknown>();
+      const shown = yield* Deferred.make<void>();
+      const loaded = yield* Deferred.make<string>();
+      let navigate: ((event: { preventDefault: () => void }, url: string) => void) | undefined;
+      const recovery = {
+        isDestroyed: () => false,
+        loadURL: (url: string) => {
+          Deferred.doneUnsafe(loaded, Effect.succeed(url));
+          return Promise.resolve();
+        },
+        once: () => {},
+        webContents: {
+          setWindowOpenHandler: () => {},
+          on: (_event: string, listener: typeof navigate) => {
+            navigate = listener;
+            Deferred.doneUnsafe(shown, Effect.void);
+          },
+        },
+      } as unknown as Electron.BrowserWindow;
+      const offered = updateState({
+        status: "available",
+        availableVersion: "0.1.4",
+        manualInstallOnly: true,
+      });
+      const state = yield* DesktopState.DesktopState;
+      yield* listen.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            FileSystem.layerNoop({ readFileString: () => Effect.succeed("0.1.3") }),
+            Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+              appVersion: "0.1.3",
+              stateDir: "/task/state",
+              logDir: "/task/logs",
+              path: { join: (...parts: string[]) => parts.join("/") },
+            } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
+            Layer.succeed(ElectronApp.ElectronApp, {
+              on: () => Effect.void,
+            } as unknown as ElectronApp.ElectronApp["Service"]),
+            Layer.succeed(ElectronShell.ElectronShell, {
+              openExternal: (url: unknown) => Deferred.succeed(opened, url),
+            } as unknown as ElectronShell.ElectronShell["Service"]),
+            Layer.succeed(ElectronTheme.ElectronTheme, {
+              shouldUseDarkColors: Effect.succeed(false),
+            } as ElectronTheme.ElectronTheme["Service"]),
+            Layer.succeed(ElectronWindow.ElectronWindow, {
+              main: Effect.succeedNone,
+              create: () => Effect.succeed(recovery),
+            } as unknown as ElectronWindow.ElectronWindow["Service"]),
+            // No download or install here: reaching the updater would fail the test.
+            Layer.succeed(DesktopUpdates.DesktopUpdates, {
+              subscribe: Effect.succeed({ latest: offered, changes: Stream.empty }),
+              check: () => Effect.void,
+              getState: Effect.succeed(offered),
+            } as unknown as DesktopUpdates.DesktopUpdates["Service"]),
+          ),
+        ),
+      );
+      yield* SubscriptionRef.set(state.primaryBackendStartup, {
+        _tag: "Failing",
+        reason: "Server failed before readiness",
+        managedPolicy: false,
+        output: "Failure details",
+      });
+      yield* Deferred.await(shown);
+      navigate!({ preventDefault: () => {} }, "https://startup-recovery.invalid/update");
+      expect(yield* Deferred.await(opened)).toBe("https://doedesk.com/download");
+      expect(decodeURIComponent(yield* Deferred.await(loaded))).toContain("Download 0.1.4");
     }),
   ).pipe(Effect.provide(DesktopState.layer)),
 );

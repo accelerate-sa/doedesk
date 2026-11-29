@@ -20,6 +20,7 @@ import {
   getDesktopUpdateActionError,
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateDownloadedVersion,
+  getDesktopManualUpdateNotice,
   getDesktopUpdateIdleTooltip,
   getDesktopUpdateInstallConfirmationMessage,
   installDesktopUpdate,
@@ -28,7 +29,7 @@ import {
   shouldShowArm64IntelBuildWarning,
   shouldToastDesktopUpdateActionResult,
 } from "../desktopUpdate.logic";
-import { showDesktopUpdateDownloadedToast } from "../desktopUpdate.toast";
+import { openDesktopDownloadPage, showDesktopUpdateDownloadedToast } from "../desktopUpdate.toast";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -106,7 +107,7 @@ function resolveSidebarUpdatePresentation({
           ? "everything"
           : action === "install"
             ? "downloaded"
-            : action === "download"
+            : action === "download" || action === "open-download-page"
               ? "available"
               : "idle";
 
@@ -237,8 +238,10 @@ function SidebarUpdateControl() {
 
   const action = state ? resolveDesktopUpdateButtonAction(state) : "none";
   const isDownloading = state?.status === "downloading";
+  // An install that cannot replace itself is no part of an "update everything" run.
+  const updatesInPlace = action === "download" || action === "install";
   const localUpdateVersion =
-    state && action !== "none" ? getDesktopUpdateDownloadedVersion(state) : null;
+    state && updatesInPlace ? getDesktopUpdateDownloadedVersion(state) : null;
   const everything = useUpdateEverything(localUpdateVersion);
   const checkProviderUpdates = useCheckProviderUpdates();
   const runsEverything = everything.hasUpdates && !isDownloading;
@@ -260,6 +263,11 @@ function SidebarUpdateControl() {
     !showUpdateDetails && !showCheckIcon
       ? getDesktopUpdateIdleTooltip(state, updatesDenial, messages)
       : null;
+  const manualNotice =
+    state && !runsEverything && !showCheckIcon
+      ? getDesktopManualUpdateNotice(state, messages)
+      : null;
+  const tooltipDetail = manualNotice?.detail ?? idleTooltip?.detail ?? null;
   const tooltip = runsEverything
     ? everything.summary
     : showUpdateDetails
@@ -304,6 +312,11 @@ function SidebarUpdateControl() {
 
     if (!bridge || !state) return;
     setIsActionPending(true);
+
+    if (action === "open-download-page") {
+      void openDesktopDownloadPage(bridge).finally(() => setIsActionPending(false));
+      return;
+    }
 
     if (action === "download") {
       void downloadLocalUpdate(bridge, { notifyDownloaded: true }).finally(() =>
@@ -383,7 +396,7 @@ function SidebarUpdateControl() {
                 downloadLocalUpdate(bridge, { notifyDownloaded: false, reportError }),
             }
           : {}),
-        ...(bridge && action !== "none"
+        ...(bridge && updatesInPlace
           ? { installLocal: (reportError) => installLocalUpdate(bridge, reportError) }
           : {}),
       }),
@@ -474,9 +487,7 @@ function SidebarUpdateControl() {
     <button
       type="button"
       aria-label={
-        idleTooltip?.detail
-          ? gt("{tooltip}: {detail}", { tooltip, detail: idleTooltip.detail })
-          : tooltip
+        tooltipDetail ? gt("{tooltip}: {detail}", { tooltip, detail: tooltipDetail }) : tooltip
       }
       aria-disabled={isInteractionDisabled || undefined}
       className={cn(
@@ -562,10 +573,10 @@ function SidebarUpdateControl() {
               side="top"
               variant={showUpdateDetails ? "glass" : "default"}
             >
-              {idleTooltip?.detail ? (
+              {tooltipDetail ? (
                 <div className="text-start">
-                  <div className="font-medium">{idleTooltip.title}</div>
-                  <div className="text-muted-foreground">{idleTooltip.detail}</div>
+                  <div className="font-medium">{tooltip}</div>
+                  <div className="text-muted-foreground">{tooltipDetail}</div>
                 </div>
               ) : (
                 <span className="whitespace-pre-line">{tooltip}</span>

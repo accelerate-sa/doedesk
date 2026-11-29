@@ -50,6 +50,26 @@ describe("nextRemoteDesktopUpdateStep", () => {
     );
   });
 
+  it("tells a remote request why an install that cannot replace itself will not update", () => {
+    const step = nextRemoteDesktopUpdateStep(
+      makeState({ status: "available", availableVersion: "1.2.4", manualInstallOnly: true }),
+      NO_ATTEMPTS,
+      null,
+    );
+    assert.equal(step.action, "done");
+    assert.equal(step.action === "done" ? step.outcome : undefined, "failed");
+    assert.include(step.action === "done" ? step.reason : "", "https://doedesk.com/download");
+    // With nothing offered yet, it still checks, so the request can find the new version.
+    assert.deepEqual(
+      nextRemoteDesktopUpdateStep(
+        makeState({ status: "up-to-date", manualInstallOnly: true }),
+        NO_ATTEMPTS,
+        null,
+      ),
+      { action: "check" },
+    );
+  });
+
   it("fails immediately when updates are disabled, preferring the known reason", () => {
     const state = makeState({ enabled: false, status: "disabled" });
     assert.deepEqual(nextRemoteDesktopUpdateStep(state, NO_ATTEMPTS, "dev build"), {

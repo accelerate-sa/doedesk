@@ -1,5 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeOS from "node:os";
 import type { DesktopUpdateState } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -19,6 +20,8 @@ import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
 
 export const flushCallbacks = Effect.yieldNow;
+
+const STAGING_VOLUME_DEVICE = 1n;
 
 export interface UpdatesHarnessOptions {
   readonly checkForUpdates?: Effect.Effect<
@@ -44,6 +47,8 @@ export interface UpdatesHarnessOptions {
   readonly savedChannel?: DesktopAppSettings.DesktopSettings["updateChannel"];
   /** Adds a WSL backend beside the primary, as on a Windows host with WSL enabled. */
   readonly wslBackend?: boolean;
+  /** Device of the app's volume; the updater's staging folder is on device 1. Undefined is unreadable. */
+  readonly appVolumeDevice?: bigint | undefined;
 }
 
 export function makeHarness(options: UpdatesHarnessOptions = {}) {
@@ -268,6 +273,24 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
           );
     },
     exists: (path) => Effect.succeed(!deletedFiles.has(path)),
+    stat: (path) => {
+      const device =
+        path === NodeOS.tmpdir()
+          ? STAGING_VOLUME_DEVICE
+          : "appVolumeDevice" in options
+            ? options.appVolumeDevice
+            : STAGING_VOLUME_DEVICE;
+      return device === undefined
+        ? Effect.fail(
+            PlatformError.systemError({
+              module: "FileSystem",
+              method: "stat",
+              _tag: "NotFound",
+              pathOrDescriptor: path,
+            }),
+          )
+        : Effect.succeed({ dev: device } as FileSystem.File.Info);
+    },
     makeDirectory: () => Effect.void,
     writeFileString: (path, data) =>
       Effect.sync(() => {

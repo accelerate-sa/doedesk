@@ -10,7 +10,8 @@ import { msg } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { channelSwitchLabel } from "./sidebar/updateEverything.logic";
 
-export type DesktopUpdateButtonAction = "download" | "install" | "none";
+/** `open-download-page` is an install that cannot replace itself (`manualInstallOnly`). */
+export type DesktopUpdateButtonAction = "download" | "install" | "open-download-page" | "none";
 
 const DEFAULT_DESKTOP_RELEASE_REPOSITORY = "pingdotgg/t3code";
 const GITHUB_REPOSITORY_SEGMENT = /^[A-Za-z0-9._-]+$/u;
@@ -54,6 +55,9 @@ export function getDesktopUpdateReleaseHistoryUrl(
 export function resolveDesktopUpdateButtonAction(
   state: DesktopUpdateState,
 ): DesktopUpdateButtonAction {
+  if (state.manualInstallOnly === true) {
+    return state.status === "available" ? "open-download-page" : "none";
+  }
   if (
     state.downloadedVersion &&
     (state.status === "downloaded" ||
@@ -71,6 +75,22 @@ export function resolveDesktopUpdateButtonAction(
     }
   }
   return "none";
+}
+
+/** What to tell someone whose install found a new version it cannot install by itself. */
+export function getDesktopManualUpdateNotice(
+  state: DesktopUpdateState,
+  resolve: MessageResolver = m,
+): { readonly title: string; readonly detail: string } | null {
+  if (resolveDesktopUpdateButtonAction(state) !== "open-download-page") return null;
+  return {
+    title: resolve(msg("A new version of DoeDesk is available")),
+    detail: resolve(
+      msg(
+        "DoeDesk cannot update itself while it is on this disk. Download the new version and replace this one, or move DoeDesk to the Applications folder to get updates automatically.",
+      ),
+    ),
+  };
 }
 
 export function shouldShowArm64IntelBuildWarning(state: DesktopUpdateState | null): boolean {
@@ -115,6 +135,8 @@ export function getDesktopUpdateButtonTooltip(
   state: DesktopUpdateState,
   resolve: MessageResolver = m,
 ): string {
+  const manualNotice = getDesktopManualUpdateNotice(state, resolve);
+  if (manualNotice) return manualNotice.title;
   if (
     state.notAppliedVersion !== undefined &&
     (state.status === "available" || state.status === "downloaded") &&

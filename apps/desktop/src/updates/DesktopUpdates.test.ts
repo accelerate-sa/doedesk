@@ -1355,6 +1355,111 @@ describe("DesktopUpdates", () => {
   );
 });
 
+describe("DesktopUpdates when the app is off the updater's volume", () => {
+  const offeringHarness = (options: Parameters<typeof makeHarness>[0]) => {
+    const harness = makeHarness({
+      ...options,
+      checkForUpdates: Effect.sync(() => {
+        harness.emit("update-available", { version: "1.2.4" });
+      }),
+      downloadUpdate: Effect.sync(() => {
+        harness.emit("update-downloaded", { version: "1.2.4" });
+      }),
+    });
+    return harness;
+  };
+
+  it.effect.each([
+    { name: "on another disk", appVolumeDevice: 2n },
+    { name: "on a volume that cannot be read", appVolumeDevice: undefined },
+  ])("offers a new version without downloading or installing it: $name", ({ appVolumeDevice }) => {
+    const harness = offeringHarness({ appVolumeDevice });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        assert.isTrue((yield* updates.getState).manualInstallOnly);
+
+        yield* updates.check("poll");
+        yield* flushCallbacks;
+        const offered = yield* updates.getState;
+        assert.equal(offered.status, "available");
+        assert.equal(offered.availableVersion, "1.2.4");
+        assert.isTrue(offered.manualInstallOnly);
+
+        const download = yield* updates.download;
+        assert.isFalse(download.accepted);
+        assert.equal(harness.downloadCount(), 0);
+        assert.equal(download.state.status, "available");
+
+        // Even a download the updater reports on its own never reaches the installer.
+        harness.emit("update-downloaded", { version: "1.2.4" });
+        yield* flushCallbacks;
+        assert.isFalse((yield* updates.install).accepted);
+        assert.isFalse((yield* updates.installPrepared("1.2.4")).accepted);
+        assert.equal(harness.quitAndInstalls(), 0);
+        assert.deepEqual(harness.installSteps, []);
+        assert.equal(harness.updateRestartMarkers.size, 0);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("keeps the flag when the update track changes", () => {
+    const harness = offeringHarness({ appVolumeDevice: 2n });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        assert.isTrue((yield* updates.setChannel("nightly")).manualInstallOnly);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("updates in place when the app shares the updater's volume", () => {
+    const harness = offeringHarness({});
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        yield* updates.check("poll");
+        yield* flushCallbacks;
+        assert.isUndefined((yield* updates.getState).manualInstallOnly);
+
+        assert.isTrue((yield* updates.download).completed);
+        yield* flushCallbacks;
+        assert.isTrue((yield* updates.install).accepted);
+        assert.equal(harness.quitAndInstalls(), 1);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect.each([{ platform: "win32" as const }, { platform: "linux" as const }])(
+    "changes nothing on $platform",
+    ({ platform }) => {
+      // Linux self-updates only from an AppImage or a .deb.
+      const harness = offeringHarness({ platform, packageType: "deb", appVolumeDevice: 2n });
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          yield* updates.check("poll");
+          yield* flushCallbacks;
+          assert.isUndefined((yield* updates.getState).manualInstallOnly);
+
+          assert.isTrue((yield* updates.download).completed);
+          yield* flushCallbacks;
+          assert.isTrue((yield* updates.install).accepted);
+          assert.equal(harness.quitAndInstalls(), 1);
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    },
+  );
+});
+
 describe("describeUpdateErrorCause", () => {
   it("removes URLs, credentials, response bodies, and headers from summaries", () => {
     const messages = [
