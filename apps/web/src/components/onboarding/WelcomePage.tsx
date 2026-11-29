@@ -55,6 +55,7 @@ import {
   CommandId,
   AuthOrchestrationOperateScope,
   isManagedDriverAllowed,
+  isOfferedProviderDriver,
   ProviderDriverKind,
   ThreadId,
 } from "@t3tools/contracts";
@@ -817,16 +818,17 @@ interface AgentTerminalSession {
   readonly keybindings: ServerConfig["keybindings"];
 }
 
+const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
+
 // Shared by the page (to enable Start) and the agents section, so both agree on what is ready.
 function useWelcomeAgents(environmentId: EnvironmentId) {
-  const developerMode = useDeveloperMode();
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const managedPolicy = serverConfig?.managedPolicy;
   const isAllowed = (provider: ServerProvider) =>
     isManagedDriverAllowed(managedPolicy, provider.driver) &&
-    // Cursor's traffic cannot be masked, so DoeDesk blocks it; offering it would only fail.
-    (developerMode || provider.driver !== "cursor");
+    // A registry agent is listed only once added, which today is the dev replay provider.
+    (isOfferedProviderDriver(provider.driver) || provider.driver === ACP_REGISTRY_DRIVER_KIND);
   return {
     providers,
     serverConfig,
@@ -839,8 +841,6 @@ const isImportSource = Schema.is(AgentSessionSource);
 
 // The setup card opens below a long list, so bring it into view once.
 const revealOnMount = (node: HTMLElement | null) => node?.scrollIntoView({ block: "nearest" });
-
-const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 
 function AgentsSection({
   environmentId,
@@ -878,7 +878,9 @@ function AgentsSection({
   // status can be wrong, so this waits for the checks, and a later check never closes it.
   if (moreOpen === null && !checking && found.length === 0) setMoreOpen(true);
   const showMore = moreOpen ?? false;
-  const acpAllowed = isManagedDriverAllowed(serverConfig?.managedPolicy, ACP_REGISTRY_DRIVER_KIND);
+  const acpAllowed =
+    isOfferedProviderDriver(ACP_REGISTRY_DRIVER_KIND) &&
+    isManagedDriverAllowed(serverConfig?.managedPolicy, ACP_REGISTRY_DRIVER_KIND);
   const stateOf = (provider: ServerProvider) => welcomeAgentState(provider, serverConfig?.settings);
   const needsInstallOrSignIn = (provider: ServerProvider) => {
     const state = stateOf(provider);
@@ -2329,9 +2331,11 @@ const IMPORT_SOURCE_NAMES: Record<AgentSessionSource, string> = {
   codex: "Codex",
   pi: "Pi",
 };
+// History is offered only from the tools DoeDesk offers.
+const IMPORT_SOURCES = AgentSessionSource.literals.filter(isOfferedProviderDriver);
 function useImportSourcesLabel() {
   return new Intl.ListFormat(useLocale(), { type: "conjunction" }).format(
-    AgentSessionSource.literals.map((source) => IMPORT_SOURCE_NAMES[source]),
+    IMPORT_SOURCES.map((source) => IMPORT_SOURCE_NAMES[source]),
   );
 }
 
@@ -2355,8 +2359,11 @@ function ImportRowMeta({
         ? gt("now", { $context: "relative time" })
         : relative.value;
   return (
-    <span className="ms-auto grid shrink-0 grid-cols-[1rem_1rem_1rem_2.5rem_2.25rem] items-center gap-x-1 text-xs text-muted-foreground tabular-nums">
-      {AgentSessionSource.literals.map((source) => (
+    <span
+      className="ms-auto grid shrink-0 items-center gap-x-1 text-xs text-muted-foreground tabular-nums"
+      style={{ gridTemplateColumns: `repeat(${IMPORT_SOURCES.length}, 1rem) 2.5rem 2.25rem` }}
+    >
+      {IMPORT_SOURCES.map((source) => (
         <span key={source} className="flex size-4 items-center justify-center">
           {sources?.includes(source) ? (
             <span role="img" aria-label={IMPORT_SOURCE_NAMES[source]}>

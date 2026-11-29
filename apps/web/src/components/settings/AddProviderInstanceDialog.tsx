@@ -183,7 +183,9 @@ export function AddProviderInstanceDialog({
     isProviderOffered(option.driverKind, developerMode);
   const featuredDriverOptions = FEATURED_DRIVER_OPTIONS.filter(offered);
   const moreDriverOptions = MORE_DRIVER_OPTIONS.filter(offered);
-  const acpRegistryAllowed = isManagedDriverAllowed(managedPolicy, ACP_REGISTRY_DRIVER_KIND);
+  const acpRegistryAllowed =
+    isManagedDriverAllowed(managedPolicy, ACP_REGISTRY_DRIVER_KIND) &&
+    isProviderOffered(ACP_REGISTRY_DRIVER_KIND, developerMode);
   const [driver, setDriver] = useState<ProviderDriverKind>(
     () =>
       (featuredDriverOptions[0] ?? moreDriverOptions[0])?.driverKind ??
@@ -214,6 +216,7 @@ export function AddProviderInstanceDialog({
   const driverOption = providerClients.get(driver) ?? DEFAULT_DRIVER_OPTION;
   const isAcpRegistry = driver === ACP_REGISTRY_DRIVER_KIND;
   const showRegistrySearch =
+    acpRegistryAllowed &&
     !createdInstanceId &&
     !addingChatGptAccount &&
     wizardStep === 0 &&

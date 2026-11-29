@@ -14,8 +14,8 @@ describe("buildPeriodColumns", () => {
         byProvider: new Map([
           ["codex" as const, { costUsd: 10, totalTokens: 100 }],
           ["claude" as const, { costUsd: 20, totalTokens: 200 }],
-          ["pi" as const, { costUsd: 5, totalTokens: 50 }],
-          ["muse" as const, { costUsd: 7, totalTokens: 70 }],
+          ["opencode" as const, { costUsd: 5, totalTokens: 50 }],
+          ["antigravity" as const, { costUsd: 7, totalTokens: 70 }],
         ]),
       },
     ],
@@ -36,12 +36,8 @@ describe("buildPeriodColumns", () => {
     expect(first?.bands).toEqual([
       { provider: "codex", value: 10 },
       { provider: "claude", value: 20 },
-      { provider: "grok", value: 0 },
-      { provider: "cursor", value: 0 },
-      { provider: "opencode", value: 0 },
-      { provider: "antigravity", value: 0 },
-      { provider: "pi", value: 5 },
-      { provider: "muse", value: 7 },
+      { provider: "opencode", value: 5 },
+      { provider: "antigravity", value: 7 },
     ]);
   });
 });

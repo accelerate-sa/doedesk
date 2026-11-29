@@ -4,6 +4,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { isOfferedProviderDriver } from "@t3tools/contracts";
 import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
@@ -37,7 +38,7 @@ const REAL_PROVIDERS = [
   "pi",
   "opencode",
   "antigravity",
-];
+].filter(isOfferedProviderDriver);
 
 /** Captures must not depend on, or show, the machine that made them. */
 /** Where a scenario serves a fake Linear API; nothing listens there unless one does. */

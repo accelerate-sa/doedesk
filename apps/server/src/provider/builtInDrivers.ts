@@ -16,6 +16,7 @@ import type {
   ProviderUsageReaderEnv,
 } from "@t3tools/provider-core/server/driver";
 import { KiroDriver, type KiroDriverEnv } from "@t3tools/provider-kiro/server";
+import { isOfferedProviderDriver } from "@t3tools/contracts";
 
 export type BuiltInDriversEnv =
   | AcpRegistryDriverEnv
@@ -30,7 +31,8 @@ export type BuiltInDriversEnv =
   | PiDriverEnv
   | MuseDriverEnv;
 
-export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv>> = [
+/** Every driver T3 Code ships, offered by DoeDesk or not. */
+export const T3_CODE_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv>> = [
   CodexDriver,
   ClaudeDriver,
   CursorDriver,
@@ -44,6 +46,15 @@ export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv
   AcpRegistryDriver,
 ];
 
+/**
+ * The drivers this server runs: DoeDesk's offered tools. The ACP Registry driver stays registered
+ * because the dev replay provider and recorded test agents run on it. It has no default instance,
+ * so it reports nothing unless settings name one, and no client offers adding one.
+ */
+export const BUILT_IN_DRIVERS = T3_CODE_DRIVERS.filter(
+  (driver) => isOfferedProviderDriver(driver.driverKind) || driver === AcpRegistryDriver,
+);
+
 export type BuiltInUsageReadersEnv =
   | ProviderUsageReaderEnv<typeof ClaudeDriver>
   | ProviderUsageReaderEnv<typeof CodexDriver>
@@ -55,7 +66,7 @@ export type BuiltInUsageReadersEnv =
   | ProviderUsageReaderEnv<typeof MuseDriver>;
 
 /** Order matters: aggregation keeps the first duplicate record. */
-export const BUILT_IN_USAGE_DRIVERS: ReadonlyArray<
+const T3_CODE_USAGE_DRIVERS: ReadonlyArray<
   AnyProviderDriver<BuiltInDriversEnv, BuiltInUsageReadersEnv>
 > = [
   ClaudeDriver,
@@ -67,3 +78,7 @@ export const BUILT_IN_USAGE_DRIVERS: ReadonlyArray<
   AntigravityDriver,
   CursorDriver,
 ];
+
+export const BUILT_IN_USAGE_DRIVERS = T3_CODE_USAGE_DRIVERS.filter((driver) =>
+  isOfferedProviderDriver(driver.driverKind),
+);

@@ -3,6 +3,8 @@
  * exact places and at the login shell's PATH; it never walks a folder tree.
  */
 
+import { isOfferedProviderDriver } from "@t3tools/contracts";
+
 export interface AppBundleExecutable {
   /** The app's folder name, such as "ChatGPT.app". */
   readonly app: string;
@@ -27,7 +29,7 @@ export interface ProviderDiscoverySpec {
 }
 
 // Antigravity and ACP Registry agents install and pick their own programs, so they are not here.
-export const PROVIDER_DISCOVERY_SPECS: ReadonlyArray<ProviderDiscoverySpec> = [
+const KNOWN_DISCOVERY_SPECS: ReadonlyArray<ProviderDiscoverySpec> = [
   {
     driver: "claudeAgent",
     executables: ["claude"],
@@ -118,6 +120,11 @@ export const PROVIDER_DISCOVERY_SPECS: ReadonlyArray<ProviderDiscoverySpec> = [
     dataFolderEnv: [],
   },
 ];
+
+/** Only the tools DoeDesk offers are looked for. */
+export const PROVIDER_DISCOVERY_SPECS = KNOWN_DISCOVERY_SPECS.filter((spec) =>
+  isOfferedProviderDriver(spec.driver),
+);
 
 /**
  * Folders that package managers and version managers put programs in, for any provider.

@@ -4,6 +4,7 @@ import {
   CodexSettings,
   defaultInstanceIdForDriver,
   disallowedProviderMessage,
+  isOfferedProviderDriver,
   type ManagedProviderInstance,
   type ManagedProviderLimits,
   type ManagedPolicySummary,
@@ -77,9 +78,14 @@ const KNOWN_DRIVERS: ReadonlyMap<ProviderDriverKind, KnownDriver> = new Map([
   ),
 ]);
 
-/** Each driver a policy may name, with the label users see. */
+/**
+ * Each driver an administrator is shown, with the label users see: DoeDesk's offered tools. A
+ * policy file that names another known driver is still read, so it is not refused.
+ */
 export const knownDriverLabels = () =>
-  Array.from(KNOWN_DRIVERS, ([driver, { label }]) => ({ driver, label }));
+  Array.from(KNOWN_DRIVERS, ([driver, { label }]) => ({ driver, label })).filter(({ driver }) =>
+    isOfferedProviderDriver(driver),
+  );
 
 const PINNED_CONFIG_FIELDS = ["binaryPath", "launchArgs"] as const;
 type PinnedConfigField = (typeof PINNED_CONFIG_FIELDS)[number];

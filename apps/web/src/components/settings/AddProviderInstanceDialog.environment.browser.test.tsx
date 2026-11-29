@@ -28,6 +28,12 @@ const preparedAgent = vi.hoisted((): AcpRegistrySearchAgent => ({
   integrity: "sha256",
 }));
 
+// DoeDesk keeps T3 Code's other providers and the ACP Registry step without offering them; these
+// cases run the dialog with all of them.
+vi.mock(import("@t3tools/contracts"), async (original) => ({
+  ...(await original()),
+  isOfferedProviderDriver: () => true,
+}));
 vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
   ...(await original()),
   squashAtomCommandFailure: () => new Error("The settings update failed."),

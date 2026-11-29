@@ -79,11 +79,8 @@ them:
 
 - [Claude](./providers-claude.md), [Codex](./providers-codex.md),
   [OpenCode](./providers-opencode.md): the three for confidential files.
-- [Pi](./providers-pi.md) and [Antigravity (Gemini)](./providers-antigravity.md): Developer
-  mode only, with a warning about their sign-ins.
-- [Cursor](./cursor.md), [Grok Build](./providers-grok.md), [Kiro](./providers-kiro.md),
-  [Muse Code](./providers-muse.md), [fx](./providers-fx.md),
-  [ACP providers](./providers-acp.md): Unmasked chats only.
+- [Antigravity (Gemini)](./providers-antigravity.md): Developer mode only, with a warning
+  about its sign-in.
 - [Subagents and delegation](./subagents.md), [context when switching tools](./portable-handoffs.md),
   [text generation models](./text-generation.md).
 
