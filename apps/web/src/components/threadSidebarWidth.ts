@@ -27,3 +27,17 @@ export function resolveInitialThreadSidebarWidth(storedWidth: number | null): nu
     ? THREAD_SIDEBAR_DEFAULT_WIDTH
     : Math.max(THREAD_SIDEBAR_MIN_WIDTH, storedWidth);
 }
+
+/**
+ * Windows and Linux draw their window buttons on the right in every language. In a right-to-left
+ * layout the sidebar sits there too, so its header gives up the back and forward buttons (their
+ * shortcuts stay) rather than widen the sidebar to fit them beside the buttons. On a Mac the
+ * traffic lights are narrow enough for both.
+ */
+export function sidebarHeaderShowsHistoryButtons(input: {
+  readonly isElectron: boolean;
+  readonly isMac: boolean;
+  readonly direction: "ltr" | "rtl";
+}): boolean {
+  return input.isElectron && (input.isMac || input.direction === "ltr");
+}
