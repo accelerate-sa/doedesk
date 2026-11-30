@@ -3,6 +3,7 @@
 //! that fails ends the launcher before the program exists.
 
 use std::ffi::c_void;
+use std::io::{Read, Write};
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 
@@ -60,7 +61,7 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use crate::cmdline::command_line;
-use crate::policy::{DrivePath, Policy, check_grant, parse_endpoint};
+use crate::policy::{DrivePath, Policy, broker_pipe, check_grant, parse_endpoint};
 use crate::{inject, mcp, null_device, pipe};
 
 // From WinBase.h: the crate does not carry the composed attribute numbers.
@@ -799,6 +800,42 @@ pub fn run(
         .map_err(|cause| Failure {
             stage: "pipe",
             message: format!("{}: {cause}", served.name),
+        })?;
+    }
+    // The app's token service, asked by the launcher: the container never holds the sign-in.
+    for token in &policy.tokens {
+        let broker = broker_pipe(&token.broker)
+            .map_err(|refusal| Failure {
+                stage: "policy",
+                message: refusal.0,
+            })?
+            .to_owned();
+        let request = format!("{}\n", token.request);
+        pipe::listen(
+            &token.name,
+            &account_sid()?,
+            &sid_text(identity.container),
+            move |_reader, mut writer| {
+                let Ok((mut answer, mut ask)) = pipe::call(&broker) else {
+                    return;
+                };
+                if ask.write_all(request.as_bytes()).is_err() {
+                    return;
+                }
+                let mut buffer = [0u8; 16_384];
+                let mut total = 0;
+                // The service answers one line and closes; a token is never longer than 64 KiB.
+                while let Ok(read) = answer.read(&mut buffer) {
+                    total += read;
+                    if read == 0 || total > 65_536 || writer.write_all(&buffer[..read]).is_err() {
+                        return;
+                    }
+                }
+            },
+        )
+        .map_err(|cause| Failure {
+            stage: "pipe",
+            message: format!("{}: {cause}", token.name),
         })?;
     }
     let job = make_job()?;

@@ -135,7 +135,13 @@ describe("Claude Code's sign-in for a container", () => {
     using person = signedIn({
       claudeAiOauth: { accessToken: "access", refreshToken: "renew", expiresAt: now + 3_600_000 },
     });
-    const variables = claude.signIn({ home: person.home, inside, environment: {}, now });
+    const variables = claude.signIn({
+      home: person.home,
+      inside,
+      environment: {},
+      now,
+      managed: false,
+    });
     expect(variables).toEqual({ environment: { CLAUDE_CODE_OAUTH_TOKEN: "access" } });
     expect(JSON.stringify(variables)).not.toContain("renew");
   });
@@ -145,7 +151,7 @@ describe("Claude Code's sign-in for a container", () => {
       claudeAiOauth: { accessToken: "access", expiresAt: now + 3_600_000 },
     });
     const environment = { CLAUDE_CONFIG_DIR: NodePath.join(inside, ".claude") };
-    expect(claude.signIn({ home: person.home, inside, environment, now })).toEqual({
+    expect(claude.signIn({ home: person.home, inside, environment, now, managed: false })).toEqual({
       environment: { CLAUDE_CODE_OAUTH_TOKEN: "access" },
     });
   });
@@ -153,18 +159,20 @@ describe("Claude Code's sign-in for a container", () => {
   it("leaves a key the person set themselves as it is", () => {
     using person = signedIn(undefined);
     const environment = { ANTHROPIC_API_KEY: "key" };
-    expect(claude.signIn({ home: person.home, inside, environment, now })).toEqual({});
+    expect(claude.signIn({ home: person.home, inside, environment, now, managed: false })).toEqual(
+      {},
+    );
   });
 
   it("starts nothing without a sign-in, or with one that has run out", () => {
     using nobody = signedIn(undefined);
-    expect(() => claude.signIn({ home: nobody.home, inside, environment: {}, now })).toThrow(
-      SandboxUnavailableError,
-    );
+    expect(() =>
+      claude.signIn({ home: nobody.home, inside, environment: {}, now, managed: false }),
+    ).toThrow(SandboxUnavailableError);
     using late = signedIn({ claudeAiOauth: { accessToken: "access", expiresAt: now - 1 } });
-    expect(() => claude.signIn({ home: late.home, inside, environment: {}, now })).toThrow(
-      /renewed/u,
-    );
+    expect(() =>
+      claude.signIn({ home: late.home, inside, environment: {}, now, managed: false }),
+    ).toThrow(/renewed/u);
   });
 });
 
@@ -194,7 +202,13 @@ describe("Codex in a container", () => {
       tokens: { id_token: "id", access_token: access, refresh_token: "renew", account_id: "a" },
       last_refresh: "2026-11-30T04:15:53Z",
     });
-    const handed = codex.signIn({ home: person.home, inside, environment: {}, now });
+    const handed = codex.signIn({
+      home: person.home,
+      inside,
+      environment: {},
+      now,
+      managed: false,
+    });
     const written = String(handed.files?.[".codex/auth.json"]);
     expect(written).not.toContain("renew");
     expect(JSON.parse(written)).toEqual({
@@ -210,30 +224,66 @@ describe("Codex in a container", () => {
     using person = signedIn({ tokens: { access_token: jwt(now + 86_400_000) } });
     const moved = { CODEX_HOME: NodePath.join(person.home, ".codex") };
     expect(
-      codex.signIn({ home: "C:\\nowhere", inside, environment: moved, now }).files,
+      codex.signIn({ home: "C:\\nowhere", inside, environment: moved, now, managed: false }).files,
     ).toBeDefined();
     const ownHome = { CODEX_HOME: NodePath.join(inside, ".codex") };
     expect(
-      codex.signIn({ home: person.home, inside, environment: ownHome, now }).files,
+      codex.signIn({ home: person.home, inside, environment: ownHome, now, managed: false }).files,
     ).toBeDefined();
   });
 
   it("passes a key as it is, and starts nothing without a sign-in or with one about to run out", () => {
     using keyed = signedIn({ OPENAI_API_KEY: "sk-key" });
-    expect(codex.signIn({ home: keyed.home, inside, environment: {}, now }).files).toEqual({
+    expect(
+      codex.signIn({ home: keyed.home, inside, environment: {}, now, managed: false }).files,
+    ).toEqual({
       ".codex/auth.json": JSON.stringify({ OPENAI_API_KEY: "sk-key" }),
     });
     expect(
-      codex.signIn({ home: keyed.home, inside, environment: { CODEX_API_KEY: "k" }, now }),
+      codex.signIn({
+        home: keyed.home,
+        inside,
+        environment: { CODEX_API_KEY: "k" },
+        now,
+        managed: false,
+      }),
     ).toEqual({});
     using nobody = signedIn(undefined);
-    expect(() => codex.signIn({ home: nobody.home, inside, environment: {}, now })).toThrow(
-      /not signed in/u,
-    );
+    expect(() =>
+      codex.signIn({ home: nobody.home, inside, environment: {}, now, managed: false }),
+    ).toThrow(/not signed in/u);
     using late = signedIn({ tokens: { access_token: jwt(now + 60_000), refresh_token: "r" } });
-    expect(() => codex.signIn({ home: late.home, inside, environment: {}, now })).toThrow(
-      /renewed/u,
+    expect(() =>
+      codex.signIn({ home: late.home, inside, environment: {}, now, managed: false }),
+    ).toThrow(/renewed/u);
+  });
+
+  it("asks DoeDesk for each token through the launcher when signed in with ChatGPT in DoeDesk", () => {
+    const sharing = `model_providers.openai_token_sharing={name="OpenAI Token Sharing",base_url="https://api.openai.com/v1",wire_api="responses",requires_openai_auth=false,auth={command="C:\\\\Program Files\\\\DoeDesk\\\\DoeDesk.exe",args=["C:\\\\Program Files\\\\DoeDesk\\\\resources\\\\server.asar\\\\bin.mjs","__managed-chatgpt-token","\\\\\\\\.\\\\pipe\\\\t3-token-0b1c","codex","env-1","${"a".repeat(64)}"],timeout_ms=80000,refresh_interval_ms=0}}`;
+    const args = ["app-server", "-c", 'model_provider="openai_token_sharing"', "-c", sharing];
+    const relay = {
+      command: "C:\\DoeDesk-1\\tools\\confine-1\\doedesk-confine.exe",
+      args: ["token", "doedesk-token-ab"],
+    };
+    const managed = codex.tokenCommand?.(args, relay);
+    expect(managed?.broker).toBe("\\\\.\\pipe\\t3-token-0b1c");
+    expect(JSON.parse(managed?.request ?? "")).toEqual({
+      version: 1,
+      instanceId: "codex",
+      environmentId: "env-1",
+      profileKey: "a".repeat(64),
+    });
+    const rewritten = managed?.args.join(" ") ?? "";
+    expect(rewritten).toContain(
+      'auth={command="C:\\\\DoeDesk-1\\\\tools\\\\confine-1\\\\doedesk-confine.exe",args=["token","doedesk-token-ab"],timeout_ms=80000',
     );
+    expect(rewritten).not.toContain("DoeDesk.exe");
+    expect(rewritten).not.toContain("t3-token");
+    expect(codex.tokenCommand?.(["app-server", "-c", 'model="x"'], relay)).toBeUndefined();
+    // No sign-in is copied where DoeDesk hands out the tokens.
+    expect(
+      codex.signIn({ home: "C:\\nowhere", inside, environment: {}, now, managed: true }),
+    ).toEqual({});
   });
 
   it("is given its home, its certificates and the names helper, and its helper programs", () => {
@@ -296,6 +346,7 @@ describe("Antigravity in a container", () => {
         inside,
         environment: { GEMINI_HOME: profile },
         now: 0,
+        managed: false,
       });
       expect(Object.keys(handed.files ?? {}).toSorted()).toEqual([
         ".gemini/antigravity-acp/antigravity-oauth-token",

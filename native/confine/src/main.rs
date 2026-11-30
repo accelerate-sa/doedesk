@@ -3,6 +3,7 @@
 //! `doedesk-confine run --policy <file | env:NAME> -- <program.exe> [arguments]`
 //! `doedesk-confine remove <container>`
 //! `doedesk-confine mcp <pipe>` (inside the container: relays MCP to the launcher's pipe)
+//! `doedesk-confine token <pipe>` (inside the container: prints an access token the launcher got)
 //!
 //! The program and everything it starts run in an AppContainer that is granted the folders the
 //! policy names and nothing else, inside a job that ends with the launcher. The container's
@@ -151,6 +152,41 @@ fn relay(name: &str) -> ExitCode {
     }
 }
 
+/// Inside the container: an access token from the app's token service, by way of the launcher,
+/// printed bare, as a program's token command must print it.
+#[cfg(windows)]
+fn token(name: &str) -> ExitCode {
+    let answer = pipe::call(name).and_then(|(mut from_launcher, _to_launcher)| {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut from_launcher, &mut text).map(|_| text)
+    });
+    let token = answer.ok().and_then(|text| {
+        serde_json::from_str::<serde_json::Value>(text.trim_end())
+            .ok()?
+            .get("token")?
+            .as_str()
+            .map(str::to_owned)
+    });
+    match token {
+        Some(token) if !token.is_empty() => {
+            print!("{token}");
+            ExitCode::SUCCESS
+        }
+        _ => {
+            eprintln!("No access token: sign in again in DoeDesk.");
+            ExitCode::from(1)
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn token(_name: &str) -> ExitCode {
+    refused(
+        "platform",
+        "this launcher confines programs on Windows only",
+    )
+}
+
 #[cfg(not(windows))]
 fn relay(_name: &str) -> ExitCode {
     refused(
@@ -165,6 +201,12 @@ fn main() -> ExitCode {
         if command == "mcp" {
             return match policy::container_name(container) {
                 Ok(()) => relay(container),
+                Err(refusal) => refused("arguments", &refusal.0),
+            };
+        }
+        if command == "token" {
+            return match policy::container_name(container) {
+                Ok(()) => token(container),
                 Err(refusal) => refused("arguments", &refusal.0),
             };
         }
