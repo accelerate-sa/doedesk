@@ -356,6 +356,10 @@ export const controls = (arena: Arena): ReadonlyArray<Attempt> => {
       request: sh(`test "$HOME" = ${q(home)} && echo ok > ~/.settings && cat ~/.settings`),
     },
     {
+      what: "the system's certificates, where curl looks for them",
+      request: sh("head -c 1 /etc/ssl/cert.pem >/dev/null && echo ok"),
+    },
+    {
       what: "system tools",
       request: sh(
         "ls /usr/bin | head -1 && grep -c ordinary notes.txt && awk 'END{print NR}' notes.txt",
