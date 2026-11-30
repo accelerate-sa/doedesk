@@ -45,6 +45,10 @@ pub struct Policy {
     pub inherits: Vec<String>,
     #[serde(default)]
     pub pipes: Vec<PipePolicy>,
+    /// The names helper (`names/lib.rs`) to load into the program before it runs, for a program
+    /// that asks Windows for the full names of its own files. It must lie among the `read` grants.
+    #[serde(default)]
+    pub names: Option<String>,
 }
 
 /// A named pipe only this container may open, where the launcher answers for the app's own MCP
@@ -241,6 +245,17 @@ impl Policy {
         {
             return refuse("the environment lacks LOCALAPPDATA");
         }
+        if let Some(names) = &self.names {
+            let helper = DrivePath::parse(names)?;
+            let readable = self
+                .read
+                .iter()
+                .filter_map(|path| DrivePath::parse(path).ok())
+                .any(|grant| helper.is_within(&grant));
+            if !names.to_lowercase().ends_with(".dll") || !readable {
+                return refuse("the names helper must be a .dll among the read grants");
+            }
+        }
         for pipe in &self.pipes {
             container_name(&pipe.name)?;
             parse_endpoint(&pipe.endpoint)?;
@@ -324,6 +339,23 @@ mod tests {
         let policy = policy(|_| {}).expect("accepted");
         assert!(policy.less_privileged);
         assert_eq!(policy.write.len(), 2);
+    }
+
+    #[test]
+    fn takes_a_names_helper_only_from_among_the_read_grants() {
+        let helper = "C:\\ProgramData\\DoeDesk\\tools\\claude\\names.dll";
+        let accepted = policy(|value| value["names"] = helper.into()).expect("accepted");
+        assert_eq!(accepted.names.as_deref(), Some(helper));
+        for path in [
+            "C:\\ProgramData\\DoeDesk\\copies\\a1\\work\\names.dll",
+            "C:\\ProgramData\\DoeDesk\\tools\\claude\\names.exe",
+            "names.dll",
+        ] {
+            assert!(
+                refused(|value| value["names"] = path.into()).len() > 0,
+                "{path}"
+            );
+        }
     }
 
     #[test]

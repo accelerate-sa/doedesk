@@ -30,6 +30,17 @@ export const codexProgramFolders = (
   }
 };
 
+/** Where Codex is started on Windows: its own program file, which a container can run. */
+export const codexWindowsProgram = (binary: string, environment: NodeJS.ProcessEnv): string => {
+  if (NodePath.win32.isAbsolute(binary)) return binary;
+  for (const folder of (environment.PATH ?? environment.Path ?? "").split(";")) {
+    if (folder === "") continue;
+    const candidate = NodePath.win32.join(folder, `${binary}.exe`);
+    if (NodeFS.existsSync(candidate)) return candidate;
+  }
+  return binary;
+};
+
 /**
  * What a Codex conversation in a chat's de-identified copy is started and taken up with: the
  * permission profile stage one measured, and every MCP server of the person's own switched off

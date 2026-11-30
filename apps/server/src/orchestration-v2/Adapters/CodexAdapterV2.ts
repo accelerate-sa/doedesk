@@ -116,7 +116,11 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { resolveAttachmentPath, resolveAttachmentPathById } from "../../attachmentStore.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as PrivacyGateway from "../../privacy/PrivacyGateway.ts";
-import { codexCopyThreadConfig, codexProgramFolders } from "./codexCopyThread.ts";
+import {
+  codexCopyThreadConfig,
+  codexProgramFolders,
+  codexWindowsProgram,
+} from "./codexCopyThread.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -137,6 +141,7 @@ import {
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import { codexAppServerArgs, resolveCodexLaunchArgs } from "../../provider/codexLaunchArgs.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
+import { confinedSpawn } from "@t3tools/provider-core/server/confinement";
 import { workingCopyAt, workingCopyOfThread } from "@t3tools/provider-core/server/workingCopy";
 import { copyNote } from "@t3tools/privacy-gateway";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
@@ -1675,6 +1680,10 @@ export interface CodexAppServerClientFactoryShape {
     readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
     readonly settings: CodexSettings;
     readonly environment: NodeJS.ProcessEnv;
+    /** The app's MCP server, for an app-server in a container that cannot call this computer. */
+    readonly mcp?:
+      | { readonly endpoint: string; readonly headers: Readonly<Record<string, string>> }
+      | undefined;
   }) => Effect.Effect<
     CodexClient.CodexAppServerClient["Service"],
     ProviderAdapter.ProviderAdapterOpenSessionError,
@@ -1741,6 +1750,16 @@ function codexMcpServerNames(mcpServers: unknown): CodexMcpServerNames {
 /** Where Codex programs this server has started are installed. See `codexProgramFolders`. */
 const startedCodexProgramFolders = new Set<string>();
 
+/**
+ * Copies whose app-server runs whole in a Windows container, by the copy's folder, with the
+ * relay that stands for the app's MCP server inside it. Codex's own sandbox stays off there:
+ * the container is the boundary, and Codex's Windows sandbox cannot run inside one.
+ */
+const containedCopies = new Map<
+  string,
+  { readonly mcpServer?: { readonly command: string; readonly args: ReadonlyArray<string> } }
+>();
+
 function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
@@ -1764,6 +1783,16 @@ function codexThreadRuntimeParams(input: {
   // A conversation in a de-identified copy is confined each time it is started or taken up
   // again, also where Codex is not told its folder: it does not keep the profile by itself.
   const copy = workingCopyAt(input.runtimePolicy?.cwd) ?? workingCopyOfThread(input.threadId);
+  const contained = copy === undefined ? undefined : containedCopies.get(copy.work);
+  const relay = contained?.mcpServer;
+  const t3Endpoint =
+    t3Server === undefined || relay === undefined
+      ? t3Server
+      : {
+          command: relay.command,
+          args: [...relay.args],
+          tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
+        };
   return {
     ...(input.runtimePolicy?.cwd == null ? {} : { cwd: input.runtimePolicy.cwd }),
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
@@ -1771,12 +1800,14 @@ function codexThreadRuntimeParams(input: {
       ...CODEX_THREAD_CONFIG,
       ...(copy === undefined
         ? {}
-        : (codexCopyThreadConfig({
-            copy,
-            programFolders: [...startedCodexProgramFolders],
-            personMcpServers: input.stdioMcpServers?.all ?? [],
-            ownMcpServers: CODEX_T3_MCP_SERVERS,
-          }) as Readonly<Record<string, Schema.Json>>)),
+        : contained !== undefined
+          ? { sandbox_mode: "danger-full-access", approval_policy: "never" }
+          : (codexCopyThreadConfig({
+              copy,
+              programFolders: [...startedCodexProgramFolders],
+              personMcpServers: input.stdioMcpServers?.all ?? [],
+              ownMcpServers: CODEX_T3_MCP_SERVERS,
+            }) as Readonly<Record<string, Schema.Json>>)),
       // One app-server serves many threads, so the id goes in per-thread shell config, not its env.
       ...(input.threadId === null
         ? {}
@@ -1795,13 +1826,13 @@ function codexThreadRuntimeParams(input: {
         : {
             // Override only T3's servers so launch-argument MCP servers survive.
             [`mcp_servers.${CODEX_T3_MCP_SERVER}`]: {
-              ...t3Server,
+              ...t3Endpoint,
               disabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
             },
             // Code Mode runs a blocking wait or delegate wait as a nested call, and the model
             // keeps polling it. A second, direct-only registration makes it a plain tool call.
             [`mcp_servers.${CODEX_T3_DIRECT_MCP_SERVER}`]: {
-              ...t3Server,
+              ...t3Endpoint,
               enabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
               omit_tools_from: ["code_mode", "deferred"],
             },
@@ -2042,14 +2073,60 @@ export const layerAppServerClientFactory: Layer.Layer<
         )) {
           startedCodexProgramFolders.add(folder);
         }
-        const command = yield* makeCodexAppServerSpawnCommand({
-          command: input.settings.binaryPath || "codex",
-          args: codexAppServerArgs(
-            resolveCodexLaunchArgs(input.settings.launchArgs, input.environment),
-          ),
-          env: environment,
-          threadId: input.threadId,
-        }).pipe(Effect.provideService(AgentScope, agentScope));
+        const args = codexAppServerArgs(
+          resolveCodexLaunchArgs(input.settings.launchArgs, input.environment),
+        );
+        // Windows has no Codex sandbox that keeps reads in the copy: in one, the whole program
+        // starts in a container that holds the copy and nothing else, or it does not start.
+        const copy = workingCopyAt(input.runtimePolicy.cwd);
+        const container =
+          copy === undefined || (yield* HostProcess.Platform) !== "win32"
+            ? undefined
+            : yield* confinedSpawn(copy.work, {
+                driver: CODEX_PROVIDER,
+                command: codexWindowsProgram(input.settings.binaryPath || "codex", {
+                  ...process.env,
+                  ...environment,
+                }),
+                args,
+                env: { ...process.env, ...environment },
+                mcp: input.mcp,
+              }).pipe(
+                Effect.provideService(Scope.Scope, scope),
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderAdapter.ProviderAdapterOpenSessionError({
+                      driver: CODEX_PROVIDER,
+                      providerSessionId: input.providerSessionId,
+                      cause,
+                    }),
+                ),
+              );
+        if (copy !== undefined && container !== undefined) {
+          const entry = container.mcpServer === undefined ? {} : { mcpServer: container.mcpServer };
+          yield* Effect.acquireRelease(
+            Effect.sync(() => containedCopies.set(copy.work, entry)),
+            () =>
+              Effect.sync(() => {
+                if (containedCopies.get(copy.work) === entry) containedCopies.delete(copy.work);
+              }),
+          );
+        }
+        const command =
+          container === undefined
+            ? yield* makeCodexAppServerSpawnCommand({
+                command: input.settings.binaryPath || "codex",
+                args,
+                env: environment,
+                threadId: input.threadId,
+              }).pipe(Effect.provideService(AgentScope, agentScope))
+            : ChildProcess.make(container.command, [...container.args], {
+                cwd: container.cwd,
+                env: container.env,
+                extendEnv: false,
+                shell: false,
+                forceKillAfter: CODEX_APP_SERVER_FORCE_KILL_AFTER,
+              });
         const handle = yield* spawner.spawn(command).pipe(
           Effect.provideService(Scope.Scope, scope),
           Effect.mapError(
@@ -2216,6 +2293,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     }),
                 ),
               );
+        const appMcp = yield* readMcpSession(input.threadId);
         const client = yield* clientFactory.open({
           instanceId: adapterOptions.instanceId,
           threadId: input.threadId,
@@ -2223,6 +2301,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           runtimePolicy: input.runtimePolicy,
           settings: resolvedRuntime?.config ?? adapterOptions.settings,
           environment: resolvedRuntime?.environment ?? adapterOptions.environment,
+          mcp:
+            appMcp === undefined
+              ? undefined
+              : {
+                  endpoint: appMcp.endpoint,
+                  headers: { Authorization: appMcp.authorizationHeader },
+                },
         });
         const codexZone = codexTimeZone(resolvedRuntime?.environment ?? adapterOptions.environment);
         const additionalContextByThread = yield* Ref.make(

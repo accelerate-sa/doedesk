@@ -119,6 +119,7 @@ jobs:
           path: |
             native/resource-monitor/target/${{ inputs.rust_target }}/release/t3-resource-monitor${{ inputs.platform == 'win' && '.exe' || '' }}
             native/confine/target/${{ inputs.rust_target }}/release/doedesk-confine.exe
+            native/confine/target/${{ inputs.rust_target }}/release/doedesk_confine_names.dll
           key: resource-monitor-${{ inputs.rust_target }}-${{ hashFiles('native/resource-monitor/Cargo.lock', 'native/resource-monitor/Cargo.toml', 'native/resource-monitor/src/**', 'native/confine/Cargo.lock', 'native/confine/Cargo.toml', 'native/confine/src/**') }}
 
       - name: Cache Linux capture helpers
@@ -307,6 +308,11 @@ jobs:
               exit 1
             fi
             ls -l "$launcher"
+            names="$resources/resource-monitor/doedesk_confine_names.dll"
+            if [[ "$(head -c 2 "$names" 2>/dev/null)" != "MZ" ]]; then
+              echo "::error::The packaged Windows app has no doedesk_confine_names.dll beside the launcher."
+              exit 1
+            fi
           fi
 
       # A build can package fine and still not open. This launches the shipped AppImage.

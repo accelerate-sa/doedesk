@@ -162,6 +162,8 @@ export function resolveResourceMonitorRustTargets(
 }
 
 const CONFINE_LAUNCHER = "doedesk-confine.exe";
+/** The launcher's names helper, built with it (`native/confine/src/names`). */
+const CONFINE_NAMES_HELPER = "doedesk_confine_names.dll";
 
 export function resourceMonitorExecutableName(platform: typeof BuildPlatform.Type): string {
   return platform === "win" ? "t3-resource-monitor.exe" : "t3-resource-monitor";
@@ -2547,25 +2549,24 @@ export const stageConfineLauncher = Effect.fn("stageConfineLauncher")(function* 
       { label: `cargo build confine launcher (${rustTarget})`, verbose: input.verbose },
     );
   }
-  const binaryPath = path.join(
-    input.repoRoot,
-    "native/confine/target",
-    rustTarget,
-    "release",
-    CONFINE_LAUNCHER,
-  );
-  if (!(yield* fs.exists(binaryPath))) {
-    return yield* new ResourceMonitorBuildOutputMissingError({
-      binaryPath,
+  for (const file of [CONFINE_LAUNCHER, CONFINE_NAMES_HELPER]) {
+    const binaryPath = path.join(
+      input.repoRoot,
+      "native/confine/target",
       rustTarget,
-      platform: input.platform,
-      arch: input.arch,
-    });
+      "release",
+      file,
+    );
+    if (!(yield* fs.exists(binaryPath))) {
+      return yield* new ResourceMonitorBuildOutputMissingError({
+        binaryPath,
+        rustTarget,
+        platform: input.platform,
+        arch: input.arch,
+      });
+    }
+    yield* fs.copyFile(binaryPath, path.join(input.stageResourcesDir, "resource-monitor", file));
   }
-  yield* fs.copyFile(
-    binaryPath,
-    path.join(input.stageResourcesDir, "resource-monitor", CONFINE_LAUNCHER),
-  );
 });
 
 export const stageBrowserSecret = Effect.fn("stageBrowserSecret")(function* (input: {
@@ -3606,13 +3607,15 @@ export const validateWindowsPackagedPayload = Effect.fn(
       missingFiles: ["resource-monitor/t3-resource-monitor.exe"],
     });
   }
-  // Without it no agent can be kept inside a chat's copy on Windows.
-  if (!(yield* isFile(path.join(resourcesDir, "resource-monitor", CONFINE_LAUNCHER)))) {
-    return yield* new WindowsPackagedPayloadValidationError({
-      reason: "resource-monitor-missing",
-      packagedAppDir,
-      missingFiles: [`resource-monitor/${CONFINE_LAUNCHER}`],
-    });
+  // Without them no agent can be kept inside a chat's copy on Windows.
+  for (const file of [CONFINE_LAUNCHER, CONFINE_NAMES_HELPER]) {
+    if (!(yield* isFile(path.join(resourcesDir, "resource-monitor", file)))) {
+      return yield* new WindowsPackagedPayloadValidationError({
+        reason: "resource-monitor-missing",
+        packagedAppDir,
+        missingFiles: [`resource-monitor/${file}`],
+      });
+    }
   }
 
   const wslArchivePath = path.join(resourcesDir, WSL_RUNTIME_ARCHIVE_NAME);

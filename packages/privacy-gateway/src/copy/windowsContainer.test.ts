@@ -107,6 +107,9 @@ describe("what the launcher is told for a chat on Windows", () => {
       T3CODE_THREAD_ID: "thread",
     });
     expect(inheritedByWindowsContainer("codex", { CLAUDE_CODE_ENTRYPOINT: "sdk-ts" })).toEqual({});
+    expect(
+      inheritedByWindowsContainer("codex", { CODEX_API_KEY: "key", CODEX_HOME: `${HOME}\\.codex` }),
+    ).toEqual({ CODEX_API_KEY: "key" });
   });
 });
 
@@ -133,7 +136,7 @@ describe("Claude Code's sign-in for a container", () => {
       claudeAiOauth: { accessToken: "access", refreshToken: "renew", expiresAt: now + 3_600_000 },
     });
     const variables = claude.signIn({ home: person.home, inside, environment: {}, now });
-    expect(variables).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "access" });
+    expect(variables).toEqual({ environment: { CLAUDE_CODE_OAUTH_TOKEN: "access" } });
     expect(JSON.stringify(variables)).not.toContain("renew");
   });
 
@@ -143,7 +146,7 @@ describe("Claude Code's sign-in for a container", () => {
     });
     const environment = { CLAUDE_CONFIG_DIR: NodePath.join(inside, ".claude") };
     expect(claude.signIn({ home: person.home, inside, environment, now })).toEqual({
-      CLAUDE_CODE_OAUTH_TOKEN: "access",
+      environment: { CLAUDE_CODE_OAUTH_TOKEN: "access" },
     });
   });
 
@@ -162,6 +165,145 @@ describe("Claude Code's sign-in for a container", () => {
     expect(() => claude.signIn({ home: late.home, inside, environment: {}, now })).toThrow(
       /renewed/u,
     );
+  });
+});
+
+describe("Codex in a container", () => {
+  const codex = WINDOWS_CONTAINER_TOOLS.codex!;
+  const now = 1_800_000_000_000;
+  const jwt = (exp: number) =>
+    `x.${Buffer.from(JSON.stringify({ exp: Math.trunc(exp / 1000) })).toString("base64url")}.y`;
+  const signedIn = (stored: unknown) => {
+    const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "codex-sign-in-"));
+    NodeFS.mkdirSync(NodePath.join(home, ".codex"));
+    if (stored !== undefined) {
+      NodeFS.writeFileSync(NodePath.join(home, ".codex", "auth.json"), JSON.stringify(stored));
+    }
+    return {
+      home,
+      [Symbol.dispose]: () => NodeFS.rmSync(home, { recursive: true, force: true }),
+    };
+  };
+  const inside = NodePath.join(NodeOS.tmpdir(), "chat", "h");
+
+  it("gets a copy of the sign-in without the token that renews it", () => {
+    const access = jwt(now + 10 * 86_400_000);
+    using person = signedIn({
+      auth_mode: "chatgpt",
+      OPENAI_API_KEY: null,
+      tokens: { id_token: "id", access_token: access, refresh_token: "renew", account_id: "a" },
+      last_refresh: "2026-11-30T04:15:53Z",
+    });
+    const handed = codex.signIn({ home: person.home, inside, environment: {}, now });
+    const written = String(handed.files?.[".codex/auth.json"]);
+    expect(written).not.toContain("renew");
+    expect(JSON.parse(written)).toEqual({
+      auth_mode: "chatgpt",
+      OPENAI_API_KEY: null,
+      tokens: { id_token: "id", access_token: access, refresh_token: "", account_id: "a" },
+      last_refresh: "2026-11-30T04:15:53Z",
+    });
+    expect(handed.environment).toBeUndefined();
+  });
+
+  it("reads the person's Codex home where they moved it, never the container's", () => {
+    using person = signedIn({ tokens: { access_token: jwt(now + 86_400_000) } });
+    const moved = { CODEX_HOME: NodePath.join(person.home, ".codex") };
+    expect(
+      codex.signIn({ home: "C:\\nowhere", inside, environment: moved, now }).files,
+    ).toBeDefined();
+    const ownHome = { CODEX_HOME: NodePath.join(inside, ".codex") };
+    expect(
+      codex.signIn({ home: person.home, inside, environment: ownHome, now }).files,
+    ).toBeDefined();
+  });
+
+  it("passes a key as it is, and starts nothing without a sign-in or with one about to run out", () => {
+    using keyed = signedIn({ OPENAI_API_KEY: "sk-key" });
+    expect(codex.signIn({ home: keyed.home, inside, environment: {}, now }).files).toEqual({
+      ".codex/auth.json": JSON.stringify({ OPENAI_API_KEY: "sk-key" }),
+    });
+    expect(
+      codex.signIn({ home: keyed.home, inside, environment: { CODEX_API_KEY: "k" }, now }),
+    ).toEqual({});
+    using nobody = signedIn(undefined);
+    expect(() => codex.signIn({ home: nobody.home, inside, environment: {}, now })).toThrow(
+      /not signed in/u,
+    );
+    using late = signedIn({ tokens: { access_token: jwt(now + 60_000), refresh_token: "r" } });
+    expect(() => codex.signIn({ home: late.home, inside, environment: {}, now })).toThrow(
+      /renewed/u,
+    );
+  });
+
+  it("is given its home, its certificates and the names helper, and its helper programs", () => {
+    const policy = windowsContainerPolicy({
+      tool: codex,
+      place,
+      home: HOME,
+      environment,
+      names: "C:\\DoeDesk-1a2b3c4d\\tools\\names-1-2\\doedesk_confine_names.dll",
+    });
+    expect(policy.environment.CODEX_HOME).toBe("C:\\DoeDesk-1a2b3c4d\\9f8e7d6c\\h\\.codex");
+    expect(policy.environment.CODEX_CA_CERTIFICATE).toBe(
+      "C:\\DoeDesk-1a2b3c4d\\9f8e7d6c\\h\\roots.pem",
+    );
+    expect(policy.names).toContain("doedesk_confine_names.dll");
+    expect(windowsContainerPolicy({ tool: claude, place, home: HOME, environment }).names).toBe(
+      undefined,
+    );
+    expect(codex.programFiles?.("C:\\Users\\Sara\\.doedesk\\tools\\codex.exe")).toEqual({
+      base: "C:\\Users\\Sara\\.doedesk\\tools",
+      files: ["codex.exe"],
+    });
+  });
+});
+
+describe("Antigravity in a container", () => {
+  const antigravity = WINDOWS_CONTAINER_TOOLS.antigravity!;
+  const inside = "C:\\DoeDesk-1a2b3c4d\\9f8e7d6c\\h";
+
+  it("is pointed at a profile in its own home, never the app's", () => {
+    expect(
+      antigravity.args?.(
+        [
+          "acp",
+          "--gemini-dir",
+          `${HOME}\\.doedesk\\userdata\\providers\\antigravity\\a1`,
+          "--app-data-dir",
+          "antigravity-acp",
+        ],
+        inside,
+      ),
+    ).toEqual(["acp", "--gemini-dir", `${inside}\\.gemini`, "--app-data-dir", "antigravity-acp"]);
+    expect(antigravity.environment(inside)).toEqual({ GEMINI_HOME: `${inside}\\.gemini` });
+  });
+
+  it("gets a copy of the profile's sign-in and settings, and nothing else of it", () => {
+    const profile = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "agy-profile-"));
+    try {
+      NodeFS.mkdirSync(NodePath.join(profile, "antigravity-acp", "conversations"), {
+        recursive: true,
+      });
+      NodeFS.writeFileSync(
+        NodePath.join(profile, "antigravity-acp", "antigravity-oauth-token"),
+        "t",
+      );
+      NodeFS.writeFileSync(NodePath.join(profile, "antigravity-acp", "settings.json"), "{}");
+      NodeFS.writeFileSync(NodePath.join(profile, "antigravity-acp", "conversations", "x.pb"), "c");
+      const handed = antigravity.signIn({
+        home: HOME,
+        inside,
+        environment: { GEMINI_HOME: profile },
+        now: 0,
+      });
+      expect(Object.keys(handed.files ?? {}).toSorted()).toEqual([
+        ".gemini/antigravity-acp/antigravity-oauth-token",
+        ".gemini/antigravity-acp/settings.json",
+      ]);
+    } finally {
+      NodeFS.rmSync(profile, { recursive: true, force: true });
+    }
   });
 });
 

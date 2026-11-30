@@ -40,12 +40,12 @@ use windows_sys::Win32::System::Console::{
 };
 use windows_sys::Win32::System::JobObjects::{
     CreateJobObjectW, JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION,
-    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_UILIMIT_DESKTOP,
-    JOB_OBJECT_UILIMIT_DISPLAYSETTINGS, JOB_OBJECT_UILIMIT_EXITWINDOWS,
-    JOB_OBJECT_UILIMIT_GLOBALATOMS, JOB_OBJECT_UILIMIT_HANDLES, JOB_OBJECT_UILIMIT_READCLIPBOARD,
-    JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS, JOB_OBJECT_UILIMIT_WRITECLIPBOARD,
-    JOBOBJECT_BASIC_UI_RESTRICTIONS, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JobObjectBasicUIRestrictions, JobObjectExtendedLimitInformation, SetInformationJobObject,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_UILIMIT_DISPLAYSETTINGS,
+    JOB_OBJECT_UILIMIT_EXITWINDOWS, JOB_OBJECT_UILIMIT_GLOBALATOMS, JOB_OBJECT_UILIMIT_HANDLES,
+    JOB_OBJECT_UILIMIT_READCLIPBOARD, JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS,
+    JOB_OBJECT_UILIMIT_WRITECLIPBOARD, JOBOBJECT_BASIC_UI_RESTRICTIONS,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicUIRestrictions,
+    JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
 use windows_sys::Win32::System::StationsAndDesktops::{
     CreateDesktopW, CreateWindowStationW, GetProcessWindowStation, GetUserObjectInformationW,
@@ -61,7 +61,7 @@ use windows_sys::Win32::System::Threading::{
 
 use crate::cmdline::command_line;
 use crate::policy::{DrivePath, Policy, check_grant, parse_endpoint};
-use crate::{mcp, null_device, pipe};
+use crate::{inject, mcp, null_device, pipe};
 
 // From WinBase.h: the crate does not carry the composed attribute numbers.
 const PROC_THREAD_ATTRIBUTE_HANDLE_LIST: usize = 0x0002_0002;
@@ -452,7 +452,10 @@ pub fn prepare(policy: &Policy) -> Result<Identity, Failure> {
 }
 
 /// A job the whole tree is born in. Closing it, which the launcher's own end does, ends every
-/// process in it; none can leave it, and none reaches the clipboard or the desktop.
+/// process in it; none can leave it, and none reaches the clipboard. Desktops may be made: only on
+/// the container's own window station, where Antigravity runs each command on one of its own
+/// (measured: `CreateDesktop: Access is denied` otherwise); the launcher's window station, where
+/// one cannot be made, does not let the container make a desktop.
 fn make_job() -> Result<HANDLE, Failure> {
     // SAFETY: Win32 calls on a handle this function owns.
     unsafe {
@@ -479,7 +482,6 @@ fn make_job() -> Result<HANDLE, Failure> {
                 | JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS
                 | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS
                 | JOB_OBJECT_UILIMIT_GLOBALATOMS
-                | JOB_OBJECT_UILIMIT_DESKTOP
                 | JOB_OBJECT_UILIMIT_EXITWINDOWS,
         };
         let restricted = SetInformationJobObject(
@@ -911,6 +913,12 @@ pub fn run(
         if let Err(message) = given {
             TerminateProcess(process.hProcess, 1);
             return fail("null", message);
+        }
+        if let Some(names) = &policy.names
+            && let Err(message) = inject::inject(process.hProcess, &wide(names))
+        {
+            TerminateProcess(process.hProcess, 1);
+            return fail("names", format!("{names}: {message}"));
         }
         ResumeThread(process.hThread);
         CloseHandle(process.hThread);

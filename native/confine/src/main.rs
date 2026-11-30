@@ -13,6 +13,8 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 mod cmdline;
+#[cfg(windows)]
+mod inject;
 mod mcp;
 #[cfg(windows)]
 mod null_device;

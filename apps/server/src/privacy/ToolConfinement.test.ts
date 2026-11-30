@@ -18,14 +18,19 @@ describe("whether a provider can be confined on this computer", () => {
   it("answers for Claude Code and Codex by their own sandboxes", () => {
     expect(on("darwin").of("claudeAgent")).toEqual({ confinable: true });
     expect(on("linux").of("codex")).toEqual({ confinable: true });
-    expect(on("win32").of("codex")).toEqual({ confinable: false, reason: "operatingSystem" });
+    expect(on("win32").of("codex")).toEqual({ confinable: false, reason: "sandboxMissing" });
   });
 
-  it("offers Claude Code on Windows when the install carries the launcher, and no other program", async () => {
+  it("offers Claude Code, Codex and Antigravity on Windows when the install carries the launcher, and no other program", async () => {
     const launcher = "C:\\Program Files\\DoeDesk\\resources\\confine\\doedesk-confine.exe";
-    expect(on("win32", launcher).of("claudeAgent")).toEqual({ confinable: true });
-    expect(on("win32").of("claudeAgent")).toEqual({ confinable: false, reason: "sandboxMissing" });
-    for (const driver of ["codex", "opencode", "pi", "cursor", "unknown"]) {
+    for (const driver of ["claudeAgent", "codex", "antigravity"]) {
+      expect(on("win32", launcher).of(driver), driver).toEqual({ confinable: true });
+      expect(on("win32").of(driver), driver).toEqual({
+        confinable: false,
+        reason: "sandboxMissing",
+      });
+    }
+    for (const driver of ["opencode", "pi", "cursor", "unknown"]) {
       expect(on("win32", launcher).of(driver), driver).toEqual({
         confinable: false,
         reason: "operatingSystem",
@@ -37,11 +42,15 @@ describe("whether a provider can be confined on this computer", () => {
       temp: "C:\\DoeDesk-1a2b3c4d\\a1\\t",
       real: "C:\\Users\\person\\case",
     };
-    const spawn = { driver: "codex", command: "C:\\codex.exe", args: [], env: {} };
+    const spawn = { driver: "opencode", command: "C:\\opencode.exe", args: [], env: {} };
     await expect(on("win32", launcher).confine(copy, spawn)).rejects.toThrow(/Windows/u);
-    await expect(on("win32").confine(copy, { ...spawn, driver: "claudeAgent" })).rejects.toThrow(
+    await expect(on("win32").confine(copy, { ...spawn, driver: "codex" })).rejects.toThrow(
       /Install DoeDesk again/u,
     );
+    // Not its own program file: a script a container cannot run.
+    await expect(
+      on("win32", launcher).confine(copy, { ...spawn, driver: "codex", command: "codex.cmd" }),
+    ).rejects.toThrow(/Codex's own program file/u);
   });
 
   it("offers a described program only where a real chat of it was run", () => {
@@ -51,10 +60,12 @@ describe("whether a provider can be confined on this computer", () => {
           ? { confinable: true }
           : { confinable: false, reason: "notProven" },
       );
-      expect(on("win32").of(driver), driver).toEqual({
-        confinable: false,
-        reason: "operatingSystem",
-      });
+      if (driver !== "antigravity") {
+        expect(on("win32").of(driver), driver).toEqual({
+          confinable: false,
+          reason: "operatingSystem",
+        });
+      }
     }
   });
 
