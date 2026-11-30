@@ -126,7 +126,7 @@ describe("the sandbox the app writes", () => {
         platform: "linux",
         home: "/home/person",
       }),
-    ).toThrow(/bubblewrap/u);
+    ).toThrow(/Install DoeDesk again/u);
   });
 
   it("binds on Linux only the copy, the home made for the program and its program files", () => {
@@ -212,7 +212,7 @@ describe("the sandbox the app writes", () => {
 describe("the programs the app confines", () => {
   it("offers Gemini where a real chat of it ran confined", () => {
     expect(confinableTool("antigravity", "darwin")).toBe(CONFINED_TOOLS.antigravity);
-    expect(confinableTool("antigravity", "linux")).toBe("notProven");
+    expect(confinableTool("antigravity", "linux")).toBe(CONFINED_TOOLS.antigravity);
     expect(confinableTool("antigravity", "win32")).toBe("operatingSystem");
     expect(CONFINED_TOOLS.antigravity?.services ?? []).toEqual([]);
   });

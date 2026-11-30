@@ -260,6 +260,7 @@ export const ServerProviderConfinementReason = Schema.Literals([
   "notProven",
   "operatingSystem",
   "sandboxMissing",
+  "sandboxBlocked",
   "signInUnreachable",
 ]);
 export type ServerProviderConfinementReason = typeof ServerProviderConfinementReason.Type;

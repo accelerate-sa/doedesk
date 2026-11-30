@@ -288,7 +288,9 @@ export class WorkingCopyError extends Schema.TaggedError<WorkingCopyError>()("Wo
             ? "DoeDesk cannot keep an AI tool to a de-identified copy of your files on this operating system yet"
             : this.confinement === "sandboxMissing"
               ? "The program that keeps an AI tool to a de-identified copy of your files is missing on this computer"
-              : "This AI tool cannot be kept to a de-identified copy of your files on this computer";
+              : this.confinement === "sandboxBlocked"
+                ? "This computer does not allow the sandbox that keeps an AI tool to a de-identified copy of your files"
+                : "This AI tool cannot be kept to a de-identified copy of your files on this computer";
         return `${why}, so your message was not sent. Choose an AI tool that can, or switch this chat to Unmasked.`;
       }
     }

@@ -772,6 +772,7 @@
   "434d14d9783eb8d5": "{tool} cannot be used in a Masked or Redacted chat yet: it has not been tested on the kind of computer this chat runs on.",
   "0566e655952d89da": "{tool} cannot be used in a Masked or Redacted chat on the operating system of the computer this chat runs on.",
   "14a614fe04172f2f": "{tool} cannot be used in a Masked or Redacted chat: the computer this chat runs on is missing a program DoeDesk needs for it.",
+  "efc02fe75b7dd473": "{tool} cannot be used in a Masked or Redacted chat: the computer this chat runs on does not allow the sandbox that keeps it to the copy of your files. On Ubuntu, an administrator can allow it.",
   "b8d56ce93910527a": "{tool} cannot be used in a Masked or Redacted chat: its sign-in cannot be reached from one. Sign in to {tool} again in Settings, under AI accounts, then send again.",
   "0bc45e1e17f2e238": "{tool} cannot be used in a Masked or Redacted chat on the computer this chat runs on.",
   "3b503ed8140db0ea": "Name",

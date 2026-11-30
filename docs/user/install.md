@@ -8,7 +8,7 @@ DoeDesk is a desktop app for Mac, Windows and Linux. Download it from
 | ------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | Mac     | `DoeDesk-arm64.dmg`                                                  | A Mac with Apple Silicon (M1 or later). Intel Macs are not supported yet.                                               |
 | Windows | `DoeDesk-x64.exe`                                                    | A 64-bit PC. No administrator is needed. Read [DoeDesk on Windows](./windows.md) before you work on confidential files. |
-| Linux   | `DoeDesk-x86_64.AppImage` or `DoeDesk-arm64.AppImage`, or the `.deb` | For Masked and Redacted chats, the `bubblewrap` package, and with Claude also `socat`.                                  |
+| Linux   | `DoeDesk-x86_64.AppImage` or `DoeDesk-arm64.AppImage`, or the `.deb` | Nothing else: DoeDesk brings what Masked and Redacted chats need. On Ubuntu 24.04, see [below](#linux-and-ubuntu-2404). |
 
 - **Mac:** open the `.dmg` and drag DoeDesk to Applications. The app is signed and notarized by
   Apple. Keep it on the Mac's startup disk: from an external disk or the disk image it cannot
@@ -17,6 +17,17 @@ DoeDesk is a desktop app for Mac, Windows and Linux. Download it from
   warning: choose **More info**, then **Run anyway**.
 - **Linux:** make the AppImage executable and run it (`chmod +x DoeDesk-*.AppImage`), or
   install the package with `sudo apt install ./DoeDesk-amd64.deb` (`DoeDesk-arm64.deb` on Arm).
+
+### Linux and Ubuntu 24.04
+
+DoeDesk keeps an AI tool to a chat's files with a sandbox program it brings itself. Ubuntu 24.04
+forbids ordinary programs the kind of sandbox it makes, unless whoever manages the computer
+allows it. Where it is forbidden, Masked and Redacted chats do not start and the chat says the
+computer does not allow the sandbox; Unmasked chats work. To allow it, the administrator adds an
+AppArmor rule that lets DoeDesk's sandbox program
+(`/opt/DoeDesk/resources/linux-sandbox/bwrap` for the `.deb`) create user namespaces, or turns
+the restriction off (`kernel.apparmor_restrict_unprivileged_userns=0`). Ubuntu in WSL on Windows
+has no such restriction.
 
 The Mac, Windows and Linux AppImage builds update themselves. See
 [Updating DoeDesk](./updating.md).

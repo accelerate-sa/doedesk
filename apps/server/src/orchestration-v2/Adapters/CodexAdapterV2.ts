@@ -120,6 +120,7 @@ import { codexCopyThreadConfig, codexProgramFolders } from "./codexCopyThread.ts
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import { sandboxPath } from "@t3tools/provider-core/server/confinement";
 import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
 import {
   describeMcpElicitation,
@@ -2032,8 +2033,13 @@ export const layerAppServerClientFactory: Layer.Layer<
     return CodexAppServerClientFactory.of({
       open: Effect.fn("CodexAdapterV2.open")(function* (input) {
         const scope = yield* Scope.Scope;
+        const baseEnvironment = codexAppServerEnvironment(input.environment);
+        // One app-server serves every conversation, a copy's among them, and its Linux sandbox
+        // looks bubblewrap up on PATH: the app carries one, for computers that have none.
+        const path = sandboxPath(baseEnvironment.PATH);
         const environment = {
-          ...codexAppServerEnvironment(input.environment),
+          ...baseEnvironment,
+          ...(path === undefined ? {} : { PATH: path }),
           ...(input.settings.homePath ? { CODEX_HOME: input.settings.homePath } : {}),
         };
         for (const folder of codexProgramFolders(

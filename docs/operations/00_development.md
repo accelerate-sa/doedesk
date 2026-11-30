@@ -88,17 +88,17 @@ Run `vp run dist:desktop:artifact --help` for `--arch`, `--signed`, and `--keep-
 
 ### Linux AppImage prerequisites
 
-Build on Linux (the browser-secret helper links against `libsecret`). Install Rust stable (`rustup`), C/C++ build tools, `libsecret` dev headers, `pkg-config`, ImageMagick, and Electron runtime libs (`gtk3`, `nss`, `alsa`, `gbm`):
+Build on Linux (the browser-secret helper links against `libsecret`). Install Rust stable (`rustup`), C/C++ build tools, `libsecret` dev headers, `pkg-config`, ImageMagick, meson, ninja and libcap's static library (for the bubblewrap the app carries, `native/linux-sandbox/build.sh`), and Electron runtime libs (`gtk3`, `nss`, `alsa`, `gbm`):
 
 ```sh
 # Ubuntu 24.04 / Debian 13 (on 22.04/Debian 12 use libgtk-3-0 and libasound2)
-sudo apt-get install build-essential libsecret-1-dev pkg-config imagemagick libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+sudo apt-get install build-essential libsecret-1-dev pkg-config imagemagick libgtk-3-0t64 libnss3 libasound2t64 libgbm1 meson ninja-build libcap-dev
 
 # Fedora
-sudo dnf install gcc gcc-c++ make libsecret-devel pkgconf-pkg-config ImageMagick gtk3 nss alsa-lib mesa-libgbm
+sudo dnf install gcc gcc-c++ make libsecret-devel pkgconf-pkg-config ImageMagick gtk3 nss alsa-lib mesa-libgbm meson ninja-build libcap-static
 
 # Arch
-sudo pacman -S base-devel libsecret pkgconf imagemagick gtk3 nss alsa-lib mesa
+sudo pacman -S base-devel libsecret pkgconf imagemagick gtk3 nss alsa-lib mesa meson ninja libcap
 ```
 
 ### macOS DMG prerequisites

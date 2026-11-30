@@ -39,9 +39,13 @@ export const makeConfinementSource = (input: {
   readonly nodeIsElectron?: boolean;
   /** Windows: the app's launcher (`doedesk-confine.exe`), when this install carries it. */
   readonly windowsLauncher?: string | undefined;
+  /** Linux: the folder of the static bubblewrap and socat this install carries. */
+  readonly linuxSandboxPrograms?: string | undefined;
+  /** Linux: what `linuxSandbox` found, given by a test. */
+  readonly linuxSandbox?: ReturnType<typeof linuxSandbox>;
 }) => {
-  let linux: ReturnType<typeof linuxSandbox> | undefined;
-  const sandbox = () => (linux ??= linuxSandbox(input.environment));
+  let linux: ReturnType<typeof linuxSandbox> | undefined = input.linuxSandbox;
+  const sandbox = () => (linux ??= linuxSandbox(input.environment, input.linuxSandboxPrograms));
   const of = (driver: string): ProviderConfinement => {
     if (input.platform === "win32") {
       if (WINDOWS_CONTAINER_TOOLS[driver] === undefined) {
@@ -51,20 +55,35 @@ export const makeConfinementSource = (input: {
         ? { confinable: false, reason: "sandboxMissing" }
         : { confinable: true };
     }
+    const linuxAnswer = (): ProviderConfinement => {
+      const found = sandbox();
+      return "missing" in found
+        ? { confinable: false, reason: found.reason }
+        : { confinable: true };
+    };
     if (OWN_SANDBOX.has(driver)) {
-      return input.platform === "darwin" || input.platform === "linux"
+      // On Linux their sandboxes are bubblewrap too, the app's carried one where it works.
+      if (input.platform === "linux") return linuxAnswer();
+      return input.platform === "darwin"
         ? { confinable: true }
         : { confinable: false, reason: "operatingSystem" };
     }
     const tool = confinableTool(driver, input.platform);
     if (typeof tool === "string") return { confinable: false, reason: tool };
-    if (input.platform === "linux" && "missing" in sandbox()) {
-      return { confinable: false, reason: "sandboxMissing" };
-    }
-    return { confinable: true };
+    return input.platform === "linux" ? linuxAnswer() : { confinable: true };
   };
   return {
     of,
+    sandboxPath: (path: string | undefined) => {
+      if (input.platform !== "linux") return path;
+      const found = sandbox();
+      // No PATH given: the program inherits the server's, which the helpers' folder joins.
+      return "missing" in found ? path : found.path(path ?? input.environment.PATH);
+    },
+    sandboxPrograms: () =>
+      input.platform === "linux" && !("missing" in sandbox())
+        ? input.linuxSandboxPrograms
+        : undefined,
     confine: async (
       copy: { readonly work: string; readonly temp: string; readonly real: string },
       spawn: {
@@ -171,6 +190,34 @@ const windowsLauncher = Effect.gen(function* () {
   return undefined;
 });
 
+const LINUX_SANDBOX = "linux-sandbox";
+
+/**
+ * The static bubblewrap and socat this install carries: named by a variable, beside the resource
+ * monitor in a packaged app (`stageLinuxSandbox`), or as `native/linux-sandbox/build.sh` built
+ * them in a checkout.
+ */
+const linuxSandboxPrograms = Effect.gen(function* () {
+  const config = yield* ServerConfig.ServerConfig;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const environment = yield* HostProcess.Environment;
+  const architecture = yield* HostProcess.Architecture;
+  const candidates = [
+    environment.DOEDESK_LINUX_SANDBOX_PATH,
+    config.resourceMonitorPath === undefined
+      ? undefined
+      : path.join(path.dirname(path.dirname(config.resourceMonitorPath)), LINUX_SANDBOX),
+    path.resolve(import.meta.dirname, "../../../../native/linux-sandbox/out", architecture),
+  ];
+  for (const candidate of candidates) {
+    if (candidate === undefined || candidate === "") continue;
+    const bwrap = path.join(candidate, "bwrap");
+    if (yield* fs.exists(bwrap).pipe(Effect.orElseSucceed(() => false))) return candidate;
+  }
+  return undefined;
+});
+
 /** Sets the answer for every provider. Run before any provider is set up. */
 export const start = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
@@ -184,6 +231,7 @@ export const start = Effect.gen(function* () {
       node: process.execPath,
       nodeIsElectron: process.versions.electron !== undefined,
       windowsLauncher: platform === "win32" ? yield* windowsLauncher : undefined,
+      linuxSandboxPrograms: platform === "linux" ? yield* linuxSandboxPrograms : undefined,
     }),
   );
 });

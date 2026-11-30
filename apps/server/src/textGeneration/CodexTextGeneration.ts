@@ -14,6 +14,7 @@ import {
   TextGenerationError,
 } from "@t3tools/contracts";
 import { codexEmptyFolderArguments } from "@t3tools/privacy-gateway";
+import { sandboxPath } from "@t3tools/provider-core/server/confinement";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 
 import { resolveAttachmentPath } from "../attachmentStore.ts";
@@ -309,8 +310,12 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       const serviceTier =
         resolved || fellBack ? undefined : getCodexServiceTierOptionValue(modelSelection);
       const binary = effectiveConfig.binaryPath || "codex";
+      const baseEnvironment = codexAppServerEnvironment(effectiveEnvironment);
+      // Codex's Linux sandbox looks bubblewrap up on PATH: the app carries one.
+      const path = sandboxPath(baseEnvironment.PATH);
       const env = {
-        ...codexAppServerEnvironment(effectiveEnvironment),
+        ...baseEnvironment,
+        ...(path === undefined ? {} : { PATH: path }),
         ...(effectiveConfig.homePath
           ? {
               CODEX_HOME: expandHomePath(

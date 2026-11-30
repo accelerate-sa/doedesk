@@ -16,8 +16,10 @@ export type ProviderConfinementReason =
   | "notProven"
   /** No sandbox is built for this operating system. */
   | "operatingSystem"
-  /** The operating system's sandbox program is missing or may not be used. */
+  /** The operating system's sandbox program is missing. */
   | "sandboxMissing"
+  /** The operating system forbids the sandbox, as stock Ubuntu 24.04 does by AppArmor. */
+  | "sandboxBlocked"
   /**
    * The program's sign-in is kept where a confined program cannot reach it. Signing in again in
    * the app keeps it where one can.
@@ -77,6 +79,10 @@ export class ConfinementRefusedError extends Schema.TaggedError<ConfinementRefus
 interface ConfinementSource {
   readonly of: (driver: string) => ProviderConfinement;
   readonly confine: (copy: WorkingCopy, spawn: SpawnToConfine) => Promise<ConfinedSpawn>;
+  /** Linux: `PATH` with the sandbox programs the app carries, for a vendor's own sandbox. */
+  readonly sandboxPath?: (path: string | undefined) => string | undefined;
+  /** Linux: the folder of those programs, when it is on that `PATH`. */
+  readonly sandboxPrograms?: () => string | undefined;
 }
 
 let source: ConfinementSource = {
@@ -87,6 +93,16 @@ let source: ConfinementSource = {
 export const setConfinementSource = (next: ConfinementSource): void => {
   source = next;
 };
+
+/**
+ * `PATH` for a program whose own sandbox looks its helpers up there (Claude Code and Codex on
+ * Linux find bubblewrap and socat so). Unchanged where the app carries none.
+ */
+export const sandboxPath = (path: string | undefined): string | undefined =>
+  source.sandboxPath?.(path) ?? path;
+
+/** The folder `sandboxPath` adds, which a vendor's sandbox has to be able to read. */
+export const sandboxPrograms = (): string | undefined => source.sandboxPrograms?.();
 
 /** By provider instance: false while the program's sign-in is where a confined one cannot reach. */
 const signInChecks = new Map<string, () => boolean>();

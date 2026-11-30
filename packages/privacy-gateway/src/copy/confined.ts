@@ -151,31 +151,70 @@ export const carryPorts = async (confinement: Confinement): Promise<() => void> 
   return close;
 };
 
-/** What this computer confines with on Linux, or why it cannot. */
+export interface LinuxSandbox {
+  readonly bubblewrap: string;
+  /**
+   * `PATH` for a vendor's program whose own sandbox looks bubblewrap and socat up there (Claude
+   * Code, Codex): the folder of the programs the app carries, ahead of the system's when the
+   * carried bubblewrap is the one that works here, behind it otherwise.
+   */
+  readonly path: (path: string | undefined) => string;
+}
+
+export type LinuxSandboxMissing = {
+  readonly missing: string;
+  /** `sandboxMissing`: no bubblewrap at all. `sandboxBlocked`: the system forbids it. */
+  readonly reason: "sandboxMissing" | "sandboxBlocked";
+};
+
+/** A system may forbid an ordinary user a namespace (stock Ubuntu 24.04 does, by AppArmor). */
+const makesSandbox = (bubblewrap: string): boolean =>
+  NodeChildProcess.spawnSync(bubblewrap, ["--unshare-all", "--ro-bind", "/", "/", "/bin/true"], {
+    timeout: 10_000,
+  }).status === 0;
+
+/**
+ * What this computer confines with on Linux, or why it cannot. `carried` is the folder of the
+ * static bubblewrap and socat the app is installed with (`native/linux-sandbox`), so nothing has
+ * to be installed; a bubblewrap of the system's is the second choice, for a system whose rules
+ * allow only that one (Ubuntu 24.10 and later give their own an AppArmor profile).
+ */
 export const linuxSandbox = (
   environment: Environment,
-): { readonly bubblewrap: string } | { readonly missing: string } => {
-  const bubblewrap = executableOf("bwrap", {
+  carried?: string,
+  works: (bubblewrap: string) => boolean = makesSandbox,
+): LinuxSandbox | LinuxSandboxMissing => {
+  const own = carried === undefined ? undefined : executableOf(NodePath.join(carried, "bwrap"), {});
+  const system = executableOf("bwrap", {
     PATH: `${environment.PATH ?? ""}:/usr/bin:/bin:/usr/local/bin`,
   });
-  if (bubblewrap === undefined) {
+  const candidates = [own, system].filter((path) => path !== undefined);
+  if (candidates.length === 0) {
     return {
+      reason: "sandboxMissing",
       missing:
-        "Masked and Redacted chats with this agent need bubblewrap on Linux. Install the bubblewrap package and try again.",
+        "This copy of DoeDesk lacks the program that keeps an AI tool inside its copy on Linux. Install DoeDesk again.",
     };
   }
-  // A system may forbid an ordinary user a namespace (Ubuntu 24.04 does, by AppArmor).
-  const works = NodeChildProcess.spawnSync(
+  const bubblewrap = candidates.find(works);
+  if (bubblewrap === undefined) {
+    return {
+      reason: "sandboxBlocked",
+      missing:
+        "This computer does not allow the sandbox that keeps an AI tool inside its copy: the system forbids ordinary programs the namespaces it needs, as Ubuntu 24.04 does unless an administrator allows them.",
+    };
+  }
+  const join = (...folders: ReadonlyArray<string | undefined>): string =>
+    folders.filter((folder) => folder !== undefined && folder !== "").join(NodePath.delimiter);
+  return {
     bubblewrap,
-    ["--unshare-all", "--ro-bind", "/", "/", "/bin/true"],
-    { timeout: 10_000 },
-  );
-  return works.status === 0
-    ? { bubblewrap }
-    : {
-        missing:
-          "This computer does not let bubblewrap make a sandbox. Its administrator has to allow unprivileged user namespaces for bubblewrap.",
-      };
+    path: (path) =>
+      carried === undefined
+        ? (path ?? "")
+        : bubblewrap === own
+          ? join(carried, path)
+          : join(path, carried),
+  };
 };
 
 export const startConfined = async (input: {

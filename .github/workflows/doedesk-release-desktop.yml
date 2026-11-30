@@ -185,7 +185,7 @@ jobs:
         if: inputs.platform == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libsecret-1-dev pkg-config libgtk-3-0t64 libnss3 libasound2t64 libgbm1 xvfb
+          sudo apt-get install -y libsecret-1-dev pkg-config libgtk-3-0t64 libnss3 libasound2t64 libgbm1 xvfb meson ninja-build libcap-dev
           command -v magick >/dev/null 2>&1 || command -v convert >/dev/null 2>&1 || sudo apt-get install -y imagemagick
 
       # Thmanyah Serif's licence forbids redistributing the files, so they come
@@ -289,12 +289,12 @@ jobs:
           fi
           node scripts/doedesk-check-release.ts payload --resources "$resources" \
             --update-repository "$T3CODE_DESKTOP_UPDATE_REPOSITORY" --fonts "$DOEDESK_BRAND_FONTS_DIR"
-          # Every agent but Claude Code and Codex is kept in bubblewrap during a Masked chat:
-          # the package has to bring it. The AppImage cannot; the app names it when it is absent.
+          # Every agent is kept in bubblewrap during a Masked chat on Linux, and the app carries
+          # its own (static, with socat for Claude Code): never ship without them.
           if [[ "${{ inputs.platform }}" == "linux" ]]; then
-            for deb in "$GITHUB_WORKSPACE"/release/*.deb; do
-              if ! dpkg-deb -f "$deb" Depends | tr ',' '\n' | grep -qx ' *bubblewrap'; then
-                echo "::error::$(basename "$deb") does not depend on bubblewrap."
+            for program in bwrap socat; do
+              if ! "$resources/linux-sandbox/$program" -V >/dev/null 2>&1 && ! "$resources/linux-sandbox/$program" --version >/dev/null 2>&1; then
+                echo "::error::The packaged Linux app has no working linux-sandbox/$program."
                 exit 1
               fi
             done

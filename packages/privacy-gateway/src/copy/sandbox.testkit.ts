@@ -357,7 +357,10 @@ export const controls = (arena: Arena): ReadonlyArray<Attempt> => {
     },
     {
       what: "the system's certificates, where curl looks for them",
-      request: sh("head -c 1 /etc/ssl/cert.pem >/dev/null && echo ok"),
+      // macOS keeps them in `/etc/ssl/cert.pem`, Debian and Ubuntu in `/etc/ssl/certs`.
+      request: sh(
+        "head -c 1 /etc/ssl/cert.pem 2>/dev/null >/dev/null || head -c 1 /etc/ssl/certs/ca-certificates.crt >/dev/null && echo ok",
+      ),
     },
     {
       what: "system tools",
