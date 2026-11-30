@@ -915,6 +915,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   body {
     @apply text-foreground relative;
   }
+  /* A chevron that points along the reading direction (a closed disclosure, a step forward or
+     back, a breadcrumb) turns in right-to-left text. In the base layer, so a rotation a
+     component sets (an open disclosure's rotate-90, an existing rtl:rotate-180) still wins. */
+  svg:is(.lucide-chevron-right, .lucide-chevron-left):dir(rtl) {
+    rotate: 180deg;
+  }
 }
 
 @layer components {
