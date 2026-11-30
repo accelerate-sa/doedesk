@@ -119,6 +119,7 @@ import * as PrivacyGateway from "../../privacy/PrivacyGateway.ts";
 import {
   codexContainedThreadConfig,
   codexCopyThreadConfig,
+  codexProcessPerChat,
   codexProgramFolders,
   codexWindowsProgram,
 } from "./codexCopyThread.ts";
@@ -452,6 +453,19 @@ export const CodexProviderCapabilitiesV2 = {
     enforcement: "native",
   },
 } satisfies OrchestrationV2ProviderCapabilities;
+
+export const codexProviderCapabilities = (
+  platform: NodeJS.Platform,
+): OrchestrationV2ProviderCapabilities =>
+  codexProcessPerChat(platform)
+    ? {
+        ...CodexProviderCapabilitiesV2,
+        sessions: {
+          ...CodexProviderCapabilitiesV2.sessions,
+          supportsMultipleProviderThreadsPerSession: false,
+        },
+      }
+    : CodexProviderCapabilitiesV2;
 
 function toProtocolError(
   detail: string,
@@ -1058,6 +1072,7 @@ function providerSession(input: {
   readonly cwd: string | null;
   readonly model: string;
   readonly now: DateTime.Utc;
+  readonly capabilities: OrchestrationV2ProviderCapabilities;
 }): OrchestrationV2ProviderSession {
   return {
     id: input.providerSessionId,
@@ -1066,7 +1081,7 @@ function providerSession(input: {
     status: "ready",
     cwd: input.cwd ?? process.cwd(),
     model: input.model,
-    capabilities: CodexProviderCapabilitiesV2,
+    capabilities: input.capabilities,
     createdAt: input.now,
     updatedAt: input.now,
     lastError: null,
@@ -2069,8 +2084,8 @@ export const layerAppServerClientFactory: Layer.Layer<
       open: Effect.fn("CodexAdapterV2.open")(function* (input) {
         const scope = yield* Scope.Scope;
         const baseEnvironment = codexAppServerEnvironment(input.environment);
-        // One app-server serves every conversation, a copy's among them, and its Linux sandbox
-        // looks bubblewrap up on PATH: the app carries one, for computers that have none.
+        // On macOS and Linux one app-server serves every conversation, a copy's among them. Its
+        // Linux sandbox finds bubblewrap on PATH: the app carries one for computers without.
         const path = sandboxPath(baseEnvironment.PATH);
         const environment = {
           ...baseEnvironment,
@@ -2087,7 +2102,8 @@ export const layerAppServerClientFactory: Layer.Layer<
           resolveCodexLaunchArgs(input.settings.launchArgs, input.environment),
         );
         // Windows has no Codex sandbox that keeps reads in the copy: in one, the whole program
-        // starts in a container that holds the copy and nothing else, or it does not start.
+        // starts in a container that holds the copy and nothing else, or it does not start. Each
+        // chat there has an app-server of its own (`codexProcessPerChat`).
         const copy = workingCopyAt(input.runtimePolicy.cwd);
         const container =
           copy === undefined || (yield* HostProcess.Platform) !== "win32"
@@ -2276,13 +2292,14 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
     threadId === null ? Effect.undefined : mcpSessions.read(threadId);
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
   const continuationRequests = adapterOptions.continuationRequests;
+  const capabilities = codexProviderCapabilities(yield* HostProcess.Platform);
 
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: adapterOptions.instanceId,
     driver: CODEX_PROVIDER,
     checksVersionAtHandshake: adapterOptions.compatibility !== undefined,
     getCapabilities: Effect.fn("CodexAdapterV2.getCapabilities")(function () {
-      return Effect.succeed(CodexProviderCapabilitiesV2);
+      return Effect.succeed(capabilities);
     }),
     planSelectionTransition: Effect.fn("CodexAdapterV2.planSelectionTransition")(function () {
       return Effect.succeed(turnScopedSelectionTransition());
@@ -2489,6 +2506,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           cwd: input.runtimePolicy.cwd,
           model: input.modelSelection.model,
           now,
+          capabilities,
         });
         const rateLimitSnapshot = yield* Ref.make<CodexRateLimitSnapshot | undefined>(undefined);
         const limitedTurnItems = yield* Ref.make(

@@ -65,6 +65,8 @@ import { TestClock } from "effect/testing";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Scope from "effect/Scope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { setConfinementSource } from "@t3tools/provider-core/server/confinement";
+import { setWorkingCopyLookup, type WorkingCopy } from "@t3tools/provider-core/server/workingCopy";
 
 import packageJson from "../../../package.json" with { type: "json" };
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -1171,6 +1173,147 @@ describe("CodexAdapterV2 process exit", () => {
       assert.equal(runningAgents, 0);
     }).pipe(Effect.provide(factoryLayer));
   });
+
+  it("gives each chat on Windows a Codex process of its own, and shares one elsewhere", () => {
+    for (const platform of ["darwin", "linux"] as const) {
+      assert.isTrue(
+        CodexAdapterV2.codexProviderCapabilities(platform).sessions
+          .supportsMultipleProviderThreadsPerSession,
+      );
+    }
+    const windows = CodexAdapterV2.codexProviderCapabilities("win32");
+    // Only that one capability differs.
+    assert.deepStrictEqual(windows, {
+      ...CodexAdapterV2.CodexProviderCapabilitiesV2,
+      sessions: {
+        ...CodexAdapterV2.CodexProviderCapabilitiesV2.sessions,
+        supportsMultipleProviderThreadsPerSession: false,
+      },
+    });
+  });
+
+  it.effect(
+    "on Windows starts each copy's Codex in that copy's own container and an Unmasked chat's outside any, in any order",
+    () => {
+      const copyOf = (name: string): WorkingCopy => ({
+        work: `C:\\DoeDesk-test\\${name}\\work`,
+        temp: `C:\\DoeDesk-test\\${name}\\t`,
+        real: `C:\\Clients\\${name}`,
+        mode: "masked",
+        threadId: `thread-${name}`,
+      });
+      const copies = [copyOf("first"), copyOf("second"), copyOf("third")];
+      const confinedFor: Array<string> = [];
+      const spawned: Array<{ readonly command: string; readonly cwd: string | undefined }> = [];
+      const factoryLayer = CodexAdapterV2.layerAppServerClientFactory.pipe(
+        Layer.provide(Layer.mock(PortScanner.PortDiscovery)({ trackAgent: () => () => undefined })),
+        Layer.provide(
+          Layer.succeed(ProviderEventLoggers.ProviderEventLoggers, {
+            native: undefined,
+            canonical: undefined,
+          }),
+        ),
+        Layer.provide(
+          Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make((command) =>
+              Effect.sync(() => {
+                if (command._tag === "StandardCommand") {
+                  spawned.push({ command: command.command, cwd: command.options.cwd });
+                }
+                return ChildProcessSpawner.makeHandle({
+                  pid: ChildProcessSpawner.ProcessId(999_999_998),
+                  exitCode: Effect.never,
+                  isRunning: Effect.succeed(true),
+                  kill: () => Effect.void,
+                  unref: Effect.succeed(Effect.void),
+                  stdin: Sink.drain,
+                  stdout: Stream.never,
+                  stderr: Stream.empty,
+                  all: Stream.empty,
+                  getInputFd: () => Sink.drain,
+                  getOutputFd: () => Stream.empty,
+                });
+              }),
+            ),
+          ),
+        ),
+      );
+      const open = (name: string, cwd: string) =>
+        Effect.gen(function* () {
+          const factory = yield* CodexAdapterV2.CodexAppServerClientFactory;
+          yield* factory.open({
+            instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+            threadId: ThreadId.make(`thread-${name}`),
+            providerSessionId: ProviderSessionId.make(`session-${name}`),
+            runtimePolicy: { ...CODEX_TEST_RUNTIME_POLICY, cwd },
+            settings: { ...DEFAULT_CODEX_SETTINGS, binaryPath: "C:\\Codex\\codex.exe" },
+            environment: {},
+          });
+        });
+      const [first, second, third] = copies as [WorkingCopy, WorkingCopy, WorkingCopy];
+      return Effect.gen(function* () {
+        setWorkingCopyLookup({
+          byFolder: (cwd) => copies.find((candidate) => candidate.work === cwd),
+          byThread: (threadId) => copies.find((candidate) => candidate.threadId === threadId),
+        });
+        setConfinementSource({
+          of: () => ({ confinable: true }),
+          confine: (copy) => {
+            confinedFor.push(copy.work);
+            return Promise.resolve({
+              command: "C:\\DoeDesk\\doedesk-confine.exe",
+              args: [],
+              env: {},
+              cwd: copy.work,
+              close: () => Promise.resolve(),
+            });
+          },
+        });
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* open("first", first.work);
+            yield* open("second", second.work);
+            yield* open("unmasked", "C:\\Clients\\Unmasked");
+            yield* open("third", third.work);
+          }),
+        );
+        assert.deepStrictEqual(confinedFor, [first.work, second.work, third.work]);
+        assert.deepStrictEqual(spawned, [
+          { command: "C:\\DoeDesk\\doedesk-confine.exe", cwd: first.work },
+          { command: "C:\\DoeDesk\\doedesk-confine.exe", cwd: second.work },
+          { command: "C:\\Codex\\codex.exe", cwd: undefined },
+          { command: "C:\\DoeDesk\\doedesk-confine.exe", cwd: third.work },
+        ]);
+        // The reverse start: an Unmasked chat's process first takes nothing from a later copy.
+        confinedFor.length = 0;
+        spawned.length = 0;
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* open("unmasked", "C:\\Clients\\Unmasked");
+            yield* open("first", first.work);
+          }),
+        );
+        assert.deepStrictEqual(confinedFor, [first.work]);
+        assert.deepStrictEqual(
+          spawned.map((entry) => entry.command),
+          ["C:\\Codex\\codex.exe", "C:\\DoeDesk\\doedesk-confine.exe"],
+        );
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            setWorkingCopyLookup({ byFolder: () => undefined, byThread: () => undefined });
+            setConfinementSource({
+              of: () => ({ confinable: false, reason: "noDescription" }),
+              confine: () => Promise.reject(new Error("Confinement is not set up.")),
+            });
+          }),
+        ),
+        Effect.provide(factoryLayer),
+        Effect.provideService(HostProcess.Platform, "win32"),
+      );
+    },
+  );
 });
 
 describe("CodexAdapterV2 session initialize", () => {
@@ -1298,6 +1441,36 @@ describe("CodexAdapterV2 session initialize", () => {
         providerThreads.map((providerThread) => providerThread.nativeThreadRef?.nativeId),
         ["concurrent-first", "concurrent-second"],
       );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  // regression: on Windows a second Codex chat was handed the first chat's contained process.
+  it.effect("asks on Windows for a session of its own for each chat", () =>
+    Effect.gen(function* () {
+      for (const [platform, shared] of [
+        ["win32", false],
+        ["darwin", true],
+        ["linux", true],
+      ] as const) {
+        const session = yield* openReplaySession(
+          makeCodexReplayTranscript({ scenario: `session-per-chat-${platform}`, entries: [] }),
+        ).pipe(Effect.provideService(HostProcess.Platform, platform));
+        assert.strictEqual(
+          session.runtime.providerSession.capabilities.sessions
+            .supportsMultipleProviderThreadsPerSession,
+          shared,
+        );
+      }
     }).pipe(
       Effect.scoped,
       Effect.provide(

@@ -6,6 +6,12 @@ import { codexCopyConfig } from "@t3tools/privacy-gateway";
 import type { WorkingCopy } from "@t3tools/provider-core/server/workingCopy";
 
 /**
+ * Whether each chat needs a Codex process of its own. On Windows a chat in a copy runs Codex
+ * whole in a container that holds that copy and nothing else, so one process cannot serve two.
+ */
+export const codexProcessPerChat = (platform: NodeJS.Platform): boolean => platform === "win32";
+
+/**
  * The folders the Codex program and what it was linked from are installed in. With its own
  * folder unreadable Codex cannot start a conversation under the copy's profile (measured).
  */
