@@ -114,11 +114,20 @@ run time. Things that are easy to get wrong there:
   start in a less-privileged container; without `lpacCom` and `lpacInstrumentation` PowerShell
   does not. `registryRead` is also why parts of `HKCU` can be read; a deny entry does not
   close them.
-- **Rust programs do not start**: `std::fs::canonicalize` asks the mount manager, which is
-  closed to a container, and only an administrator could open it. Codex 0.172.0 stops at once,
-  in a plain container and a less-privileged one alike, with
-  `Error finding codex home: failed to canonicalize CODEX_HOME "C:\…\home\.codex": Access is denied. (os error 5)`.
-  Codex stays refused on Windows (`operatingSystem`) until Codex itself changes.
+- **Windows answers a container no full name of a file** (`GetFinalPathNameByHandleW`, behind
+  Rust's `canonicalize`, asks the mount manager) **and makes no named pipe for it in the global
+  namespace.** Codex needs both: it resolves its own home, and makes a pipe for each MCP server
+  it starts. The launcher loads its names helper (`native/confine/src/names`) into a program whose
+  description asks for it: names come from the name Windows does give and the program's own
+  drive, and the pipes it makes go to the container's own namespace (`\\.\pipe\LOCAL\`).
+- **Codex's TLS reads Windows' certificate store**, which a container cannot open: the app
+  writes the store's certificates to a file in its home (`CODEX_CA_CERTIFICATE`).
+- **Codex's sign-in**: with the person's own, a copy of `auth.json` without the token that
+  renews it; with DoeDesk's "Continue with ChatGPT", its token command becomes
+  `doedesk-confine token <pipe>` and the launcher asks DoeDesk's token service from outside.
+- **Antigravity runs each command on a desktop of its own**: the job lets the container make
+  desktops, which the container's own window station allows. Where the launcher shares its own
+  window station (a session nobody is signed in to), Antigravity's commands do not start.
 - **Parts of the person's registry stay readable** (their environment variables, names of
   recently opened files, paths typed into Explorer, file-dialog history): Windows opens those
   keys to every packaged app and to `registryRead`. Tried on 2026-11-29, each without effect: a
@@ -130,9 +139,9 @@ run time. Things that are easy to get wrong there:
   them for every packaged app on the account: a decision, not a fix.
 
 A program is offered on Windows only when it is in `WINDOWS_CONTAINER_TOOLS`, after a real chat
-of it ran through the server there. `scripts/confinement-windows.mjs` is the hostile run; run
-it on a Windows computer, as an ordinary user, after a change to the launcher or a Windows
-feature update.
+of it ran through the server there. The isolation cells `claude-windows`, `codex-windows` and
+`gemini-windows` (the first also runs the hostile run, `scripts/confinement-windows.mjs`) are
+rerun on a Windows computer after a change to the launcher or a Windows feature update.
 
 ## Detection
 
