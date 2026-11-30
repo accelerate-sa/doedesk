@@ -72,3 +72,23 @@ describe("LocalApi", () => {
     await expect(createLocalApi().dialogs.confirm("Delete this chat?")).resolves.toBe(false);
   });
 });
+
+describe("usesNativeContextMenu", () => {
+  it.each([
+    { platform: "Win32", direction: "ltr", native: true },
+    { platform: "Win32", direction: "rtl", native: false },
+    { platform: "Linux x86_64", direction: "rtl", native: false },
+    { platform: "MacIntel", direction: "ltr", native: true },
+    { platform: "MacIntel", direction: "rtl", native: true },
+  ])("$platform in $direction: native $native", async ({ platform, direction, native }) => {
+    const { usesNativeContextMenu } = await import("./localApi");
+    expect(usesNativeContextMenu({ hasDesktopBridge: true, platform, direction })).toBe(native);
+  });
+
+  it("uses the in-page menu in a browser", async () => {
+    const { usesNativeContextMenu } = await import("./localApi");
+    expect(
+      usesNativeContextMenu({ hasDesktopBridge: false, platform: "Win32", direction: "ltr" }),
+    ).toBe(false);
+  });
+});
