@@ -2966,6 +2966,7 @@
   "b02ae45a6109c93b": "已是最新版本",
   "d35afd7805c42a8d": "安装更新 {version} 并重启 DoeDesk？\n\n正在运行的任务会被中断。请确认已准备好再继续。",
   "8702b17f45bb79c3": "安装更新并重启 DoeDesk？\n\n正在运行的任务会被中断。请确认已准备好再继续。",
+  "5af98238a10ec614": "Automatic updates are not available because no update feed is configured.",
   "9ed4d8a1531b9631": "此版本不支持自动更新。",
   "c8c23435e780a60c": "更新不可用",
   "1af5f9767371ffd7": "检查更新",
@@ -3768,8 +3769,6 @@
   "0b2e6a8167c97877": "提示详情",
   "3761ffe2ca2b5fbd": "显示完整标题：{title}",
   "bd57eaf45f68fd52": "显示标题详情",
-  "70f59bfe2a1b1f57": "显示详情：{title}",
-  "45e4487bdc05a3d3": "显示提示详情",
   "c243ba38799eccf3": "关闭警告",
   "a4f8a7db663bbc79": "代码语言：{language}",
   "249192edde7f4932": "搜索语言",
@@ -7461,12 +7460,12 @@
   "61f812f177f8f11d": "PDFs and images are first read by your reading service to get their text.",
   "a924386ab5c24b8a": "What leaves your computer",
   "075f5434c709750b": "A normal folder: masking",
-  "cd2712686f3ca879": "Server address",
   "bdbab71cbcc8642a": "API 密钥（可选）",
-  "cad38c8893ab98e4": "API 密钥",
   "7f15dd3afd2bd8fc": "模型",
-  "27b9625004bf78ed": "Request format",
   "dc81da842afc2ada": "Reasoning effort (optional)",
+  "cd2712686f3ca879": "Server address",
+  "cad38c8893ab98e4": "API 密钥",
+  "27b9625004bf78ed": "Request format",
   "5aee5435aea93b61": "It could read only the files you added to this chat, with personal details already replaced. Its commands could reach the public internet but no program on your computer, programs installed in your home folder could not run for it, and your own MCP servers were off. Nothing was changed on the way to the AI company.",
   "e4b860f2700da4e6": "{count, plural, one {{count} file in the copy} other {{count} files in the copy}}",
   "c1fb5076d2e46fea": "{count, plural, one {{count} change carried to your folder, with your real values} other {{count} changes carried to your folder, with your real values}}",
@@ -8633,18 +8632,19 @@
   "b2e8da1e3c90ec23": "No archived chats",
   "bc68d993768ad3d8": "Checking connected computers.",
   "bdb0b16e389205d6": "Archived chats will appear here.",
-  "5d3ed45f43611ff4": [
-    "归档于 ",
+  "981275a711677086": [
+    "Archived",
+    " ",
     {
       "i": 1,
-      "k": "_gt_time_1",
-      "v": "rt"
+      "k": "_gt_value_1",
+      "v": "v"
     },
-    " · 创建于 ",
+    " · Created ",
     {
       "i": 2,
-      "k": "_gt_time_2",
-      "v": "rt"
+      "k": "_gt_value_2",
+      "v": "v"
     }
   ],
   "ae85d885630b0e51": "{count, plural, other {{count} 个范围}}",

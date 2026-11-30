@@ -11,8 +11,22 @@ import { requestConfirmDialog } from "./confirmDialog";
 import { dismissContextMenu, showContextMenuFallback } from "./contextMenuFallback";
 import { readBrowserClientSettings, writeBrowserClientSettings } from "./clientPersistenceStorage";
 import { m } from "./i18n/messages";
+import { isMacPlatform } from "./lib/utils";
 
 let cachedApi: LocalApi | undefined;
+
+/**
+ * Whether a right-click opens the desktop shell's native menu. On Windows and Linux Chromium lays
+ * native menus out by the process's start-up locale, not the app's language, so in Arabic they
+ * opened rightward with their labels left to right; the in-page menu follows the app's direction.
+ */
+export function usesNativeContextMenu(input: {
+  readonly hasDesktopBridge: boolean;
+  readonly platform: string;
+  readonly direction: string;
+}): boolean {
+  return input.hasDesktopBridge && (isMacPlatform(input.platform) || input.direction !== "rtl");
+}
 
 export function createLocalApi(): LocalApi {
   return {
@@ -54,16 +68,22 @@ export function createLocalApi(): LocalApi {
         position?: { x: number; y: number },
         source?: ContextMenuSource,
       ): Promise<T | null> => {
-        if (window.desktopBridge) {
+        if (
+          window.desktopBridge &&
+          usesNativeContextMenu({
+            hasDesktopBridge: true,
+            platform: navigator.platform,
+            direction: document.documentElement.dir,
+          })
+        ) {
           return window.desktopBridge.showContextMenu(items, position, source) as Promise<T | null>;
         }
         return showContextMenuFallback(items, position, source);
       },
-      // Unlike native menus, the DOM fallback needs dismissal when underlying state disappears.
+      // Unlike native menus, the DOM fallback needs dismissal when underlying state disappears;
+      // with no fallback menu open this does nothing.
       close: async () => {
-        if (!window.desktopBridge) {
-          dismissContextMenu();
-        }
+        dismissContextMenu();
       },
     },
     persistence: {

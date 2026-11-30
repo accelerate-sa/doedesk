@@ -2962,6 +2962,7 @@
   "b02ae45a6109c93b": "最新の状態です",
   "d35afd7805c42a8d": "更新 {version} をインストールして DoeDesk を再起動しますか？\n\n実行中のタスクはすべて中断されます。準備ができていることを確認してから続行してください。",
   "8702b17f45bb79c3": "更新をインストールして DoeDesk を再起動しますか？\n\n実行中のタスクはすべて中断されます。準備ができていることを確認してから続行してください。",
+  "5af98238a10ec614": "Automatic updates are not available because no update feed is configured.",
   "9ed4d8a1531b9631": "このビルドでは自動更新を利用できません。",
   "c8c23435e780a60c": "更新を利用できません",
   "1af5f9767371ffd7": "更新を確認",
@@ -3762,8 +3763,6 @@
   "0b2e6a8167c97877": "通知の詳細",
   "3761ffe2ca2b5fbd": "タイトル全体を表示: {title}",
   "bd57eaf45f68fd52": "タイトルの詳細を表示",
-  "70f59bfe2a1b1f57": "詳細を表示: {title}",
-  "45e4487bdc05a3d3": "通知の詳細を表示",
   "c243ba38799eccf3": "警告を閉じる",
   "a4f8a7db663bbc79": "コードの言語: {language}",
   "249192edde7f4932": "言語を検索",
@@ -7438,12 +7437,12 @@
   "61f812f177f8f11d": "PDFs and images are first read by your reading service to get their text.",
   "a924386ab5c24b8a": "What leaves your computer",
   "075f5434c709750b": "A normal folder: masking",
-  "cd2712686f3ca879": "Server address",
   "bdbab71cbcc8642a": "API キー (省略可能)",
-  "cad38c8893ab98e4": "API キー",
   "7f15dd3afd2bd8fc": "モデル",
-  "27b9625004bf78ed": "Request format",
   "dc81da842afc2ada": "Reasoning effort (optional)",
+  "cd2712686f3ca879": "Server address",
+  "cad38c8893ab98e4": "API キー",
+  "27b9625004bf78ed": "Request format",
   "5aee5435aea93b61": "It could read only the files you added to this chat, with personal details already replaced. Its commands could reach the public internet but no program on your computer, programs installed in your home folder could not run for it, and your own MCP servers were off. Nothing was changed on the way to the AI company.",
   "e4b860f2700da4e6": "{count, plural, one {{count} file in the copy} other {{count} files in the copy}}",
   "c1fb5076d2e46fea": "{count, plural, one {{count} change carried to your folder, with your real values} other {{count} changes carried to your folder, with your real values}}",
@@ -8599,18 +8598,19 @@
   "b2e8da1e3c90ec23": "No archived chats",
   "bc68d993768ad3d8": "Checking connected computers.",
   "bdb0b16e389205d6": "Archived chats will appear here.",
-  "5d3ed45f43611ff4": [
-    "アーカイブ: ",
+  "981275a711677086": [
+    "Archived",
+    " ",
     {
       "i": 1,
-      "k": "_gt_time_1",
-      "v": "rt"
+      "k": "_gt_value_1",
+      "v": "v"
     },
-    " · 作成: ",
+    " · Created ",
     {
       "i": 2,
-      "k": "_gt_time_2",
-      "v": "rt"
+      "k": "_gt_value_2",
+      "v": "v"
     }
   ],
   "ae85d885630b0e51": "{count, plural, other {{count} 個のスコープ}}",

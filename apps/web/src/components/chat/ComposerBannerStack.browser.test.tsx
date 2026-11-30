@@ -175,3 +175,45 @@ it("opens the details of a long notice right above its button", async () => {
     expect(gap).toBeLessThan(8);
   });
 });
+
+it("gives a cut title and description one details button between them", async () => {
+  await using screen = await render(
+    <div style={{ width: 260 }}>
+      <ComposerBannerStack
+        items={[
+          {
+            ...notice("A long title that cannot fit on one line of this narrow composer"),
+            description: "And a description that is cut as well, because the row is narrow",
+          },
+        ]}
+      />
+    </div>,
+  );
+  await expect
+    .element(screen.getByRole("button", { name: /^Show full title/ }))
+    .toBeInTheDocument();
+  expect(screen.container.querySelectorAll("[data-slot=popover-trigger]")).toHaveLength(1);
+});
+
+it("wraps a notice that must be read whole instead of cutting it", async () => {
+  const description = "Your message is not sent. Choose another AI tool, or send it Unmasked.";
+  await using screen = await render(
+    <div style={{ width: 260 }}>
+      <ComposerBannerStack
+        items={[
+          {
+            ...notice("Replay (dev) cannot be used in a Masked or Redacted chat on this computer."),
+            description,
+            wrap: true,
+          },
+        ]}
+      />
+    </div>,
+  );
+  const text = screen.getByText(description).element() as HTMLElement;
+  expect(getComputedStyle(text).whiteSpace).not.toBe("nowrap");
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  expect(range.getBoundingClientRect().width).toBeLessThanOrEqual(260);
+  expect(screen.container.querySelector("[data-slot=popover-trigger]")).toBeNull();
+});

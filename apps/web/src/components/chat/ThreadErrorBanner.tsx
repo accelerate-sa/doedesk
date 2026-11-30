@@ -1,4 +1,5 @@
 import type { OrchestrationV2ProviderFailureClass } from "@t3tools/contracts";
+import { ownTextDirection } from "~/textDirection";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_WORKSPACE_ADMIN_REQUEST,
@@ -118,7 +119,10 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
               ) : null}
             </div>
           ) : (
-            <ExpandableText text={error} collapsedText={getThreadErrorBannerMessage(error)} />
+            // A provider's error is usually English: its own direction keeps its full stop at its end.
+            <div dir={ownTextDirection(error)} className="bidi-line-start">
+              <ExpandableText text={error} collapsedText={getThreadErrorBannerMessage(error)} />
+            </div>
           )}
         </AlertDescription>
         {(chatGptLimit || onDismiss) && (

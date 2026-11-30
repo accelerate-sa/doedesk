@@ -2961,6 +2961,7 @@
   "b02ae45a6109c93b": "최신 상태",
   "d35afd7805c42a8d": "업데이트 {version}을(를) 설치하고 DoeDesk를 다시 시작할까요?\n\n실행 중인 작업은 모두 중단됩니다. 계속하기 전에 준비가 되었는지 확인하세요.",
   "8702b17f45bb79c3": "업데이트를 설치하고 DoeDesk를 다시 시작할까요?\n\n실행 중인 작업은 모두 중단됩니다. 계속하기 전에 준비가 되었는지 확인하세요.",
+  "5af98238a10ec614": "Automatic updates are not available because no update feed is configured.",
   "9ed4d8a1531b9631": "이 빌드에서는 자동 업데이트를 사용할 수 없습니다.",
   "c8c23435e780a60c": "업데이트를 사용할 수 없음",
   "1af5f9767371ffd7": "업데이트 확인",
@@ -3760,8 +3761,6 @@
   "0b2e6a8167c97877": "알림 세부 정보",
   "3761ffe2ca2b5fbd": "전체 제목 표시: {title}",
   "bd57eaf45f68fd52": "제목 세부 정보 표시",
-  "70f59bfe2a1b1f57": "세부 정보 표시: {title}",
-  "45e4487bdc05a3d3": "알림 세부 정보 표시",
   "c243ba38799eccf3": "경고 닫기",
   "a4f8a7db663bbc79": "코드 언어: {language}",
   "249192edde7f4932": "언어 검색",
@@ -7435,12 +7434,12 @@
   "61f812f177f8f11d": "PDFs and images are first read by your reading service to get their text.",
   "a924386ab5c24b8a": "What leaves your computer",
   "075f5434c709750b": "A normal folder: masking",
-  "cd2712686f3ca879": "Server address",
   "bdbab71cbcc8642a": "API 키(선택 사항)",
-  "cad38c8893ab98e4": "API 키",
   "7f15dd3afd2bd8fc": "모델",
-  "27b9625004bf78ed": "Request format",
   "dc81da842afc2ada": "Reasoning effort (optional)",
+  "cd2712686f3ca879": "Server address",
+  "cad38c8893ab98e4": "API 키",
+  "27b9625004bf78ed": "Request format",
   "5aee5435aea93b61": "It could read only the files you added to this chat, with personal details already replaced. Its commands could reach the public internet but no program on your computer, programs installed in your home folder could not run for it, and your own MCP servers were off. Nothing was changed on the way to the AI company.",
   "e4b860f2700da4e6": "{count, plural, one {{count} file in the copy} other {{count} files in the copy}}",
   "c1fb5076d2e46fea": "{count, plural, one {{count} change carried to your folder, with your real values} other {{count} changes carried to your folder, with your real values}}",
@@ -8599,19 +8598,20 @@
   "b2e8da1e3c90ec23": "No archived chats",
   "bc68d993768ad3d8": "Checking connected computers.",
   "bdb0b16e389205d6": "Archived chats will appear here.",
-  "5d3ed45f43611ff4": [
+  "981275a711677086": [
+    "Archived",
+    " ",
     {
       "i": 1,
-      "k": "_gt_time_1",
-      "v": "rt"
+      "k": "_gt_value_1",
+      "v": "v"
     },
-    " 보관됨 · ",
+    " · Created ",
     {
       "i": 2,
-      "k": "_gt_time_2",
-      "v": "rt"
-    },
-    " 생성됨"
+      "k": "_gt_value_2",
+      "v": "v"
+    }
   ],
   "ae85d885630b0e51": "{count, plural, other {범위 {count}개}}",
   "129431563dc043bc": "{label}: {scopes} 표시",

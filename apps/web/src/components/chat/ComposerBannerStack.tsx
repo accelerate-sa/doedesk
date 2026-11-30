@@ -1,4 +1,5 @@
 import { useGT } from "gt-react";
+import { ownTextDirection } from "~/textDirection";
 import { InfoIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
@@ -22,6 +23,11 @@ export interface ComposerBannerStackItem {
   readonly description?: ReactNode;
   readonly children?: ReactNode;
   readonly actions?: ReactNode;
+  /**
+   * Wrap the title and description instead of cutting them to one line: for a notice the
+   * person must read whole, such as one saying their message was not sent.
+   */
+  readonly wrap?: boolean;
   readonly dismissLabel?: string;
   readonly onDismiss?: () => void;
 }
@@ -66,10 +72,13 @@ export function NoticeText({
   children,
   className,
   detailsLabel,
+  details = children,
 }: {
   readonly children: ReactNode;
   readonly className: string;
   readonly detailsLabel: string;
+  /** What the details popover shows; the text itself by default. */
+  readonly details?: ReactNode;
 }) {
   const gt = useGT();
   const textRef = useRef<HTMLSpanElement>(null);
@@ -157,7 +166,7 @@ export function NoticeText({
             side="top"
             className="max-w-[min(30rem,calc(100vw-2rem))] whitespace-normal wrap-anywhere [--inline-button-text-align:start] [--inline-button-white-space:normal] [&_[data-slot=inline-button]]:max-w-full"
           >
-            <ComposerBanner.Scroll>{children}</ComposerBanner.Scroll>
+            <ComposerBanner.Scroll>{details}</ComposerBanner.Scroll>
           </PopoverPopup>
         </Popover>
       ) : null}
@@ -186,30 +195,54 @@ function NoticeCard({
         <ComposerBanner.Icon className="h-(--composer-banner-icon-column) self-start">
           {item.icon}
         </ComposerBanner.Icon>
-        <ComposerBanner.Content className="items-baseline whitespace-nowrap">
-          <NoticeText
-            detailsLabel={
-              typeof item.title === "string"
-                ? gt("Show full title: {title}", { title: item.title })
-                : gt("Show title details")
-            }
-            className="min-w-0 truncate font-medium leading-7 sm:leading-6"
-          >
-            {item.title}
-          </NoticeText>
-          {item.description ? (
+        {item.wrap ? (
+          <ComposerBanner.Content className="items-baseline">
+            <span className="min-w-0 py-1.5 leading-5 sm:py-1">
+              <span className="font-medium">{item.title}</span>
+              {item.description ? (
+                <>
+                  {" "}
+                  <bdi dir={ownTextDirection(item.description)} className="text-muted-foreground">
+                    {item.description}
+                  </bdi>
+                </>
+              ) : null}
+            </span>
+          </ComposerBanner.Content>
+        ) : (
+          <ComposerBanner.Content className="items-baseline whitespace-nowrap">
+            {/* One details button for the title and the description, however many are cut. */}
             <NoticeText
               detailsLabel={
                 typeof item.title === "string"
-                  ? gt("Show details: {title}", { title: item.title })
-                  : gt("Show notice details")
+                  ? gt("Show full title: {title}", { title: item.title })
+                  : gt("Show title details")
               }
-              className="w-0 min-w-0 grow truncate text-muted-foreground @max-[400px]:sr-only"
+              className="flex min-w-0 grow items-baseline gap-1"
+              details={
+                <div className="flex flex-col gap-1">
+                  <span className="font-medium">{item.title}</span>
+                  {item.description ? <span>{item.description}</span> : null}
+                </div>
+              }
             >
-              {item.description}
+              <span
+                dir={ownTextDirection(item.title)}
+                className="min-w-0 truncate font-medium leading-7 sm:leading-6"
+              >
+                {item.title}
+              </span>
+              {item.description ? (
+                <span
+                  dir={ownTextDirection(item.description)}
+                  className="w-0 min-w-0 grow truncate text-muted-foreground @max-[400px]:sr-only bidi-line-start"
+                >
+                  {item.description}
+                </span>
+              ) : null}
             </NoticeText>
-          ) : null}
-        </ComposerBanner.Content>
+          </ComposerBanner.Content>
+        )}
         {item.actions || item.onDismiss ? (
           <ComposerBanner.Actions className="min-w-14 sm:min-w-12">
             {item.actions}

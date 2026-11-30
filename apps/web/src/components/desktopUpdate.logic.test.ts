@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { DesktopUpdateState } from "@t3tools/contracts";
 
+import type { MessageResolver } from "../i18n/messages";
+
 import {
   canCheckForUpdate,
   getDesktopManualUpdateNotice,
   getDesktopUpdateButtonTooltip,
+  getDesktopUpdateDisabledReason,
   getDesktopUpdateReleaseHistoryUrl,
   getDesktopUpdateActionError,
   getDesktopUpdateReleaseUrl,
@@ -200,5 +203,33 @@ describe("canCheckForUpdate", () => {
         downloadedVersion: "1.1.0",
       }),
     ).toBe(true);
+  });
+});
+
+describe("getDesktopUpdateDisabledReason", () => {
+  const disabled = { enabled: false, status: "disabled" as const };
+  const translate = (() => "translated: known") as unknown as MessageResolver;
+
+  it("reads a reason it knows in the person's language", () => {
+    expect(
+      getDesktopUpdateDisabledReason(
+        {
+          ...disabled,
+          message: "Automatic updates are not available because no update feed is configured.",
+        },
+        undefined,
+        translate,
+      ),
+    ).toBe("translated: known");
+  });
+
+  it("shows any other reason from the desktop as it came", () => {
+    expect(
+      getDesktopUpdateDisabledReason(
+        { ...disabled, message: "Updates are turned off on this machine." },
+        undefined,
+        translate,
+      ),
+    ).toBe("Updates are turned off on this machine.");
   });
 });

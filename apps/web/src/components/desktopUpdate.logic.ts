@@ -282,6 +282,17 @@ export function canCheckForUpdate(state: DesktopUpdateState | null): boolean {
   );
 }
 
+/**
+ * Why updates are off, as the desktop shell reports it: English, written in the main process.
+ * The reasons known here read in the person's language, and follow a language switch.
+ */
+const DESKTOP_UPDATE_DISABLED_REASONS: ReadonlyMap<string, string> = new Map([
+  [
+    "Automatic updates are not available because no update feed is configured.",
+    msg("Automatic updates are not available because no update feed is configured."),
+  ],
+]);
+
 /** `managedDenial` is this machine's policy refusing updates (`managedUpdatesDenial`); it wins. */
 export function getDesktopUpdateDisabledReason(
   state: Pick<DesktopUpdateState, "enabled" | "status" | "message"> | null,
@@ -290,9 +301,11 @@ export function getDesktopUpdateDisabledReason(
 ): string | null {
   if (managedDenial !== undefined) return managedDenial;
   if (!state || (state.enabled && state.status !== "disabled")) return null;
-  return (
-    state.message?.trim() || resolve(msg("Automatic updates are not available in this build."))
-  );
+  const message = state.message?.trim();
+  const known = message ? DESKTOP_UPDATE_DISABLED_REASONS.get(message) : undefined;
+  return known
+    ? resolve(known)
+    : message || resolve(msg("Automatic updates are not available in this build."));
 }
 
 export function getDesktopUpdateIdleTooltip(

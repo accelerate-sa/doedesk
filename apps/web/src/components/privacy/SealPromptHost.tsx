@@ -1,4 +1,5 @@
 import { formatCommaList } from "@t3tools/client-runtime/list-format";
+import { ownTextDirection } from "~/textDirection";
 import { SEAL_SWITCH_TEXT } from "@t3tools/client-runtime/state/thread-privacy";
 import type { PrivacyStatus } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
@@ -717,7 +718,11 @@ export function SealPromptHost() {
           </AlertDialogDescription>
           {content !== null && "form" in content ? (content.form ?? null) : null}
           {problem !== null ? (
-            <p role="alert" className="text-sm text-destructive">
+            <p
+              role="alert"
+              dir={ownTextDirection(problem)}
+              className="text-sm text-destructive bidi-line-start"
+            >
               {problem}
             </p>
           ) : null}
@@ -756,7 +761,7 @@ function SealDetails({
   return (
     <Collapsible className="text-start">
       <CollapsibleTrigger className="flex items-center gap-1 text-muted-foreground text-sm hover:text-foreground data-panel-open:[&_svg]:rotate-90">
-        <ChevronRightIcon className="size-3.5 transition-transform rtl:rotate-180" aria-hidden />
+        <ChevronRightIcon className="size-3.5 transition-transform" aria-hidden />
         {gt("Details")}
       </CollapsibleTrigger>
       <CollapsiblePanel>
@@ -811,7 +816,11 @@ function SealLabelChoice({
           </p>
           <ul className="grid gap-0.5" aria-label={gt("Names your AI company will receive")}>
             {labels.map((entry) => (
-              <li key={entry.name} className="min-w-0 truncate font-mono text-xs" dir="ltr">
+              <li
+                key={entry.name}
+                className="min-w-0 truncate font-mono text-xs bidi-line-start"
+                dir="ltr"
+              >
                 <bdi>
                   {/* oxlint-disable-next-line t3code/no-untranslated-copy -- a handle and a file type, written the same in every language */}
                   {neutral || entry.label === null ? `DOC_…${typeOf(entry.name)}` : entry.label}
