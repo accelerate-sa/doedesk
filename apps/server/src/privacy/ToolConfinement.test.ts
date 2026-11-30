@@ -1,8 +1,13 @@
 import { CONFINED_TOOLS, linuxSandbox } from "@t3tools/privacy-gateway";
+import { confinedSpawn, setConfinementSource } from "@t3tools/provider-core/server/confinement";
+import { CONFINEMENT_START_FAILURE } from "@t3tools/provider-core/server/failure";
+import { setWorkingCopyLookup } from "@t3tools/provider-core/server/workingCopy";
+import * as Effect from "effect/Effect";
 import { serverSentence } from "@t3tools/shared/serverSentencesCopy";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- linuxSandbox reads a real executable named bwrap.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
+import { it as effectIt } from "@effect/vitest";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeConfinementSource } from "./ToolConfinement.ts";
@@ -60,6 +65,67 @@ describe("whether a provider can be confined on this computer", () => {
       expect(refused.sandboxPrograms()).toBeUndefined();
     }
   });
+
+  effectIt.effect(
+    "on Linux says a sandbox that cannot start its forwarder in the plain sentence, and checks again until it starts",
+    () => {
+      const copy = {
+        work: "/tmp/DoeDesk-1a2b3c4d/a1/work",
+        temp: "/tmp/DoeDesk-1a2b3c4d/a1/t",
+        real: "/home/person/case",
+        mode: "masked" as const,
+        threadId: "thread-1",
+      };
+      const checks: Array<string> = [];
+      let starts = false;
+      const source = makeConfinementSource({
+        platform: "linux",
+        home: "/home/person",
+        environment: { PATH: "/usr/bin" },
+        appPort: 3773,
+        node: "/home/person/node/bin/node",
+        linuxSandbox: { bubblewrap: "/opt/DoeDesk/bwrap", path: (path) => path ?? "" },
+        forwarderStarts: (bubblewrap, node) => {
+          checks.push(`${bubblewrap} ${node}`);
+          return starts;
+        },
+      });
+      const start = (command: string) =>
+        confinedSpawn(copy.work, { driver: "antigravity", command, args: [], env: {} }).pipe(
+          Effect.scoped,
+          Effect.flip,
+        );
+      return Effect.gen(function* () {
+        setWorkingCopyLookup({
+          byFolder: (cwd) => (cwd === copy.work ? copy : undefined),
+          byThread: () => undefined,
+        });
+        setConfinementSource(source);
+        const refused = yield* start("/home/person/.local/bin/agy");
+        expect(refused.message).toBe(CONFINEMENT_START_FAILURE);
+        expect(checks).toEqual(["/opt/DoeDesk/bwrap /home/person/node/bin/node"]);
+        starts = true;
+        // Past the check: refused for the missing program now, and not checked again after.
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const missing = yield* start("/nonexistent/agy");
+          expect(missing.message).toMatch(/was not found/u);
+        }
+        expect(checks).toHaveLength(2);
+        // Claude Code and Codex keep their own sandboxes and need no forwarder.
+        expect(source.of("codex")).toEqual({ confinable: true });
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            setWorkingCopyLookup({ byFolder: () => undefined, byThread: () => undefined });
+            setConfinementSource({
+              of: () => ({ confinable: false, reason: "noDescription" }),
+              confine: () => Promise.reject(new Error("Confinement is not set up.")),
+            });
+          }),
+        ),
+      );
+    },
+  );
 
   it("offers Claude Code, Codex and Antigravity on Windows when the install carries the launcher, and no other program", async () => {
     const launcher = "C:\\Program Files\\DoeDesk\\resources\\confine\\doedesk-confine.exe";

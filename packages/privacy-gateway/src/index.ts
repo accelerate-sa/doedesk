@@ -77,6 +77,7 @@ export {
 export type { CopyPlace } from "./copy/confinement.ts";
 export {
   confinedCommand,
+  forwarderStartsInSandbox,
   programFoldersOf,
   SANDBOX_UNCOVERED_ROUTES,
   SandboxUnavailableError,

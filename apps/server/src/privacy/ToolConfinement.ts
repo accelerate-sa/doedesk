@@ -1,5 +1,6 @@
 import {
   confinableTool,
+  forwarderStartsInSandbox,
   inheritedByWindowsContainer,
   linuxSandbox,
   SandboxUnavailableError,
@@ -43,9 +44,12 @@ export const makeConfinementSource = (input: {
   readonly linuxSandboxPrograms?: string | undefined;
   /** Linux: what `linuxSandbox` found, given by a test. */
   readonly linuxSandbox?: ReturnType<typeof linuxSandbox>;
+  /** Linux: whether the forwarder's Node.js starts inside the sandbox, given by a test. */
+  readonly forwarderStarts?: typeof forwarderStartsInSandbox;
 }) => {
   let linux: ReturnType<typeof linuxSandbox> | undefined = input.linuxSandbox;
   const sandbox = () => (linux ??= linuxSandbox(input.environment, input.linuxSandboxPrograms));
+  let forwarderStarted = false;
   const of = (driver: string): ProviderConfinement => {
     if (input.platform === "win32") {
       if (WINDOWS_CONTAINER_TOOLS[driver] === undefined) {
@@ -134,6 +138,18 @@ export const makeConfinementSource = (input: {
       }
       const host = input.platform === "linux" ? sandbox() : undefined;
       if (host !== undefined && "missing" in host) throw new SandboxUnavailableError(host.missing);
+      // Checked until it once works: a forwarder that cannot start would fail every chat with
+      // an exit code. This error is told to the person as the plain sandbox-start failure.
+      if (host !== undefined && !forwarderStarted) {
+        forwarderStarted = (input.forwarderStarts ?? forwarderStartsInSandbox)(
+          host.bubblewrap,
+          input.node,
+          input.nodeIsElectron === true,
+        );
+        if (!forwarderStarted) {
+          throw new Error(`${input.node} does not start inside the Linux sandbox.`);
+        }
+      }
       const started = await startConfined({
         tool,
         place: { work: copy.work, temp: copy.temp, real: copy.real },

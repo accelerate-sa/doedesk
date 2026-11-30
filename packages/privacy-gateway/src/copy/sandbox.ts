@@ -1,3 +1,4 @@
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -306,6 +307,50 @@ const LINUX_SYSTEM: ReadonlyArray<string> = [
   "/opt",
 ];
 
+/** The system's folders, and the program's and the forwarder's own, as a Linux sandbox holds them read-only. */
+const linuxReadOnlyFolders = (node: string, programFolders: ReadonlyArray<string>) => {
+  const system = LINUX_SYSTEM.filter((path) => NodeFS.existsSync(path));
+  const programs = [...new Set([...programFolders.map(real), ...programFoldersOf(node)])].filter(
+    (folder) => !system.some((root) => isUnder(root, folder)),
+  );
+  return { system, programs };
+};
+
+/**
+ * Whether the forwarder's Node.js starts inside the sandbox, which holds only the system's
+ * folders and its own. One that needs a library from elsewhere (by `LD_LIBRARY_PATH`) exits at
+ * once there, and so would every chat's sandbox.
+ */
+export const forwarderStartsInSandbox = (
+  bubblewrap: string,
+  node: string,
+  nodeIsElectron: boolean,
+): boolean => {
+  const { system, programs } = linuxReadOnlyFolders(node, []);
+  const ran = NodeChildProcess.spawnSync(
+    bubblewrap,
+    [
+      "--unshare-all",
+      "--die-with-parent",
+      ...system.flatMap((path) => ["--ro-bind", path, path]),
+      "--proc",
+      "/proc",
+      "--dev",
+      "/dev",
+      "--tmpfs",
+      "/tmp",
+      ...programs.flatMap((folder) => ["--ro-bind", folder, folder]),
+      ...(nodeIsElectron ? ["--setenv", "ELECTRON_RUN_AS_NODE", "1"] : []),
+      "--",
+      node,
+      "-e",
+      "0",
+    ],
+    { env: {}, stdio: "ignore", timeout: 30_000 },
+  );
+  return ran.status === 0;
+};
+
 /**
  * Arguments for bubblewrap: a file system that holds only what is bound here, and a network that
  * is its own loopback. `SANDBOX_FORWARDER` carries the tunnel, the app's servers (`localPorts`)
@@ -325,10 +370,7 @@ export const bubblewrapArguments = (
     throw new SandboxUnavailableError("On Linux the tunnel listens on a socket.");
   }
   const { place, home } = confinement;
-  const system = LINUX_SYSTEM.filter((path) => NodeFS.existsSync(path));
-  const programs = [
-    ...new Set([...confinement.programFolders.map(real), ...programFoldersOf(node)]),
-  ].filter((folder) => !system.some((root) => isUnder(root, folder)));
+  const { system, programs } = linuxReadOnlyFolders(node, confinement.programFolders);
   // At a path of their own, not their real one: a program the app installed under the home
   // folder would otherwise show the names of the folders on the way to it.
   const files = (confinement.programFiles ?? []).map(
