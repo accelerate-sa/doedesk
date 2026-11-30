@@ -1031,7 +1031,9 @@ export function ProviderInstanceCard({
         </span>
         {authLabel ? <span>· {authLabel}</span> : null}
         {inlineStatusDetail ? (
-          <span className="min-w-0 [overflow-wrap:anywhere]">· {inlineStatusDetail}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            · <bdi>{inlineStatusDetail}</bdi>
+          </span>
         ) : null}
       </>
     ) : (
@@ -1039,7 +1041,9 @@ export function ProviderInstanceCard({
         {statusDotNode}
         <span>{summary.headline}</span>
         {inlineStatusDetail ? (
-          <span className="min-w-0 [overflow-wrap:anywhere]">· {inlineStatusDetail}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            · <bdi>{inlineStatusDetail}</bdi>
+          </span>
         ) : null}
       </>
     );
@@ -1205,7 +1209,13 @@ export function ProviderInstanceCard({
                   ) : (
                     <>
                       {summary.headline}
-                      {needsAttention && inlineStatusDetail ? ` · ${inlineStatusDetail}` : null}
+                      {needsAttention && inlineStatusDetail ? (
+                        // The tool's own message is often English: isolated, it keeps its order.
+                        <>
+                          {" · "}
+                          <bdi>{inlineStatusDetail}</bdi>
+                        </>
+                      ) : null}
                     </>
                   )}
                 </span>
