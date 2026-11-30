@@ -145,6 +145,38 @@ describe("FileBrowserPanel", () => {
     await vi.waitFor(() => expect((row.getRootNode() as ShadowRoot).activeElement).toBe(row));
   });
 
+  it("keeps a row's options button at the row's end, which is the left in Arabic", async () => {
+    document.documentElement.dir = "rtl";
+    using _direction = { [Symbol.dispose]: () => document.documentElement.removeAttribute("dir") };
+    await using _screen = await render(
+      <FileBrowserPanel
+        environmentId={EnvironmentId.make("env-files")}
+        cwd="/repo"
+        projectName="repo"
+        selectedPath={null}
+        selectedPathRevealId={0}
+        onOpenFile={() => {}}
+        workspaceMutationId={null}
+      />,
+    );
+    await vi.waitFor(() => expect(findTreeRow("README.md")).not.toBeNull());
+    const row = findTreeRow("README.md")!;
+    // The tree shows the button for the row under the pointer or with focus.
+    row.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, composed: true }));
+    row.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, composed: true }));
+    row.focus();
+    await vi.waitFor(() => {
+      const anchor = (row.getRootNode() as ShadowRoot).querySelector<HTMLElement>(
+        '[data-type="context-menu-anchor"]',
+      );
+      expect(anchor).not.toBeNull();
+      const placed = getComputedStyle(anchor!);
+      expect(placed.right).toBe("auto");
+      expect(placed.left).not.toBe("auto");
+    });
+    await commands.resetPointer();
+  });
+
   it("dragging a file row carries a composer mention without opening it, and dragend releases it", async () => {
     const onOpenFile = vi.fn();
     await using _screen = await render(

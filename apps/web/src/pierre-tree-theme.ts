@@ -17,6 +17,14 @@ export const PIERRE_TREE_UNSAFE_CSS = `
   :host(:dir(rtl)) button[aria-expanded='false'] svg[data-icon-name='file-tree-icon-chevron'] {
     scale: -1 1;
   }
+  /* The row's options button sits in the room kept for it at the row's end: the left in Arabic. */
+  :host(:dir(rtl)) [data-type='context-menu-anchor'] {
+    right: auto;
+    left: var(--trees-context-menu-trigger-inline-offset);
+  }
+  :host(:dir(rtl)) [data-type='context-menu-trigger'] {
+    border-radius: var(--trees-border-radius) 0 0 var(--trees-border-radius);
+  }
   [data-truncate-content='visible'] { overflow: hidden; text-overflow: ellipsis; }
   [data-truncate-marker] { display: none; }
   button[data-type='item'], button[data-type='item']::before { border-radius: var(--radius-md); }

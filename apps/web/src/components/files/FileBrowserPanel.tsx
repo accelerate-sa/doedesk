@@ -418,6 +418,7 @@ export default function FileBrowserPanel({
     flattenEmptyDirectories: true,
     initialExpansion: "closed",
     icons: T3_PIERRE_ICONS,
+    labels: { contextMenuTrigger: gt("Options") },
     onSelectionChange: (selectedPaths) => {
       selectedTreePathsRef.current = selectedPaths;
       // Update drag selection even for reveals so subsequent drags cannot use stale paths.
