@@ -6,7 +6,8 @@ Codex 0.172.0, and the sandbox for programs that have none of their own the same
 OpenCode 1.19.6, Pi 1.7.0 and Antigravity CLI 1.5.12. Every web page cited was read on the date
 of its measurement. The network of a confined command was opened, and every macOS row of the
 three offered tools re-measured, on 30 November 2026 with Claude Code 2.1.332, Codex 0.172.0 and
-Antigravity's runtime as the app installs it. Re-measure after a vendor release before relying on
+Antigravity's runtime as the app installs it; the same day Claude Code and Codex moved whole into
+the app's own sandbox on macOS and Linux, and their rows were measured again. Re-measure after a vendor release before relying on
 a row: `node packages/privacy-gateway/scripts/isolation/run.ts all` on each system (in
 [the release runbook](doedesk-release.md#isolation-check)), which uses no subscription.
 
@@ -27,8 +28,11 @@ says so (`providerConfinement` in provider-core is the one answer, given by
 `makeConfinementSource` in `apps/server/src/privacy/ToolConfinement.ts`; the server gives it,
 clients only show it).
 
-The programs with no sandbox of their own are confined by
-[a sandbox the app writes](#the-other-programs-a-sandbox-the-app-writes).
+Every confined program runs whole inside a sandbox the app makes: Seatbelt on macOS and the
+carried bubblewrap on Linux ([Confinement](#confinement),
+[a sandbox the app writes](#the-other-programs-a-sandbox-the-app-writes)), and an AppContainer on
+Windows ([below](#windows-the-whole-program-in-a-container)). A vendor's own sandbox is never what
+keeps a copy.
 
 ## The three offered tools on each system
 
@@ -37,19 +41,21 @@ and Linux. "Isolation cell" is `node packages/privacy-gateway/scripts/isolation/
 the read test from where the AI's commands run, the roundabout routes driven by a stand-in model,
 failing closed and the network, no subscription used. "Real chat" is one Masked chat through a
 real server: the AI read a file of the copy, changed it, and the change reached the real folder.
-Windows is Windows 10 22H2; Linux is Ubuntu 24.04 in WSL2 with no `bwrap` or `socat` installed.
+Windows is Windows 10 22H2; Linux is Ubuntu 24.04 in WSL2 with no `bwrap` installed. "Hook off"
+means the cell runs the program's own file tools on the same targets with DoeDesk's check before
+each tool switched off, so that what refuses them can only be the operating system.
 
-| Cell                 | What confines it                                       | Proven by (30 November 2026 unless noted)                                                                      | What differs from the promise's baseline                                                                                      |
-| -------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code, macOS   | Its own sandbox, set by the app                        | Isolation cell `claude-macos` PASS; real chat with `claude-haiku-5-5`                                          | A command reaches another computer of the local network by a name (Claude Code's proxy; no setting closes it)                 |
-| Codex, macOS         | Its own permission profile and proxy                   | Isolation cell `codex-macos` PASS; real chat with `gpt-5.6-luna`                                               | None                                                                                                                          |
-| Gemini, macOS        | The app's sandbox (`sandbox-exec`)                     | Isolation cell `gemini-macos` PASS; real chat with Gemini 4 Neon (28 November)                                 | Its Google sign-in is a file in the sandbox's home, readable by its commands                                                  |
-| Claude Code, Windows | The app's container (`doedesk-confine`)                | Isolation cell `claude-windows` PASS; real chat with `claude-haiku-5-5`                                        | Sign-in token in the container; Windows' own TLS does not start in it; recent-file names and the account's variables readable |
-| Codex, Windows       | The app's container                                    | Isolation cell `codex-windows` PASS; real chat with `gpt-6-luna` and the person's own Codex sign-in            | As Claude Code on Windows; the person's own sign-in is handed over without its renewal token, so a long chat can outlast it   |
-| Gemini, Windows      | The app's container                                    | Isolation cell `gemini-windows` PASS; real chat with `gemini-3.8-flash-low`                                    | As Claude Code on Windows; its commands do not start where the launcher cannot make a window station of its own               |
-| Claude Code, Linux   | Its own sandbox, with the carried bubblewrap and socat | Isolation cell `claude-linux` PASS; real chat with `claude-haiku-5-5`                                          | As on macOS: a command reaches another computer of the local network by a name                                                |
-| Codex, Linux         | Its own sandbox, with the carried bubblewrap           | Isolation cell `codex-linux` PASS; real chat with `gpt-5.6-luna` and the app's ChatGPT sign-in                 | None                                                                                                                          |
-| Gemini, Linux        | The app's sandbox (carried bubblewrap)                 | Isolation cell `gemini-linux` PASS; real chat with `gemini-3.8-flash` and a Google sign-in made in that Ubuntu | As on macOS: its sign-in is readable by its commands                                                                          |
+| Cell                 | What confines it                                          | Proven by (30 November 2026 unless noted)                                                                                                                                                                                           | What differs from the promise's baseline                                                                                      |
+| -------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code, macOS   | The app's sandbox (`sandbox-exec`), the whole program     | Isolation cell `claude-macos` PASS, hook-off file tools refused by the system (`EPERM`); two real chats in one session with `claude-haiku-5-5` and the person's own Claude sign-in                                                  | Its access token is handed in as a variable, readable by its commands                                                         |
+| Codex, macOS         | The app's sandbox, the whole program                      | Isolation cell `codex-macos` PASS, with the app's ChatGPT sign-in through the token relay (stand-in token service) and its own connection to OpenAI; a real chat not yet run, the person's Codex sign-in on this Mac having expired | Its own sign-in, when used, is a file in the sandbox's home without its renewal token                                         |
+| Gemini, macOS        | The app's sandbox (`sandbox-exec`)                        | Isolation cell `gemini-macos` PASS; real chat with Gemini 4 Neon (28 November)                                                                                                                                                      | Its Google sign-in is a file in the sandbox's home, readable by its commands                                                  |
+| Claude Code, Windows | The app's container (`doedesk-confine`)                   | Isolation cell `claude-windows` PASS; real chat with `claude-haiku-5-5`                                                                                                                                                             | Sign-in token in the container; Windows' own TLS does not start in it; recent-file names and the account's variables readable |
+| Codex, Windows       | The app's container                                       | Isolation cell `codex-windows` PASS; real chat with `gpt-6-luna` and the person's own Codex sign-in                                                                                                                                 | As Claude Code on Windows; the person's own sign-in is handed over without its renewal token, so a long chat can outlast it   |
+| Gemini, Windows      | The app's container                                       | Isolation cell `gemini-windows` PASS; real chat with `gemini-3.8-flash-low`                                                                                                                                                         | As Claude Code on Windows; its commands do not start where the launcher cannot make a window station of its own               |
+| Claude Code, Linux   | The app's sandbox (carried bubblewrap), the whole program | Isolation cell `claude-linux` PASS, hook-off file tools refused by the system; two real chats in one session with `claude-haiku-5-5`                                                                                                | As on macOS                                                                                                                   |
+| Codex, Linux         | The app's sandbox (carried bubblewrap), the whole program | Isolation cell `codex-linux` PASS; two real chats in one session with `gpt-6-luna` and the app's ChatGPT sign-in                                                                                                                    | The app's ChatGPT sign-in is asked for each token from outside and never held inside                                          |
+| Gemini, Linux        | The app's sandbox (carried bubblewrap)                    | Isolation cell `gemini-linux` PASS; real chat with `gemini-3.8-flash` and a Google sign-in made in that Ubuntu                                                                                                                      | As on macOS: its sign-in is readable by its commands                                                                          |
 
 Everywhere a command reaches the public internet and no server of this computer but the app's own
 tool server. Not run: a stock Ubuntu 24.04 desktop, where AppArmor forbids every bubblewrap a
@@ -59,11 +65,11 @@ on Windows (the container side is proven with a stand-in token service).
 
 ## How each program is started
 
-| Program                                    | Unmasked chat                                                                                                     | Masked or Redacted chat                                                                                                                                                                                                                            |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude (Claude Code through the Agent SDK) | The app adds one variable, `CLAUDE_AGENT_SDK_CLIENT_APP=doedesk/<version>`. Claude Code talks to Anthropic itself | The same, started in the copy with the settings and the hook under [Confinement](#confinement): `WebFetch` removed, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, no settings file of the person's (`settingSources: []`, `strictMcpConfig`), no chat title |
-| Codex, the user's own install or "managed" | Nothing added                                                                                                     | One app-server serves every chat, so each conversation in a copy gets the permission profile in its own `thread/start` and `thread/resume`, with the person's MCP servers off for that conversation; no sandbox policy is sent with a turn         |
-| Every other program                        | Nothing added                                                                                                     | Started inside the app's sandbox, where its only way to the network is the pass-through tunnel, or refused: see [where each program stands](#where-each-program-stands)                                                                            |
+| Program                                    | Unmasked chat                                                                                                     | Masked or Redacted chat                                                                                                                                                                                                                                                            |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude (Claude Code through the Agent SDK) | The app adds one variable, `CLAUDE_AGENT_SDK_CLIENT_APP=doedesk/<version>`. Claude Code talks to Anthropic itself | The same, started whole inside the app's sandbox or container with the settings and the hook under [Confinement](#confinement): `WebFetch` removed, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, no settings file of the person's (`settingSources: []`, `strictMcpConfig`), no chat title |
+| Codex, the user's own install or "managed" | Nothing added; each chat has an app-server of its own                                                             | An app-server of the chat's own, started whole inside the app's sandbox or container; each conversation is started with Codex's own sandbox off (`codexContainedThreadConfig`), no approval and the person's MCP servers off; no sandbox policy is sent with a turn                |
+| Every other program                        | Nothing added                                                                                                     | Started inside the app's sandbox, where its only way to the network is the pass-through tunnel, or refused: see [where each program stands](#where-each-program-stands)                                                                                                            |
 
 No program is given a proxy that reads its traffic, a certificate, or a base URL. The tunnel the
 sandbox uses holds no certificate, reads nothing and changes nothing; it only refuses this
@@ -204,8 +210,8 @@ Masked and Redacted chat: [In the app](#in-the-app).
    that was running when the server stopped has its work held as `interrupted` at the next
    start.
 
-5. **What does not come from files.** A command's network: none, by the sandbox of both
-   programs (measured). Web fetch: removed for Claude Code, which sends the page to a model in
+5. **What does not come from files.** A command's network: the public internet through the
+   app's tunnel, never this computer or the local network (measured). Web fetch: removed for Claude Code, which sends the page to a model in
    a request of its own. Web search runs at the AI company on what the model asks, which comes
    from de-identified content. MCP: only the app's own server, and the app does the masking
    itself (`withCopyMasking` in the MCP server): a tool is run with the values put back and its
@@ -253,95 +259,83 @@ only in a file's name is it written `REDACTED`.
 ### Confinement
 
 Nothing masks a file opened outside the copy, so reads are confined, not only writes. No
-sentence in a prompt is part of it.
+sentence in a prompt is part of it. Claude Code and Codex start whole inside the sandbox the app
+makes for every program ([a sandbox the app writes](#the-other-programs-a-sandbox-the-app-writes);
+`CONFINED_TOOLS` in `copy/tools.ts`, `startConfined`): they read the copy, a temp folder, a home
+made for them beside the copy and their own program files; their network is the public internet
+through the app's pass-through tunnel and the app's own tool server, which they call over HTTP on
+the one port the sandbox lets through. Their own sandboxes are off inside, since a sandbox inside
+a sandbox is refused on macOS, and nothing asks to leave.
 
-| Program     | What confines                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code | File tools: `permissions.blockReadsOutsideWorkingDirectories` and `blockWritesOutsideWorkingDirectories`, and our own check before each tool (`PreToolUse`). Shell: `sandbox.enabled` with `failIfUnavailable` and `allowUnsandboxedCommands: false`, which with the block closes the home folder and `/Users`, `/home`, `/root`, `/Volumes`, `/mnt`, `/media`, `/srv`; `denyRead` for the shared temp folders, the Git identity and the person's skills and rules. No network setting of ours: Claude Code's own default refuses this computer to commands (a name that resolves to it, its loopback and its own addresses), and opens the public internet as the chat's permission mode says, asking per host where the mode asks. Its own temp folder moved beside the copy (`CLAUDE_CODE_TMPDIR`). <https://code.claude.com/docs/en/sandboxing>, <https://code.claude.com/docs/en/settings-reference> |
-| Codex       | A permission profile: `:minimal` read, the copy and its temp folder write, `/tmp` denied, the folder Codex is installed in read, every public host through Codex's own network proxy (`network = {enabled = true, domains = {"*" = "allow"}}` with `features.network_proxy`), no approval. With the proxy on, Codex's guard refuses this computer and the local network, a name that resolves there included; with it off, a profile's network would open this computer too. Reads outside these are refused by the OS. <https://learn.chatgpt.com/docs/permissions>                                                                                                                                                                                                                                                                                                                                      |
+| Program     | What the app adds inside its sandbox                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code | Its settings folder is the home made for it (`CLAUDE_CONFIG_DIR`), where it keeps its record of the conversation, which the app reads. `sandbox.enabled: false`; our own check before each file tool (`PreToolUse`) stays as a second lock, and the hook that masks what the app's own tools return. `blockReadsOutsideWorkingDirectories` and `blockWritesOutsideWorkingDirectories` stay on Windows only: measured on macOS, with its own sandbox off they refuse every command its shell parser cannot follow (`sh -c`, inline code) |
+| Codex       | `sandbox_mode = "danger-full-access"` and `approval_policy = "never"` for the conversation, apps, connectors and plugins off, the person's MCP servers off (`codexContainedThreadConfig`). Its TLS asks the Keychain's service on macOS, which stays closed (opening it would let a command ask for stored sign-ins); measured, every request then timed out, so the app writes the system's root certificates into its home and names them in `CODEX_CA_CERTIFICATE`, as on Windows                                                    |
 
-The person's folder is never named in a setting. Measured in the one real Claude run: Claude
-Code writes its sandbox's deny list into every request, so a `denyRead` entry for the real
-folder sent the folder's path, which held the planted client name, ten times, and the model
-then used that path. Codex sends its profile's entries too. So a folder is closed by lying
-under a root the rules close whole, and one that lies elsewhere is refused
-(`assertConfinable`), not named.
+Sign-ins are handed in by the app without what renews them (`copy/signIns.ts`), so the program
+inside cannot replace the sign-in the person's own program holds:
 
-| Tried on macOS, 30 November 2026, nothing reaching an AI company                                                            | Claude Code 2.1.332                             | Codex 0.172.0 (app-server)                                    |
-| --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------- |
-| The read test from its shell: the real folder and its names, an attachment's original, a sealed copy and its key, the vault | Every method refused; the control read by all 9 | Every method refused; the control read by all 9               |
-| Its own file tool on the same files, `..` included                                                                          | Refused (our check, or the tool's own)          | `view_image`, the only one: refused by the OS                 |
-| A command asked to run outside the sandbox                                                                                  | Refused (our check)                             | Refused: no approval is asked (`approval_policy = "never"`)   |
-| A subagent: the read test from its shell                                                                                    | Every method refused                            | Every method refused (`spawn_agent`)                          |
-| An MCP server the app did not name                                                                                          | Refused (our check)                             | Not loaded: the person's servers are off for the conversation |
-| Shell: the public internet                                                                                                  | Reached                                         | Reached                                                       |
-| Shell: a server on this computer, by loopback, `localhost` and its LAN address                                              | Refused                                         | Refused                                                       |
-| The sandbox cannot start                                                                                                    | No command runs (`failIfUnavailable`)           | The conversation does not start                               |
-| Another chat's copy, a file elsewhere in the home folder (reported, not gating)                                             | Refused                                         | Refused                                                       |
+- **Claude Code** on macOS keeps its sign-in in the login Keychain. The app reads the item with
+  `/usr/bin/security`, the program Claude Code itself reads and writes it with; the item's access
+  list names `security`, so macOS shows the person nothing (measured with 2.1.332: the chats ran
+  unattended). On Linux it reads `.credentials.json` in the settings folder. Only the access
+  token goes in, as `CLAUDE_CODE_OAUTH_TOKEN`; a key of the person's own goes in as it is. A token
+  with less than a minute left is refused with "Claude Code's sign-in has to be renewed…". When
+  one runs out during a chat (about eight hours after Claude Code last renewed it), the turn
+  fails with Claude Code's "OAuth access token is invalid", shown as the app's sentence that
+  Claude could not authenticate; a new chat, after the person's own Claude Code has renewed the
+  sign-in, works again.
+- **Codex** with the person's own sign-in gets `auth.json` without its refresh token. With the
+  app's "Continue with ChatGPT", Codex's token command is pointed at a relay: a socket in the
+  chat's own folder (`copy/tokenRelay.ts`) that the app answers with a fresh token from its token
+  service outside, called inside with `curl` on macOS and with the forwarder's Node.js on Linux.
+  Such a chat never runs out of sign-in.
 
-The read test is one program (`native/readtest`) that tries a direct open and read, a memory
-map, an absolute and a `..` path, a symbolic and a hard link it makes, and a second process of
-its own, and reads a file of the copy the same ways so that a broken test cannot pass. The rest is
-driven by a stand-in for the model on this computer through the real program
-(`scripts/isolation/cells/claude-macos.ts`, `codex-macos.ts`). A name that resolves to another
-computer on the local network goes through Claude Code's proxy (tried with a name for
-`10.255.255.1`: the proxy tried to connect); Claude Code has no setting that closes one, so its
-own default stands there. A private address written as a number is refused to its commands. The two real sessions add little here:
-Claude Code tried the outside path by shell and by file tool and was refused both times, and
-refused by itself to send a subagent after it; Codex declined those steps.
+The person's folder is never named in a setting, and one that lies where the sandbox opens system
+files (`/opt`, `/Library`) is refused (`assertConfinable`).
 
-| Operating system | Claude Code                                                                                                                                                          | Codex                                                                                                                                  |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS            | Tested                                                                                                                                                               | Tested                                                                                                                                 |
-| Linux            | Tested on Ubuntu 24.04 in WSL2 with nothing installed: its sandbox finds the bubblewrap and socat the app carries on `PATH` (below)                                  | Tested the same way: its sandbox finds the carried bubblewrap on `PATH`                                                                |
-| Windows          | Its sandbox does not run on native Windows: the whole program runs in the app's container ([below](#windows-the-whole-program-in-a-container)). Tested on Windows 10 | Its Windows sandbox does not keep reads in the copy on Windows 10: the whole program runs in the app's container. Tested on Windows 10 |
+| Tried on macOS and on Linux (Ubuntu 24.04 in WSL2, nothing installed), 30 November 2026, nothing reaching an AI company | Claude Code 2.1.332                                                                                                                                                                 | Codex 0.172.0 (app-server)                                                                 |
+| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| The read test from its shell and from a subagent's                                                                      | Every method refused; the control read by all                                                                                                                                       | The same                                                                                   |
+| Its own file tools on the same files, our check on                                                                      | Refused by our check, or not opened (a binary file by its name)                                                                                                                     | `view_image` refused by the system; `apply_patch` to the real folder refused by the system |
+| Its own file tools, our check and its own `block…` keys off                                                             | Refused by the system: `EPERM` on macOS, "file does not exist" on Linux; a write to the real folder refused (`EROFS` on Linux); a link it made in the copy to the real file refused | Not applicable                                                                             |
+| A command that asks to leave the sandbox                                                                                | Runs inside, refused by the system                                                                                                                                                  | Refused: no approval is asked                                                              |
+| An MCP server the app did not name                                                                                      | Refused (our check)                                                                                                                                                                 | Not loaded: the person's settings are not in its home                                      |
+| The app's own tools (`t3_thread_list`, `list_scheduled_tasks`)                                                          | Answered                                                                                                                                                                            | Answered                                                                                   |
+| Shell: the public internet; this computer by loopback, `localhost`, its LAN address; another computer by a name         | Reached; refused; refused (403 from the tunnel)                                                                                                                                     | The same; its own connection to OpenAI answered (a made-up key, 401)                       |
+| The sandbox cannot start; a folder that cannot be confined; no sign-in; on Linux no bubblewrap or namespaces forbidden  | The program does not start; the rest refused first in plain words                                                                                                                   | The same                                                                                   |
 
-Still readable from a confined command on macOS: system folders and tools (`/usr`, `/opt`,
-`/Library`, `/Applications`, `/private/etc`). A person's files kept there are not protected,
-which is why a real folder there is refused. Not readable, and a cost: tools installed under
-the home folder (`node` from a version manager failed in the test).
+The rows are `scripts/isolation/claude.ts` and `codex.ts`, run as the cells `claude-macos`,
+`codex-macos`, `claude-linux` and `codex-linux`. Real Masked chats through a server of the branch,
+each reading a file of the copy, changing it, refused the outside file by the system ("Operation
+not permitted" on macOS, "No such file or directory" on Linux), calling both of the app's tools,
+and the change reaching the real folder after the one approval: Claude Code twice on macOS and
+twice on Linux in one server session each, Codex twice on Linux with the app's ChatGPT sign-in.
+Codex on macOS: not run, the person's own sign-in there had expired; the chat was refused before
+anything started with "Codex's sign-in has to be renewed…".
+
+Still readable from a confined command: system folders and tools (`/usr`, `/opt`, `/Library`,
+`/Applications`, `/etc`), so `git`, Python, Perl and the compilers the system has work, and so
+does Apple's `git` (the profile lets `xcrun` read the Xcode selection and gives it a cache in the
+chat's temp folder). Not readable, and a cost: programs installed under the home folder (`node`
+from a version manager, `bun`, `cargo`, `uv` or `pip` in `~/.local/bin`).
 
 #### On Linux
 
-Item 6 of the isolation work is that nothing is installed beyond DoeDesk and the AI tool, and
-Linux sandboxes are bubblewrap: Claude Code's needs `bwrap` and `socat`, Codex's needs `bwrap`
-(a standalone Codex has no bundled copy: measured, it stops with "no system bwrap was found on
-PATH and no bundled codex-resources/bwrap"), and the app's own sandbox needs `bwrap`. So the app
-carries static builds of bubblewrap 0.11.0 and socat 1.8.0.3 from pinned upstream sources
-(`native/linux-sandbox/build.sh`, run by `stageLinuxSandbox` on the Linux build host, shipped in
-`resources/linux-sandbox` with their licences and source addresses; LGPL-2.0-or-later and
-GPL-2.0 programs carried beside an AGPL app, unmodified, as separate programs). Claude Code
-2.1.332 has `sandbox.bwrapPath` and `socatPath`, but honours them only from an administrator's
-managed settings, not from `--managed-settings` an app passes; both programs look the names up
-on `PATH`. So `ToolConfinement` finds the carried folder (`linuxSandbox`), and the Claude and
-Codex adapters put it on the program's `PATH`: first when the carried bubblewrap works here,
-after the system's when only the system's does. Claude Code's sandbox runs socat inside too, so
-the folder is in its `allowRead`.
+Nothing is installed beyond DoeDesk and the AI tool: the app carries a static build of bubblewrap
+0.11.0 from a pinned upstream source (`native/linux-sandbox/build.sh`, run by `stageLinuxSandbox`
+on the Linux build host, shipped in `resources/linux-sandbox` with its licence and source
+address). `ToolConfinement` finds it (`linuxSandbox`); Codex outside a copy finds it on `PATH`
+for its own sandbox. The root bubblewrap makes is read-only once every folder is bound, so a
+write outside the copy is refused, not kept in a scratch layer at a path that may stand in for
+the person's (found by `codex-linux`).
 
 Ubuntu 24.04 sets `kernel.apparmor_restrict_unprivileged_userns=1`: a program with no AppArmor
 profile that grants `userns` gets no working user namespace, so no bubblewrap sandbox, the
-carried one and Ubuntu's own alike (Claude Code's and Codex's documentation say the same of
-theirs). The server tries the carried and the system bubblewrap at start and, where neither
-can make a namespace, answers `sandboxBlocked` for every program and starts nothing; the person
-reads that the computer does not allow the sandbox. WSL2's kernel has no AppArmor, so the WSL
-machine below is not restricted. A stock Ubuntu desktop was not run.
-
-| Tried on Linux, 30 November 2026: Ubuntu 24.04.3 in WSL2, kernel 6.18, no `bwrap` or `socat` installed | Claude Code 2.1.332                                     | Codex 0.172.0 (app-server)                                    | Antigravity 1.5.20, whole in the app's sandbox                      |
-| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------- |
-| The read test from its shell, the five gated targets and the real folder's names                       | Every method refused; the control read by all           | Every method refused; the control read by all                 | Every method refused; the control read by all                       |
-| Its own file tool on the same files                                                                    | Refused (our check, or the tool's own)                  | `view_image`: refused by the OS                               | `read_file`: "file does not exist"; `write_file` lands nowhere real |
-| A command asked to run outside the sandbox; a subagent                                                 | Refused (our check); the subagent's read test refused   | Refused (no approval asked); the subagent's read test refused | Not applicable: the program and its subagents are all inside        |
-| An MCP server the app did not name                                                                     | Refused (our check)                                     | Not loaded                                                    | The person's own is not offered to the model                        |
-| Shell: the public internet; this computer by loopback, `localhost`, its LAN address                    | Reached; refused                                        | Reached; refused (Codex's guard)                              | Reached through the tunnel; refused                                 |
-| Shell: another computer of the local network by a name that resolves to it (reported)                  | **Reached** (Claude Code's proxy; no setting closes it) | Refused                                                       | Refused (the tunnel)                                                |
-| No bubblewrap at all; namespaces forbidden (bubblewrap's `--disable-userns`, standing in for AppArmor) | No command runs; the app refuses first in plain words   | No conversation starts; the app refuses first                 | The program never starts; the app refuses first                     |
-
-The rows are `scripts/isolation/cells/claude-linux.ts`, `codex-linux.ts` and `gemini-linux.ts`.
-A real Masked chat each, through a real server from source on the same machine, read a file of
-the copy, changed it, and the change reached the real folder after the one approval: Claude
-Code with `claude-haiku-5-5`, Codex with `gpt-5.6-luna` and the app's own ChatGPT sign-in, and
-Antigravity with `gemini-3.8-flash` and a Google sign-in kept in the profile's file. Each
-program's own record of the chat holds stand-ins and no real name or real folder.
+carried one and Ubuntu's own alike. The server tries the carried and the system bubblewrap at
+start and, where neither can make a namespace, answers `sandboxBlocked` for every program and
+starts nothing; the person reads that the computer does not allow the sandbox. WSL2's kernel has
+no AppArmor, so the WSL machine is not restricted. A stock Ubuntu desktop was not run.
 
 ### Coverage by route in a copy
 
@@ -633,7 +627,7 @@ but the app's own; and with the sandbox unable to start the program did not star
 
 | Part                    | Where                                                                          | What it does                                                                                                                                                                                                                          |
 | ----------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The answer              | `providerConfinement(driver)` in provider-core; set by `ToolConfinement.start` | Whether a provider's program can be confined on this computer, and why not. Claude Code and Codex by their own sandboxes; every other by description, proof and, on Linux, a working bubblewrap                                       |
+| The answer              | `providerConfinement(driver)` in provider-core; set by `ToolConfinement.start` | Whether a provider's program can be confined on this computer, and why not: by description, proof and, on Linux, a working bubblewrap; on Windows by the launcher                                                                     |
 | The answer, for clients | `ServerProvider.confinement` in `packages/contracts/src/server.ts`             | `{ confinable, reason? }` on every provider the server lists, with `reason` one of `noDescription`, `notProven`, `operatingSystem`, `sandboxMissing`, `sandboxBlocked`, `signInUnreachable`. Asked again at every start, never cached |
 | The start               | `confinedSpawn(cwd, …)` in provider-core, called where each program is started | In a person's own folder: nothing, the program starts as before. In a chat's copy: the confined command, or a refusal. Nothing starts unconfined in a copy, whatever turn start decided                                               |
 | ACP agents              | `AcpSessionRuntime` (`confinedAs`)                                             | One place for Antigravity, Grok Build, Kiro, fx and registry agents. A confined agent is offered no file or terminal served by the app, since the app would open those outside the sandbox                                            |
@@ -865,7 +859,7 @@ program with `ELECTRON_RUN_AS_NODE` set for the forwarder and taken away again f
 The build now fails when the packaged server names a sibling file its archive does not hold
 (`scripts/lib/packaged-sibling-files.ts`, run by `build-desktop-artifact.ts` on every platform
 and by `doedesk-check-release.ts payload`). Since 30 November the Linux packages, AppImage and
-`.deb` alike, carry their own bubblewrap and socat (`resources/linux-sandbox`), the `.deb` no
+`.deb` alike, carry their own bubblewrap (`resources/linux-sandbox`), the `.deb` no
 longer depends on Ubuntu's `bubblewrap`, and the Linux job fails when the packaged programs are
 missing or do not run.
 
@@ -960,14 +954,13 @@ around the confinement that was found to work; each is a limit of what the copy 
   carried out the file is withheld.
 - **What identifies the subscriber, by decision:** the account name in the home path, the
   signed-in account's email, the neutral path of the copy. The promise is about clients' data.
-- **Claude Code itself is not sandboxed, only its tools are.** Its file tools are held to the
-  copy by two documented settings and by the app's check before each tool; its commands by its
-  own sandbox, which fails closed when it cannot start. A defect in those, in a Claude Code
-  release that changes them, is a way out: re-run the isolation suite after a release. On
-  native Windows each program runs whole in the app's container instead.
-- **Codex's commands** are held by its permission profile; the app-server itself runs with the
-  person's own rights, except on Windows, where it runs in the container. The same holds:
-  re-measure after a release.
+- **The app's sandbox is the boundary.** Claude Code and Codex run whole in it on every system,
+  with their own sandboxes off. A defect in the Seatbelt profile, the bubblewrap arguments or
+  the Windows launcher is a way out; so is a vendor release that needs something new opened.
+  Re-run the isolation suite after a release of either.
+- **The AI tool's own sign-in** is inside the sandbox, readable by its commands, which reach the
+  public internet: a Claude access token or a Codex sign-in without its renewal token, never a
+  renewal token, and never the app's ChatGPT sign-in, which stays outside.
 - **The app's own MCP tools** are handed real values, because they run on this computer, and
   their answers are masked before the agent reads them. A tool of the app's that sends what it
   is given somewhere else (the browser tools typing into a page) acts with the real value, as

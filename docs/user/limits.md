@@ -55,24 +55,19 @@ review it in the De-identification Studio before you send it (see
 ## Masked and Redacted chats on each system
 
 Claude, Codex and Gemini can each be used in Masked and Redacted chats on a Mac, on Windows and on
-Linux (see [Which AI tools work on confidential files](./ai-tools.md)). In such a chat the operating
-system stops your AI from opening your real files, the originals of files you attached, sealed
-files, or DoeDesk's table of stand-ins, on every system, with one exception for Claude listed
-first below. These are the differences that remain:
+Linux (see [Which AI tools work on confidential files](./ai-tools.md)). In such a chat the whole
+AI tool runs inside a sandbox DoeDesk makes, and the operating system stops it, its commands and
+its own file tools alike, from opening your real files, the originals of files you attached,
+sealed files, or DoeDesk's table of stand-ins, on every system. These are the differences that
+remain:
 
-- **Claude's own file tools on a Mac and on Linux.** There the operating system holds every
-  command Claude runs. The tools Claude uses to open and change files directly are kept to the
-  copy by Claude itself and by a check DoeDesk makes before each one, not by the operating
-  system. On Windows, and with Codex and Gemini on every system, the operating system holds
-  everything the AI tool does.
 - **A command can reach the internet.** A command your AI runs in a Masked or Redacted chat can
-  reach the public internet, with no access to your real files. Programs on your computer stay
-  closed to it. With Claude on a Mac or on Linux, a command can also reach another computer on
-  your office network by its name; with Codex and Gemini it cannot, and on Windows no tool's
-  command can.
-- **The AI tool's own sign-in.** In a Gemini chat on any system, and in every tool's chat on
-  Windows, the sign-in the AI tool uses sits where its own commands can read it, as when you use
-  the tool without DoeDesk. It is your sign-in to the AI company, not a client's detail.
+  reach the public internet, with no access to your real files. Programs on your computer and
+  other computers on your office network stay closed to it.
+- **The AI tool's own sign-in.** With every tool on every system, the sign-in the AI tool uses
+  sits where its own commands can read it, as when you use the tool without DoeDesk. It is your
+  sign-in to the AI company, not a client's detail. DoeDesk hands it over without the part that
+  renews it, and the ChatGPT sign-in you made in DoeDesk stays outside.
 - **Ubuntu 24.04 desktops.** A standard Ubuntu 24.04 desktop forbids the sandbox DoeDesk keeps
   an AI tool in until an administrator allows it. Until then DoeDesk refuses Masked and Redacted
   chats there and says so; Unmasked chats work. See
@@ -80,9 +75,10 @@ first below. These are the differences that remain:
 - **Secure web requests from Windows' own tools.** On Windows a command cannot open secure
   (`https://`) addresses with Windows' own tools, such as `curl.exe` and PowerShell. The AI
   tool's own connections are not affected.
-- **Your own Codex sign-in on Windows.** If you use your own Codex sign-in on Windows rather than
-  **Continue with ChatGPT**, a long chat can outlast the sign-in DoeDesk hands to it. The chat
-  then says so; open Codex once to renew it, and send again.
+- **A long chat can outlast the sign-in.** With Claude, and with your own Codex sign-in rather
+  than **Continue with ChatGPT**, a chat that runs for many hours can outlast the sign-in DoeDesk
+  hands to the tool. The chat then says the tool could not sign in; open the tool once to renew
+  it, and start a new chat.
 - **Names of recent files on Windows.** On Windows the AI tool can read the names, never the
   contents, of recently opened files and folders, and your account's environment variables. The
   details are in [DoeDesk on Windows](./windows.md).
