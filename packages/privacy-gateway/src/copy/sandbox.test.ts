@@ -144,6 +144,10 @@ describe("the sandbox the app writes", () => {
     expect(bound.some((path) => path === "/" || path === "/home" || path?.includes("Marta"))).toBe(
       false,
     );
+    // Its scratch root is read-only once every folder is bound: a write elsewhere is refused.
+    const readOnly = args.indexOf("--remount-ro");
+    expect(args[readOnly + 1]).toBe("/");
+    expect(args.lastIndexOf("--bind")).toBeLessThan(readOnly);
   });
 
   // An installed app's server is one bundle inside an archive: it has no file beside it to run.

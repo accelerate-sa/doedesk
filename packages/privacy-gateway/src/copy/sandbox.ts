@@ -459,6 +459,10 @@ export const bubblewrapArguments = (
     "--bind",
     sockets,
     LINUX_SOCKETS,
+    // The root bubblewrap makes is scratch: a write outside the folders bound above would land
+    // there unseen, at a path that may stand in for the person's. Refused instead, as on macOS.
+    "--remount-ro",
+    "/",
     "--chdir",
     real(place.work),
     ...(electronRunAsNode === undefined ? [] : ["--setenv", "ELECTRON_RUN_AS_NODE", "1"]),
