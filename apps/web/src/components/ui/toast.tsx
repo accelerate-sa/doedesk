@@ -1,4 +1,5 @@
 import { Spinner } from "~/components/ui/spinner";
+import { ownTextDirection } from "~/textDirection";
 
 import { useDirection } from "@base-ui/react/direction-provider";
 import { Toast } from "@base-ui/react/toast";
@@ -222,19 +223,29 @@ function ToastDescriptionAndExpandable({
   const descriptionTrigger = toastData?.expandableDescriptionTrigger ?? false;
   const gt = useGT();
   const descriptionClassName = cn(
-    "min-w-0 select-text wrap-break-word text-muted-foreground",
+    "min-w-0 select-text wrap-break-word text-muted-foreground text-line-start",
     errorDescriptionClampClass(toastType, toastDescription),
   );
   const [open, setOpen] = useState(false);
 
   if (!expandableContent) {
-    return <Toast.Description className={descriptionClassName} data-slot="toast-description" />;
+    return (
+      <Toast.Description
+        className={descriptionClassName}
+        data-slot="toast-description"
+        dir={ownTextDirection(toastDescription)}
+      />
+    );
   }
 
   if (!descriptionTrigger) {
     return (
       <>
-        <Toast.Description className={descriptionClassName} data-slot="toast-description" />
+        <Toast.Description
+          className={descriptionClassName}
+          data-slot="toast-description"
+          dir={ownTextDirection(toastDescription)}
+        />
         <ToastExpandableSection labels={labels}>{expandableContent}</ToastExpandableSection>
       </>
     );
@@ -279,6 +290,7 @@ function ToastDescriptionAndExpandable({
               "underline-offset-2 decoration-muted-foreground/60 group-hover:underline",
             )}
             data-slot="toast-description"
+            dir={ownTextDirection(toastDescription)}
           />
         </div>
         {open ? (

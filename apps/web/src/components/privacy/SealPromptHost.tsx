@@ -1,4 +1,5 @@
 import { formatCommaList } from "@t3tools/client-runtime/list-format";
+import { ownTextDirection } from "~/textDirection";
 import { SEAL_SWITCH_TEXT } from "@t3tools/client-runtime/state/thread-privacy";
 import type { PrivacyStatus } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
@@ -717,7 +718,11 @@ export function SealPromptHost() {
           </AlertDialogDescription>
           {content !== null && "form" in content ? (content.form ?? null) : null}
           {problem !== null ? (
-            <p role="alert" className="text-sm text-destructive">
+            <p
+              role="alert"
+              dir={ownTextDirection(problem)}
+              className="text-sm text-destructive text-line-start"
+            >
               {problem}
             </p>
           ) : null}

@@ -1,5 +1,5 @@
 import { SettingsGroup } from "./SettingsGroup";
-import { isolateLeftToRightRuns } from "@t3tools/shared/textDirection";
+import { isolateLeftToRightRuns, ownTextDirection } from "~/textDirection";
 import { AuthSettingsWriteScope } from "@t3tools/contracts";
 import { usePrimaryEnvironmentId, usePrimaryEnvironment } from "../../state/environments";
 import { useEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
@@ -557,7 +557,11 @@ export function SettingsRow({
             </span>
           </div>
           {description ? (
-            <p className="max-w-2xl text-pretty text-xs leading-normal text-muted-foreground">
+            <p
+              // A message from the desktop shell or a server may be English inside Arabic.
+              dir={ownTextDirection(description)}
+              className="max-w-2xl text-pretty text-xs leading-normal text-muted-foreground text-line-start"
+            >
               {typeof description === "string" ? isolateLeftToRightRuns(description) : description}
             </p>
           ) : null}

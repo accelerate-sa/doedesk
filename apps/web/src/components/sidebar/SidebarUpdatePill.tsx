@@ -576,7 +576,9 @@ function SidebarUpdateControl() {
               {tooltipDetail ? (
                 <div className="text-start">
                   <div className="font-medium">{tooltip}</div>
-                  <div className="text-muted-foreground">{tooltipDetail}</div>
+                  <div dir="auto" className="text-muted-foreground text-line-start">
+                    {tooltipDetail}
+                  </div>
                 </div>
               ) : (
                 <span className="whitespace-pre-line">{tooltip}</span>

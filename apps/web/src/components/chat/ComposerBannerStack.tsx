@@ -1,4 +1,5 @@
 import { useGT } from "gt-react";
+import { ownTextDirection } from "~/textDirection";
 import { InfoIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
@@ -201,7 +202,9 @@ function NoticeCard({
               {item.description ? (
                 <>
                   {" "}
-                  <span className="text-muted-foreground">{item.description}</span>
+                  <bdi dir={ownTextDirection(item.description)} className="text-muted-foreground">
+                    {item.description}
+                  </bdi>
                 </>
               ) : null}
             </span>
@@ -223,11 +226,17 @@ function NoticeCard({
                 </div>
               }
             >
-              <span className="min-w-0 truncate font-medium leading-7 sm:leading-6">
+              <span
+                dir={ownTextDirection(item.title)}
+                className="min-w-0 truncate font-medium leading-7 sm:leading-6"
+              >
                 {item.title}
               </span>
               {item.description ? (
-                <span className="w-0 min-w-0 grow truncate text-muted-foreground @max-[400px]:sr-only">
+                <span
+                  dir={ownTextDirection(item.description)}
+                  className="w-0 min-w-0 grow truncate text-muted-foreground @max-[400px]:sr-only text-line-start"
+                >
                   {item.description}
                 </span>
               ) : null}
