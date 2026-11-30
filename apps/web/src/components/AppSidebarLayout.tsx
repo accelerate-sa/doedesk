@@ -3,6 +3,7 @@ import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
 import {
   useEffect,
+  useLayoutEffect,
   useState,
   useSyncExternalStore,
   type CSSProperties,
@@ -451,8 +452,14 @@ export function AppSidebarLayout({
     subscribeToWindowFullscreen,
     readWindowFullscreen,
   );
-  const macosWindowControlsProps =
-    isMacosDesktop && !isWindowFullscreen ? { "data-macos-window-controls": "" } : {};
+  const macosWindowControls = isMacosDesktop && !isWindowFullscreen;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sheets and popups are portalled out of this tree and still need the traffic lights' room, so it is marked on the document
+  useLayoutEffect(() => {
+    if (!macosWindowControls) return;
+    const root = document.documentElement;
+    root.setAttribute("data-macos-window-controls", "");
+    return () => root.removeAttribute("data-macos-window-controls");
+  }, [macosWindowControls]);
   const sidebarProviderStyle = {
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
@@ -465,7 +472,6 @@ export function AppSidebarLayout({
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
-        {...macosWindowControlsProps}
       >
         {showSidebar ? (
           <>
@@ -487,7 +493,6 @@ export function AppSidebarLayout({
                 storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
                 onResize: setSidebarWidth,
               }}
-              {...macosWindowControlsProps}
             >
               <ThreadSidebar routeReveal={sidebarRouteReveal} />
               <SidebarRail onDoubleClick={resetSidebarWidth} />

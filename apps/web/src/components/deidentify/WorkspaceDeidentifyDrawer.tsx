@@ -332,7 +332,12 @@ export function WorkspaceDeidentifyDrawer({
 }) {
   return (
     <Sheet onOpenChange={onOpenChange} open={open}>
-      <SheetPopup className="w-[min(92vw,28rem)] max-w-none" side="right" data-review-files-drawer>
+      {/* Below the top bar, where the window's buttons and the panel controls are drawn. */}
+      <SheetPopup
+        className="mt-(--workspace-topbar-height) h-[calc(100%-var(--workspace-topbar-height))] max-h-[calc(100%-var(--workspace-topbar-height))] w-[min(92vw,28rem)] max-w-none"
+        side="right"
+        data-review-files-drawer
+      >
         {open && projectId !== null ? (
           <DrawerBody
             client={client}

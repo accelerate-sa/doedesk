@@ -169,16 +169,15 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   );
 }
 
-/* Set by AppSidebarLayout while the traffic lights show; the preload measures them. */
-[data-macos-window-controls] {
+/* Set on the document by AppSidebarLayout while the traffic lights show; the preload measures them. */
+:root[data-macos-window-controls] {
   --workspace-controls-left: var(--desktop-window-controls-inset, 90px);
   --workspace-native-controls-inset: var(--desktop-window-controls-inset, 90px);
 }
 
 /* The left and right offsets above are physical; layouts place controls at the inline start
-   and end. Re-derived wherever the physical values change so each element resolves its own. */
-:root,
-[data-macos-window-controls] {
+   and end. */
+:root {
   --workspace-controls-start: var(--workspace-controls-left);
   --workspace-controls-end: var(--workspace-controls-right);
 
@@ -1630,10 +1629,12 @@ html[data-theme-token-probe] *::after {
 }
 
 /* The folder's review list is drawn over the window's end edge. While it is open the message
-   box keeps clear of it, so it is never left half covered. */
+   box keeps clear of it, so it is never left half covered. An open side panel already sits
+   under the list, and the box never gives up its last 20rem. */
 @media (min-width: 64rem) {
-  body:has([data-review-files-drawer]) [data-chat-composer-overlay="true"] {
-    padding-inline-end: min(92vw, 28rem);
+  body:has([data-review-files-drawer]):not(:has([data-preview-panel-mode="inline"]))
+    [data-chat-composer-overlay="true"] {
+    padding-inline-end: min(92vw, 28rem, max(0px, 100% - 20rem));
   }
 }
 

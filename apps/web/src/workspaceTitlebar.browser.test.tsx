@@ -32,15 +32,19 @@ describe("room for the native window buttons", () => {
         root.style.removeProperty("--workspace-native-controls-inset");
       });
     } else {
+      root.setAttribute("data-macos-window-controls", "");
       root.style.setProperty("--desktop-window-controls-inset", "90px");
-      stack.defer(() => root.style.removeProperty("--desktop-window-controls-inset"));
+      stack.defer(() => {
+        root.removeAttribute("data-macos-window-controls");
+        root.style.removeProperty("--desktop-window-controls-inset");
+      });
     }
     return stack;
   }
 
-  function TitleBar(props: { mac: boolean }) {
+  function TitleBar() {
     return (
-      <div {...(props.mac ? { "data-macos-window-controls": "" } : {})}>
+      <div>
         <span
           data-testid="start"
           className="fixed top-0 start-[var(--workspace-controls-start)] w-4 h-4"
@@ -74,7 +78,7 @@ describe("room for the native window buttons", () => {
 
   it.each(cases)("clears the buttons on $platform in $dir", async (testCase) => {
     using _setup = setUp(testCase);
-    await using screen = await render(<TitleBar mac={testCase.platform === "mac"} />, {
+    await using screen = await render(<TitleBar />, {
       router: false,
     });
     const viewport = document.documentElement.clientWidth;
