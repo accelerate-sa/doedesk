@@ -19,14 +19,13 @@ import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
 
-/** Providers whose programs have a sandbox of their own that the copy sets. */
-const OWN_SANDBOX: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
+/** Providers whose programs have a sandbox of their own that the copy sets (Codex's profile). */
+const OWN_SANDBOX: ReadonlySet<string> = new Set(["codex"]);
 
 /**
- * The server's answer to "can this provider's program be kept inside a chat's copy on this
- * computer", and the start of one that can. Claude Code and Codex are confined by their own
- * sandboxes, every other described program by the one the app writes. On Windows none has its
- * own: one a real chat was run with starts whole in an AppContainer, by the app's launcher.
+ * Whether a provider's program can be kept inside a chat's copy here, and its start. Codex keeps
+ * its own sandbox on macOS and Linux; every described program starts whole in the app's
+ * (Seatbelt, bubblewrap), and on Windows in an AppContainer by the app's launcher.
  */
 export const makeConfinementSource = (input: {
   readonly platform: string;
@@ -66,7 +65,7 @@ export const makeConfinementSource = (input: {
         : { confinable: true };
     };
     if (OWN_SANDBOX.has(driver)) {
-      // On Linux their sandboxes are bubblewrap too, the app's carried one where it works.
+      // On Linux its sandbox is bubblewrap too, the app's carried one where it works.
       if (input.platform === "linux") return linuxAnswer();
       return input.platform === "darwin"
         ? { confinable: true }
@@ -84,10 +83,6 @@ export const makeConfinementSource = (input: {
       // No PATH given: the program inherits the server's, which the helpers' folder joins.
       return "missing" in found ? path : found.path(path ?? input.environment.PATH);
     },
-    sandboxPrograms: () =>
-      input.platform === "linux" && !("missing" in sandbox())
-        ? input.linuxSandboxPrograms
-        : undefined,
     confine: async (
       copy: { readonly work: string; readonly temp: string; readonly real: string },
       spawn: {
@@ -173,6 +168,7 @@ export const makeConfinementSource = (input: {
         args: started.args,
         env: started.environment,
         cwd: started.cwd,
+        inherited: started.inherited,
         close: started.close,
       };
     },

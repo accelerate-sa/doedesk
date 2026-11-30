@@ -10,11 +10,7 @@ import * as Effect from "effect/Effect";
 import { confineClaudeQuery, withCopyConfinement } from "./claudeCopyQuery.ts";
 import { claudeRuntimeQueryPolicyForRuntimePolicy } from "./ClaudeAdapterV2.ts";
 import { buildCodexTurnStartParams } from "./CodexAdapterV2.ts";
-import {
-  codexContainedThreadConfig,
-  codexCopyThreadConfig,
-  codexWindowsProgram,
-} from "./codexCopyThread.ts";
+import { codexContainedThreadConfig, codexWindowsProgram } from "./codexCopyThread.ts";
 
 const copy: WorkingCopy = {
   work: "/Users/Shared/DoeDesk/1a2b3c4d/work",
@@ -42,6 +38,7 @@ describe("a Claude Code query in a de-identified copy", () => {
     core,
     platform: "darwin",
     ownMcpServer: "t3-code",
+    contained: { home: "/Users/Shared/DoeDesk/1a2b3c4d/h/.claude" },
   });
 
   it("is the configuration that was measured: confined, with nothing of the person's loaded", () => {
@@ -55,15 +52,9 @@ describe("a Claude Code query in a de-identified copy", () => {
     assert.notProperty(options, "title");
     assert.deepStrictEqual(Object.keys(confined.mcpServers ?? {}), ["t3-code"]);
     const settings = options.settings as Record<string, object | boolean>;
-    assert.deepInclude(settings.permissions as object, {
-      allow: ["Read"],
-      blockReadsOutsideWorkingDirectories: true,
-      blockWritesOutsideWorkingDirectories: true,
-    });
-    assert.deepInclude(settings.sandbox as object, {
-      enabled: true,
-      allowUnsandboxedCommands: false,
-    });
+    assert.deepStrictEqual(settings.permissions, { allow: ["Read"] });
+    // The whole program runs in the app's sandbox, where its own cannot start.
+    assert.deepStrictEqual(settings.sandbox, { enabled: false });
     assert.strictEqual(settings.alwaysThinkingEnabled, true);
     // The copy's own check comes before any other hook, and the others still run.
     assert.lengthOf(options.hooks.PreToolUse, 2);
@@ -76,48 +67,17 @@ describe("a Claude Code query in a de-identified copy", () => {
 
   it("keeps the confinement when the session's settings change while it runs", () => {
     const changed = withCopyConfinement(
-      { model: "other", permissions: { allow: ["Bash"] }, sandbox: { enabled: false } },
+      { model: "other", permissions: { allow: ["Bash"] }, sandbox: { enabled: true } },
       confined.confinement,
     ) as Record<string, object | string>;
     assert.strictEqual(changed.model, "other");
-    assert.deepInclude(changed.sandbox as object, { enabled: true, failIfUnavailable: true });
-    assert.deepInclude(changed.permissions as object, {
-      allow: ["Bash"],
-      blockReadsOutsideWorkingDirectories: true,
-    });
+    assert.deepStrictEqual(changed.sandbox, { enabled: false });
+    assert.deepStrictEqual(changed.permissions, { allow: ["Bash"] });
   });
 });
 
 describe("a Codex conversation in a de-identified copy", () => {
-  it("gets the measured profile and none of the person's own MCP servers", () => {
-    const config = codexCopyThreadConfig({
-      copy,
-      programFolders: ["/opt/homebrew/bin"],
-      personMcpServers: ["github", "t3-code", "notes"],
-      ownMcpServers: new Set(["t3-code"]),
-    });
-    assert.deepStrictEqual(config, {
-      "permissions.doedesk_copy": {
-        filesystem: {
-          ":minimal": "read",
-          ":slash_tmp": "deny",
-          "/opt/homebrew/bin": "read",
-          [copy.temp]: "write",
-          ":workspace_roots": { ".": "write" },
-        },
-        network: { enabled: true, domains: { "*": "allow" } },
-      },
-      default_permissions: "doedesk_copy",
-      "features.network_proxy": true,
-      approval_policy: "never",
-      "shell_environment_policy.set.TMPDIR": copy.temp,
-      "mcp_servers.github.enabled": false,
-      "mcp_servers.notes.enabled": false,
-    });
-    assert.notInclude(JSON.stringify(config), "Marta");
-  });
-
-  it("runs whole in a Windows container with its own sandbox off and nothing of the person's", () => {
+  it("runs whole in the app's sandbox or container with its own sandbox off and nothing of the person's", () => {
     assert.deepStrictEqual(
       codexContainedThreadConfig({
         personMcpServers: ["github", "t3-code"],
@@ -172,8 +132,9 @@ describe("a Codex conversation in a de-identified copy", () => {
   );
 });
 
-describe("the sign-in of a tool that runs in a copy", () => {
-  it("stays where the person's own tool keeps it, so a renewed sign-in is not lost", () => {
+describe("the settings folder of Claude Code in a copy", () => {
+  it("is the home made for it beside the copy, where the app reads the conversation's record", () => {
+    const home = "/Users/Shared/DoeDesk/1a2b3c4d/h/.claude";
     const confined = confineClaudeQuery({
       options: {
         cwd: copy.work,
@@ -184,21 +145,11 @@ describe("the sign-in of a tool that runs in a copy", () => {
       core,
       platform: "darwin",
       ownMcpServer: "t3-code",
+      contained: { home },
     });
-    // Only the program's commands are confined. The program itself keeps its own home and its
-    // own settings folder: what it renews there is what the next chat finds.
-    assert.strictEqual(confined.options.env.HOME, "/Users/someone");
-    assert.strictEqual(confined.options.env.CLAUDE_CONFIG_DIR, "/Users/someone/.claude");
-    const codex = codexCopyThreadConfig({
-      copy,
-      programFolders: ["/opt/homebrew/bin"],
-      personMcpServers: [],
-      ownMcpServers: new Set(),
-    });
-    assert.isEmpty(
-      Object.keys(codex).filter((key) => /home|auth|credential/iu.test(key)),
-      "Codex is given no home or sign-in of the copy's own",
-    );
+    // Its sign-in is handed in without what renews it (`startConfined`), so the person's own
+    // Claude Code keeps the one that renews.
+    assert.strictEqual(confined.options.env.CLAUDE_CONFIG_DIR, home);
   });
 });
 

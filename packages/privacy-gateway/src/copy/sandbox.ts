@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 
 import { assertConfinable, type CopyPlace, CopyPlaceError } from "./confinement.ts";
 import { SANDBOX_FORWARDER } from "./sandboxForwarder.ts";
+import type { ToolFolder } from "./records.ts";
 
 /**
  * Confinement for a program with no sandbox of its own to set: the app starts it inside one it
@@ -22,7 +23,10 @@ export interface ConfinedTool {
    * (`com.apple.SecurityServer`), and opens it to every command the program runs as well.
    */
   readonly services?: ReadonlyArray<string>;
-  /** The program is one file that needs nothing beside it: only that file is opened. */
+  /**
+   * The program is one file that needs nothing beside it: only that file is opened. A script in
+   * its place (an install through a package manager) is opened with its folders as any other.
+   */
   readonly standalone?: boolean;
   /** The program opens ports of its own on this computer, for its own parts to talk over. */
   readonly listens?: boolean;
@@ -50,6 +54,25 @@ export interface ConfinedTool {
    * none to copy, and is not confined until it is given one in a file.
    */
   readonly signIn?: ReadonlyArray<string>;
+  /**
+   * The tool's own folder (its sign-in, settings, skills), reached in place for reading and
+   * writing, as the tool runs outside DoeDesk. Its records of past chats stay closed, even to
+   * listing; the chat's own records go to the home made for it.
+   */
+  readonly ownFolder?: {
+    /** The variable that names it when the person moved it. */
+    readonly variable: string;
+    /** Where the program looks for it, relative to its home: by default, the person's too. */
+    readonly inside: string;
+    readonly folder: ToolFolder;
+  };
+  /**
+   * macOS: the program keeps its sign-in in the login Keychain and reaches it in place, to read
+   * and to renew it. A command it runs reaches the Keychain too.
+   */
+  readonly keychain?: boolean;
+  /** Variables the program is given by the app (`keeps`) that it must not get on this system. */
+  readonly drops?: (platform: string) => ReadonlyArray<string>;
 }
 
 export interface Confinement {
@@ -74,6 +97,20 @@ export interface Confinement {
   readonly environment?: Readonly<Record<string, string>>;
   /** Ports the program opens that the app calls, as OpenCode's server. */
   readonly listenPorts?: ReadonlyArray<number>;
+  /**
+   * The tool's own folder in place (`ConfinedTool.ownFolder`): `real` where it lies, `inside`
+   * where the program finds it, `open` the entries of it that are not records (macOS opens each
+   * in place; Linux binds the folder whole), `records` those that are (Linux lays the chat's own
+   * over them).
+   */
+  readonly own?: {
+    readonly real: string;
+    readonly inside: string;
+    readonly open: ReadonlyArray<string>;
+    readonly records: ReadonlyArray<string>;
+  };
+  /** macOS: the folders of the login Keychain, opened for reading and writing. */
+  readonly keychains?: ReadonlyArray<string>;
 }
 
 /** This operating system cannot confine a program to the standard. Written for the person. */
@@ -178,10 +215,15 @@ const MAC_SYSTEM: ReadonlyArray<string> = [
   "/private/var/db/timezone",
   "/private/var/db/dyld",
   "/private/var/select",
+  // Where Apple's developer tools (`git`, `make`, `cc`) find the active Xcode or Command Line Tools.
+  "/private/var/db/xcode_select_link",
 ];
 
-/** Links to system folders that tools name, such as `/etc/ssl/cert.pem` for curl's certificates. */
-const MAC_SYSTEM_LINKS: ReadonlyArray<string> = ["/etc"];
+/**
+ * Links to system folders that tools name: `/etc/ssl/cert.pem` for curl's certificates, and
+ * `/var/select/developer_dir`, which Apple's `git` and other developer tools read to start.
+ */
+const MAC_SYSTEM_LINKS: ReadonlyArray<string> = ["/etc", "/var"];
 
 /** Inside the system folders, and no program: the data of services such as a database. */
 const MAC_SYSTEM_CLOSED: ReadonlyArray<string> = [
@@ -240,6 +282,19 @@ export const seatbeltProfile = (tool: ConfinedTool, confinement: Confinement): s
     ...new Set([NodePath.resolve(file), real(file)]),
   ]);
   const ports = [confinement.tunnel.port, ...(confinement.localPorts ?? [])];
+  // In place: the entries of the tool's own folder, and the Keychain, each with its real path too.
+  const inPlace = [
+    ...(confinement.own?.open ?? []).map((entry) =>
+      NodePath.join(confinement.own?.real ?? "", entry),
+    ),
+    ...(confinement.keychains ?? []),
+  ].flatMap((path) => [...new Set([NodePath.resolve(path), real(path)])]);
+  const services = [
+    ...MAC_SERVICES,
+    ...(tool.services ?? []),
+    // The Keychain's service, through which `security` reads and writes an entry.
+    ...(tool.keychain === true ? ["com.apple.SecurityServer"] : []),
+  ];
   return [
     "(version 1)",
     "(deny default)",
@@ -251,18 +306,21 @@ export const seatbeltProfile = (tool: ConfinedTool, confinement: Confinement): s
     "(allow ipc-posix-sem)",
     `(allow file-read* (literal "/") ${subpaths(read)})`,
     ...(files.length === 0 ? [] : [`(allow file-read* ${literals(files)})`]),
-    `(allow file-read-metadata ${literals([...ancestorsOf([...read, ...files]), ...MAC_SYSTEM_LINKS])})`,
+    `(allow file-read-metadata ${literals([...ancestorsOf([...read, ...files, ...inPlace]), ...MAC_SYSTEM_LINKS])})`,
     `(deny file-read* ${subpaths(MAC_SYSTEM_CLOSED)})`,
     `(allow file-write* ${subpaths(written)})`,
+    ...(inPlace.length === 0 ? [] : [`(allow file-read* file-write* ${subpaths(inPlace)})`]),
     `(allow file-read* file-write-data file-ioctl ${literals(DEVICES)} (subpath "/dev/fd"))`,
     // A terminal the program opens itself. Not `/dev/tty`: typing into the app's own terminal
     // would run a command outside the sandbox.
     "(allow pseudo-tty)",
     '(allow file-read* file-write* file-ioctl (literal "/dev/ptmx"))',
     '(allow file-read* file-write* file-ioctl (require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))',
-    `(allow mach-lookup ${[...MAC_SERVICES, ...(tool.services ?? [])]
-      .map((name) => `(global-name ${quoted(name)})`)
-      .join(" ")})`,
+    `(allow mach-lookup ${services.map((name) => `(global-name ${quoted(name)})`).join(" ")})`,
+    // The Keychain's search list, the one preference it reads: no other domain is opened.
+    ...(tool.keychain === true
+      ? ['(allow user-preference-read (preference-domain "com.apple.security"))']
+      : []),
     `(allow network-outbound ${ports.map((port) => `(remote tcp "localhost:${port}")`).join(" ")})`,
     ...(tool.listens === true
       ? ['(allow network-bind network-inbound (local tcp "localhost:*"))']
@@ -411,9 +469,14 @@ export const bubblewrapArguments = (
     ...programs.flatMap((folder) => ["--ro-bind", folder, folder]),
     ...files.flatMap(([file, inside]) => ["--ro-bind", file, inside]),
     ...[place.work, place.temp, home].flatMap((folder) => ["--bind", real(folder), real(folder)]),
+    ...ownFolderBinds(confinement),
     "--bind",
     sockets,
     LINUX_SOCKETS,
+    // The root bubblewrap makes is scratch: a write outside the folders bound above would land
+    // there unseen, at a path that may stand in for the person's. Refused instead, as on macOS.
+    "--remount-ro",
+    "/",
     "--chdir",
     real(place.work),
     ...(electronRunAsNode === undefined ? [] : ["--setenv", "ELECTRON_RUN_AS_NODE", "1"]),
@@ -424,6 +487,28 @@ export const bubblewrapArguments = (
     // Ends Node.js's own options: the program's arguments are the program's.
     "--",
     JSON.stringify(carried),
+  ];
+};
+
+/**
+ * The tool's own folder, bound whole and in place where the program looks for it, so that it
+ * renews its sign-in and takes its lock there as it does outside. Each record of past chats is
+ * covered by the chat's own entry of that name, which the app made beside it in the home.
+ */
+const ownFolderBinds = (confinement: Confinement): ReadonlyArray<string> => {
+  const own = confinement.own;
+  if (own === undefined) return [];
+  const at = NodePath.join(real(confinement.home), own.inside);
+  return [
+    "--bind",
+    real(own.real),
+    at,
+    // Its source is read where the app made it, outside: the chat's own, never the person's.
+    ...own.records.flatMap((entry) => [
+      "--bind",
+      NodePath.join(at, entry),
+      NodePath.join(at, entry),
+    ]),
   ];
 };
 
@@ -508,15 +593,30 @@ export const confinedCommand = (
     ALL_PROXY: proxy,
     all_proxy: proxy,
     NODE_USE_ENV_PROXY: "1",
+    // The app's own server is called directly, never through the tunnel, which refuses it.
+    NO_PROXY: "127.0.0.1,localhost,::1",
+    no_proxy: "127.0.0.1,localhost,::1",
     ...confinement.environment,
     ...tool.environment?.(home),
   };
+  if (tool.keychain === true && host.platform === "darwin") {
+    // The Keychain files a program's entry under the account name, which the program reads here.
+    (environment as Record<string, string | undefined>).USER = NodeOS.userInfo().username;
+  }
+  for (const name of tool.drops?.(host.platform) ?? []) {
+    delete (environment as Record<string, string | undefined>)[name];
+  }
   const cwd = real(confinement.place.work);
   if (host.platform === "darwin") {
     return {
       command: "/usr/bin/sandbox-exec",
       args: ["-p", seatbeltProfile(tool, confinement), program.command, ...program.args],
-      environment,
+      // Apple's developer tools (`git`) keep a cache in the user's own temp folder, which is
+      // closed; this one is the chat's.
+      environment: {
+        ...environment,
+        xcrun_db: NodePath.join(real(confinement.place.temp), "xcrun_db"),
+      },
       cwd,
     };
   }

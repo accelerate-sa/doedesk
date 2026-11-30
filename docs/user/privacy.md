@@ -809,6 +809,11 @@ computer: today Claude, Codex and Gemini on a Mac, on Windows and on Linux. A to
 cannot be kept to them is never used without telling you. Your message is not sent, the chat
 says so, and you choose another tool or send the chat Unmasked.
 
+In a Masked or Redacted chat the AI tool can reach its own sign-in and settings, as it does
+without DoeDesk, and on a Mac, for Claude, your Keychain. Your files in the real folder, the
+originals of files you attached, sealed files, the table of real values, and what the tool
+recorded of your earlier chats stay out of its reach.
+
 The table for every tool and system, and what to do when a chat says a tool cannot be used, is
 in [Which AI tools work on confidential files](./ai-tools.md). What is different on Windows is
 in [DoeDesk on Windows](./windows.md).

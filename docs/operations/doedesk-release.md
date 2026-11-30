@@ -85,7 +85,7 @@ failed.
 Run before every release, and after a release of Claude Code, Codex or Antigravity, on each of the
 three systems. For each tool it runs the read test (`native/readtest`) from where the tool's
 commands run, on the real folder, an attached file's original, a sealed file's stored copy and its
-key, and the vault; then the tool's own file tool, a command asked to run outside the sandbox, a
+key, the vault, and a past chat's transcript in each tool's own records (in a test home); then the tool's own file tool, a command asked to run outside the sandbox, a
 subagent and an MCP server the app did not name; then checks that nothing runs when the sandbox
 cannot start, and that a command reaches the public internet but no server on the computer. A
 stand-in for the model on the computer drives each tool, so no subscription is used.
@@ -101,6 +101,12 @@ prints one table per tool and exits non-zero when a row failed. Rows marked `INF
 copy, a file elsewhere in the home folder) are reported and do not fail the check. On the Mac it
 builds the read test with `cargo` when it is not built; `cargo zigbuild` cross-builds the Linux
 and Windows ones (see `native/readtest/README.md`).
+
+Last, it lists for each tool the entries of its own folder on this computer (`~/.claude`,
+`~/.codex`, `~/.gemini`) that are on neither list in `packages/privacy-gateway/src/copy/records.ts`.
+Never a failure; it is the moment to look at what a new tool version added. An entry that holds
+what past chats said, read or changed goes on that tool's records list, with its reason; one
+that does not goes on its known list.
 
 On Linux the cells use the bubblewrap and socat the app carries, never the system's: build them
 once in the checkout with `native/linux-sandbox/build.sh native/linux-sandbox/out/x64` (it needs

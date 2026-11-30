@@ -228,6 +228,7 @@ const makeCopyFrontEnd = (detector: Detector, project: string): FrontEnd => {
   const session = claudeCopySession(core, place, {
     allowedMcpServers: ["office"],
     platform: "darwin",
+    contained: { home: NodePath.join(root, "h", ".claude") },
   });
   const post = session.hooks.PostToolUse[0]?.hooks[0];
   if (post === undefined) throw new Error("hooks missing");

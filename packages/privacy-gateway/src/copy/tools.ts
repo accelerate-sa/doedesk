@@ -1,3 +1,6 @@
+import * as NodePath from "node:path";
+
+import { CLAUDE_FOLDER } from "./records.ts";
 import type { ConfinedTool } from "./sandbox.ts";
 
 /** A described program, and the operating systems a real chat of it was run confined on. */
@@ -16,6 +19,27 @@ export interface DescribedTool extends ConfinedTool {
  * hostile stand-in and one real chat, and then naming the system in `ranOn`.
  */
 export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
+  claudeAgent: {
+    name: "claude",
+    // The native install is one file; an install through npm is a script and gets its folders.
+    standalone: true,
+    environment: (home) => ({
+      // Its settings and its record of the conversation, which the app reads (`claudeCopySession`).
+      CLAUDE_CONFIG_DIR: NodePath.join(home, ".claude"),
+      // An update would be downloaded into a home that is removed with the chat.
+      DISABLE_AUTOUPDATER: "1",
+    }),
+    keeps: ["ANTHROPIC_*", "CLAUDE_*", "DISABLE_*", "MAX_*", "MCP_*", "T3CODE_THREAD_ID"],
+    // Its settings folder in place, so it signs in and renews as it does outside; its records of
+    // past chats closed, its own going to the home made for it.
+    ownFolder: { variable: "CLAUDE_CONFIG_DIR", inside: ".claude", folder: CLAUDE_FOLDER },
+    // On macOS its sign-in is the login Keychain's "Claude Code-credentials", named so only when
+    // `CLAUDE_CONFIG_DIR` is unset: there it finds its folder by the home made for it.
+    keychain: true,
+    drops: (platform) => (platform === "darwin" ? ["CLAUDE_CONFIG_DIR"] : []),
+    // Claude Code 2.1.332 with Claude Haiku 5.5, on macOS and on Linux (Ubuntu 24.04, WSL2).
+    ranOn: ["darwin", "linux"],
+  },
   opencode: {
     name: "opencode",
     // The app's own settings for it (permissions, the app's MCP server) and its server password.

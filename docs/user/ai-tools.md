@@ -15,6 +15,10 @@ used in an **Unmasked** chat, which sends your files as written. The three modes
 - On Linux, nothing else needs to be installed: DoeDesk brings the sandbox it keeps an AI tool
   in. Some computers do not allow it, Ubuntu 24.04 among them unless whoever manages the computer
   allows it; Masked and Redacted chats then do not start (see below).
+- In a Masked or Redacted chat your AI can use the programs that came with your computer or that
+  you installed for everyone (Git, Python, the tools under `/usr` or `/opt`). Programs installed
+  only in your own home folder, such as a `node` from a version manager, are not available to it
+  there.
 - On Windows, read [DoeDesk on Windows](./windows.md) first.
 - If you signed in to Gemini before, you may have to sign in again first. See [Gemini](#gemini)
   below.

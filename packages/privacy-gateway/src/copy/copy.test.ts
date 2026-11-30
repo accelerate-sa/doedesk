@@ -13,8 +13,7 @@ import { Vault } from "../vault.ts";
 import { makeMaskingCore } from "../core.ts";
 import {
   claudeCopySession,
-  codexCopyArguments,
-  codexCopyConfig,
+  claudeHomeInCopy,
   copyNote,
   CopyPlaceError,
   isInsideCopy,
@@ -566,66 +565,62 @@ describe("confinement", () => {
     ).toEqual([false, false, false, false, false, false, false, false, false]);
   });
 
-  it("names the person's folder in no setting, and refuses one it could not close unnamed", () => {
+  it("names the person's folder in no setting, and refuses one it could not close", () => {
     const place = {
       work: "/Users/Shared/DoeDesk/1a2b3c4d/work",
       temp: "/Users/Shared/DoeDesk/1a2b3c4d/t",
     };
     const real = "/Users/someone/Clients/Marta Kowalczyk";
+    const contained = { home: "/Users/Shared/DoeDesk/1a2b3c4d/h/.claude" };
     const core = makeMaskingCore({ pseudonymizer: contextWith().pseudonymizer });
-    const claude = claudeCopySession(core, { ...place, real }, { platform: "darwin" });
-    const codex = codexCopyArguments({ ...place, real }, ["/opt/homebrew"]);
-
-    expect(JSON.stringify([claude.settings, claude.environment, codex])).not.toContain("Marta");
-    expect(codex[1]).toBe(
-      'permissions.doedesk_copy={filesystem={":minimal"="read", ":slash_tmp"="deny", "/opt/homebrew"="read", "/Users/Shared/DoeDesk/1a2b3c4d/t"="write", ":workspace_roots"={"."="write"}},network={enabled=true,domains={"*"="allow"}}}',
-    );
+    const claude = claudeCopySession(core, { ...place, real }, { platform: "darwin", contained });
+    expect(JSON.stringify([claude.settings, claude.environment])).not.toContain("Marta");
     for (const elsewhere of [
       "/opt/clients/Marta Kowalczyk",
       "/data/cases",
       `${place.work}/inner`,
     ]) {
-      expect(() => codexCopyArguments({ ...place, real: elsewhere }, [])).toThrow(CopyPlaceError);
       expect(() =>
-        claudeCopySession(core, { ...place, real: elsewhere }, { platform: "darwin" }),
+        claudeCopySession(core, { ...place, real: elsewhere }, { platform: "darwin", contained }),
       ).toThrow(CopyPlaceError);
     }
   });
 
-  it("adds no network limit: Claude Code keeps its own default, Codex opens the internet through its own proxy", () => {
+  it("runs Claude Code with its own sandbox off inside the app's, and adds no network limit", () => {
     const place = {
       work: "/Users/Shared/DoeDesk/1a2b3c4d/work",
       temp: "/Users/Shared/DoeDesk/1a2b3c4d/t",
       real: "/Users/someone/Clients/case",
     };
+    const home = "/Users/Shared/DoeDesk/1a2b3c4d/h/.claude";
     const core = makeMaskingCore({ pseudonymizer: contextWith().pseudonymizer });
-    const claude = claudeCopySession(core, place, { platform: "darwin" });
-    expect(Object.keys(claude.settings.sandbox)).not.toContain("network");
-    // Its own sandbox still holds: commands cannot leave it, and WebFetch stays removed.
-    expect(claude.settings.sandbox.allowUnsandboxedCommands).toBe(false);
-    expect(claude.disallowedTools).toContain("WebFetch");
-    const config = codexCopyConfig(place, ["/opt/homebrew"]) as {
-      readonly "permissions.doedesk_copy": { readonly network: unknown };
-      readonly "features.network_proxy": unknown;
-    };
-    // With the proxy off a profile's network opens this computer too, so both go together.
-    expect(config["permissions.doedesk_copy"].network).toEqual({
-      enabled: true,
-      domains: { "*": "allow" },
-    });
-    expect(config["features.network_proxy"]).toBe(true);
-    const args = codexCopyArguments(place, ["/opt/homebrew"]);
-    expect(args).toContain("features.network_proxy=true");
+    for (const platform of ["darwin", "linux"]) {
+      const claude = claudeCopySession(core, place, { platform, contained: { home } });
+      expect(claude.settings).toEqual({ sandbox: { enabled: false } });
+      expect(claude.disallowedTools).toEqual(["WebFetch"]);
+      expect(claude.environment).toMatchObject({
+        CLAUDE_CONFIG_DIR: home,
+        CLAUDE_CODE_TMPDIR: place.temp,
+      });
+    }
+    expect(claudeHomeInCopy(place, "darwin")).toBe(home);
+    expect(claudeHomeInCopy({ work: "C:\\DoeDesk-1a2b\\c1\\work" }, "win32")).toBe(
+      "C:\\DoeDesk-1a2b\\c1\\h\\.claude",
+    );
   });
 
-  it("refuses a tool that reaches outside, an unnamed MCP server, and a shell with no sandbox", async () => {
+  it("refuses a file tool that reaches outside and an unnamed MCP server, and leaves commands to the sandbox", async () => {
     using w = world();
     NodeFS.mkdirSync(w.copy);
     const temp = NodePath.join(w.root, "t");
     const core = makeMaskingCore({ pseudonymizer: w.options.context.pseudonymizer });
     const place = { work: w.copy, temp, real: w.real };
     const decide = async (platform: string, tool_name: string, tool_input: unknown) => {
-      const session = claudeCopySession(core, place, { platform, allowedMcpServers: ["office"] });
+      const session = claudeCopySession(core, place, {
+        platform,
+        allowedMcpServers: ["office"],
+        contained: { home: NodePath.join(w.root, "h", ".claude") },
+      });
       const answer = await session.hooks.PreToolUse[0]?.hooks[0]?.({
         hook_event_name: "PreToolUse",
         tool_name,
@@ -642,11 +637,12 @@ describe("confinement", () => {
     expect(await decide("darwin", "Read", { file_path: NodePath.join(w.real, "x") })).toBe("deny");
     expect(await decide("darwin", "Write", { file_path: "../real/x", content: "" })).toBe("deny");
     expect(await decide("darwin", "Bash", { command: "ls" })).toBe("runs");
-    expect(await decide("darwin", "Bash", { command: "ls", dangerouslyDisableSandbox: true })).toBe(
-      "deny",
+    // Its own sandbox is off: the whole program is in the app's, which the flag cannot leave.
+    expect(await decide("linux", "Bash", { command: "ls", dangerouslyDisableSandbox: true })).toBe(
+      "runs",
     );
     expect(await decide("win32", "Bash", { command: "dir" })).toBe("deny");
-    expect(await decide("win32", "PowerShell", { command: "dir" })).toBe("deny");
+    expect(await decide("win32", "PowerShell", { command: "dir" })).toBe("runs");
     expect(await decide("darwin", "mcp__other__read", {})).toBe("deny");
     expect(await decide("darwin", "mcp__office__lookup", {})).toBe("runs");
   });
@@ -696,10 +692,10 @@ describe("a Claude Code session in a Windows container", () => {
     expect(session.disallowedTools).toEqual(["WebFetch"]);
     expect(session.settings.sandbox.enabled).toBe(false);
     expect(session.environment).toMatchObject({ CLAUDE_CONFIG_DIR: home });
-    // The same options on another system change nothing: the container is Windows' own.
-    const elsewhere = claudeCopySession(core, place, { platform: "darwin", contained: { home } });
-    expect(elsewhere.settings.sandbox.enabled).toBe(true);
-    expect(elsewhere.environment).not.toHaveProperty("CLAUDE_CONFIG_DIR");
+    // Only on Windows does Claude Code's own read block stay: there it was proven with PowerShell.
+    expect(session.settings).toMatchObject({
+      permissions: { blockReadsOutsideWorkingDirectories: true },
+    });
   });
 });
 

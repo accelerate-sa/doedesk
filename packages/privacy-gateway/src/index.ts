@@ -62,6 +62,7 @@ export { describeMaskingFailure, makeMaskingCore, MaskingRefusedError } from "./
 export {
   assertConfinable,
   claudeCopySession,
+  claudeHomeInCopy,
   codexCopyArguments,
   codexEmptyFolderArguments,
   codexCopyConfig,

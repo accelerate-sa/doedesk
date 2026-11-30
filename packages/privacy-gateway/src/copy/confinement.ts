@@ -16,8 +16,9 @@ import { windowsFileSystem } from "./windowsFiles.ts";
 
 /**
  * The de-identified copy front end: the vendor's program runs in the copy, unmodified, and is
- * kept from reading anything else, since nothing masks a file it opens outside. Confinement is
- * settings the vendors document and a check of our own before a tool runs, never a prompt.
+ * kept from reading anything else, since nothing masks a file it opens outside. Confinement is a
+ * sandbox the app starts the whole program in, and for Claude Code a check of our own before
+ * each tool, never a prompt.
  */
 const FRONT_END = "De-identified copy";
 
@@ -46,7 +47,10 @@ const TEMP_FOLDERS: ReadonlyArray<string> = [
   "/dev/shm",
 ];
 
-/** Roots both programs' rules close whole. Claude Code's are its documented list. */
+/**
+ * Roots the app's sandbox never opens. A folder elsewhere may lie in one it opens to every
+ * program (`/opt`, `/Library`), where it could not be kept from the agent.
+ */
 const CLOSED_ROOTS: ReadonlyArray<string> = [
   "/Users",
   "/home",
@@ -65,9 +69,8 @@ const isUnder = (root: string, path: string): boolean => {
 };
 
 /**
- * Throws unless the person's folder is closed to the agent without being named. Measured:
- * Claude Code writes its sandbox's deny list into the request, so a rule naming the folder sends
- * its path, and the client's name with it, to the AI company.
+ * Throws unless the person's folder is closed to the agent: on macOS and Linux it must lie where
+ * the app's sandbox opens nothing, and it is never named in a setting the program sends.
  */
 export const assertConfinable = (
   place: CopyPlace,
@@ -129,7 +132,7 @@ export const COPY_UNCOVERED_ROUTES: ReadonlyArray<{
 }> = [
   {
     route: "a command's network",
-    why: "A command reaches the public internet as the program does, with only de-identified content to send. Servers on this computer stay closed. Claude Code's own sandbox lets through a name that resolves to another computer on the local network; it has no setting that closes one.",
+    why: "A command reaches the public internet as the program does, with only de-identified content to send. Servers on this computer and the local network stay closed, the app's own tool server excepted.",
   },
   {
     route: "MCP servers other than the app's own",
@@ -198,19 +201,11 @@ const OUTSIDE = "DoeDesk did not run this: it reaches outside the working folder
 const NO_BASH = "DoeDesk did not run this: Bash is not available here. Use the PowerShell tool.";
 const NOT_ALLOWED = "DoeDesk did not run this: the tool is not available in this chat.";
 
-/**
- * Under the home folder, re-opened to commands by Claude Code and no part of the person's
- * folder: the Git identity, and the person's own skills, rules and agents, which nothing masks.
- */
-const HOME_FILES_CLOSED: ReadonlyArray<string> = [
-  "~/.gitconfig",
-  "~/.config/git",
-  "~/.claude/skills",
-  "~/.claude/plugins",
-  "~/.claude/rules",
-  "~/.claude/agents",
-  "~/.claude/commands",
-];
+/** The folder Claude Code keeps its settings and its record of the conversation in, beside the copy. */
+export const claudeHomeInCopy = (place: Pick<CopyPlace, "work">, platform: string): string => {
+  const path = platform === "win32" ? NodePath.win32 : NodePath.posix;
+  return path.join(path.dirname(place.work), "h", ".claude");
+};
 
 export interface ClaudeCopyOptions {
   /**
@@ -218,19 +213,14 @@ export interface ClaudeCopyOptions {
    * is refused. A result of an allowed one is checked once more by a hook when the call succeeds.
    */
   readonly allowedMcpServers?: ReadonlyArray<string> | undefined;
-  /** The host's platform: Claude Code has no sandbox on `win32`. */
+  /** The host's platform: on `win32` the shell is PowerShell. */
   readonly platform: string;
   /**
-   * On `win32`: the whole program runs in an AppContainer that holds the copy and nothing else
-   * (`windowsContainer.ts`), so its shell is confined by Windows. `home`: the settings folder it
-   * is given there, where it keeps its record of the conversation.
+   * The whole program runs in DoeDesk's sandbox (macOS, Linux) or container (Windows), which
+   * holds the copy and nothing else of the person's (`startConfined`, `startWindowsContainer`).
+   * `home`: the settings folder it is given there, where it keeps its record of the conversation.
    */
-  readonly contained?: { readonly home: string } | undefined;
-  /**
-   * Linux: the folder of the bubblewrap and socat the app carries, on Claude Code's `PATH`. Its
-   * sandbox runs socat inside as well, for the network, so the folder is opened to reading.
-   */
-  readonly sandboxPrograms?: string | undefined;
+  readonly contained: { readonly home: string };
 }
 
 interface ClaudeHookInput {
@@ -244,18 +234,18 @@ interface ClaudeHookInput {
 type ClaudeHookOutput = Record<string, unknown>;
 
 /**
- * What a Claude Code session in the copy is started with, as options of the Agent SDK. File
- * tools are held by the two `block…OutsideWorkingDirectories` keys and again by the hook here;
- * shell commands by the sandbox, with the real folder and the shared temp folders denied by name.
+ * What a Claude Code session in the copy is started with, as options of the Agent SDK. The whole
+ * program runs inside the app's sandbox, where the operating system refuses every read outside
+ * the copy; its own sandbox is off there. File tools are held a second time by the hook here.
  */
 export const claudeCopySession = (
   core: MaskingCore,
   place: CopyPlace,
   options: ClaudeCopyOptions,
 ) => {
-  const contained = options.platform === "win32" ? options.contained : undefined;
-  assertConfinable(place, undefined, contained !== undefined);
-  const sandboxed = options.platform !== "win32";
+  const windows = options.platform === "win32";
+  assertConfinable(place, undefined, windows);
+  const { contained } = options;
   const allowedServers = new Set(options.allowedMcpServers ?? []);
   const maskResult = maskClaudeToolResult(core);
 
@@ -282,14 +272,8 @@ export const claudeCopySession = (
       });
     }
     if (SHELL_TOOLS.has(tool)) {
-      if (contained !== undefined) {
-        // Measured: Git Bash's runtime does not start in a container. PowerShell does.
-        return Promise.resolve(tool === "Bash" ? deny(NO_BASH) : {});
-      }
-      if (!sandboxed || given.dangerouslyDisableSandbox === true) {
-        return Promise.resolve(deny(OUTSIDE));
-      }
-      return Promise.resolve({});
+      // Measured: Git Bash's runtime does not start in a Windows container. PowerShell does.
+      return Promise.resolve(windows && tool === "Bash" ? deny(NO_BASH) : {});
     }
     const cwd = input.cwd ?? place.work;
     for (const field of PATH_FIELDS) {
@@ -320,45 +304,32 @@ export const claudeCopySession = (
   return {
     cwd: place.work,
     settings: {
-      permissions: {
-        blockReadsOutsideWorkingDirectories: true,
-        blockWritesOutsideWorkingDirectories: true,
-      },
-      sandbox: {
-        enabled: sandboxed,
-        failIfUnavailable: true,
-        allowUnsandboxedCommands: false,
-        autoAllowBashIfSandboxed: true,
-        filesystem: {
-          // The person's folder is not named here: this list is sent with every request.
-          denyRead: [...TEMP_FOLDERS, ...HOME_FILES_CLOSED],
-          allowRead: [
-            place.work,
-            place.temp,
-            ...(options.sandboxPrograms === undefined ? [] : [options.sandboxPrograms]),
-          ],
-          allowWrite: [place.temp],
-        },
-        // No `network` key: Claude Code's own default. It closes this computer to commands and
-        // opens the public internet as the chat's permission mode says (asked per host, or not).
-      },
+      // Measured on macOS with Claude Code 2.1.332: with its own sandbox off, these keys also
+      // refuse every shell command its parser cannot follow (`sh -c`, inline code), which ends
+      // ordinary work. There the operating system holds every read and the hook above holds the
+      // file tools, so they are kept on Windows only, where they were proven with PowerShell.
+      ...(windows
+        ? {
+            permissions: {
+              blockReadsOutsideWorkingDirectories: true,
+              blockWritesOutsideWorkingDirectories: true,
+            },
+          }
+        : {}),
+      // Its own sandbox cannot start inside the app's, and is not needed there.
+      sandbox: { enabled: false },
     },
     /** WebFetch sends the page to a model in a request of its own, which nothing here sees. */
-    // Measured: Claude Code takes PowerShell away with Bash, so in a container both stay and
-    // the check above refuses Bash.
-    disallowedTools: [
-      "WebFetch",
-      ...(sandboxed || contained !== undefined ? [] : [...SHELL_TOOLS]),
-    ],
+    disallowedTools: ["WebFetch"],
     environment: {
       // Claude Code's own temp folder is shared by all of a user's sessions, with other chats'
-      // command output in it. This session gets one of its own; the shared ones are denied.
+      // command output in it. This session gets one of its own.
       CLAUDE_CODE_TMPDIR: place.temp,
       TMPDIR: place.temp,
       // The memory folder lies under the home folder, outside the copy.
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
       // Set here too, so the app reads the conversation's record where the program wrote it.
-      ...(contained === undefined ? {} : { CLAUDE_CONFIG_DIR: contained.home }),
+      CLAUDE_CONFIG_DIR: contained.home,
     },
     hooks: {
       PreToolUse: [{ hooks: [preToolUse] }],

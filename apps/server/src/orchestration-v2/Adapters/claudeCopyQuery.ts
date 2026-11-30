@@ -36,10 +36,10 @@ export const withCopyConfinement = <Flags extends object>(
   }) as Flags;
 
 /**
- * A Claude Code query as it is started in a chat's de-identified copy: the configuration stage
- * one measured. The program is confined to the copy by its own documented settings and by a
- * check before each tool; it loads no settings file, skill or plugin of the person's, and no MCP
- * server but the app's own. The program itself is not changed, and nothing it sends is.
+ * A Claude Code query as it is started in a chat's de-identified copy. The program runs whole in
+ * the app's sandbox, and its own settings and a check before each tool hold its file tools a
+ * second time; it loads no settings file, skill or plugin of the person's, and no MCP server but
+ * the app's own. The program itself is not changed, and nothing it sends is.
  */
 export const confineClaudeQuery = <Query extends ConfinableQuery, Servers extends object>(input: {
   readonly options: Query;
@@ -49,16 +49,13 @@ export const confineClaudeQuery = <Query extends ConfinableQuery, Servers extend
   readonly platform: string;
   /** The MCP server the app itself answers for. */
   readonly ownMcpServer: string;
-  /** Windows: the program runs whole in a container, with this settings folder inside it. */
-  readonly contained?: { readonly home: string } | undefined;
-  /** Linux: the folder of the sandbox programs the app carries, put on the program's PATH. */
-  readonly sandboxPrograms?: string | undefined;
+  /** The program runs whole in the app's sandbox or container, with this settings folder in it. */
+  readonly contained: { readonly home: string };
 }) => {
   const session = claudeCopySession(input.core, input.copy, {
     platform: input.platform,
     allowedMcpServers: [input.ownMcpServer],
     contained: input.contained,
-    sandboxPrograms: input.sandboxPrograms,
   });
   const { options } = input;
   // The chat's title is the person's wording and may name a client: the program names its own

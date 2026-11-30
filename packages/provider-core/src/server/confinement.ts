@@ -80,10 +80,8 @@ export class ConfinementRefusedError extends Schema.TaggedError<ConfinementRefus
 interface ConfinementSource {
   readonly of: (driver: string) => ProviderConfinement;
   readonly confine: (copy: WorkingCopy, spawn: SpawnToConfine) => Promise<ConfinedSpawn>;
-  /** Linux: `PATH` with the sandbox programs the app carries, for a vendor's own sandbox. */
+  /** Linux: `PATH` with the bubblewrap the app carries, for Codex's own sandbox outside a copy. */
   readonly sandboxPath?: (path: string | undefined) => string | undefined;
-  /** Linux: the folder of those programs, when it is on that `PATH`. */
-  readonly sandboxPrograms?: () => string | undefined;
 }
 
 let source: ConfinementSource = {
@@ -96,14 +94,11 @@ export const setConfinementSource = (next: ConfinementSource): void => {
 };
 
 /**
- * `PATH` for a program whose own sandbox looks its helpers up there (Claude Code and Codex on
- * Linux find bubblewrap and socat so). Unchanged where the app carries none.
+ * `PATH` for Codex outside a copy, whose own sandbox looks bubblewrap up there on Linux (an
+ * Unmasked chat, and text generation in an empty folder). Unchanged where the app carries none.
  */
 export const sandboxPath = (path: string | undefined): string | undefined =>
   source.sandboxPath?.(path) ?? path;
-
-/** The folder `sandboxPath` adds, which a vendor's sandbox has to be able to read. */
-export const sandboxPrograms = (): string | undefined => source.sandboxPrograms?.();
 
 /** By provider instance: false while the program's sign-in is where a confined one cannot reach. */
 const signInChecks = new Map<string, () => boolean>();
