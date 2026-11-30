@@ -645,7 +645,6 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
         input.environment === undefined
           ? { ...process.env, ...serverEnvironment }
           : serverEnvironment,
-      model: input.model,
       listenPorts: [port],
     }).pipe(
       Effect.provideService(Scope.Scope, runtimeScope),

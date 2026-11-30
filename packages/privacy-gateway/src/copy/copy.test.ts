@@ -14,6 +14,7 @@ import { makeMaskingCore } from "../core.ts";
 import {
   claudeCopySession,
   codexCopyArguments,
+  codexCopyConfig,
   copyNote,
   CopyPlaceError,
   isInsideCopy,
@@ -577,7 +578,7 @@ describe("confinement", () => {
 
     expect(JSON.stringify([claude.settings, claude.environment, codex])).not.toContain("Marta");
     expect(codex[1]).toBe(
-      'permissions.doedesk_copy={filesystem={":minimal"="read", ":slash_tmp"="deny", "/opt/homebrew"="read", "/Users/Shared/DoeDesk/1a2b3c4d/t"="write", ":workspace_roots"={"."="write"}}}',
+      'permissions.doedesk_copy={filesystem={":minimal"="read", ":slash_tmp"="deny", "/opt/homebrew"="read", "/Users/Shared/DoeDesk/1a2b3c4d/t"="write", ":workspace_roots"={"."="write"}},network={enabled=true,domains={"*"="allow"}}}',
     );
     for (const elsewhere of [
       "/opt/clients/Marta Kowalczyk",
@@ -589,6 +590,32 @@ describe("confinement", () => {
         claudeCopySession(core, { ...place, real: elsewhere }, { platform: "darwin" }),
       ).toThrow(CopyPlaceError);
     }
+  });
+
+  it("adds no network limit: Claude Code keeps its own default, Codex opens the internet through its own proxy", () => {
+    const place = {
+      work: "/Users/Shared/DoeDesk/1a2b3c4d/work",
+      temp: "/Users/Shared/DoeDesk/1a2b3c4d/t",
+      real: "/Users/someone/Clients/case",
+    };
+    const core = makeMaskingCore({ pseudonymizer: contextWith().pseudonymizer });
+    const claude = claudeCopySession(core, place, { platform: "darwin" });
+    expect(Object.keys(claude.settings.sandbox)).not.toContain("network");
+    // Its own sandbox still holds: commands cannot leave it, and WebFetch stays removed.
+    expect(claude.settings.sandbox.allowUnsandboxedCommands).toBe(false);
+    expect(claude.disallowedTools).toContain("WebFetch");
+    const config = codexCopyConfig(place, ["/opt/homebrew"]) as {
+      readonly "permissions.doedesk_copy": { readonly network: unknown };
+      readonly "features.network_proxy": unknown;
+    };
+    // With the proxy off a profile's network opens this computer too, so both go together.
+    expect(config["permissions.doedesk_copy"].network).toEqual({
+      enabled: true,
+      domains: { "*": "allow" },
+    });
+    expect(config["features.network_proxy"]).toBe(true);
+    const args = codexCopyArguments(place, ["/opt/homebrew"]);
+    expect(args).toContain("features.network_proxy=true");
   });
 
   it("refuses a tool that reaches outside, an unnamed MCP server, and a shell with no sandbox", async () => {
@@ -628,7 +655,7 @@ describe("confinement", () => {
 describe("what the agent is told about its folder", () => {
   it("says of the network and the shell what is true on each system", () => {
     for (const mode of ["masked", "redacted"] as const) {
-      expect(copyNote(mode, false)).toContain("no network is reachable from a command");
+      expect(copyNote(mode, false)).not.toContain("network");
       const windows = copyNote(mode, true);
       // A command in a Windows container reaches the internet: the note does not say otherwise.
       expect(windows).not.toContain("network");

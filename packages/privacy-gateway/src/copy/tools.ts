@@ -8,29 +8,7 @@ export interface DescribedTool extends ConfinedTool {
    * of the hostile stand-in alone, is not enough.
    */
   readonly ranOn: ReadonlyArray<string>;
-  /** The hosts a model is served from when it is not the program's own vendor's. */
-  readonly modelHosts?: (model: string) => ReadonlyArray<string>;
 }
-
-/**
- * Companies a program can be pointed at for its model, by the name programs give them, and the
- * hosts each is reached at. A model of a company not listed here reaches nothing in a confined
- * chat: the tunnel refuses the host, and the program reports that it could not connect.
- */
-const MODEL_COMPANY_HOSTS: Readonly<Record<string, ReadonlyArray<string>>> = {
-  anthropic: ["api.anthropic.com"],
-  openai: ["api.openai.com"],
-  openrouter: ["openrouter.ai"],
-  google: ["generativelanguage.googleapis.com"],
-  groq: ["api.groq.com"],
-  mistral: ["api.mistral.ai"],
-  deepseek: ["api.deepseek.com"],
-  xai: ["api.x.ai"],
-};
-
-/** `company/model`, as OpenCode and Pi name a model. */
-const hostsOfCompanyModel = (model: string): ReadonlyArray<string> =>
-  MODEL_COMPANY_HOSTS[model.split("/")[0]?.toLowerCase() ?? ""] ?? [];
 
 /**
  * The programs the app confines in a sandbox of its own, by provider driver. A provider with no
@@ -40,9 +18,6 @@ const hostsOfCompanyModel = (model: string): ReadonlyArray<string> =>
 export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
   opencode: {
     name: "opencode",
-    // Its own models and its model list.
-    hosts: ["opencode.ai"],
-    modelHosts: hostsOfCompanyModel,
     // The app's own settings for it (permissions, the app's MCP server) and its server password.
     keeps: ["OPENCODE_*"],
     signIn: [".local/share/opencode/auth.json"],
@@ -50,8 +25,6 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
   },
   pi: {
     name: "pi",
-    hosts: [],
-    modelHosts: hostsOfCompanyModel,
     // Its start-up checks ask the network for a newer version.
     environment: () => ({ PI_OFFLINE: "1" }),
     keeps: ["PI_*", "T3CODE_*", "T3_*"],
@@ -64,18 +37,6 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
   },
   antigravity: {
     name: "antigravity",
-    // Measured with runtime 1.5.20 on macOS, from the tunnel's record and the program's log. Left
-    // off, and the chat still runs: `www.googleapis.com` (the account's name), `play.googleapis.com`
-    // (usage reports), `aicode.googleapis.com` (a settings fetch that falls back to the first host).
-    // Agent Platform needs Google Cloud credentials from outside the profile, so it gets no host.
-    hosts: [
-      // A Google-account sign-in: its account check, its model list and the chat itself.
-      "daily-cloudcode-pa.googleapis.com",
-      // The same sign-in renewed an hour after it was made: without it the chat cannot sign in.
-      "oauth2.googleapis.com",
-      // A sign-in with a Gemini API key sends its chat here (measured with a made-up key).
-      "generativelanguage.googleapis.com",
-    ],
     // One file of 226 MB that unpacks itself into the temp folder it is given.
     standalone: true,
     // Its language server listens on this computer for the program's own parts.

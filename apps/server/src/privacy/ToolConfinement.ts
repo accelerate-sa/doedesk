@@ -72,7 +72,6 @@ export const makeConfinementSource = (input: {
         readonly command: string;
         readonly args: ReadonlyArray<string>;
         readonly env: NodeJS.ProcessEnv | undefined;
-        readonly model?: string | undefined;
         readonly listenPorts?: ReadonlyArray<number>;
         readonly mcp?:
           | { readonly endpoint: string; readonly headers: Readonly<Record<string, string>> }
@@ -124,7 +123,6 @@ export const makeConfinementSource = (input: {
           args: spawn.args,
           environment: spawn.env ?? input.environment,
         },
-        hosts: spawn.model === undefined ? [] : (tool.modelHosts?.(spawn.model) ?? []),
         localPorts: [input.appPort],
         ...(spawn.listenPorts === undefined ? {} : { listenPorts: spawn.listenPorts }),
         host: {

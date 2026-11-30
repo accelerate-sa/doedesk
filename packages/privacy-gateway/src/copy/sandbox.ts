@@ -8,18 +8,12 @@ import { SANDBOX_FORWARDER } from "./sandboxForwarder.ts";
 /**
  * Confinement for a program with no sandbox of its own to set: the app starts it inside one it
  * writes itself. The program reads the copy, its program files and a home made for it, and
- * reaches its vendor through `startTunnel`. A program is added by describing it (`ConfinedTool`).
+ * reaches the internet through `startTunnel`. A program is added by describing it (`ConfinedTool`).
  */
 
 /** What one program needs. Everything not named here is refused. */
 export interface ConfinedTool {
   readonly name: string;
-  /**
-   * Hosts the program itself has to reach: its vendor's. A name also allows its subdomains. A
-   * command the program runs can reach the same hosts and nothing else, since the operating
-   * system cannot tell the two apart.
-   */
-  readonly hosts: ReadonlyArray<string>;
   /** Variables that point the program at its files, given the home made for it. */
   readonly environment?: (home: string) => Readonly<Record<string, string>>;
   /**
@@ -96,12 +90,12 @@ export const SANDBOX_UNCOVERED_ROUTES: ReadonlyArray<{
     why: "No sandbox is built for Windows. The app starts no Masked or Redacted chat with such an agent there.",
   },
   {
-    route: "the vendor's hosts, from a command",
-    why: "The operating system cannot tell the program from a command it runs, so a command reaches the hosts the program does and no other. What it could send there is de-identified.",
+    route: "the public internet, from a command",
+    why: "A command reaches any public host through the tunnel, as the program does. What it could send there is de-identified. This computer and the local network stay closed.",
   },
   {
     route: "the program's own sign-in, from a command",
-    why: "The sign-in lies in the home made for the program, which a command can read. It can leave only for the vendor that issued it.",
+    why: "The sign-in lies in the home made for the program, which a command can read, and the internet is open to it.",
   },
   {
     route: "the account name and this computer's name",
