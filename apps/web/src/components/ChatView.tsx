@@ -229,6 +229,7 @@ import { shortcutLabelForCommand } from "../keybindings";
 import { cn } from "~/lib/utils";
 import {
   COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+  WINDOW_CONTROLS_END_INSET_CLASS,
   WORKSPACE_CONTROLS_END_CLASS,
 } from "~/workspaceTitlebar";
 import { toastManager } from "./ui/toast";
@@ -3605,7 +3606,7 @@ export default function ChatView(props: ChatViewProps) {
                     "drag-region flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center px-3 sm:px-5",
                     reserveTitleBarControlInset &&
                       !inlineRightPanelOwnsTitleBar &&
-                      "wco:pe-(--workspace-native-controls-inset)",
+                      WINDOW_CONTROLS_END_INSET_CLASS,
                   )
                 : "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center ps-(--workspace-gutter-start) pe-(--workspace-gutter-end)",
               COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,

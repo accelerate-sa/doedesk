@@ -6,6 +6,9 @@
 @custom-variant light (&:not(.dark, .dark *));
 /* Window Controls Overlay: active when Electron exposes native titlebar control geometry. */
 @custom-variant wco (&:is(.wco, .wco *));
+/* Native window buttons keep their physical edge in every language (Windows right, a Mac
+   left), so they sit at the inline end only for one direction per platform. */
+@custom-variant window-controls-end (&:is(.wco:dir(ltr) *, [data-macos-window-controls]:dir(rtl) *));
 
 /* Secondary hovering pointers reveal sidebar actions on touch-primary devices. */
 @custom-variant any-hover {
@@ -164,6 +167,25 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --workspace-native-controls-inset: calc(
     100vw - env(titlebar-area-width, 100vw) - env(titlebar-area-x, 0px) + 0.75rem
   );
+}
+
+/* Set by AppSidebarLayout while the traffic lights show; the preload measures them. */
+[data-macos-window-controls] {
+  --workspace-controls-left: var(--desktop-window-controls-inset, 90px);
+  --workspace-native-controls-inset: var(--desktop-window-controls-inset, 90px);
+}
+
+/* The left and right offsets above are physical; layouts place controls at the inline start
+   and end. Re-derived wherever the physical values change so each element resolves its own. */
+:root,
+[data-macos-window-controls] {
+  --workspace-controls-start: var(--workspace-controls-left);
+  --workspace-controls-end: var(--workspace-controls-right);
+
+  &:dir(rtl) {
+    --workspace-controls-start: var(--workspace-controls-right);
+    --workspace-controls-end: var(--workspace-controls-left);
+  }
 }
 
 /* The font tokens are declared outside the inline theme so utilities reference
