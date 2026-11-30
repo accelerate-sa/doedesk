@@ -117,8 +117,6 @@ export interface AcpSessionRuntimeOptions {
    * de-identified copy. An agent started there with no description is refused.
    */
   readonly confinedAs?: string;
-  /** The chat's model, for a model another company hosts. */
-  readonly confinedModel?: string;
   readonly resumeSessionId?: string;
   readonly resumeMethod?: "load" | "resume";
   readonly sessionLoadTimeout?: Duration.Input;
@@ -1481,7 +1479,6 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
     env: spawnExtendsEnv(options.spawn)
       ? { ...process.env, ...options.spawn.env }
       : options.spawn.env,
-    model: options.confinedModel,
   }).pipe(
     Effect.provideService(Scope.Scope, runtimeScope),
     Effect.mapError(

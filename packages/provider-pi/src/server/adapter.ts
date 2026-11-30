@@ -558,7 +558,6 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             command: options.settings.binaryPath || "pi",
             args: launch.args,
             env: launch.env,
-            model: input.modelSelection.model,
           }).pipe(
             Effect.mapError(
               (cause) =>

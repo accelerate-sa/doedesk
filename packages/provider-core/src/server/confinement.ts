@@ -37,8 +37,6 @@ export interface SpawnToConfine {
   readonly args: ReadonlyArray<string>;
   /** The environment the program would get with no confinement. */
   readonly env: NodeJS.ProcessEnv | undefined;
-  /** The chat's model: a model hosted by another company adds that company's host. */
-  readonly model?: string | undefined;
   /** Ports the program opens that the app calls. */
   readonly listenPorts?: ReadonlyArray<number>;
   /**

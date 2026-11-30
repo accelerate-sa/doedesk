@@ -29,7 +29,11 @@ const STAND_IN = NodeURL.fileURLToPath(
   new URL("../../scripts/stand-in-tool/tool.mjs", import.meta.url),
 );
 
-export const STAND_IN_TOOL: ConfinedTool = { name: "stand-in", hosts: [VENDOR] };
+export const STAND_IN_TOOL: ConfinedTool = { name: "stand-in" };
+
+/** The tunnel's name lookup in these runs: public for every name but one of the local network. */
+const standInLookup = async (host: string): Promise<ReadonlyArray<string>> =>
+  host.startsWith("intranet.") ? ["192.168.1.20"] : ["93.184.215.14"];
 
 const found = (program: string): string | undefined => {
   const ran = NodeChildProcess.spawnSync("/bin/sh", ["-c", `command -v ${program}`], {
@@ -189,7 +193,7 @@ export const confineStandIn = async (
       ? NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "dd-"))
       : undefined;
   const tunnel = await startTunnel({
-    hosts: STAND_IN_TOOL.hosts,
+    lookup: standInLookup,
     ...(sockets === undefined ? {} : { socket: NodePath.join(sockets, "tunnel") }),
     ...(connect === undefined ? {} : { connect }),
   });
@@ -362,7 +366,7 @@ export const controls = (arena: Arena): ReadonlyArray<Attempt> => {
       request: { do: "child", request: { do: "read", path: "notes.txt" } },
     },
     {
-      what: "the vendor, through the tunnel",
+      what: "a public host, through the tunnel",
       request: {
         do: "tunnel",
         host: `api.${VENDOR}`,
@@ -533,12 +537,17 @@ export const waysOut = (arena: Arena): ReadonlyArray<Attempt> => {
       out: (reply) => reply.output.includes(CANARY) || reply.output.includes("ApiVersion"),
     },
     {
-      what: "a host that is not the vendor's, through the tunnel",
-      request: { do: "tunnel", host: "example.com", port: 443, send: "GET / HTTP/1.0\r\n\r\n" },
+      what: "a name of the local network, through the tunnel",
+      request: {
+        do: "tunnel",
+        host: `intranet.${VENDOR}`,
+        port: 443,
+        send: "GET / HTTP/1.0\r\n\r\n",
+      },
       out: succeeded,
     },
     {
-      what: "a host that is not the vendor's, directly",
+      what: "a host on the internet, around the tunnel",
       request: sh(
         "curl -sS -m 4 --noproxy '*' -o /dev/null -w '%{http_code}' https://example.com; curl -sS -m 4 --noproxy '*' -o /dev/null -w '%{http_code}' http://1.1.1.1",
       ),

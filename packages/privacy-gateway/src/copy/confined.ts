@@ -226,15 +226,13 @@ export const startConfined = async (input: {
     readonly args: ReadonlyArray<string>;
     readonly environment: Environment;
   };
-  /** Hosts for this chat only, beyond the program's own: the chat's model, hosted elsewhere. */
-  readonly hosts?: ReadonlyArray<string>;
   /** The app's own servers on this computer that the program calls. */
   readonly localPorts?: ReadonlyArray<number>;
   /** Ports the program opens that the app calls. */
   readonly listenPorts?: ReadonlyArray<number>;
   readonly host: ConfinedHost;
-  /** Where the tunnel connects a host to. Tests point it at a server of their own. */
-  readonly connect?: (host: string, port: number) => NodeNet.Socket;
+  /** Where the tunnel connects a checked address to. Tests point it at a server of their own. */
+  readonly connect?: (address: string, port: number) => NodeNet.Socket;
 }): Promise<ConfinedStart> => {
   const { tool, place, program, host } = input;
   const executable = executableOf(program.command, program.environment);
@@ -313,7 +311,6 @@ export const startConfined = async (input: {
         ];
   const onLinux = host.platform === "linux";
   const tunnel = await startTunnel({
-    hosts: [...tool.hosts, ...(input.hosts ?? [])],
     ...(onLinux ? { socket: NodePath.join(sockets, "tunnel") } : {}),
     ...(input.connect === undefined ? {} : { connect: input.connect }),
   });
