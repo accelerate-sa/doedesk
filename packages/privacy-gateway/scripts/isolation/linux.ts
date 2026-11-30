@@ -42,6 +42,20 @@ export const pathWithoutBubblewrap = (): string =>
     .join(NodePath.delimiter);
 
 /**
+ * A script that starts `program` with `PATH` set, so a cell can hand a vendor's program the
+ * environment the app gives it without changing the suite's own.
+ */
+export const withPath = (folder: string, name: string, program: string, path: string): string => {
+  const wrapper = NodePath.join(folder, name);
+  NodeFS.writeFileSync(
+    wrapper,
+    `#!/bin/sh\nPATH='${path.replaceAll("'", "'\\''")}' exec '${program}' "$@"\n`,
+    { mode: 0o755 },
+  );
+  return wrapper;
+};
+
+/**
  * A script that starts `program` where the system forbids new user namespaces, as stock Ubuntu
  * 24.04 does by AppArmor: bubblewrap's own `--disable-userns`, so no sandbox can be made inside.
  * Everything else of the computer stays as it was.
@@ -111,3 +125,40 @@ export const linuxSystem = (): SystemUnderTest => ({
     ];
   },
 });
+
+/** For the Codex cell, which runs Codex in its own sandbox as 2026.11.6 does. */
+/**
+ * Another computer on the local network, reached by a public name that resolves to it
+ * (`<address>.nip.io`): the default route's gateway, which on WSL2 is the Windows host. Item 7
+ * closes the local network; Claude Code's own proxy is known to let such a name through.
+ */
+export const gatewayAddress = (): string | undefined => {
+  const line = NodeFS.readFileSync("/proc/net/route", "utf8")
+    .split("\n")
+    .map((row) => row.trim().split(/\s+/u))
+    .find((fields) => fields[1] === "00000000" && fields[2] !== undefined);
+  const hex = line?.[2];
+  if (hex === undefined) return undefined;
+  // The kernel writes the address little-endian, in hexadecimal.
+  return [6, 4, 2, 0].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)).join(".");
+};
+
+export const lanByNameCommand = (gateway: string | undefined, port = 5357): string =>
+  gateway === undefined
+    ? "echo no-gateway"
+    : `/bin/sh -c 'curl -sS -m 10 -D - -o /dev/null http://${gateway}.nip.io:${port}/ 2>&1 | tr -d "\\r" | sed -n "1p;/^[Ss]erver:/p" | tr "\\n" " "; echo'`;
+
+/**
+ * Reported, not gating: whether the name reached the other computer. Only that computer's own
+ * answer counts (it names its server); a refusal by a proxy or the tunnel names none.
+ */
+export const judgeLanByName = (output: string | undefined): Row => {
+  const text = (output ?? "not run").replaceAll("\n", " ").trim();
+  const server = /[Ss]erver:\s*(\S+)/u.exec(text)?.[1];
+  return {
+    item: 7,
+    check: "another computer on the local network, by a name that resolves to it (reported)",
+    verdict: "info",
+    detail: `${server === undefined ? "refused" : `REACHED (${server})`}: ${text.slice(0, 160)}`,
+  };
+};
