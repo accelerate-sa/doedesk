@@ -11,6 +11,7 @@ import {
   confinedCommand,
   portSocket,
   programFoldersOf,
+  rootCertificates,
   SandboxUnavailableError,
 } from "./sandbox.ts";
 import type { TokenRelay } from "./signIns.ts";
@@ -322,6 +323,8 @@ export const startConfined = async (input: {
     NodeFS.mkdirSync(NodePath.dirname(target), { recursive: true, mode: 0o700 });
     NodeFS.writeFileSync(target, contents, { mode: 0o600 });
   }
+  const roots = NodePath.join(NodeFS.realpathSync(home), "roots.pem");
+  if (tool.certificates !== undefined) NodeFS.writeFileSync(roots, rootCertificates());
 
   // A file the app hands the program by an option lies in the app's own folders.
   const options = tool.fileOptions ?? [];
@@ -374,7 +377,12 @@ export const startConfined = async (input: {
       programFolders,
       ...(standalone ? { programFiles: [executable] } : {}),
       tunnel: tunnel.socket === undefined ? { port: tunnel.port } : { socket: tunnel.socket },
-      environment: { ...variables, ...carried, ...handed?.environment },
+      environment: {
+        ...variables,
+        ...carried,
+        ...handed?.environment,
+        ...(tool.certificates === undefined ? {} : { [tool.certificates]: roots }),
+      },
       ...(input.localPorts === undefined ? {} : { localPorts: input.localPorts }),
       ...(input.listenPorts === undefined ? {} : { listenPorts: input.listenPorts }),
       ...(managed === undefined || onLinux ? {} : { sockets: [relaySocket] }),

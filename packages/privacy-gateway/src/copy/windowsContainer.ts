@@ -2,10 +2,9 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-import * as NodeTls from "node:tls";
 
 import type { CopyPlace } from "./confinement.ts";
-import { SandboxUnavailableError } from "./sandbox.ts";
+import { rootCertificates, SandboxUnavailableError } from "./sandbox.ts";
 import {
   claudeSignIn,
   codexSignIn,
@@ -241,22 +240,6 @@ const installedFile = (tools: string, source: string, name: string): string =>
 
 /** The launcher's names helper, beside it in every install (`stageConfineLauncher`). */
 export const NAMES_HELPER = "doedesk_confine_names.dll";
-
-/** Windows' own store of root certificates, for a program that cannot open it in a container. */
-const rootCertificates = (): string => {
-  const store = NodeTls as typeof NodeTls & {
-    readonly getCACertificates?: (kind: string) => ReadonlyArray<string>;
-  };
-  const certificates = new Set<string>(NodeTls.rootCertificates);
-  try {
-    for (const certificate of store.getCACertificates?.("system") ?? []) {
-      certificates.add(certificate);
-    }
-  } catch {
-    // An older Node.js: the bundled list alone.
-  }
-  return `${[...certificates].join("\n")}\n`;
-};
 
 export interface WindowsContainerPolicy {
   readonly container: string;

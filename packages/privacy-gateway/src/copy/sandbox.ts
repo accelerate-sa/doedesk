@@ -2,6 +2,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeTls from "node:tls";
 
 import { assertConfinable, type CopyPlace, CopyPlaceError } from "./confinement.ts";
 import { SANDBOX_FORWARDER } from "./sandboxForwarder.ts";
@@ -61,6 +62,12 @@ export interface ConfinedTool {
   readonly handOver?: SignInHandOver;
   /** A token command of the app's own among its arguments, answered by a relay from outside. */
   readonly tokenCommand?: TokenCommand;
+  /**
+   * The variable that names a file of root certificates. On macOS a program that checks
+   * certificates through the Keychain's service (`com.apple.SecurityServer`) cannot in the
+   * sandbox: the app writes the system's certificates into its home and names the file.
+   */
+  readonly certificates?: string;
 }
 
 export interface Confinement {
@@ -88,6 +95,25 @@ export interface Confinement {
   /** macOS: sockets of the app's own the program connects to, as its token relay. */
   readonly sockets?: ReadonlyArray<string>;
 }
+
+/**
+ * The system's root certificates and Node.js's own, as one file, for a program whose TLS asks a
+ * system service a confined program may not reach (Windows' store, the macOS Keychain).
+ */
+export const rootCertificates = (): string => {
+  const store = NodeTls as typeof NodeTls & {
+    readonly getCACertificates?: (kind: string) => ReadonlyArray<string>;
+  };
+  const certificates = new Set<string>(NodeTls.rootCertificates);
+  try {
+    for (const certificate of store.getCACertificates?.("system") ?? []) {
+      certificates.add(certificate);
+    }
+  } catch {
+    // An older Node.js: the bundled list alone.
+  }
+  return `${[...certificates].join("\n")}\n`;
+};
 
 /** This operating system cannot confine a program to the standard. Written for the person. */
 export class SandboxUnavailableError extends Error {

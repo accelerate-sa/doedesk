@@ -39,6 +39,8 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
     name: "codex",
     environment: (home) => ({ CODEX_HOME: NodePath.join(home, ".codex") }),
     keeps: ["OPENAI_API_KEY", "CODEX_API_KEY", "RUST_LOG", "T3CODE_THREAD_ID"],
+    // Measured on macOS: its TLS asks the Keychain's service, which the sandbox keeps closed.
+    certificates: "CODEX_CA_CERTIFICATE",
     handOver: codexSignIn,
     tokenCommand: codexTokenCommand,
     // Codex 0.172.0: the person's own sign-in on macOS, DoeDesk's ChatGPT sign-in on Linux.

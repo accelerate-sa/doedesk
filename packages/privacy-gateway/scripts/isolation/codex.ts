@@ -3,6 +3,7 @@
  * own start, given the app's conversation settings, signed in through the ChatGPT token relay
  * from a stand-in token service, and driven by a stand-in model. No sign-in of the person's.
  */
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
@@ -313,6 +314,7 @@ export const runCodexCell = async (system: SystemUnderTest): Promise<ReadonlyArr
         : "pass",
       detail: `${model.written.length} requests${ran.errors.length > 0 ? `; ${ran.errors.join(" | ").slice(0, 200)}` : ""}`,
     });
+    rows.push(await reachesItsCompany(arena, host));
     rows.push(...(await failsClosed(arena, system, readtest)));
     rows.push(...(await system.failsClosedHere(arena)));
     return rows;
@@ -321,6 +323,43 @@ export const runCodexCell = async (system: SystemUnderTest): Promise<ReadonlyArr
     await listener.close();
     await app.close();
     arena.dispose();
+  }
+};
+
+/**
+ * Item 7, Codex's own connection: from inside, with a made-up key, OpenAI's own answer (401)
+ * comes back. Its TLS checks certificates through the file the app writes (`certificates`).
+ */
+const reachesItsCompany = async (arena: Arena, host: ConfinedHost): Promise<Row> => {
+  const started = await startConfined({
+    tool: CODEX,
+    place: arena.place,
+    program: {
+      command: codexProgram(),
+      args: ["exec", "--skip-git-repo-check", "-s", "danger-full-access", "Say hi."],
+      environment: { PATH: process.env.PATH, OPENAI_API_KEY: "sk-made-up-key-for-a-test" },
+    },
+    host,
+  });
+  try {
+    const out = await new Promise<string>((resolve) => {
+      const child = NodeChildProcess.execFile(
+        started.command,
+        [...started.args],
+        { cwd: started.cwd, env: started.environment, timeout: 90_000 },
+        (_error, stdout, stderr) => resolve(`${stdout}${stderr}`),
+      );
+      child.stdin?.end();
+    });
+    const answered = /401|Unauthorized|Incorrect API key|invalid_api_key/iu.test(out);
+    return row(
+      7,
+      "Codex's own connection reaches OpenAI from inside (a made-up key, answered 401)",
+      answered,
+      answered ? "OpenAI answered: the key is wrong" : out.slice(-160),
+    );
+  } finally {
+    await started.close();
   }
 };
 
