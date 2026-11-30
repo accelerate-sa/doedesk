@@ -102,6 +102,12 @@ copy, a file elsewhere in the home folder) are reported and do not fail the chec
 builds the read test with `cargo` when it is not built; `cargo zigbuild` cross-builds the Linux
 and Windows ones (see `native/readtest/README.md`).
 
+On Windows the cells need what the PC cannot build: copy `doedesk-readtest.exe` and
+`doedesk-confine.exe` with `doedesk_confine_names.dll`, cross-built on the Mac, into their
+`target\x86_64-pc-windows-gnu\release` folders of the checkout (or set `DOEDESK_CONFINE_PATH`).
+They find Claude Code, Codex and Antigravity where the app installs them, or by `CLAUDE_BIN`,
+`CODEX_BIN` and `AGY_BIN`. A checkout with its dependencies takes about 9 GB there.
+
 ## Windows and Linux apps
 
 The same runner builds them, following the steps of `doedesk-release.yml` and

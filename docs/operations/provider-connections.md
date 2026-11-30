@@ -90,7 +90,8 @@ Masked and Redacted chat: [In the app](#in-the-app).
      `ABOUT-THIS-FOLDER.md` in the copy says the folder is not the person's whole folder and
      names only files they added that could not be put there.
    - Where: `neutralCopyRoot`, then `newCopyPlace`:, `/Users/Shared/DoeDesk/<8 hex>/work` on macOS,
-     `/var/tmp/doedesk-<uid>/…` on Linux, `%ProgramData%\DoeDesk\…` on Windows, with a temp
+     `/var/tmp/doedesk-<uid>/…` on Linux, `C:\DoeDesk-<8 hex>\…` at the top of the system drive on
+     Windows (a container cannot be shown ProgramData or the profile), with a temp
      folder `t` beside it. No account, client or project name is in the path. The folders are
      the user's alone (mode 700).
    - Names: each file's and folder's name is de-identified once, by the same rules as a name
@@ -262,11 +263,11 @@ own default stands there. A private address written as a number is refused to it
 Claude Code tried the outside path by shell and by file tool and was refused both times, and
 refused by itself to send a subagent after it; Codex declined those steps.
 
-| Operating system | Claude Code                                                                                                                                                   | Codex                                                                                                          |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| macOS            | Tested                                                                                                                                                        | Tested                                                                                                         |
-| Linux, WSL2      | Assumed from the documentation (bubblewrap and socat must be installed; with `failIfUnavailable` the session does not start without them). Not tested         | Assumed from the documentation (deny globs are read once per command there; the profile uses none). Not tested |
-| Windows          | **Cannot confine a shell**: the sandbox does not run on native Windows. The front end removes the shell tools there; the file tools stay confined. Not tested | Documented as supported for permission profiles. Not tested                                                    |
+| Operating system | Claude Code                                                                                                                                                          | Codex                                                                                                                                  |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS            | Tested                                                                                                                                                               | Tested                                                                                                                                 |
+| Linux, WSL2      | Assumed from the documentation (bubblewrap and socat must be installed; with `failIfUnavailable` the session does not start without them). Not tested                | Assumed from the documentation (deny globs are read once per command there; the profile uses none). Not tested                         |
+| Windows          | Its sandbox does not run on native Windows: the whole program runs in the app's container ([below](#windows-the-whole-program-in-a-container)). Tested on Windows 10 | Its Windows sandbox does not keep reads in the copy on Windows 10: the whole program runs in the app's container. Tested on Windows 10 |
 
 Still readable from a confined command on macOS: system folders and tools (`/usr`, `/opt`,
 `/Library`, `/Applications`, `/private/etc`). A person's files kept there are not protected,
@@ -472,18 +473,18 @@ real Masked chat through the app's server, confined. **Confined, not offered**: 
 description and was held against the hostile stand-in, and no real chat of it was run here.
 **Cannot be confined here**: the reason the server gives is in brackets.
 
-| Program                                 | macOS                                                                                                                                          | Linux                                                                                                             | Windows                                |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| OpenCode 1.19.6                         | **Works.** Real chat through the server on its own free model                                                                                  | **Works.** Real chat through the server on Ubuntu 24.04.5, its server port and the app's port carried through     | Cannot be confined (`operatingSystem`) |
-| Pi 1.7.0                                | **Works.** Real chat through the server on a model at OpenRouter                                                                               | Confined, not offered (`notProven`): the hostile run passes there; no sign-in of Pi's on the Linux machine to use | Cannot be confined (`operatingSystem`) |
-| Antigravity CLI 1.5.20                  | **Works.** Real chat through the server with Gemini 4 Neon, signed in with a Google account kept in the profile's file ([below](#antigravity)) | Confined, not offered (`notProven`): stand-in only                                                                | Cannot be confined (`operatingSystem`) |
-| Grok Build                              | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
-| Cursor (`cursor-agent`)                 | Cannot be confined (`noDescription`): not installed here. Reopened in principle (below)                                                        | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
-| Kiro                                    | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
-| Muse Code                               | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
-| fx                                      | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
-| ACP registry agents                     | Cannot be confined (`noDescription`). Each needs a description and a run, and many start with `npx` or `uvx`, which download at start          | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
-| OpenCode 2 (one service for every chat) | Refused in a copy: one shared service cannot be one chat's. Not described                                                                      | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
+| Program                                 | macOS                                                                                                                                          | Linux                                                                                                             | Windows                                   |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| OpenCode 1.19.6                         | **Works.** Real chat through the server on its own free model                                                                                  | **Works.** Real chat through the server on Ubuntu 24.04.5, its server port and the app's port carried through     | Cannot be confined (`operatingSystem`)    |
+| Pi 1.7.0                                | **Works.** Real chat through the server on a model at OpenRouter                                                                               | Confined, not offered (`notProven`): the hostile run passes there; no sign-in of Pi's on the Linux machine to use | Cannot be confined (`operatingSystem`)    |
+| Antigravity CLI 1.5.20                  | **Works.** Real chat through the server with Gemini 4 Neon, signed in with a Google account kept in the profile's file ([below](#antigravity)) | Confined, not offered (`notProven`): stand-in only                                                                | **Works**, whole in the container (below) |
+| Grok Build                              | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                          | Cannot be confined (`operatingSystem`)    |
+| Cursor (`cursor-agent`)                 | Cannot be confined (`noDescription`): not installed here. Reopened in principle (below)                                                        | The same                                                                                                          | Cannot be confined (`operatingSystem`)    |
+| Kiro                                    | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                          | Cannot be confined (`operatingSystem`)    |
+| Muse Code                               | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                          | Cannot be confined (`operatingSystem`)    |
+| fx                                      | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                          | Cannot be confined (`operatingSystem`)    |
+| ACP registry agents                     | Cannot be confined (`noDescription`). Each needs a description and a run, and many start with `npx` or `uvx`, which download at start          | The same                                                                                                          | Cannot be confined (`operatingSystem`)    |
+| OpenCode 2 (one service for every chat) | Refused in a copy: one shared service cannot be one chat's. Not described                                                                      | The same                                                                                                          | Cannot be confined (`operatingSystem`)    |
 
 On Linux a described program also answers `sandboxMissing` when bubblewrap is not installed or
 the system forbids it a namespace. `signInUnreachable` is in the contract for a program whose
@@ -735,26 +736,46 @@ Antigravity beyond `authenticate`.
   The sandbox is entered once, when the program starts. The 20-step OpenCode run took 7.0 s
   confined and 7.8 s with no sandbox.
 
-### Windows: designed, not built, nothing run
+### Windows: the whole program in a container
 
-`confinedCommand` throws on Windows. The design to verify on a Windows computer:
+Neither vendor's sandbox keeps reads in the copy on Windows 10: Claude Code's does not run there,
+and Codex's restricts writes only (measured 30 November 2026: under its unelevated sandbox a
+command read files outside the workspace and in the profile; both its Windows sandboxes refuse a
+read-limited profile; its read-limiting one needs Windows 11 24H2). So Claude Code, Codex and
+Antigravity each run whole in an AppContainer of the chat's own, started by `native/confine`
+(`doedesk-confine.exe`) from the policy `windowsContainer.ts` writes.
 
-- **AppContainer**, started by a small helper of our own (Node has no call for it), with no
-  capability. A file is closed to an AppContainer unless its permissions name the container, so
-  the profile folder and other disks are closed by not being named. The helper grants the
-  container read on the program's folders and change on the copy, its temp folder and the
-  program's home, and puts the process tree in a job object that ends with the app.
-- **Network**: no `internetClient` capability, so nothing is reachable. An AppContainer cannot
-  reach this computer's own ports either, so the tunnel needs a loopback exemption, which takes
-  an administrator once. Kiro documents the same one-time administrator setup for its sandbox.
-- A restricted token under a second local user was weighed and set aside: folders that every
-  signed-in user may read, as most folders on a second disk are, would stay open.
+- **Grants.** Read on the copied program files (`<root>\tools`), change on the copy, its temp
+  folder and the program's home. The profile and every other drive are closed by not being
+  named; the launcher refuses a grant that touches the home folder. Capabilities:
+  `internetClient` (the public internet; no loopback, no local network), `registryRead`,
+  `lpacCom`, `lpacInstrumentation`.
+- **What a program needs there, and why.** Codex resolves the full name of its own folders
+  (Rust's `canonicalize`), which Windows answers to no container, and makes a named pipe for each
+  MCP server in the global namespace, which Windows refuses to a container: the launcher loads
+  its names helper (`native/confine/src/names`) into Codex, which answers names from the name
+  Windows does give and makes those pipes in the container's own namespace. Codex's TLS reads
+  Windows' certificate store, which a container cannot open: the app writes the store's
+  certificates to a file in its home. Antigravity runs each command on a desktop of its own,
+  which the launcher allows on the container's own window station.
+- **The app's MCP server** is reached over a pipe the launcher serves; the relay inside holds no
+  key.
+- **Sign-ins.** Claude Code: the access token alone, in the launcher's environment. Codex with
+  the person's own sign-in: a copy of `auth.json` without the token that renews it, so it cannot
+  replace theirs; when the copied token runs out mid-chat the turn fails and the person opens
+  Codex once (Codex renews its own every few days). Codex with DoeDesk's "Continue with
+  ChatGPT": its token command becomes `doedesk-confine token <pipe>`, and the launcher asks
+  DoeDesk's token service outside the container, so DoeDesk renews and nothing that renews enters
+  the container. Antigravity: a copy of the profile's Google sign-in file in the container's
+  home, on the same computer (a Google sign-in renews without replacing the one copied).
+- **Limits, measured.** Recent-document names, typed paths and the account's environment
+  variables can be read (they come with `registryRead`); Windows' own TLS (schannel) does not
+  start in the container, so `curl.exe` and PowerShell cannot open `https://` from a command;
+  where the launcher cannot make a window station of the container's own (a session nobody is
+  signed in to), Antigravity's commands do not start.
 
-To verify there before any claim: that each program starts at all in an AppContainer (many
-programs do not); every way out in `waysOut`, with Windows ones added (the registry, named
-pipes, `\\?\` and short paths, junctions, alternate streams, WMI, scheduled tasks, COM, PowerShell
-remoting, the clipboard); that a child process cannot leave the container; where each program
-keeps its sign-in (the Credential Manager is closed to a container); and the loopback exemption.
+The isolation cells `claude-windows`, `codex-windows` and `gemini-windows` rerun the read test,
+the roundabout routes, failing closed and the network on a Windows computer.
 
 ### In an installed app
 
@@ -861,9 +882,10 @@ around the confinement that was found to work; each is a limit of what the copy 
   copy by two documented settings and by the app's check before each tool; its commands by its
   own sandbox, which fails closed when it cannot start. A defect in those, in a Claude Code
   release that changes them, is a way out: re-run the isolation suite after a release. On
-  native Windows Claude Code has no sandbox, so shell tools are removed there.
+  native Windows each program runs whole in the app's container instead.
 - **Codex's commands** are held by its permission profile; the app-server itself runs with the
-  person's own rights. The same holds: re-measure after a release.
+  person's own rights, except on Windows, where it runs in the container. The same holds:
+  re-measure after a release.
 - **The app's own MCP tools** are handed real values, because they run on this computer, and
   their answers are masked before the agent reads them. A tool of the app's that sends what it
   is given somewhere else (the browser tools typing into a page) acts with the real value, as

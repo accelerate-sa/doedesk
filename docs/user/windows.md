@@ -10,23 +10,25 @@ is not code-signed yet, so Windows shows a SmartScreen warning: choose **More in
 
 ## Which AI tools work on confidential files
 
-- **Claude** can be used in Masked and Redacted chats. This was tested on Windows 10.
-- **Codex (ChatGPT) and every other tool** can be used in an Unmasked chat only. When you send
-  a Masked or Redacted message with one of them, the message is not sent and the chat says so.
-  See [If the chat says a tool cannot be used](./ai-tools.md#if-the-chat-says-a-tool-cannot-be-used).
+Claude, Codex (ChatGPT) and Gemini (Antigravity) can all be used in Masked and Redacted chats.
+This was tested on Windows 10. Every other tool can be used in an Unmasked chat only; see
+[If the chat says a tool cannot be used](./ai-tools.md#if-the-chat-says-a-tool-cannot-be-used).
+
+- **Codex** works with either sign-in. If you signed in with **Continue with ChatGPT** in
+  DoeDesk, there is nothing to do. If you use your own Codex sign-in and the chat says it has to
+  be renewed, open Codex once, then send again.
+- **Gemini** uses the sign-in you made under **Settings → AI accounts**.
 
 ## What your AI can reach in a Masked or Redacted chat
 
-Claude runs in a container that Windows itself enforces. It can open the chat's copy of your
-files and its own program files. It cannot open your folders, your drives, network shares, or
-programs on this computer or your office network.
+The whole AI tool runs in a container that Windows itself enforces. It can open the chat's copy
+of your files and its own program files. It cannot open your other folders, other drives,
+network shares, or servers on this computer or your office network, whether it tries with a
+command or with its own tools.
 
-Three things are not closed on Windows. They are limits of Windows, and DoeDesk cannot close
-them without an administrator:
+Two things are not closed on Windows. They are limits of Windows, and DoeDesk cannot close them
+without an administrator:
 
-- **Commands can reach the internet.** A command your AI runs can reach the public internet,
-  not only the AI company. It can send only what is in its copy, which is de-identified. On a
-  Mac and on Linux, commands have no internet at all.
 - **The names of recent files can be read.** The AI tool can read the names, never the
   contents, of files and folders you opened recently or typed into Explorer. If a file's name
   names a client, that name is not de-identified.
@@ -36,6 +38,9 @@ them without an administrator:
 Also different:
 
 - Your AI runs commands in PowerShell. Bash is not available in a Masked or Redacted chat.
+- A command can reach the public internet, as on every system, but Windows' own programs (such
+  as PowerShell's `Invoke-WebRequest` and `curl`) cannot open `https://` addresses from inside
+  the container. The AI tools themselves connect as usual.
 
 ## On an office computer
 
@@ -43,14 +48,14 @@ These were not tested on a locked-down company laptop. If your IT department res
 computer, a Masked chat may not start. It never falls back to sending your real files.
 
 - **A proxy server.** If your office reaches the internet only through a proxy server, a
-  Masked chat with Claude may not connect: a contained tool cannot reach a proxy on this
-  computer or on the office network.
+  Masked chat may not connect: a contained tool cannot reach a proxy on this computer or on the
+  office network.
 - **Folders at the top of `C:\`.** The copies are kept in a folder named `DoeDesk-…` at the top
   of the system drive, which only your Windows account can open. If you are not allowed to
   create a folder there, a Masked chat does not start.
-- **Rules about which programs may run.** DoeDesk copies Claude's program into that folder and
-  runs it from there. A rule that allows programs only from approved folders or publishers
-  blocks it.
+- **Rules about which programs may run.** DoeDesk copies the AI tool's program into that
+  folder and runs it from there. A rule that allows programs only from approved folders or
+  publishers blocks it.
 - **Windows 11 and Arm computers** have not been tried.
 
 ## Where the copies are, and removing them
