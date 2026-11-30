@@ -10,7 +10,11 @@ import * as Effect from "effect/Effect";
 import { confineClaudeQuery, withCopyConfinement } from "./claudeCopyQuery.ts";
 import { claudeRuntimeQueryPolicyForRuntimePolicy } from "./ClaudeAdapterV2.ts";
 import { buildCodexTurnStartParams } from "./CodexAdapterV2.ts";
-import { codexCopyThreadConfig } from "./codexCopyThread.ts";
+import {
+  codexContainedThreadConfig,
+  codexCopyThreadConfig,
+  codexWindowsProgram,
+} from "./codexCopyThread.ts";
 
 const copy: WorkingCopy = {
   work: "/Users/Shared/DoeDesk/1a2b3c4d/work",
@@ -101,14 +105,39 @@ describe("a Codex conversation in a de-identified copy", () => {
           [copy.temp]: "write",
           ":workspace_roots": { ".": "write" },
         },
+        network: { enabled: true, domains: { "*": "allow" } },
       },
       default_permissions: "doedesk_copy",
+      "features.network_proxy": true,
       approval_policy: "never",
       "shell_environment_policy.set.TMPDIR": copy.temp,
       "mcp_servers.github.enabled": false,
       "mcp_servers.notes.enabled": false,
     });
     assert.notInclude(JSON.stringify(config), "Marta");
+  });
+
+  it("runs whole in a Windows container with its own sandbox off and nothing of the person's", () => {
+    assert.deepStrictEqual(
+      codexContainedThreadConfig({
+        personMcpServers: ["github", "t3-code"],
+        ownMcpServers: new Set(["t3-code"]),
+      }),
+      {
+        sandbox_mode: "danger-full-access",
+        approval_policy: "never",
+        "features.apps": false,
+        "features.connectors": false,
+        "features.plugins": false,
+        "mcp_servers.github.enabled": false,
+      },
+    );
+  });
+
+  it("is started on Windows from its own program file, never a script", () => {
+    assert.strictEqual(codexWindowsProgram("C:\\Codex\\codex.exe", {}), "C:\\Codex\\codex.exe");
+    // Not found: left as named, and the container refuses it with what to do.
+    assert.strictEqual(codexWindowsProgram("codex", { PATH: "Z:\\nowhere" }), "codex");
   });
 
   it.effect(

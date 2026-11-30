@@ -5,6 +5,16 @@ edition = "2024"
 license = "AGPL-3.0-only"
 publish = false
 
+# The names helper the launcher loads into a program in the container (`src/names/lib.rs`).
+[lib]
+name = "doedesk_confine_names"
+crate-type = ["cdylib"]
+path = "src/names/lib.rs"
+
+[[bin]]
+name = "doedesk-confine"
+path = "src/main.rs"
+
 [dependencies]
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.150"
@@ -18,8 +28,11 @@ windows-sys = { version = "0.61.2", features = [
   "Win32_Security_Isolation",
   "Win32_Storage_FileSystem",
   "Win32_System_Console",
+  "Win32_System_Diagnostics_Debug",
   "Win32_System_IO",
   "Win32_System_JobObjects",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
   "Win32_System_Pipes",
   "Win32_System_StationsAndDesktops",
   "Win32_System_Threading",

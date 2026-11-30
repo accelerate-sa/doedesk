@@ -111,6 +111,12 @@ cross-built (`native/readtest/target/x86_64-unknown-linux-musl/release/`). Name 
 `~/.doedesk/tools/antigravity-acp/`). The Ubuntu on the PC is the machine with nothing
 installed: do not install bubblewrap or socat there.
 
+On Windows the cells need what the PC cannot build: copy `doedesk-readtest.exe` and
+`doedesk-confine.exe` with `doedesk_confine_names.dll`, cross-built on the Mac, into their
+`target\x86_64-pc-windows-gnu\release` folders of the checkout (or set `DOEDESK_CONFINE_PATH`).
+They find Claude Code, Codex and Antigravity where the app installs them, or by `CLAUDE_BIN`,
+`CODEX_BIN` and `AGY_BIN`. A checkout with its dependencies takes about 9 GB there.
+
 ## Windows and Linux apps
 
 The same runner builds them, following the steps of `doedesk-release.yml` and

@@ -3,6 +3,7 @@
 //! that fails ends the launcher before the program exists.
 
 use std::ffi::c_void;
+use std::io::{Read, Write};
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 
@@ -40,12 +41,12 @@ use windows_sys::Win32::System::Console::{
 };
 use windows_sys::Win32::System::JobObjects::{
     CreateJobObjectW, JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION,
-    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_UILIMIT_DESKTOP,
-    JOB_OBJECT_UILIMIT_DISPLAYSETTINGS, JOB_OBJECT_UILIMIT_EXITWINDOWS,
-    JOB_OBJECT_UILIMIT_GLOBALATOMS, JOB_OBJECT_UILIMIT_HANDLES, JOB_OBJECT_UILIMIT_READCLIPBOARD,
-    JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS, JOB_OBJECT_UILIMIT_WRITECLIPBOARD,
-    JOBOBJECT_BASIC_UI_RESTRICTIONS, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JobObjectBasicUIRestrictions, JobObjectExtendedLimitInformation, SetInformationJobObject,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_UILIMIT_DISPLAYSETTINGS,
+    JOB_OBJECT_UILIMIT_EXITWINDOWS, JOB_OBJECT_UILIMIT_GLOBALATOMS, JOB_OBJECT_UILIMIT_HANDLES,
+    JOB_OBJECT_UILIMIT_READCLIPBOARD, JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS,
+    JOB_OBJECT_UILIMIT_WRITECLIPBOARD, JOBOBJECT_BASIC_UI_RESTRICTIONS,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicUIRestrictions,
+    JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
 use windows_sys::Win32::System::StationsAndDesktops::{
     CreateDesktopW, CreateWindowStationW, GetProcessWindowStation, GetUserObjectInformationW,
@@ -60,8 +61,8 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use crate::cmdline::command_line;
-use crate::policy::{DrivePath, Policy, check_grant, parse_endpoint};
-use crate::{mcp, null_device, pipe};
+use crate::policy::{DrivePath, Policy, broker_pipe, check_grant, parse_endpoint};
+use crate::{inject, mcp, null_device, pipe};
 
 // From WinBase.h: the crate does not carry the composed attribute numbers.
 const PROC_THREAD_ATTRIBUTE_HANDLE_LIST: usize = 0x0002_0002;
@@ -452,7 +453,9 @@ pub fn prepare(policy: &Policy) -> Result<Identity, Failure> {
 }
 
 /// A job the whole tree is born in. Closing it, which the launcher's own end does, ends every
-/// process in it; none can leave it, and none reaches the clipboard or the desktop.
+/// process in it; none can leave it, and none reaches the clipboard. Desktops may be made on the
+/// container's own window station: Antigravity runs each command on one of its own (measured:
+/// `CreateDesktop: Access is denied` otherwise).
 fn make_job() -> Result<HANDLE, Failure> {
     // SAFETY: Win32 calls on a handle this function owns.
     unsafe {
@@ -479,7 +482,6 @@ fn make_job() -> Result<HANDLE, Failure> {
                 | JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS
                 | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS
                 | JOB_OBJECT_UILIMIT_GLOBALATOMS
-                | JOB_OBJECT_UILIMIT_DESKTOP
                 | JOB_OBJECT_UILIMIT_EXITWINDOWS,
         };
         let restricted = SetInformationJobObject(
@@ -526,7 +528,8 @@ fn account_sid() -> Result<String, Failure> {
 /// the container cannot have a window station of its own.
 unsafe fn admit_to_station(station: HANDLE, container: PSID) -> Result<(), Failure> {
     // WINSTA_ENUMDESKTOPS | WINSTA_READATTRIBUTES | WINSTA_ACCESSGLOBALATOMS | WINSTA_ENUMERATE
-    // | READ_CONTROL. Not WINSTA_ACCESSCLIPBOARD.
+    // | READ_CONTROL. Not WINSTA_ACCESSCLIPBOARD, not WINSTA_CREATEDESKTOP: here Antigravity cannot
+    // run a command on a desktop of its own (measured: with it, the command still does not start).
     const ACCESS: u32 = 0x0001 | 0x0002 | 0x0020 | 0x0100 | 0x0002_0000;
     const WRITE_DAC: u32 = 0x0004_0000;
     // SAFETY: Win32 security calls on handles and locals; allocations are freed below.
@@ -799,6 +802,42 @@ pub fn run(
             message: format!("{}: {cause}", served.name),
         })?;
     }
+    // The app's token service, asked by the launcher: the container never holds the sign-in.
+    for token in &policy.tokens {
+        let broker = broker_pipe(&token.broker)
+            .map_err(|refusal| Failure {
+                stage: "policy",
+                message: refusal.0,
+            })?
+            .to_owned();
+        let request = format!("{}\n", token.request);
+        pipe::listen(
+            &token.name,
+            &account_sid()?,
+            &sid_text(identity.container),
+            move |_reader, mut writer| {
+                let Ok((mut answer, mut ask)) = pipe::call(&broker) else {
+                    return;
+                };
+                if ask.write_all(request.as_bytes()).is_err() {
+                    return;
+                }
+                let mut buffer = [0u8; 16_384];
+                let mut total = 0;
+                // The service answers one line and closes; a token is never longer than 64 KiB.
+                while let Ok(read) = answer.read(&mut buffer) {
+                    total += read;
+                    if read == 0 || total > 65_536 || writer.write_all(&buffer[..read]).is_err() {
+                        return;
+                    }
+                }
+            },
+        )
+        .map_err(|cause| Failure {
+            stage: "pipe",
+            message: format!("{}: {cause}", token.name),
+        })?;
+    }
     let job = make_job()?;
     let account = account_sid()?;
     let null_device = null_device::serve(&account, &sid_text(identity.container))
@@ -911,6 +950,12 @@ pub fn run(
         if let Err(message) = given {
             TerminateProcess(process.hProcess, 1);
             return fail("null", message);
+        }
+        if let Some(names) = &policy.names
+            && let Err(message) = inject::inject(process.hProcess, &wide(names))
+        {
+            TerminateProcess(process.hProcess, 1);
+            return fail("names", format!("{names}: {message}"));
         }
         ResumeThread(process.hThread);
         CloseHandle(process.hThread);

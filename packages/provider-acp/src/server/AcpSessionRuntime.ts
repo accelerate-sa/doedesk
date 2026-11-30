@@ -1,5 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import { confinedSpawn } from "@t3tools/provider-core/server/confinement";
+
+import { appMcpServer, containedMcpServers } from "./appMcpServer.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -1479,6 +1481,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
     env: spawnExtendsEnv(options.spawn)
       ? { ...process.env, ...options.spawn.env }
       : options.spawn.env,
+    mcp: appMcpServer(options),
   }).pipe(
     Effect.provideService(Scope.Scope, runtimeScope),
     Effect.mapError(
@@ -2413,6 +2416,8 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
     initializeResult: EffectAcpSchema.InitializeResponse,
     activationOptions?: AcpSessionActivationOptions,
   ): ReadonlyArray<EffectAcpSchema.McpServer> => {
+    // A container reaches no server on this computer: the app's MCP server is a relay inside.
+    if (confined?.mcpServer !== undefined) return containedMcpServers(confined.mcpServer);
     const mcpCapabilities = initializeResult.agentCapabilities?.mcpCapabilities;
     const acpServers = activationOptions?.acpMcpServers ?? options.acpMcpServers ?? [];
     if (mcpCapabilities?.acp === true && acpServers.length > 0) {

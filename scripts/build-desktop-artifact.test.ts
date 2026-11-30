@@ -179,6 +179,10 @@ const makeWindowsPayloadFixture = Effect.fn("test.makeWindowsPayloadFixture")(fu
     path.join(resourcesDir, "resource-monitor/doedesk-confine.exe"),
     "launcher",
   );
+  yield* fs.writeFileString(
+    path.join(resourcesDir, "resource-monitor/doedesk_confine_names.dll"),
+    "names",
+  );
   const appExecutableName = "t3code.exe";
   yield* fs.writeFileString(path.join(packagedAppDir, appExecutableName), "electron");
   yield* fs.writeFileString(path.join(packagedAppDir, "chrome_crashpad_handler.exe"), "crashpad");

@@ -2,6 +2,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+import * as NodeTls from "node:tls";
 
 import type { CopyPlace } from "./confinement.ts";
 import { SandboxUnavailableError } from "./sandbox.ts";
@@ -16,21 +17,65 @@ type Environment = Readonly<Record<string, string | undefined>>;
 
 /** What one program needs inside the container, beyond the folders every program gets. */
 export interface WindowsContainerTool {
+  /** The program's name, in what the person reads. */
+  readonly name: string;
+  /** What the person does when the program's own `.exe` cannot be found. */
+  readonly install: string;
   /** Variables of the app's own start that the program is given: a name, or a start ended by `*`. */
   readonly inherits: ReadonlyArray<string>;
   /** Variables that point the program at its home inside the container. */
   readonly environment: (home: string) => Readonly<Record<string, string>>;
+  /** The program's arguments with every place of the person's turned into one in its home. */
+  readonly args?: (args: ReadonlyArray<string>, home: string) => ReadonlyArray<string>;
   /**
-   * The program's sign-in, as variables: read out here, where the person's home is open, and
-   * handed over without a file. Throws `SandboxUnavailableError` when there is none to hand over.
+   * Files of the program's own install that it runs beside it, relative to `base`: they are
+   * copied with it, in the same layout. Without, the program file alone is copied.
+   */
+  readonly programFiles?: (program: string) => {
+    readonly base: string;
+    readonly files: ReadonlyArray<string>;
+  };
+  /**
+   * The program asks Windows for the full names of its own files, which Windows answers to no
+   * container: the launcher loads its names helper into it (`native/confine/src/names`).
+   */
+  readonly names?: boolean;
+  /**
+   * The variable that names a file of root certificates, for a program that cannot read
+   * Windows' own store in a container. The app writes the store's certificates there.
+   */
+  readonly certificates?: string;
+  /**
+   * A token command of the app's own among the program's arguments, which the app's token service
+   * answers outside the container: pointed at the launcher's relay inside, with the one request
+   * the launcher sends that service. Undefined when the arguments hold none.
+   */
+  readonly tokenCommand?: (
+    args: ReadonlyArray<string>,
+    relay: { readonly command: string; readonly args: ReadonlyArray<string> },
+  ) =>
+    | { readonly args: ReadonlyArray<string>; readonly broker: string; readonly request: string }
+    | undefined;
+  /**
+   * The program's sign-in: read out here, where the person's home is open, and handed over as
+   * variables or as files of the program's home inside the container. Throws
+   * `SandboxUnavailableError` when there is none to hand over.
    */
   readonly signIn: (input: {
     readonly home: string;
-    /** The program's home inside the container, which holds no sign-in. */
+    /** The program's home inside the container, which holds no sign-in until this returns. */
     readonly inside: string;
     readonly environment: Environment;
     readonly now: number;
-  }) => Readonly<Record<string, string>>;
+    /** The app's token service hands the program its tokens: there is no sign-in to copy. */
+    readonly managed: boolean;
+  }) => WindowsSignIn;
+}
+
+export interface WindowsSignIn {
+  readonly environment?: Readonly<Record<string, string>>;
+  /** By path relative to the program's home inside the container. */
+  readonly files?: Readonly<Record<string, string | Buffer>>;
 }
 
 const CLAUDE_SIGN_IN = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"];
@@ -69,20 +114,165 @@ const claudeSignIn: WindowsContainerTool["signIn"] = ({ home, inside, environmen
       "Claude Code's sign-in has to be renewed before a Masked chat can use it. Open Claude Code once, then try again.",
     );
   }
-  return { CLAUDE_CODE_OAUTH_TOKEN: token };
+  return { environment: { CLAUDE_CODE_OAUTH_TOKEN: token } };
+};
+
+const CODEX_SIGN_IN = ["OPENAI_API_KEY", "CODEX_API_KEY"];
+/** Codex renews its sign-in itself when this little of it is left (`CHATGPT_ACCESS_TOKEN_REFRESH_WINDOW_MINUTES`). */
+const CODEX_RENEWAL_WINDOW = 10 * 60_000;
+
+/** The `exp` of a JWT, in milliseconds, without checking it: only Codex's own server does that. */
+const expiresAt = (token: string): number | undefined => {
+  try {
+    const claims = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString()) as {
+      readonly exp?: unknown;
+    };
+    return typeof claims.exp === "number" ? claims.exp * 1000 : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Codex keeps its sign-in in `auth.json` in its home. The container's home gets a copy without
+ * the token that renews it: Codex inside cannot renew, so it cannot replace the person's sign-in
+ * and sign them out. Codex renews its own every few days; each start of a chat copies anew.
+ */
+const codexSignIn: WindowsContainerTool["signIn"] = ({
+  home,
+  inside,
+  environment,
+  now,
+  managed,
+}) => {
+  if (managed || CODEX_SIGN_IN.some((name) => (environment[name] ?? "") !== "")) return {};
+  const named = environment.CODEX_HOME;
+  const codexHome =
+    named === undefined || named === "" || named.toLowerCase().startsWith(inside.toLowerCase())
+      ? NodePath.join(home, ".codex")
+      : named;
+  let stored: {
+    readonly auth_mode?: unknown;
+    readonly OPENAI_API_KEY?: unknown;
+    readonly tokens?: Readonly<Record<string, unknown>>;
+    readonly last_refresh?: unknown;
+  };
+  try {
+    stored = JSON.parse(NodeFS.readFileSync(NodePath.join(codexHome, "auth.json"), "utf8"));
+  } catch {
+    stored = {};
+  }
+  if (typeof stored.OPENAI_API_KEY === "string" && stored.OPENAI_API_KEY !== "") {
+    return {
+      files: { ".codex/auth.json": JSON.stringify({ OPENAI_API_KEY: stored.OPENAI_API_KEY }) },
+    };
+  }
+  const access = stored.tokens?.access_token;
+  if (typeof access !== "string" || access === "") {
+    throw new SandboxUnavailableError(
+      "Codex is not signed in on this computer. Sign in to Codex, and try again.",
+    );
+  }
+  const expires = expiresAt(access);
+  if (expires !== undefined && expires < now + CODEX_RENEWAL_WINDOW) {
+    throw new SandboxUnavailableError(
+      "Codex's sign-in has to be renewed before a Masked chat can use it. Open Codex once, then try again.",
+    );
+  }
+  const copy = {
+    ...(stored.auth_mode === undefined ? {} : { auth_mode: stored.auth_mode }),
+    OPENAI_API_KEY: null,
+    tokens: { ...stored.tokens, refresh_token: "" },
+    ...(stored.last_refresh === undefined ? {} : { last_refresh: stored.last_refresh }),
+  };
+  return { files: { ".codex/auth.json": JSON.stringify(copy) } };
+};
+
+/** The files of Antigravity's profile a contained chat starts from: its sign-in and settings. */
+const ANTIGRAVITY_PROFILE_FILES = [
+  "antigravity-acp/antigravity-oauth-token",
+  "antigravity-acp/settings.json",
+  "config/config.json",
+  "GEMINI.md",
+];
+
+/**
+ * Antigravity's profile is a folder of the app's own data, inside the person's home. The
+ * container's home gets a copy of its sign-in and settings, on the same computer: a Google
+ * sign-in renews without replacing the one it was copied from.
+ */
+const antigravitySignIn: WindowsContainerTool["signIn"] = ({ environment, inside }) => {
+  const profile = environment.GEMINI_HOME;
+  if (
+    profile === undefined ||
+    profile === "" ||
+    profile.toLowerCase().startsWith(inside.toLowerCase())
+  ) {
+    return {};
+  }
+  const files: Record<string, Buffer> = {};
+  for (const file of ANTIGRAVITY_PROFILE_FILES) {
+    try {
+      files[`.gemini/${file}`] = NodeFS.readFileSync(NodePath.join(profile, ...file.split("/")));
+    } catch {
+      // Not every sign-in keeps every file: a key comes as a variable.
+    }
+  }
+  return { files };
 };
 
 /** The folder Claude Code keeps its settings and its record of the conversation in. */
 export const claudeHomeInContainer = (place: Pick<CopyPlace, "work">): string =>
   NodePath.win32.join(NodePath.win32.dirname(place.work), "h", ".claude");
 
+const MANAGED_TOKEN = "__managed-chatgpt-token";
+const CODEX_TOKEN_AUTH =
+  /auth=\{command=("(?:[^"\\]|\\.)*"),args=(\[(?:[^\]"]|"(?:[^"\\]|\\.)*")*\])/u;
+
 /**
- * Programs a real chat ran in the container, by driver. Windows 10 22H2 (19045), Claude Code
- * 2.1.332: file tools, search, PowerShell and the app's MCP server. Its Bash tool does not run:
- * Git Bash's runtime makes a shared name a container may not.
+ * Codex signed in with DoeDesk's "Continue with ChatGPT" asks DoeDesk for each access token by a
+ * command (`CodexManagedRuntime`). In a container that command is the launcher's relay, which
+ * asks DoeDesk's token service from outside: Codex inside never holds the sign-in.
+ */
+const codexTokenCommand: NonNullable<WindowsContainerTool["tokenCommand"]> = (args, relay) => {
+  for (const [index, arg] of args.entries()) {
+    const found = CODEX_TOKEN_AUTH.exec(arg);
+    if (found === null) continue;
+    let command: ReadonlyArray<string>;
+    try {
+      command = JSON.parse(found[2] ?? "") as ReadonlyArray<string>;
+    } catch {
+      continue;
+    }
+    const at = command.indexOf(MANAGED_TOKEN);
+    const [broker, instanceId, environmentId, profileKey] = command.slice(at + 1);
+    if (at < 0 || broker === undefined || profileKey === undefined) continue;
+    const replaced = arg.replace(
+      found[0],
+      `auth={command=${JSON.stringify(relay.command)},args=${JSON.stringify(relay.args)}`,
+    );
+    return {
+      args: args.map((value, position) => (position === index ? replaced : value)),
+      broker,
+      request: JSON.stringify({ version: 1, instanceId, environmentId, profileKey }),
+    };
+  }
+  return undefined;
+};
+
+/** Where Codex's helper programs lie in its package, beside `bin\\codex.exe`. */
+const CODEX_PACKAGE_FILES = ["bin/codex.exe", "bin/codex-code-mode-host.exe", "codex-path/rg.exe"];
+
+/**
+ * Programs a real chat ran in the container, by driver, on Windows 10 22H2 (19045). Claude Code
+ * 2.1.332: file tools, search, PowerShell and the app's MCP server; its Bash tool does not run,
+ * as Git Bash's runtime makes a shared name a container may not. Codex 0.172.0 and Antigravity
+ * 1.5.20: file tools, PowerShell and the app's MCP server.
  */
 export const WINDOWS_CONTAINER_TOOLS: Readonly<Record<string, WindowsContainerTool>> = {
   claudeAgent: {
+    name: "Claude Code",
+    install: "Install Claude Code with its Windows installer and try again.",
     inherits: ["ANTHROPIC_*", "CLAUDE_*", "DISABLE_*", "MAX_*", "MCP_*", "T3CODE_THREAD_ID"],
     environment: (home) => ({
       CLAUDE_CONFIG_DIR: NodePath.win32.join(home, ".claude"),
@@ -90,6 +280,42 @@ export const WINDOWS_CONTAINER_TOOLS: Readonly<Record<string, WindowsContainerTo
       DISABLE_AUTOUPDATER: "1",
     }),
     signIn: claudeSignIn,
+  },
+  codex: {
+    name: "Codex",
+    install: "Install Codex in DoeDesk's settings and try again.",
+    inherits: [...CODEX_SIGN_IN, "RUST_LOG", "T3CODE_THREAD_ID"],
+    environment: (home) => ({ CODEX_HOME: NodePath.win32.join(home, ".codex") }),
+    programFiles: (program) => {
+      const folder = NodePath.win32.dirname(program);
+      if (NodePath.win32.basename(folder).toLowerCase() !== "bin") {
+        return { base: folder, files: [NodePath.win32.basename(program)] };
+      }
+      const base = NodePath.win32.dirname(folder);
+      return {
+        base,
+        files: CODEX_PACKAGE_FILES.filter((file) =>
+          NodeFS.existsSync(NodePath.win32.join(base, ...file.split("/"))),
+        ),
+      };
+    },
+    // Rust's `canonicalize`: without the helper Codex cannot find its own home (measured).
+    names: true,
+    // Its TLS reads Windows' store of certificates, which a container cannot open (measured).
+    certificates: "CODEX_CA_CERTIFICATE",
+    tokenCommand: codexTokenCommand,
+    signIn: codexSignIn,
+  },
+  antigravity: {
+    name: "Antigravity",
+    install: "Install Antigravity in DoeDesk's settings and try again.",
+    inherits: ["AGY_*", "GEMINI_API_KEY", "GOOGLE_API_KEY", "SSH_CONNECTION", "PYTHONUNBUFFERED"],
+    environment: (home) => ({ GEMINI_HOME: NodePath.win32.join(home, ".gemini") }),
+    args: (args, home) =>
+      args.map((arg, index) =>
+        args[index - 1] === "--gemini-dir" ? NodePath.win32.join(home, ".gemini") : arg,
+      ),
+    signIn: antigravitySignIn,
   },
 };
 
@@ -134,16 +360,28 @@ const above = (path: string): ReadonlyArray<string> => {
   return parent === NodePath.win32.dirname(parent) ? [] : [...above(parent), parent];
 };
 
-/** A copy of a program file where every chat's container may read it, made once a version. */
-const installed = (tools: string, source: string, name: string): string => {
-  const stat = NodeFS.statSync(source);
-  const folder = NodePath.win32.join(tools, `${name}-${stat.size}-${Math.trunc(stat.mtimeMs)}`);
-  const target = NodePath.win32.join(folder, NodePath.win32.basename(source));
-  if (NodeFS.existsSync(target) && NodeFS.statSync(target).size === stat.size) return target;
-  NodeFS.mkdirSync(folder, { recursive: true });
-  const pending = `${target}.${NodeCrypto.randomBytes(4).toString("hex")}.tmp`;
-  NodeFS.copyFileSync(source, pending);
-  NodeFS.renameSync(pending, target);
+/**
+ * A copy of a program's files where every chat's container may read them, made once a version:
+ * `files` relative to `base`, in the same layout. Returns the copy's folder.
+ */
+const installed = (
+  tools: string,
+  base: string,
+  files: ReadonlyArray<string>,
+  name: string,
+): string => {
+  const first = NodeFS.statSync(NodePath.win32.join(base, ...(files[0] ?? "").split("/")));
+  const folder = NodePath.win32.join(tools, `${name}-${first.size}-${Math.trunc(first.mtimeMs)}`);
+  for (const file of files) {
+    const source = NodePath.win32.join(base, ...file.split("/"));
+    const target = NodePath.win32.join(folder, ...file.split("/"));
+    const size = NodeFS.statSync(source).size;
+    if (NodeFS.existsSync(target) && NodeFS.statSync(target).size === size) continue;
+    NodeFS.mkdirSync(NodePath.win32.dirname(target), { recursive: true });
+    const pending = `${target}.${NodeCrypto.randomBytes(4).toString("hex")}.tmp`;
+    NodeFS.copyFileSync(source, pending);
+    NodeFS.renameSync(pending, target);
+  }
   // Copies of versions before this one, where no chat still runs them.
   for (const entry of NodeFS.readdirSync(tools)) {
     if (!entry.startsWith(`${name}-`) || entry === NodePath.win32.basename(folder)) continue;
@@ -153,7 +391,32 @@ const installed = (tools: string, source: string, name: string): string => {
       // In use by a chat that started before the update.
     }
   }
-  return target;
+  return folder;
+};
+
+const installedFile = (tools: string, source: string, name: string): string =>
+  NodePath.win32.join(
+    installed(tools, NodePath.win32.dirname(source), [NodePath.win32.basename(source)], name),
+    NodePath.win32.basename(source),
+  );
+
+/** The launcher's names helper, beside it in every install (`stageConfineLauncher`). */
+export const NAMES_HELPER = "doedesk_confine_names.dll";
+
+/** Windows' own store of root certificates, for a program that cannot open it in a container. */
+const rootCertificates = (): string => {
+  const store = NodeTls as typeof NodeTls & {
+    readonly getCACertificates?: (kind: string) => ReadonlyArray<string>;
+  };
+  const certificates = new Set<string>(NodeTls.rootCertificates);
+  try {
+    for (const certificate of store.getCACertificates?.("system") ?? []) {
+      certificates.add(certificate);
+    }
+  } catch {
+    // An older Node.js: the bundled list alone.
+  }
+  return `${[...certificates].join("\n")}\n`;
 };
 
 export interface WindowsContainerPolicy {
@@ -171,6 +434,12 @@ export interface WindowsContainerPolicy {
     readonly name: string;
     readonly endpoint: string;
     readonly headers: Readonly<Record<string, string>>;
+  }>;
+  readonly names?: string;
+  readonly tokens?: ReadonlyArray<{
+    readonly name: string;
+    readonly broker: string;
+    readonly request: string;
   }>;
 }
 
@@ -190,6 +459,12 @@ export const windowsContainerPolicy = (input: {
         readonly endpoint: string;
         readonly headers: Readonly<Record<string, string>>;
       }
+    | undefined;
+  /** The names helper's copy among the program files, for a tool that needs it. */
+  readonly names?: string | undefined;
+  /** The app's token service, asked by the launcher on a pipe of this name. */
+  readonly token?:
+    | { readonly pipe: string; readonly broker: string; readonly request: string }
     | undefined;
 }): WindowsContainerPolicy => {
   const { place } = input;
@@ -223,6 +498,9 @@ export const windowsContainerPolicy = (input: {
     APPDATA: NodePath.win32.join(home, "AppData", "Roaming"),
     LOCALAPPDATA: NodePath.win32.join(home, "AppData", "Local"),
     ...input.tool.environment(home),
+    ...(input.tool.certificates === undefined
+      ? {}
+      : { [input.tool.certificates]: NodePath.win32.join(home, "roots.pem") }),
   });
   return {
     container: `doedesk.chat.${NodePath.win32.basename(chat)}`,
@@ -239,6 +517,14 @@ export const windowsContainerPolicy = (input: {
       input.mcp === undefined
         ? []
         : [{ name: input.mcp.pipe, endpoint: input.mcp.endpoint, headers: input.mcp.headers }],
+    ...(input.names === undefined ? {} : { names: input.names }),
+    ...(input.token === undefined
+      ? {}
+      : {
+          tokens: [
+            { name: input.token.pipe, broker: input.token.broker, request: input.token.request },
+          ],
+        }),
   };
 };
 
@@ -281,21 +567,50 @@ export const startWindowsContainer = (input: {
   const { place, program } = input;
   if (!program.command.toLowerCase().endsWith(".exe") || !NodeFS.existsSync(program.command)) {
     throw new SandboxUnavailableError(
-      "A Masked chat on Windows needs the agent's own program file (.exe). Install Claude Code with its Windows installer and try again.",
+      `A Masked chat on Windows needs ${tool.name}'s own program file (.exe). ${tool.install}`,
+    );
+  }
+  const helper = NodePath.win32.join(NodePath.win32.dirname(input.launcher), NAMES_HELPER);
+  if (tool.names === true && !NodeFS.existsSync(helper)) {
+    throw new SandboxUnavailableError(
+      "This DoeDesk install lacks a part of the program that keeps an agent inside its copy on Windows. Install DoeDesk again.",
     );
   }
   const chat = NodePath.win32.dirname(place.work);
   const tools = NodePath.win32.join(NodePath.win32.dirname(chat), "tools");
   const home = NodePath.win32.join(chat, "h");
   for (const folder of [tools, home]) NodeFS.mkdirSync(folder, { recursive: true });
-  const programInside = installed(tools, program.command, "program");
-  const launcherInside = installed(tools, input.launcher, "confine");
+  const own = tool.programFiles?.(program.command);
+  const programInside =
+    own === undefined
+      ? installedFile(tools, program.command, "program")
+      : NodePath.win32.join(
+          installed(tools, own.base, own.files, "program"),
+          NodePath.win32.relative(own.base, program.command),
+        );
+  const launcherInside = installedFile(tools, input.launcher, "confine");
+  const namesInside = tool.names === true ? installedFile(tools, helper, "names") : undefined;
+  const tokenPipe = `doedesk-token-${NodeCrypto.randomBytes(8).toString("hex")}`;
+  const given = tool.args?.(program.args, home) ?? program.args;
+  const managed = tool.tokenCommand?.(given, {
+    command: launcherInside,
+    args: ["token", tokenPipe],
+  });
   const signIn = tool.signIn({
     home: input.home,
     inside: home,
     environment: program.environment,
     now: input.now ?? Date.now(),
+    managed: managed !== undefined,
   });
+  for (const [file, contents] of Object.entries(signIn.files ?? {})) {
+    const target = NodePath.win32.join(home, ...file.split("/"));
+    NodeFS.mkdirSync(NodePath.win32.dirname(target), { recursive: true });
+    NodeFS.writeFileSync(target, contents);
+  }
+  if (tool.certificates !== undefined) {
+    NodeFS.writeFileSync(NodePath.win32.join(home, "roots.pem"), rootCertificates());
+  }
   const pipe =
     input.mcp === undefined
       ? undefined
@@ -306,6 +621,11 @@ export const startWindowsContainer = (input: {
     home: input.home,
     environment: program.environment,
     mcp: input.mcp === undefined || pipe === undefined ? undefined : { ...input.mcp, pipe },
+    names: namesInside,
+    token:
+      managed === undefined
+        ? undefined
+        : { pipe: tokenPipe, broker: managed.broker, request: managed.request },
   });
   // The launcher runs as the person: it needs Windows' own variables, and their home to close.
   const environment: Record<string, string> = {};
@@ -318,10 +638,17 @@ export const startWindowsContainer = (input: {
       );
     if (own || tool.inherits.some((pattern) => inherited(pattern, name))) environment[name] = value;
   }
-  Object.assign(environment, signIn, { [POLICY_VARIABLE]: JSON.stringify(policy) });
+  Object.assign(environment, signIn.environment, { [POLICY_VARIABLE]: JSON.stringify(policy) });
   return {
     command: input.launcher,
-    args: ["run", "--policy", `env:${POLICY_VARIABLE}`, "--", programInside, ...program.args],
+    args: [
+      "run",
+      "--policy",
+      `env:${POLICY_VARIABLE}`,
+      "--",
+      programInside,
+      ...(managed?.args ?? given),
+    ],
     environment,
     cwd: place.work,
     ...(pipe === undefined ? {} : { mcpServer: { command: launcherInside, args: ["mcp", pipe] } }),
