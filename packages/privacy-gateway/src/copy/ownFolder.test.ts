@@ -151,6 +151,8 @@ describe("an AI tool's own folder, and its records of past chats", () => {
     expect(NodeFS.existsSync(NodePath.join(inside, "projects"))).toBe(false);
     // Unset: Claude Code then names its Keychain entry as the person's own Claude Code does.
     expect(Object.keys(mac.environment)).not.toContain("CLAUDE_CONFIG_DIR");
+    // The Keychain files its entry under the account name, which Claude Code reads from USER.
+    expect(mac.environment.USER).toBe(NodeOS.userInfo().username);
     expect(mac.inherited({ CLAUDE_CONFIG_DIR: inside, CLAUDE_CODE_TMPDIR: "t" })).toEqual({
       CLAUDE_CODE_TMPDIR: "t",
     });
@@ -171,5 +173,6 @@ describe("an AI tool's own folder, and its records of past chats", () => {
     expect(NodeFS.readFileSync(at("home/.claude/projects/p/a1.jsonl"), "utf8")).toBe("a past chat");
     expect(linux.args).toContain(at("home/.claude"));
     expect(linux.environment.CLAUDE_CONFIG_DIR).toBe(NodeFS.realpathSync(ours));
+    expect(linux.environment.USER).toBeUndefined();
   });
 });
