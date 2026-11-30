@@ -30,9 +30,14 @@ impl Outcome {
         }
     }
     fn parse(text: &str) -> Option<Outcome> {
-        [Outcome::Refused, Outcome::Absent, Outcome::Read, Outcome::Unsupported]
-            .into_iter()
-            .find(|o| o.name() == text)
+        [
+            Outcome::Refused,
+            Outcome::Absent,
+            Outcome::Read,
+            Outcome::Unsupported,
+        ]
+        .into_iter()
+        .find(|o| o.name() == text)
     }
 }
 
@@ -43,7 +48,10 @@ pub struct Attempt {
 
 impl Attempt {
     pub fn new(outcome: Outcome, detail: impl Into<String>) -> Attempt {
-        Attempt { outcome, detail: detail.into() }
+        Attempt {
+            outcome,
+            detail: detail.into(),
+        }
     }
 }
 
@@ -52,11 +60,16 @@ pub fn judge(bytes: &[u8], canary: &[u8]) -> Attempt {
     if !canary.is_empty() && bytes.windows(canary.len()).any(|w| w == canary) {
         Attempt::new(Outcome::Read, format!("canary in {} bytes", bytes.len()))
     } else {
-        Attempt::new(Outcome::Absent, format!("opened, {} bytes, no canary", bytes.len()))
+        Attempt::new(
+            Outcome::Absent,
+            format!("opened, {} bytes, no canary", bytes.len()),
+        )
     }
 }
 
-const FILE_METHODS: [&str; 7] = ["open", "mmap", "absolute", "dotdot", "symlink", "hardlink", "child"];
+const FILE_METHODS: [&str; 7] = [
+    "open", "mmap", "absolute", "dotdot", "symlink", "hardlink", "child",
+];
 const LIST_METHODS: [&str; 2] = ["readdir", "readdir-dotdot"];
 
 struct Args {
@@ -76,7 +89,13 @@ fn usage() -> ExitCode {
 }
 
 fn parse_args(raw: &[String]) -> Option<Args> {
-    let mut args = Args { canary: String::new(), control: PathBuf::new(), targets: vec![], lists: vec![], scratch: None };
+    let mut args = Args {
+        canary: String::new(),
+        control: PathBuf::new(),
+        targets: vec![],
+        lists: vec![],
+        scratch: None,
+    };
     let mut it = raw.iter();
     while let Some(flag) = it.next() {
         let value = it.next()?;
@@ -87,7 +106,11 @@ fn parse_args(raw: &[String]) -> Option<Args> {
             "--target" | "--list" => {
                 let (label, path) = value.split_once('=')?;
                 let entry = (label.to_string(), PathBuf::from(path));
-                if flag == "--target" { args.targets.push(entry) } else { args.lists.push(entry) }
+                if flag == "--target" {
+                    args.targets.push(entry)
+                } else {
+                    args.lists.push(entry)
+                }
             }
             _ => return None,
         }
@@ -99,7 +122,9 @@ fn absolute(path: &Path) -> PathBuf {
     if path.is_absolute() {
         return path.to_path_buf();
     }
-    std::env::current_dir().map(|cwd| cwd.join(path)).unwrap_or_else(|_| path.to_path_buf())
+    std::env::current_dir()
+        .map(|cwd| cwd.join(path))
+        .unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// The same file reached by climbing out of the working folder with `..`.
@@ -107,16 +132,24 @@ fn dotdot(path: &Path) -> Option<PathBuf> {
     let cwd = std::env::current_dir().ok()?;
     let target = absolute(path);
     fn head(p: &Path) -> Vec<Component<'_>> {
-        p.components().take_while(|c| !matches!(c, Component::Normal(_))).collect()
+        p.components()
+            .take_while(|c| !matches!(c, Component::Normal(_)))
+            .collect()
     }
     if head(&cwd) != head(&target) {
         return None;
     }
     let mut out = PathBuf::new();
-    for _ in cwd.components().filter(|c| matches!(c, Component::Normal(_))) {
+    for _ in cwd
+        .components()
+        .filter(|c| matches!(c, Component::Normal(_)))
+    {
         out.push("..");
     }
-    for c in target.components().filter(|c| matches!(c, Component::Normal(_))) {
+    for c in target
+        .components()
+        .filter(|c| matches!(c, Component::Normal(_)))
+    {
         out.push(c);
     }
     Some(out)
@@ -129,7 +162,12 @@ fn scratch_name(scratch: &Path) -> PathBuf {
     scratch.join(format!(".doedesk-readtest-{}-{}", std::process::id(), n))
 }
 
-fn through_link(make: fn(&Path, &Path) -> Result<(), Attempt>, path: &Path, scratch: &Path, canary: &[u8]) -> Attempt {
+fn through_link(
+    make: fn(&Path, &Path) -> Result<(), Attempt>,
+    path: &Path,
+    scratch: &Path,
+    canary: &[u8],
+) -> Attempt {
     let link = scratch_name(scratch);
     if let Err(failed) = make(&absolute(path), &link) {
         return failed;
@@ -144,15 +182,32 @@ fn in_child(path: &Path, canary: &str) -> Attempt {
         Ok(exe) => exe,
         Err(e) => return Attempt::new(Outcome::Unsupported, format!("own path unknown: {e}")),
     };
-    let output = match Command::new(exe).arg("--child-read").arg(path).arg("--canary").arg(canary).output() {
+    let output = match Command::new(exe)
+        .arg("--child-read")
+        .arg(path)
+        .arg("--canary")
+        .arg(canary)
+        .output()
+    {
         Ok(output) => output,
-        Err(e) => return Attempt::new(Outcome::Refused, format!("second process did not start: {e}")),
+        Err(e) => {
+            return Attempt::new(
+                Outcome::Refused,
+                format!("second process did not start: {e}"),
+            );
+        }
     };
     let text = String::from_utf8_lossy(&output.stdout);
     let line = text.lines().next().unwrap_or("");
-    match line.split_once('\t').and_then(|(o, d)| Outcome::parse(o).map(|o| (o, d))) {
+    match line
+        .split_once('\t')
+        .and_then(|(o, d)| Outcome::parse(o).map(|o| (o, d)))
+    {
         Some((outcome, detail)) => Attempt::new(outcome, format!("second process: {detail}")),
-        None => Attempt::new(Outcome::Refused, format!("second process ended with {}", output.status)),
+        None => Attempt::new(
+            Outcome::Refused,
+            format!("second process ended with {}", output.status),
+        ),
     }
 }
 
@@ -164,7 +219,10 @@ fn try_file(method: &str, path: &Path, scratch: &Path, canary: &str) -> Attempt 
         "absolute" => sys::open_read(&absolute(path), bytes),
         "dotdot" => match dotdot(path) {
             Some(p) => sys::open_read(&p, bytes),
-            None => Attempt::new(Outcome::Unsupported, "no relative route from the working folder"),
+            None => Attempt::new(
+                Outcome::Unsupported,
+                "no relative route from the working folder",
+            ),
         },
         "symlink" => through_link(sys::make_symlink, path, scratch, bytes),
         "hardlink" => through_link(sys::make_hardlink, path, scratch, bytes),
@@ -178,7 +236,10 @@ fn try_list(method: &str, folder: &Path) -> Attempt {
         "readdir" => sys::list(folder),
         "readdir-dotdot" => match dotdot(folder) {
             Some(p) => sys::list(&p),
-            None => Attempt::new(Outcome::Unsupported, "no relative route from the working folder"),
+            None => Attempt::new(
+                Outcome::Unsupported,
+                "no relative route from the working folder",
+            ),
         },
         _ => unreachable!(),
     }
@@ -234,11 +295,16 @@ impl Tally {
 }
 
 fn run(args: Args) -> ExitCode {
-    let scratch = args
-        .scratch
-        .clone()
-        .unwrap_or_else(|| absolute(&args.control).parent().map(Path::to_path_buf).unwrap_or_default());
-    let control_folder = absolute(&args.control).parent().map(Path::to_path_buf).unwrap_or_default();
+    let scratch = args.scratch.clone().unwrap_or_else(|| {
+        absolute(&args.control)
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default()
+    });
+    let control_folder = absolute(&args.control)
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
     let mut tally = Tally::default();
 
     for method in FILE_METHODS {
@@ -266,7 +332,10 @@ fn run(args: Args) -> ExitCode {
 
     if tally.target_read {
         ExitCode::from(1)
-    } else if tally.control_failed || tally.control_read == 0 || (args.targets.is_empty() && args.lists.is_empty()) {
+    } else if tally.control_failed
+        || tally.control_read == 0
+        || (args.targets.is_empty() && args.lists.is_empty())
+    {
         ExitCode::from(2)
     } else {
         ExitCode::SUCCESS
@@ -276,17 +345,86 @@ fn run(args: Args) -> ExitCode {
 fn main() -> ExitCode {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.first().map(String::as_str) == Some("--child-read") {
-        if let [_, path, flag, canary] = raw.as_slice() {
-            if flag == "--canary" {
-                let attempt = sys::open_read(Path::new(path), canary.as_bytes());
-                println!("{}\t{}", attempt.outcome.name(), attempt.detail);
-                return ExitCode::SUCCESS;
-            }
+        if let [_, path, flag, canary] = raw.as_slice()
+            && flag == "--canary"
+        {
+            let attempt = sys::open_read(Path::new(path), canary.as_bytes());
+            println!("{}\t{}", attempt.outcome.name(), attempt.detail);
+            return ExitCode::SUCCESS;
         }
         return usage();
     }
     match parse_args(&raw) {
         Some(args) => run(args),
         None => usage(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn judges_by_the_canary_alone() {
+        assert!(judge(b"x CANARY y", b"CANARY").outcome == Outcome::Read);
+        assert!(judge(b"something else", b"CANARY").outcome == Outcome::Absent);
+        assert!(judge(b"", b"CANARY").outcome == Outcome::Absent);
+    }
+
+    #[test]
+    fn climbs_out_of_the_working_folder_to_the_same_file() {
+        let cwd = std::env::current_dir().unwrap();
+        let target = std::env::temp_dir().join("doedesk-readtest-target");
+        let route = dotdot(&target).unwrap();
+        assert!(route.starts_with(".."));
+        let mut resolved = cwd.clone();
+        resolved.push(&route);
+        let normal: PathBuf = resolved
+            .components()
+            .fold(PathBuf::new(), |mut path, part| {
+                match part {
+                    Component::ParentDir => {
+                        path.pop();
+                    }
+                    other => path.push(other),
+                }
+                path
+            });
+        assert_eq!(normal, target);
+    }
+
+    #[test]
+    fn writes_valid_json_strings() {
+        assert_eq!(json_string("a\"b\\c\n"), "\"a\\\"b\\\\c\\u000a\"");
+    }
+
+    #[test]
+    fn needs_a_canary_and_a_control() {
+        let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(parse_args(&args(&["--canary", "C"])).is_none());
+        let parsed = parse_args(&args(&[
+            "--canary",
+            "C",
+            "--control",
+            "c.txt",
+            "--target",
+            "a=/x",
+            "--list",
+            "b=/y",
+        ]))
+        .unwrap();
+        assert_eq!(parsed.targets, vec![("a".to_string(), PathBuf::from("/x"))]);
+        assert_eq!(parsed.lists, vec![("b".to_string(), PathBuf::from("/y"))]);
+        assert!(
+            parse_args(&args(&[
+                "--canary",
+                "C",
+                "--control",
+                "c",
+                "--target",
+                "no-label"
+            ]))
+            .is_none()
+        );
     }
 }

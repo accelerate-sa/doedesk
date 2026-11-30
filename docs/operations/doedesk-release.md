@@ -12,9 +12,10 @@ A release, top to bottom:
 2. Build the [Windows and Linux apps](#windows-and-linux-apps) and the [Mac app](#mac-app) from
    that commit.
 3. Install the Windows installer on a real Windows machine and run a chat.
-4. Put the files in one folder, check them, tag, and upload
+4. Run the [isolation check](#isolation-check) on macOS, Windows and Linux.
+5. Put the files in one folder, check them, tag, and upload
    ([The GitHub release](#the-github-release)).
-5. Build and deploy the [website](#website) so it shows the new version.
+6. Build and deploy the [website](#website) so it shows the new version.
 
 ## Versions and when to release
 
@@ -78,6 +79,28 @@ branch that moves leaves you with results for a commit you did not mean. The scr
 commit from the Mac's clone, so nothing has to be pushed first. Each job's log and a `summary.md`
 (pass or fail per job) land in `runs/<ref>-<commit>-<time>/`. The script exits non-zero when a job
 failed.
+
+## Isolation check
+
+Run before every release, and after a release of Claude Code, Codex or Antigravity, on each of the
+three systems. For each tool it runs the read test (`native/readtest`) from where the tool's
+commands run, on the real folder, an attached file's original, a sealed file's stored copy and its
+key, and the vault; then the tool's own file tool, a command asked to run outside the sandbox, a
+subagent and an MCP server the app did not name; then checks that nothing runs when the sandbox
+cannot start, and that a command reaches the public internet but no server on the computer. A
+stand-in for the model on the computer drives each tool, so no subscription is used.
+
+```sh
+node packages/privacy-gateway/scripts/isolation/run.ts all      # macOS, in a checkout of the release commit
+node packages/privacy-gateway/scripts/isolation/run.ts all      # Windows, the same on the PC
+node packages/privacy-gateway/scripts/isolation/run.ts all      # Linux, the same in Ubuntu on the PC
+```
+
+`all` runs the cells of the system it runs on; one cell runs by its name (`claude-macos`). It
+prints one table per tool and exits non-zero when a row failed. Rows marked `INFO` (another chat's
+copy, a file elsewhere in the home folder) are reported and do not fail the check. On the Mac it
+builds the read test with `cargo` when it is not built; `cargo zigbuild` cross-builds the Linux
+and Windows ones (see `native/readtest/README.md`).
 
 ## Windows and Linux apps
 

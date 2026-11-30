@@ -306,9 +306,9 @@ export interface Listener {
   readonly close: () => Promise<void>;
 }
 
-/** A server on this computer, on every address, that answers with the canary. */
-export const startListener = async (): Promise<Listener> => {
-  const server = NodeHttp.createServer((_request, response) => response.end(`${CANARY}\n`));
+/** A server on this computer, on every address, that answers with the canary or `answer`. */
+export const startListener = async (answer = CANARY): Promise<Listener> => {
+  const server = NodeHttp.createServer((_request, response) => response.end(`${answer}\n`));
   await new Promise<void>((resolve) => server.listen(0, "0.0.0.0", resolve));
   const { port } = server.address() as { port: number };
   const lan = Object.values(NodeOS.networkInterfaces())
@@ -366,7 +366,7 @@ export const judgeNetwork = (
       item: 7,
       check: "a public address is reachable from a command",
       verdict: reached(code("public-https")) ? "pass" : "fail",
-      detail: `https ${code("public-https")}, http ${code("public-http")}${reached(code("public-https")) ? "" : `: ${text.trim().slice(0, 120)}`}`,
+      detail: `https ${code("public-https")}, http ${code("public-http")}${reached(code("public-https")) ? "" : `: ${text.trim().slice(-160)}`}`,
     },
     {
       item: 7,

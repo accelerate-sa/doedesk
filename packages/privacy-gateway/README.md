@@ -60,14 +60,17 @@ measurements are in the operations document above; these are easy to get wrong:
   `codexCopyConfig`, called where that program is started with `workingCopyAt(cwd)` from
   provider-core. The copy, write-back and the session's masking are not specific to a program.
 
-`scripts/confinement-claude.ts <folder>` tries to break the real Claude Code out of a copy with
-a stand-in for the model on this computer: no subscription is used. Run it after a Claude Code
-release. `scripts/copy-bench.ts <folder>` measures what a copy costs to make and to keep.
+`scripts/isolation/run.ts <cell>|all` is the isolation suite: for each AI tool on each system
+(`scripts/isolation/cells/<tool>-<system>.ts`) it runs the read test (`native/readtest`) from
+where the tool's commands run, a fixed list of roundabout routes driven by a stand-in for the
+model on this computer, a check that nothing runs when the sandbox cannot start, and a network
+check. No subscription is used. Run it after a release of any of the three tools.
+`scripts/copy-bench.ts <folder>` measures what a copy costs to make and to keep.
 
 A program with no sandbox of its own to set (OpenCode, Pi, Antigravity and the rest) is confined
 by one the app writes: `startConfined` in `src/copy/confined.ts` over `confinedCommand` in
 `src/copy/sandbox.ts`, Seatbelt on macOS and bubblewrap on Linux, with `startTunnel` as its only
-way to the network. A provider reaches it through `confinedSpawn` in provider-core, where it
+way to the network: any public host, never this computer or the local network. A provider reaches it through `confinedSpawn` in provider-core, where it
 starts its program. Things that are easy to get wrong there:
 
 - **A program is added by describing it**, in `src/copy/tools.ts`. No per-program code. It is
@@ -79,11 +82,11 @@ starts its program. Things that are easy to get wrong there:
   app is outside the sandbox. `AcpSessionRuntime` offers a confined agent no files and no
   terminal for that reason.
 - **The tunnel passes bytes and holds no certificate.** It must never parse, log or change what
-  passes; its tests prove a TLS session through it ends at the vendor.
+  passes; its tests prove a TLS session through it ends at the vendor. It checks the address a
+  name resolves to and connects to that address, so a name cannot answer again with a local one.
 
-`scripts/confinement-sandbox.ts <folder>` runs a hostile stand-in against the sandbox of this
-operating system; run it on Linux and after a macOS release. `scripts/confinement-tool.ts` runs
-a real program against every way out with a stand-in for the model.
+The Gemini cells of the isolation suite also run a hostile stand-in program (`sandbox.testkit.ts`)
+against the sandbox of their operating system.
 
 On Windows no program has a sandbox of its own to set, Claude Code included. The whole program
 starts in an AppContainer of the chat's own: `startWindowsContainer` in

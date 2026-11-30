@@ -45,15 +45,18 @@ review it in the De-identification Studio before you send it (see
 - **What identifies you.** The AI company still learns the account name of your computer, the
   email you signed in to the AI tool with, and the path of the chat's copy. DoeDesk hides your
   clients' details, not yours.
+- **A command's internet.** In a Masked or Redacted chat, a command your AI runs can reach the
+  public internet, as in any chat. It can send only what is in its copy, which is de-identified.
+  Programs on your computer stay closed to it. With Claude on a Mac or on Linux, another computer
+  on your office network can be reached by its name.
 - **The built-in terminal** is not part of any copy. A program you start there yourself works
   in your real folder.
 
 ## On Windows
 
-In a Masked or Redacted chat on Windows, a command your AI runs can reach the public internet,
-and the AI tool can read the names, never the contents, of recently opened files and folders
-and your account's environment variables. On a Mac and on Linux, commands have no internet.
-The details are in [DoeDesk on Windows](./windows.md).
+In a Masked or Redacted chat on Windows, the AI tool can read the names, never the contents, of
+recently opened files and folders and your account's environment variables. The details are in
+[DoeDesk on Windows](./windows.md).
 
 ## Which AI tools
 

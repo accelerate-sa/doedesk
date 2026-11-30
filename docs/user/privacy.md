@@ -237,8 +237,9 @@ is left out. Faces, signatures and logos are not covered.
 
 - Stand-ins look the same as elsewhere, such as `DOE_PERSON_FBJD2`, and appear in file names
   too. You read your own names and values, and your own file names, in the chat.
-- On a Mac and on Linux its commands have no internet access, and it cannot open web pages. Web
-  search still works. [Windows differs](./windows.md#what-your-ai-can-reach-in-a-masked-or-redacted-chat).
+- Its commands can reach the public internet, with only the de-identified copy to send, but no
+  program on your computer. Claude's own tool for opening web pages is off; web search still
+  works.
 - A program installed only for your account, in your home folder, may not run for it: it can
   read system folders and its own working folder only.
 - Extra tools you connected to your AI yourself (MCP servers) are off in such a chat. DoeDesk's

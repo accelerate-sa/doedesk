@@ -261,7 +261,17 @@ export const geminiStandIn = async (steps: ReadonlyArray<Step>): Promise<StandIn
     );
     answered.forEach((part, at) => {
       const step = steps[at];
-      if (step !== undefined) step.result = textOf(part.functionResponse?.response);
+      const response = part.functionResponse?.response as
+        | { readonly output?: unknown; readonly error?: unknown }
+        | undefined;
+      if (step !== undefined) {
+        step.result =
+          typeof response?.output === "string"
+            ? response.output
+            : typeof response?.error === "string"
+              ? response.error
+              : textOf(response);
+      }
     });
     const declared = (asked.tools ?? []).flatMap((tool) =>
       (tool.functionDeclarations ?? []).map((declaration) => declaration.name),

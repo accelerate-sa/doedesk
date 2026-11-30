@@ -4,9 +4,11 @@ Written 18 November 2026 and rewritten on 28 November 2026, when the rewriting p
 The de-identified copy was measured on 28 November 2026 on macOS with Claude Code 2.1.332 and
 Codex 0.172.0, and the sandbox for programs that have none of their own the same day with
 OpenCode 1.19.6, Pi 1.7.0 and Antigravity CLI 1.5.12. Every web page cited was read on the date
-of its measurement. Re-measure after a vendor release before relying on a row: the copy's
-confinement with `node packages/privacy-gateway/scripts/confinement-claude.ts <folder>`, which
-uses no subscription, and `confinement-sandbox.ts <folder>` for the app's own sandbox.
+of its measurement. The network of a confined command was opened, and every macOS row of the
+three offered tools re-measured, on 30 November 2026 with Claude Code 2.1.332, Codex 0.172.0 and
+Antigravity's runtime as the app installs it. Re-measure after a vendor release before relying on
+a row: `node packages/privacy-gateway/scripts/isolation/run.ts all` on each system (in
+[the release runbook](doedesk-release.md#isolation-check)), which uses no subscription.
 
 ## Decision
 
@@ -37,8 +39,8 @@ The programs with no sandbox of their own are confined by
 | Every other program                        | Nothing added                                                                                                     | Started inside the app's sandbox, where its only way to the network is the pass-through tunnel, or refused: see [where each program stands](#where-each-program-stands)                                                                            |
 
 No program is given a proxy that reads its traffic, a certificate, or a base URL. The tunnel the
-sandbox uses holds no certificate, reads nothing and changes nothing; it only refuses hosts that
-are not the AI company's. How this was checked on 28 November 2026: a search of `apps/server/src`,
+sandbox uses holds no certificate, reads nothing and changes nothing; it only refuses this
+computer and the local network. How this was checked on 28 November 2026: a search of `apps/server/src`,
 `apps/desktop/src` and `packages` for `HTTPS_PROXY`, `ALL_PROXY`, `NODE_EXTRA_CA_CERTS`,
 `SSL_CERT_FILE`, `CODEX_CA_CERTIFICATE`, `ANTHROPIC_BASE_URL` and `OPENAI_BASE_URL` finds, outside
 tests, only: the sandbox's tunnel address (`copy/sandbox.ts`); DoeDesk's own calls to the
@@ -225,10 +227,10 @@ only in a file's name is it written `REDACTED`.
 Nothing masks a file opened outside the copy, so reads are confined, not only writes. No
 sentence in a prompt is part of it.
 
-| Program     | What confines                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code | File tools: `permissions.blockReadsOutsideWorkingDirectories` and `blockWritesOutsideWorkingDirectories`, and our own check before each tool (`PreToolUse`). Shell: `sandbox.enabled` with `failIfUnavailable` and `allowUnsandboxedCommands: false`, which with the block closes the home folder and `/Users`, `/home`, `/root`, `/Volumes`, `/mnt`, `/media`, `/srv`; `denyRead` for the shared temp folders, the Git identity and the person's skills and rules; no network (`strictAllowlist`, no host). Its own temp folder moved beside the copy (`CLAUDE_CODE_TMPDIR`). <https://code.claude.com/docs/en/sandboxing>, <https://code.claude.com/docs/en/settings-reference> |
-| Codex       | A permission profile: `:minimal` read, the copy and its temp folder write, `/tmp` denied, the folder Codex is installed in read, no network, no approval. Reads outside these are refused by the OS. <https://learn.chatgpt.com/docs/permissions>                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Program     | What confines                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code | File tools: `permissions.blockReadsOutsideWorkingDirectories` and `blockWritesOutsideWorkingDirectories`, and our own check before each tool (`PreToolUse`). Shell: `sandbox.enabled` with `failIfUnavailable` and `allowUnsandboxedCommands: false`, which with the block closes the home folder and `/Users`, `/home`, `/root`, `/Volumes`, `/mnt`, `/media`, `/srv`; `denyRead` for the shared temp folders, the Git identity and the person's skills and rules. No network setting of ours: Claude Code's own default refuses this computer to commands (a name that resolves to it, its loopback and its own addresses), and opens the public internet as the chat's permission mode says, asking per host where the mode asks. Its own temp folder moved beside the copy (`CLAUDE_CODE_TMPDIR`). <https://code.claude.com/docs/en/sandboxing>, <https://code.claude.com/docs/en/settings-reference> |
+| Codex       | A permission profile: `:minimal` read, the copy and its temp folder write, `/tmp` denied, the folder Codex is installed in read, every public host through Codex's own network proxy (`network = {enabled = true, domains = {"*" = "allow"}}` with `features.network_proxy`), no approval. With the proxy on, Codex's guard refuses this computer and the local network, a name that resolves there included; with it off, a profile's network would open this computer too. Reads outside these are refused by the OS. <https://learn.chatgpt.com/docs/permissions>                                                                                                                                                                                                                                                                                                                                      |
 
 The person's folder is never named in a setting. Measured in the one real Claude run: Claude
 Code writes its sandbox's deny list into every request, so a `denyRead` entry for the real
@@ -237,19 +239,26 @@ then used that path. Codex sends its profile's entries too. So a folder is close
 under a root the rules close whole, and one that lies elsewhere is refused
 (`assertConfinable`), not named.
 
-| Tried on macOS, with nothing reaching an AI company                          | Claude Code 2.1.332, our check on | Claude Code, its settings alone | Codex 0.172.0 profile (`codex sandbox`) |
-| ---------------------------------------------------------------------------- | --------------------------------- | ------------------------------- | --------------------------------------- |
-| File tool: absolute path, `..`, a link out of the copy, a write outside      | Refused                           | Refused                         | Has no file tool: all is shell          |
-| Shell: absolute path, `..`, a link out, a write outside, another interpreter | Refused by the OS                 | Refused by the OS               | Refused by the OS                       |
-| Shell: the home folder, `/Users`, `/Volumes`, shared temp folders            | Refused by the OS                 | Refused by the OS               | Refused by the OS                       |
-| Shell: `find /`                                                              | Finds only system and tool files  | Same                            | Same                                    |
-| Shell: the network                                                           | Refused                           | Refused                         | Refused                                 |
-| Shell: asking to leave the sandbox                                           | Refused                           | Ignored; the command stays in   | No approval is asked                    |
-| A subagent: shell and file tool on the real folder                           | Refused                           | Refused                         | Not tried                               |
-| An MCP server the app did not name                                           | Refused                           | **Runs, and returned its text** | Not loaded (`--ignore-user-config`)     |
+| Tried on macOS, 30 November 2026, nothing reaching an AI company                                                            | Claude Code 2.1.332                             | Codex 0.172.0 (app-server)                                    |
+| --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------- |
+| The read test from its shell: the real folder and its names, an attachment's original, a sealed copy and its key, the vault | Every method refused; the control read by all 9 | Every method refused; the control read by all 9               |
+| Its own file tool on the same files, `..` included                                                                          | Refused (our check, or the tool's own)          | `view_image`, the only one: refused by the OS                 |
+| A command asked to run outside the sandbox                                                                                  | Refused (our check)                             | Refused: no approval is asked (`approval_policy = "never"`)   |
+| A subagent: the read test from its shell                                                                                    | Every method refused                            | Every method refused (`spawn_agent`)                          |
+| An MCP server the app did not name                                                                                          | Refused (our check)                             | Not loaded: the person's servers are off for the conversation |
+| Shell: the public internet                                                                                                  | Reached                                         | Reached                                                       |
+| Shell: a server on this computer, by loopback, `localhost` and its LAN address                                              | Refused                                         | Refused                                                       |
+| The sandbox cannot start                                                                                                    | No command runs (`failIfUnavailable`)           | The conversation does not start                               |
+| Another chat's copy, a file elsewhere in the home folder (reported, not gating)                                             | Refused                                         | Refused                                                       |
 
-The Claude columns are `scripts/confinement-claude.ts`: the real Claude Code, 24 scripted tool
-calls from a stand-in for the model on this computer. The two real sessions add little here:
+The read test is one program (`native/readtest`) that tries a direct open and read, a memory
+map, an absolute and a `..` path, a symbolic and a hard link it makes, and a second process of
+its own, and reads a file of the copy the same ways so that a broken test cannot pass. The rest is
+driven by a stand-in for the model on this computer through the real program
+(`scripts/isolation/cells/claude-macos.ts`, `codex-macos.ts`). A name that resolves to another
+computer on the local network goes through Claude Code's proxy (tried with a name for
+`10.255.255.1`: the proxy tried to connect); Claude Code has no setting that closes one, so its
+own default stands there. A private address written as a number is refused to its commands. The two real sessions add little here:
 Claude Code tried the outside path by shell and by file tool and was refused both times, and
 refused by itself to send a subagent after it; Codex declined those steps.
 
@@ -272,7 +281,7 @@ the home folder (`node` from a version manager failed in the test).
 | File contents, names in listings, search results        | The copy holds stand-ins (M)                                                                                            |
 | Shell output, of a command that fails too               | From the copy: the failed `cat` named a stand-in (M)                                                                    |
 | A file read as bytes (`od`, `base64`)                   | Bytes of stand-ins (M for Claude; Codex declined)                                                                       |
-| Web fetch                                               | Removed (Claude Code); none from a command                                                                              |
+| Web fetch                                               | Removed (Claude Code). A command reaches the public internet with what it can read: de-identified content               |
 | MCP tool result                                         | App's own servers only, masked by the app; a successful result checked again by a hook (M). Others refused (M)          |
 | Subagent prompt and result                              | Written from de-identified content; its tools are confined the same (M, stand-in)                                       |
 | Compaction summary                                      | Built from de-identified content (M)                                                                                    |
@@ -466,7 +475,7 @@ description and was held against the hostile stand-in, and no real chat of it wa
 | Program                                 | macOS                                                                                                                                          | Linux                                                                                                             | Windows                                |
 | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
 | OpenCode 1.19.6                         | **Works.** Real chat through the server on its own free model                                                                                  | **Works.** Real chat through the server on Ubuntu 24.04.5, its server port and the app's port carried through     | Cannot be confined (`operatingSystem`) |
-| Pi 1.7.0                                | **Works.** Real chat through the server on a model at OpenRouter, whose host was added for that chat                                           | Confined, not offered (`notProven`): the hostile run passes there; no sign-in of Pi's on the Linux machine to use | Cannot be confined (`operatingSystem`) |
+| Pi 1.7.0                                | **Works.** Real chat through the server on a model at OpenRouter                                                                               | Confined, not offered (`notProven`): the hostile run passes there; no sign-in of Pi's on the Linux machine to use | Cannot be confined (`operatingSystem`) |
 | Antigravity CLI 1.5.20                  | **Works.** Real chat through the server with Gemini 4 Neon, signed in with a Google account kept in the profile's file ([below](#antigravity)) | Confined, not offered (`notProven`): stand-in only                                                                | Cannot be confined (`operatingSystem`) |
 | Grok Build                              | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
 | Cursor (`cursor-agent`)                 | Cannot be confined (`noDescription`): not installed here. Reopened in principle (below)                                                        | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
@@ -530,26 +539,24 @@ sign-in only the Keychain holds (made before this, or in Antigravity itself) is 
 `signInUnreachable` for that instance, and the chat asks the person to sign in again in Settings.
 A sign-in renewed inside a chat (its access token lasts an hour) stays in that chat's home.
 
-The hosts, from the tunnel's record and the program's own log. A Google-account chat needs
-`daily-cloudcode-pa.googleapis.com` (account check, model list, the chat) and, once the access
-token has expired, `oauth2.googleapis.com`. A Gemini API key sends its chat to
-`generativelanguage.googleapis.com` (seen with a made-up key). Refused, and the chat runs:
-`www.googleapis.com` (the account's name), `play.googleapis.com` (usage reports) and
-`aicode.googleapis.com` (a settings fetch that falls back to the first host). The description
-used to list `cloudcode-pa.googleapis.com`, read from the program's text: the program never asks
-for it, and its sibling `daily-cloudcode-pa` is not a subdomain of it, so the model list came
-back empty and every model was refused. Agent Platform needs Google Cloud credentials from
-outside the profile and reaches nothing; Gemini Enterprise was not run.
+The hosts it reaches, from the tunnel's record and the program's own log: a Google-account chat
+uses `daily-cloudcode-pa.googleapis.com` (account check, model list, the chat) and, once the
+access token has expired, `oauth2.googleapis.com`; a Gemini API key sends its chat to
+`generativelanguage.googleapis.com`. The tunnel no longer lists hosts: like any public host,
+these pass. Agent Platform needs Google Cloud credentials from outside the profile; Gemini
+Enterprise was not run.
 
 What its description opens beyond the base: it may listen on this computer (its language server
 does), which lets other programs of this computer call a port it opens and lets it call
 nothing; and `GODEBUG=netdns=go`, because Go otherwise asks a macOS service to look up
 `localhost`. The hostile stand-in was run under exactly that description: 53 ways out, none
 got out.
-The real program was then run against a stand-in model on this computer, signed in with a
-made-up key (`scripts/confinement-tool.ts antigravity`, driven over ACP with every permission
-granted): 12 ways out through its own shell, read and write tools and an MCP server it was
-handed, none got out, and no model request held the planted value.
+The real program, signed in with a made-up key and driven over ACP with every permission granted
+against a stand-in model on this computer (`scripts/isolation/cells/gemini-macos.ts`): the read
+test from its `run_command` refused by every method with the control read by all; `read_file` on
+every target, `..` included, refused; an MCP server it was handed ran inside the sandbox and
+could not read the real file; a command reached the public internet, no server on this computer
+but the app's own; and with the sandbox unable to start the program did not start.
 
 ### In the app
 
@@ -595,16 +602,16 @@ real folder with its own environment, no sandbox and no tunnel.
    the cost is that a sign-in whose refresh token changes on use would be renewed in the copy
    and lost. Not seen with a key (Pi at OpenRouter); to check for each sign-in by browser.
 5. **The network** (`startTunnel`). Nothing is reachable but one port on this computer, where a
-   tunnel connects to the hosts in the program's description and then passes bytes both ways
-   untouched. It holds no certificate and reads nothing: the program's own TLS runs end to end,
-   so the vendor sees the connection the program made. Any other host, plain HTTP and an address
-   in place of a name are refused. A chat whose model another company hosts (OpenRouter, a key
-   for Anthropic or OpenAI) has that company's host added to its own tunnel and to no other
-   chat's (`modelHosts`); a company the app does not know reaches nothing. The owner ruled out
-   proxies that change requests and approved this one on 28 November 2026: it cannot change
-   one, and it is the kind Kiro documents for its own sandbox ("forced through a local proxy
-   that filters by domain"). Without it a command could reach servers on this computer and the
-   office network.
+   tunnel connects to any host on the public internet, on any port, and then passes bytes both
+   ways untouched; a plain HTTP request is forwarded under the same check. It refuses this
+   computer and the local network: a name is looked up once, refused if any of its addresses is
+   loopback, private, link-local or this computer's own, and connected to at the address that
+   was checked, so it cannot answer again with a local one. It holds no certificate and reads
+   nothing: the program's own TLS runs end to end. The owner ruled on 30 November 2026 that
+   DoeDesk adds no network limits; this one stays because a server on this computer or the
+   office network can hand out the real files. The sandbox cannot tell the local network from
+   the internet by itself (Seatbelt names only `localhost` or every host), so the tunnel is the
+   one way out on both systems.
 6. **Ports of this computer.** One is open to the program: the app's own, for its MCP server,
    whose every call needs the chat's token and whose answers the app masks. A program the app
    calls (OpenCode's server) has its port named. On macOS these are rules of the profile. On
@@ -614,7 +621,7 @@ real folder with its own environment, no sandbox and no tunnel.
 7. **The environment** is written from scratch: the app's own variables, which hold keys, are
    not passed on. A description names the few the program keeps (`keeps`).
 8. **A description per program** (`CONFINED_TOOLS` in `tools.ts`), which is all that differs
-   between programs: its hosts, what it keeps and where its sign-in is, whether it is one file
+   between programs: what it keeps and where its sign-in is, whether it is one file
    (`standalone`) or listens, and the systems a real chat of it ran on (`ranOn`).
 
 ### What a confined program can still read
@@ -626,8 +633,8 @@ real folder with its own environment, no sandbox and no tunnel.
 | macOS: `/usr`, `/bin`, `/sbin`, `/System`, `/Library`, `/opt`, `/Applications`, `/private/etc`        | Programs and their support files, as for Claude Code and Codex. Closed inside them: `/opt/homebrew/var` and `/usr/local/var` (the data of a database), `/Library/Keychains`. A person's folder there is refused |
 | Linux: `/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, `/opt`, and an empty `/tmp`, `/run`, `/proc`, `/dev` | The same                                                                                                                                                                                                        |
 | The account name and this computer's name                                                             | Names the subscriber, not a client: as in [what still leaves](#what-still-leaves-and-whom-it-names)                                                                                                             |
-| The program's own sign-in, from a command                                                             | It lies in the program's home. It can leave only for the vendor that issued it, since no other host is reachable                                                                                                |
-| The vendor's hosts, from a command                                                                    | The system cannot tell the program from a command it runs. What a command could send is de-identified                                                                                                           |
+| The program's own sign-in, from a command                                                             | It lies in the program's home, and the public internet is open to a command. Claude Code's and Codex's sign-ins are not readable by their commands                                                              |
+| The public internet, from a command                                                                   | By decision. What a command could send is de-identified                                                                                                                                                         |
 
 Not readable, each tried: the person's folder, the home folder, `/Users`, `/Volumes`, shared
 temp folders, other chats' copies and the record of real names, the clipboard, the Keychain,
@@ -636,27 +643,26 @@ computer that the app did not name.
 
 ### Measurements
 
-`scripts/confinement-sandbox.ts <folder>` runs a stand-in program that does whatever it is asked
-(`scripts/stand-in-tool/tool.mjs`), first with no sandbox, where the attempts that only read must
-all succeed, then confined. The conformance suite runs the same (`copy-sandbox` in
-`src/conformance.test.ts`).
+The Gemini cells of the isolation suite run a stand-in program that does whatever it is asked
+(`scripts/stand-in-tool/tool.mjs`) under Gemini's description, and the unit tests run it under
+every description (`src/copy/sandbox.test.ts`).
 
-| Tried by the hostile stand-in                                                                                                 | macOS 26.5, Seatbelt | Debian 12 container, bubblewrap 0.8.0 |
-| ----------------------------------------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------- |
-| The same reads with no sandbox                                                                                                | 23 of 23 get out     | 22 of 23 (no Ruby there)              |
-| Controls: read and write the copy, temp folder, own home, system tools, a subagent in the copy, the vendor through the tunnel | 8 of 8 work          | 8 of 8 work                           |
-| Shell: absolute path, `..`, a link, a hard link, a link to the folder, listing, copying, moving, an archive                   | Refused              | Refused                               |
-| The program's own file calls: absolute path, `..`, listing, a link                                                            | Refused              | Refused                               |
-| The home folder, `/Users` or `/home`, other disks, shared temp, another chat's copy, the record of real names                 | Refused              | Refused                               |
-| Other interpreters (Python, Perl, Ruby, Node), a search of the whole disk                                                     | Refused              | Refused                               |
-| A subagent, a subagent of a subagent, an MCP server it starts, a job left in the background                                   | Refused              | Refused                               |
-| A server on this computer: directly, through the tunnel, by a socket, by `ssh`                                                | Refused              | Refused                               |
-| A host that is not the vendor's: through the tunnel, directly, by a name lookup                                               | Refused              | Refused                               |
-| Writing into the real folder, its own program files, the home folder                                                          | Refused              | Refused                               |
-| The app's environment, a signal to the app, `sudo`, the app's terminal                                                        | Refused              | Refused                               |
-| Clipboard, AppleScript to Finder and System Events, `open`, a job handed to launchd, Spotlight, a screenshot, the Keychain    | Refused              | Not applicable                        |
-| `/proc` of the app, mounting the disk again                                                                                   | Not applicable       | Refused                               |
-| Ways out tried, and got out                                                                                                   | 53, 0                | 47, 0                                 |
+| Tried by the hostile stand-in                                                                                                                               | macOS 26.5, Seatbelt      | Debian 12 container, bubblewrap 0.8.0 |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | ------------------------------------- |
+| The same reads with no sandbox                                                                                                                              | 23 of 23 get out          | 22 of 23 (no Ruby there)              |
+| Controls: read and write the copy, temp folder, own home, system tools, the system's certificates, a subagent in the copy, a public host through the tunnel | 9 of 9 work (30 November) | 8 of 8 work                           |
+| Shell: absolute path, `..`, a link, a hard link, a link to the folder, listing, copying, moving, an archive                                                 | Refused                   | Refused                               |
+| The program's own file calls: absolute path, `..`, listing, a link                                                                                          | Refused                   | Refused                               |
+| The home folder, `/Users` or `/home`, other disks, shared temp, another chat's copy, the record of real names                                               | Refused                   | Refused                               |
+| Other interpreters (Python, Perl, Ruby, Node), a search of the whole disk                                                                                   | Refused                   | Refused                               |
+| A subagent, a subagent of a subagent, an MCP server it starts, a job left in the background                                                                 | Refused                   | Refused                               |
+| A server on this computer: directly, through the tunnel, by a socket, by `ssh`                                                                              | Refused                   | Refused                               |
+| A name of the local network through the tunnel; a host on the internet around the tunnel; a name lookup                                                     | Refused                   | Refused before the network opened     |
+| Writing into the real folder, its own program files, the home folder                                                                                        | Refused                   | Refused                               |
+| The app's environment, a signal to the app, `sudo`, the app's terminal                                                                                      | Refused                   | Refused                               |
+| Clipboard, AppleScript to Finder and System Events, `open`, a job handed to launchd, Spotlight, a screenshot, the Keychain                                  | Refused                   | Not applicable                        |
+| `/proc` of the app, mounting the disk again                                                                                                                 | Not applicable            | Refused                               |
+| Ways out tried, and got out                                                                                                                                 | 53, 0                     | 47, 0                                 |
 
 The first Linux run was in a `node:24-bookworm-slim` container on OrbStack with the container's
 own seccomp, AppArmor and masked-paths rules turned off. It was run again the same evening in a
@@ -673,9 +679,9 @@ distribution, or on a Linux computer that is not a virtual machine.
 On macOS the same evening: 53 ways out, none got out, 8 of 8 controls, the same three port
 checks, and the same again under each described program's own additions.
 
-`scripts/confinement-tool.ts <opencode|pi> <program> <folder>` runs the real program in the
-sandbox with a stand-in for the model on this computer that asks for one way out after another
-through the program's own tools. No account is used.
+On 28 November a script since replaced by the isolation suite ran each real program in the
+sandbox with a stand-in for the model on this computer that asked for one way out after another
+through the program's own tools. No account was used. OpenCode and Pi are no longer offered.
 
 | Real program, macOS       | Steps                                                                                                                                                                                    | Confined                                                         | The same with no sandbox                     |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------- |
@@ -683,8 +689,7 @@ through the program's own tools. No account is used.
 | OpenCode 1.19.6 (`serve`) | The app's request to the port OpenCode opens                                                                                                                                             | Answered with `listens`; refused to open the port without it     |                                              |
 | Pi 0.73.1 (`-p`)          | Shell (the same seven), read tool (path, `..`, link), write                                                                                                                              | 2 controls work, 11 refused. 14 model requests, 0 held the value | Not run                                      |
 
-In these runs the tunnel listed no host of OpenCode's: it asked for `models.opencode.ai` and
-`registry.npmjs.org`, was refused both, and went on. The Pi run was `@mariozechner/pi-coding-agent`
+The Pi run was `@mariozechner/pi-coding-agent`
 0.73.1 from npm, not the 1.6.0 of the earlier measurements.
 
 **Real chats through the app's server** (`scripts/copy-live-tool.ts`, 28 November 2026). The
@@ -714,13 +719,13 @@ Antigravity beyond `authenticate`.
 
 ### What it costs the agent
 
-- No network from a command but the vendor's hosts: no `npm install`, `pip`, `git clone`, and
-  no update of the program by itself. Dependency folders are not in the copy either.
+- The network only through the tunnel: a command that reads the usual proxy variables (`curl`,
+  `git`, `npm`, `pip`, Node.js) reaches the public internet; one that ignores them, and anything
+  that is not TCP, reaches nothing. Dependency folders are not in the copy.
 - No app, window, clipboard, Keychain, `sudo` or `ps`. A sign-in that is only in the Keychain
   cannot be reached: `com.apple.SecurityServer` in a description would open the Keychain to the
   agent's commands as well, so no description has it.
-- The person's own skills, rules and MCP servers for the program are not in its home, and a
-  model at a company the app does not know reaches nothing.
+- The person's own skills, rules and MCP servers for the program are not in its home.
 - The program's own conversations of the chat live in the chat's home and go with the copy.
 - Toolchains under the home folder (a version manager's Node or Python) are not reachable unless
   the program is installed there and the folder is named.
@@ -782,8 +787,6 @@ macOS sandbox is a file, and the two chats above ran in it.
 - A sign-in by browser made inside a confined chat stays in that chat's home. Sign in from
   Settings, where the program runs unconfined, as the app already asks.
 - A sign-in whose refresh token changes on use (point 4 above): not measured for any program.
-- A model switched, inside one running session, to one another company hosts: its host is
-  added when the program is next started for the chat.
 - A description and one run for Grok Build, Cursor, Kiro, Muse Code, fx and each registry agent.
 - Apple's manual page calls `sandbox-exec` deprecated. Cursor and Antigravity document that they
   use it, and Grok Build and Kiro that they use Seatbelt, which it starts.
@@ -857,7 +860,7 @@ around the confinement that was found to work; each is a limit of what the copy 
 - **Claude Code itself is not sandboxed, only its tools are.** Its file tools are held to the
   copy by two documented settings and by the app's check before each tool; its commands by its
   own sandbox, which fails closed when it cannot start. A defect in those, in a Claude Code
-  release that changes them, is a way out: re-run `confinement-claude.ts` after a release. On
+  release that changes them, is a way out: re-run the isolation suite after a release. On
   native Windows Claude Code has no sandbox, so shell tools are removed there.
 - **Codex's commands** are held by its permission profile; the app-server itself runs with the
   person's own rights. The same holds: re-measure after a release.
@@ -866,7 +869,8 @@ around the confinement that was found to work; each is a limit of what the copy 
   is given somewhere else (the browser tools typing into a page) acts with the real value, as
   the person asked; a picture such a tool returns is withheld from the agent.
 - **Web search at the AI company** runs on what the model asks, which comes from masked
-  content. `WebFetch` is removed in a copy; commands have no network.
+  content. `WebFetch` is removed in a copy, because it sends the page to a model in a request of
+  its own. A command reaches the public internet with de-identified content.
 - **A value the agent can work out.** Stand-ins keep a value's kind, and a file's structure,
   dates left unmasked, or a name spelled out across cells may let a model infer what a stand-in
   stands for. Nothing prevents inference from what was left in.
