@@ -85,7 +85,7 @@ failed.
 Run before every release, and after a release of Claude Code, Codex or Antigravity, on each of the
 three systems. For each tool it runs the read test (`native/readtest`) from where the tool's
 commands run, on the real folder, an attached file's original, a sealed file's stored copy and its
-key, and the vault; then the tool's own file tool, a command asked to run outside the sandbox, a
+key, the vault, and a past chat's transcript in each tool's own records (in a test home); then the tool's own file tool, a command asked to run outside the sandbox, a
 subagent and an MCP server the app did not name; then checks that nothing runs when the sandbox
 cannot start, and that a command reaches the public internet but no server on the computer. A
 stand-in for the model on the computer drives each tool, so no subscription is used.
@@ -102,15 +102,20 @@ copy, a file elsewhere in the home folder) are reported and do not fail the chec
 builds the read test with `cargo` when it is not built; `cargo zigbuild` cross-builds the Linux
 and Windows ones (see `native/readtest/README.md`).
 
-On Linux the cells use the bubblewrap the app carries, never the system's: build it once in the
-checkout with `native/linux-sandbox/build.sh native/linux-sandbox/out/x64` (it needs a C
-compiler, meson, ninja, pkg-config and `libcap-dev`; on a machine without them, build it in an
-`ubuntu:24.04` container and copy the folder in, or take `resources/linux-sandbox` from the built
-`.deb` and name it with `DOEDESK_LINUX_SANDBOX_PATH`), and copy in the Linux read test the Mac
+Last, it lists for each tool the entries of its own folder on this computer (`~/.claude`,
+`~/.codex`, `~/.gemini`) that are on neither list in `packages/privacy-gateway/src/copy/records.ts`.
+Never a failure; it is the moment to look at what a new tool version added. An entry that holds
+what past chats said, read or changed goes on that tool's records list, with its reason; one
+that does not goes on its known list.
+
+On Linux the cells use the bubblewrap and socat the app carries, never the system's: build them
+once in the checkout with `native/linux-sandbox/build.sh native/linux-sandbox/out/x64` (it needs
+a C compiler, meson, ninja, pkg-config and `libcap-dev`; on a machine without them, build them
+in an `ubuntu:24.04` container and copy the folder in), and copy in the Linux read test the Mac
 cross-built (`native/readtest/target/x86_64-unknown-linux-musl/release/`). Name Antigravity with
 `ANTIGRAVITY_BIN` when it is not on `PATH` (the app installs it under
 `~/.doedesk/tools/antigravity-acp/`). The Ubuntu on the PC is the machine with nothing
-installed: do not install bubblewrap there.
+installed: do not install bubblewrap or socat there.
 
 On Windows the cells need what the PC cannot build: copy `doedesk-readtest.exe` and
 `doedesk-confine.exe` with `doedesk_confine_names.dll`, cross-built on the Mac, into their

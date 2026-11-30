@@ -26,17 +26,17 @@ of your files and its own program files. It cannot open your other folders, othe
 network shares, or servers on this computer or your office network, whether it tries with a
 command or with its own tools.
 
-Two things are not closed on Windows. They are limits of Windows that DoeDesk cannot close
-without an administrator:
+Three things are not closed on Windows. The first two are limits of Windows that DoeDesk cannot
+close without an administrator:
 
 - **The names of recent files can be read.** The AI tool can read the names, never the
   contents, of files and folders you opened recently or typed into Explorer. If a file's name
   names a client, that name is not de-identified.
 - **Your account's environment variables can be read.** These are settings stored for your
   Windows account. If a key or a password is stored there, the tool can read it.
-
-As on every system, the AI tool's own sign-in can be read by its commands (see
-[What DoeDesk does not protect](./limits.md#masked-and-redacted-chats-on-each-system)).
+- **The AI tool's own sign-in can be read by its commands.** As when you use the tool without
+  DoeDesk, the sign-in it runs with sits where its own commands can read it. It is your sign-in
+  to the AI company, not a client's detail.
 
 Also different:
 
