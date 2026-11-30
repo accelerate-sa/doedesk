@@ -1,6 +1,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
+import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -27,7 +28,7 @@ import {
   tryEverything,
 } from "./sandbox.testkit.ts";
 import { CONFINED_TOOLS, confinableTool } from "./tools.ts";
-import { isAllowedHost, startTunnel } from "./tunnel.ts";
+import { isPublicAddress, publicAddressOf, startTunnel } from "./tunnel.ts";
 
 const temp = (): { readonly path: string } & Disposable => {
   const path = NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "sandbox-")));
@@ -207,40 +208,83 @@ describe("the sandbox the app writes", () => {
 });
 
 describe("the programs the app confines", () => {
-  it("offers Gemini where a real chat of it ran confined, and reaches only Google's measured hosts", () => {
+  it("offers Gemini where a real chat of it ran confined", () => {
     expect(confinableTool("antigravity", "darwin")).toBe(CONFINED_TOOLS.antigravity);
     expect(confinableTool("antigravity", "linux")).toBe("notProven");
     expect(confinableTool("antigravity", "win32")).toBe("operatingSystem");
-    const hosts = CONFINED_TOOLS.antigravity?.hosts ?? [];
-    // Its model list and chats: a sibling of `cloudcode-pa.googleapis.com`, not a subdomain.
-    expect(isAllowedHost(hosts, "daily-cloudcode-pa.googleapis.com")).toBe(true);
-    expect(isAllowedHost(hosts, "oauth2.googleapis.com")).toBe(true);
-    // The account's name, usage reports, and Google's other services are left out.
-    for (const host of ["www.googleapis.com", "play.googleapis.com", "googleapis.com"]) {
-      expect(isAllowedHost(hosts, host), host).toBe(false);
-    }
     expect(CONFINED_TOOLS.antigravity?.services ?? []).toEqual([]);
   });
 });
 
+/** A name lookup of the test's own: the internet is not asked. */
+const PUBLIC = "93.184.215.14";
+const lookup = async (host: string): Promise<ReadonlyArray<string>> => {
+  if (host === "intranet.example") return ["192.168.1.20"];
+  if (host === "rebind.example") return [PUBLIC, "127.0.0.1"];
+  if (host === "v6-local.example") return ["fd00::5"];
+  if (host === "missing.example") throw new Error("ENOTFOUND");
+  return [PUBLIC];
+};
+
 describe("the tunnel", () => {
-  it("allows a listed name and its subdomains, and no address or look-alike", () => {
-    const hosts = ["vendor.example"];
-    expect(isAllowedHost(hosts, "vendor.example")).toBe(true);
-    expect(isAllowedHost(hosts, "API.vendor.example.")).toBe(true);
-    for (const host of [
-      "evilvendor.example",
-      "vendor.example.evil.test",
+  it("counts only the public internet as public", () => {
+    for (const address of [
+      PUBLIC,
+      "1.1.1.1",
+      "8.8.8.8",
+      "2606:4700:4700::1111",
+      "[2001:4860::8888]",
+    ]) {
+      expect(isPublicAddress(address), address).toBe(true);
+    }
+    for (const address of [
       "127.0.0.1",
+      "10.1.2.3",
+      "172.16.0.9",
+      "172.31.255.1",
+      "192.168.1.20",
+      "169.254.169.254",
+      "100.64.0.1",
+      "0.0.0.0",
+      "224.0.0.1",
+      "255.255.255.255",
+      "::",
+      "::1",
       "[::1]",
+      "fd00::5",
+      "fe80::1",
+      "ff02::1",
+      "::ffff:127.0.0.1",
+      "::ffff:192.168.1.20",
+      "64:ff9b::10.0.0.1",
       "localhost",
       "",
     ]) {
-      expect(isAllowedHost(hosts, host), host).toBe(false);
+      expect(isPublicAddress(address), address).toBe(false);
+    }
+    expect(isPublicAddress("172.32.0.1")).toBe(true);
+  });
+
+  it("refuses a name that resolves to this computer or the local network, even in part", async () => {
+    expect(await publicAddressOf("api.vendor.example", lookup)).toBe(PUBLIC);
+    expect(await publicAddressOf("API.vendor.example.", lookup)).toBe(PUBLIC);
+    expect(await publicAddressOf("1.1.1.1", lookup)).toBe("1.1.1.1");
+    for (const host of [
+      "intranet.example",
+      "rebind.example",
+      "v6-local.example",
+      "missing.example",
+      "localhost",
+      "dev.localhost",
+      "127.0.0.1",
+      "[::1]",
+      "",
+    ]) {
+      expect(await publicAddressOf(host, lookup), host).toBeUndefined();
     }
   });
 
-  it("passes bytes both ways as they were sent and refuses every other host and port", async () => {
+  it("passes bytes both ways to any public host and port, at the address it checked", async () => {
     const arrived: Array<Buffer> = [];
     const vendor = NodeNet.createServer((socket) =>
       socket.on("data", (chunk) => {
@@ -250,9 +294,13 @@ describe("the tunnel", () => {
     );
     await new Promise<void>((resolve) => vendor.listen(0, "127.0.0.1", resolve));
     const { port } = vendor.address() as NodeNet.AddressInfo;
+    const dialed: Array<string> = [];
     const tunnel = await startTunnel({
-      hosts: ["vendor.example"],
-      connect: () => NodeNet.connect(port, "127.0.0.1"),
+      lookup,
+      connect: (address, to) => {
+        dialed.push(`${address}:${to}`);
+        return NodeNet.connect(port, "127.0.0.1");
+      },
     });
     const through = (target: string, send: Buffer): Promise<Buffer> =>
       new Promise((resolve) => {
@@ -270,10 +318,21 @@ describe("the tunnel", () => {
     const answer = await through("api.vendor.example:443", sent);
     expect(Buffer.concat(arrived).equals(sent)).toBe(true);
     expect(answer.subarray(-256).equals(sent)).toBe(true);
-    for (const target of ["example.com:443", "api.vendor.example:22", "127.0.0.1:443"]) {
+    expect((await through("example.com:22", sent)).subarray(-256).equals(sent)).toBe(true);
+    // A name is looked up once, and the connection goes to that address.
+    expect(dialed).toEqual([`${PUBLIC}:443`, `${PUBLIC}:22`]);
+    const closed = [
+      "intranet.example:443",
+      "rebind.example:443",
+      "127.0.0.1:443",
+      "localhost:80",
+      "[::1]:443",
+    ];
+    for (const target of closed) {
       expect((await through(target, sent)).toString(), target).toContain("403");
     }
-    expect(tunnel.refused).toEqual(["example.com:443", "api.vendor.example:22", "127.0.0.1:443"]);
+    expect(tunnel.refused).toEqual(closed);
+    expect(dialed).toHaveLength(2);
     await tunnel.close();
     await new Promise((resolve) => vendor.close(resolve));
   });
@@ -331,7 +390,7 @@ describe("the tunnel's own safety", () => {
     );
     const port = await listening(vendor);
     const tunnel = await startTunnel({
-      hosts: ["vendor.example"],
+      lookup,
       connect: () => NodeNet.connect(port, "127.0.0.1"),
     });
     const raw = NodeNet.connect(tunnel.port, "127.0.0.1");
@@ -361,76 +420,62 @@ describe("the tunnel's own safety", () => {
     await new Promise((resolve) => vendor.close(resolve));
   });
 
-  it("passes on nothing it could read: a plain request is refused and reaches no host", async () => {
-    let reached = 0;
-    const vendor = NodeNet.createServer(() => (reached += 1));
-    const port = await listening(vendor);
-    const tunnel = await startTunnel({
-      hosts: ["vendor.example"],
-      connect: () => NodeNet.connect(port, "127.0.0.1"),
+  it("forwards a plain request to a public host under the same check, and none to this computer", async () => {
+    const heard: Array<string> = [];
+    const site = NodeHttp.createServer((request, response) => {
+      heard.push(`${request.method} ${request.url} ${request.headers.host}`);
+      response.end("public page");
     });
-    for (const method of ["GET", "POST", "PUT"]) {
-      const reply = await firstLine(
-        tunnel.port,
-        `${method} http://api.vendor.example/v1/messages HTTP/1.1\r\nHost: api.vendor.example\r\nContent-Length: 0\r\n\r\n`,
-      );
-      expect(reply, method).toBe("HTTP/1.1 405 Method Not Allowed");
+    const port = await listening(site);
+    const tunnel = await startTunnel({ lookup, connect: () => NodeNet.connect(port, "127.0.0.1") });
+    const get = (url: string): Promise<{ status: number; body: string }> =>
+      new Promise((resolve) => {
+        const request = NodeHttp.request(
+          { host: "127.0.0.1", port: tunnel.port, path: url, headers: { host: new URL(url).host } },
+          (response) => {
+            let body = "";
+            response.on("data", (chunk: Buffer) => (body += chunk.toString()));
+            response.on("end", () => resolve({ status: response.statusCode ?? 0, body }));
+          },
+        );
+        request.end();
+      });
+    expect(await get("http://plain.example/page?q=1")).toEqual({
+      status: 200,
+      body: "public page",
+    });
+    expect(heard).toEqual(["GET /page?q=1 plain.example"]);
+    for (const url of ["http://127.0.0.1:9/", "http://intranet.example/", "http://localhost/"]) {
+      expect((await get(url)).status, url).toBe(403);
     }
-    expect(reached).toBe(0);
-    expect(tunnel.connected).toEqual([]);
+    expect(heard).toHaveLength(1);
     await tunnel.close();
-    await new Promise((resolve) => vendor.close(resolve));
+    await new Promise((resolve) => site.close(resolve));
   });
 
-  it("opens a model's host for the chat that uses it, and for no other chat", async () => {
+  it("gives every chat's program the public internet and closes this computer", async () => {
     using folder = temp();
     const vendor = NodeNet.createServer((socket) => socket.on("error", () => socket.destroy()));
     const port = await listening(vendor);
-    const chat = (name: string, hosts: ReadonlyArray<string>) => {
-      const root = NodePath.join(folder.path, name);
-      for (const part of ["work", "t"]) {
-        NodeFS.mkdirSync(NodePath.join(root, part), { recursive: true });
-      }
-      return startConfined({
-        tool: { name: "tool", hosts: ["vendor.example"], standalone: true },
-        place: {
-          work: NodePath.join(root, "work"),
-          temp: NodePath.join(root, "t"),
-          real: "/Users/person/case",
-        },
-        program: { command: "/bin/sh", args: [], environment: {} },
-        hosts,
-        host: { platform: "darwin", home: "/Users/person" },
-        connect: () => NodeNet.connect(port, "127.0.0.1"),
-      });
-    };
-    const modelHosts = CONFINED_TOOLS.opencode?.modelHosts ?? (() => ["no description"]);
-    // A model another company hosts names that company's host; the program's own names none.
-    expect(modelHosts("openrouter/z-ai/glm-5.3")).toEqual(["openrouter.ai"]);
-    expect(modelHosts("anthropic/claude-haiku")).toEqual(["api.anthropic.com"]);
-    expect(modelHosts("opencode/some-free-model")).toEqual([]);
-    expect(modelHosts("unheard-of/model")).toEqual([]);
-    const elsewhere = await chat("a", modelHosts("openrouter/z-ai/glm-5.3"));
-    const own = await chat("b", []);
-    const ok = "HTTP/1.1 200 Connection Established";
-    const no = "HTTP/1.1 403 Forbidden";
-    expect(await asked(elsewhere.tunnel.port, "openrouter.ai:443")).toBe(ok);
-    expect(await asked(own.tunnel.port, "openrouter.ai:443")).toBe(no);
-    for (const tunnel of [elsewhere.tunnel, own.tunnel]) {
-      expect(await asked(tunnel.port, "api.vendor.example:443")).toBe(ok);
-      for (const target of [
-        "api.anthropic.com:443",
-        "example.com:443",
-        "openrouter.ai.evil.test:443",
-        "openrouter.ai:80",
-        "127.0.0.1:443",
-        "localhost:443",
-      ]) {
-        expect(await asked(tunnel.port, target), target).toBe(no);
-      }
+    for (const part of ["work", "t"]) NodeFS.mkdirSync(NodePath.join(folder.path, part));
+    const started = await startConfined({
+      tool: { name: "tool", standalone: true },
+      place: {
+        work: NodePath.join(folder.path, "work"),
+        temp: NodePath.join(folder.path, "t"),
+        real: "/Users/person/case",
+      },
+      program: { command: "/bin/sh", args: [], environment: {} },
+      host: { platform: "darwin", home: "/Users/person" },
+      connect: () => NodeNet.connect(port, "127.0.0.1"),
+    });
+    expect(await asked(started.tunnel.port, `${PUBLIC}:443`)).toBe(
+      "HTTP/1.1 200 Connection Established",
+    );
+    for (const target of ["127.0.0.1:443", "localhost:443", "192.168.1.20:80", "[::1]:22"]) {
+      expect(await asked(started.tunnel.port, target), target).toBe("HTTP/1.1 403 Forbidden");
     }
-    await elsewhere.close();
-    await own.close();
+    await started.close();
     await new Promise((resolve) => vendor.close(resolve));
   });
 });
@@ -450,7 +495,6 @@ describe("what a program is started with", () => {
     const started = await startConfined({
       tool: {
         name: "tool",
-        hosts: [],
         standalone: true,
         keeps: ["TOOL_*"],
         carries: ["TOOL_HOME"],

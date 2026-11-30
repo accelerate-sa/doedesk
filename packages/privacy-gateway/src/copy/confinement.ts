@@ -95,7 +95,7 @@ export const assertConfinable = (
  */
 export const copyNote = (
   mode: CopyMode,
-  /** In a Windows container a command reaches the internet, and the shell is PowerShell. */
+  /** In a Windows container the shell is PowerShell. */
   windows: boolean = windowsFileSystem,
 ): string =>
   "You are working in a folder that holds de-identified copies of the files the person added to " +
@@ -116,9 +116,8 @@ export const copyNote = (
   "A `.claude` or `.codex` folder here is your own program's bookkeeping, not a file of the " +
   "person's: leave it alone and do not mention it. " +
   "What you change and create here is carried to the person's real folder after your turn. " +
-  (windows
-    ? "Nothing outside this folder can be read. Run commands with the PowerShell tool: Bash is not available here."
-    : "Nothing outside this folder can be read, and no network is reachable from a command.");
+  "Nothing outside this folder can be read." +
+  (windows ? " Run commands with the PowerShell tool: Bash is not available here." : "");
 
 /**
  * What this front end does not cover, each a stated limit and none a silent one. The first two
@@ -129,8 +128,8 @@ export const COPY_UNCOVERED_ROUTES: ReadonlyArray<{
   readonly why: string;
 }> = [
   {
-    route: "a command's network on Windows",
-    why: "Claude Code's sandbox does not run on native Windows, so the whole program runs in an AppContainer that holds the copy and the public internet. A command there reaches the internet as the program does, with only de-identified content to send; it reaches no server on this computer or the local network.",
+    route: "a command's network",
+    why: "A command reaches the public internet as the program does, with only de-identified content to send. Servers on this computer stay closed. Claude Code's own sandbox lets through a name that resolves to another computer on the local network; it has no setting that closes one.",
   },
   {
     route: "MCP servers other than the app's own",
@@ -331,8 +330,8 @@ export const claudeCopySession = (
           allowRead: [place.work, place.temp],
           allowWrite: [place.temp],
         },
-        // No host is allowed, and none is asked about: what a command fetches is in no copy.
-        network: { allowedDomains: [], strictAllowlist: true },
+        // No `network` key: Claude Code's own default. It closes this computer to commands and
+        // opens the public internet as the chat's permission mode says (asked per host, or not).
       },
     },
     /** WebFetch sends the page to a model in a request of its own, which nothing here sees. */
@@ -362,6 +361,13 @@ export const claudeCopySession = (
 const toml = (value: string): string => JSON.stringify(value);
 
 /**
+ * Every public host, through Codex's own network proxy: with the proxy on, its guard refuses this
+ * computer and the local network, names that resolve there included (measured on 0.172.0). With
+ * the proxy off a profile's network opens this computer too.
+ */
+const CODEX_NETWORK = { enabled: true, domains: { "*": "allow" } } as const;
+
+/**
  * The same profile as `codexCopyArguments`, as configuration values for one conversation of a
  * Codex app-server that serves several: each conversation in a copy is given its own. Measured
  * on Codex 0.172.0: `thread/start` answers with `activePermissionProfile: doedesk_copy`.
@@ -383,7 +389,9 @@ export const codexCopyConfig = (
         [place.temp]: "write",
         ":workspace_roots": { ".": "write" },
       },
+      network: CODEX_NETWORK,
     },
+    "features.network_proxy": true,
     default_permissions: "doedesk_copy",
     // An approval would run a command outside the profile: none is asked for.
     approval_policy: "never",
@@ -394,7 +402,7 @@ export const codexCopyConfig = (
 /**
  * Arguments that start Codex in the copy under a permission profile of its own: commands read
  * the system's own files and the copy, write the copy and the session's temp folder, and reach
- * no network. The person's folder is closed by not being among them, and is not named.
+ * the public internet through Codex's own proxy. The person's folder is closed by not being among them, and is not named.
  */
 export const codexCopyArguments = (
   place: CopyPlace,
@@ -424,7 +432,9 @@ const codexProfileArguments = (
   ].join(", ");
   return [
     "-c",
-    `permissions.doedesk_copy={filesystem={${filesystem}}}`,
+    `permissions.doedesk_copy={filesystem={${filesystem}},network={enabled=true,domains={"*"="allow"}}}`,
+    "-c",
+    "features.network_proxy=true",
     "-c",
     'default_permissions="doedesk_copy"',
     // An approval would run a command outside the profile: none is asked for.
