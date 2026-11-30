@@ -116,7 +116,8 @@ export function ThemeWireframe({
     <span
       aria-hidden
       className={cn(
-        "relative block w-full overflow-hidden rounded-lg border border-border/60",
+        // A picture of the app, which is mirrored in a right-to-left language: so is the picture.
+        "relative block w-full overflow-hidden rounded-lg border border-border/60 rtl:-scale-x-100",
         className,
       )}
     >
