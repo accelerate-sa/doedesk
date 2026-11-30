@@ -13,6 +13,10 @@ export const PIERRE_TREE_UNSAFE_CSS = `
      markRightToLeftTreeNames. Left to the page's direction, a Latin name shows its type first. */
   [data-item-section='content'] { direction: ltr; }
   [data-name-rtl] [data-item-section='content'] { direction: rtl; }
+  /* A closed folder's chevron points along the reading direction. */
+  :host(:dir(rtl)) button[aria-expanded='false'] svg[data-icon-name='file-tree-icon-chevron'] {
+    scale: -1 1;
+  }
   [data-truncate-content='visible'] { overflow: hidden; text-overflow: ellipsis; }
   [data-truncate-marker] { display: none; }
   button[data-type='item'], button[data-type='item']::before { border-radius: var(--radius-md); }

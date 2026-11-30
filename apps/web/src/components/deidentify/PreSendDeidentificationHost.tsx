@@ -99,7 +99,7 @@ export function PreSendDeidentificationHost({
         <DialogPopup className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>
-              {allReviewed ? <T>Ready to send</T> : <T>Review before sending</T>}
+              {allReviewed ? <T>Ready to send?</T> : <T>Review before sending</T>}
             </DialogTitle>
           </DialogHeader>
           {stop === null || !listed ? null : (

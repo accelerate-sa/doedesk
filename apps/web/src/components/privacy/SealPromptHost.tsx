@@ -755,8 +755,8 @@ function SealDetails({
   if (readFirst === null && region === undefined && !named) return null;
   return (
     <Collapsible className="text-start">
-      <CollapsibleTrigger className="flex items-center gap-1 text-muted-foreground text-sm hover:text-foreground data-panel-open:[&_svg]:rotate-90 rtl:[&_svg]:-scale-x-100">
-        <ChevronRightIcon className="size-3.5 transition-transform" aria-hidden />
+      <CollapsibleTrigger className="flex items-center gap-1 text-muted-foreground text-sm hover:text-foreground data-panel-open:[&_svg]:rotate-90">
+        <ChevronRightIcon className="size-3.5 transition-transform rtl:rotate-180" aria-hidden />
         {gt("Details")}
       </CollapsibleTrigger>
       <CollapsiblePanel>

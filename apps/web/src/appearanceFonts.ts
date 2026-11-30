@@ -13,9 +13,10 @@ import {
 export const DEFAULT_SANS_FONT_STACK =
   '"Noto Naskh Arabic", -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif';
 
-// Some engines map `ui-monospace` to a proportional font, so prefer concrete names.
+// Some engines map `ui-monospace` to a proportional font, so prefer concrete names. No code
+// face has Arabic, so Arabic in code text takes the app's naskh, not a thin system fallback.
 export const DEFAULT_CODE_FONT_STACK =
-  '"SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace';
+  '"SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", "Noto Naskh Arabic", monospace';
 
 const DEFAULT_READING_FONT_STACK =
   '"DoeDesk Figures", "Redaction", "Thmanyah Serif Text", "Noto Naskh Arabic", "Iowan Old Style", "Palatino Linotype", Georgia, serif';

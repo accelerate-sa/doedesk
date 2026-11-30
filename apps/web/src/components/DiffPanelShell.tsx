@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
+import { WINDOW_CONTROLS_END_INSET_CLASS } from "~/workspaceTitlebar";
 
 import { Skeleton } from "./ui/skeleton";
 
@@ -13,7 +14,10 @@ function getDiffPanelHeaderRowClassName(mode: DiffPanelMode) {
     "@container/diff-header flex items-center justify-between gap-2",
     mode === "embedded" ? "px-2" : "px-4",
     shouldUseDragRegion
-      ? "drag-region h-[var(--workspace-topbar-height)] border-b border-border wco:pe-(--workspace-native-controls-inset)"
+      ? cn(
+          "drag-region h-[var(--workspace-topbar-height)] border-b border-border",
+          WINDOW_CONTROLS_END_INSET_CLASS,
+        )
       : "flex h-10 min-h-10 shrink-0 items-center border-b border-border/60 bg-background in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent",
   );
 }

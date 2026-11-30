@@ -431,7 +431,7 @@ function HeldStop(props: {
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
       <SheetHeader
-        title={allReviewed ? gt("Ready to send") : gt("Review before sending")}
+        title={allReviewed ? gt("Ready to send?") : gt("Review before sending")}
         onCancel={props.onCancel}
       />
       <ScreenContent>

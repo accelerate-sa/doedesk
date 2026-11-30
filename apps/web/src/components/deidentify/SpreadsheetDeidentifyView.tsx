@@ -304,10 +304,14 @@ export function SpreadsheetDeidentifyView({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-muted/40">
       <div className="min-h-0 flex-1 overflow-auto">
         <div className="relative w-max min-w-full" ref={frame}>
+          {/* The sheet keeps the workbook's own direction, whatever the app's language. */}
           <table
-            className="border-separate border-spacing-0 bg-background text-xs"
+            className={cn(
+              "border-separate border-spacing-0 bg-background text-xs",
+              look?.rtl === true ? "ml-auto" : "mr-auto",
+            )}
             data-slot="deidentify-sheet"
-            dir={look?.rtl === true ? "rtl" : undefined}
+            dir={look?.rtl === true ? "rtl" : "ltr"}
           >
             <thead className="sticky top-0 z-[2]">
               <tr>
@@ -479,7 +483,7 @@ export function SpreadsheetDeidentifyView({
             ))}
           </ToggleGroup>
         ) : null}
-        <span className="ms-auto text-muted-foreground text-xs tabular-nums">
+        <span className="ms-auto text-muted-foreground text-xs tabular-nums" dir="ltr">
           {`${rows.length} / ${sheet.rowCount}`}
         </span>
         {rows.length < sheet.rows.length ? (

@@ -258,7 +258,7 @@ describe("the stop before a message gives the AI new files", () => {
       "Settlement.docx",
     );
     await press(page.getByRole("button", { name: "Mark reviewed" }));
-    await expect.element(page.getByRole("heading", { name: "Ready to send" })).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Ready to send?" })).toBeVisible();
     expect(onSent).not.toHaveBeenCalled();
     await press(page.getByRole("button", { name: "Send", exact: true }));
     expect(onSent).toHaveBeenCalledOnce();
@@ -310,7 +310,7 @@ describe("the stop before a message gives the AI new files", () => {
     expect(page.getByRole("button", { name: "Send", exact: true }).query()).toBeNull();
     await press(page.getByRole("button", { name: "Review" }));
     await press(page.getByRole("button", { name: "Mark reviewed" }));
-    await expect.element(page.getByRole("heading", { name: "Ready to send" })).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Ready to send?" })).toBeVisible();
     await press(page.getByRole("button", { name: "Send", exact: true }));
     expect(onSent).toHaveBeenCalledOnce();
   });
@@ -374,7 +374,7 @@ describe("the stop before a message gives the AI new files", () => {
       "contracts/lease.docx",
     );
     await press(page.getByRole("button", { name: "Mark reviewed" }));
-    await expect.element(page.getByRole("heading", { name: "Ready to send" })).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Ready to send?" })).toBeVisible();
   });
 
   it("sums up a whole folder instead of listing it, and never waits for it", async () => {

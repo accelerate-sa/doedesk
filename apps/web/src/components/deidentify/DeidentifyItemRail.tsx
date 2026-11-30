@@ -60,7 +60,7 @@ export function DeidentifyItemRail({
           <section key={group.key}>
             {caption === null ? null : (
               <h3
-                className="sticky top-0 z-[1] truncate border-b bg-muted/80 px-3 py-1 text-muted-foreground text-xs backdrop-blur"
+                className="sticky top-0 z-[1] truncate border-b bg-muted/80 px-3 py-1 text-muted-foreground text-xs backdrop-blur rtl:text-right"
                 dir="auto"
               >
                 {caption}
@@ -99,11 +99,12 @@ export function DeidentifyItemRail({
                         {value === "" ? null : (
                           <span
                             className={cn(
-                              "block truncate text-xs leading-4",
+                              "block truncate text-xs leading-4 rtl:text-right",
                               item.action === "redact" && "line-through decoration-foreground/60",
                             )}
+                            dir="auto"
                           >
-                            <bdi>{value}</bdi>
+                            {value}
                           </span>
                         )}
                       </span>

@@ -1,3 +1,4 @@
+import { autoFieldDirection } from "@t3tools/shared/textDirection";
 import { useState, type ReactNode } from "react";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -679,6 +680,10 @@ function ProviderSettingsTextInput({
         autoComplete={field.control === "password" ? "off" : undefined}
         value={rejected ?? readProviderConfigString(value, field.key)}
         placeholder={field.placeholder}
+        dir={autoFieldDirection(
+          rejected ?? readProviderConfigString(value, field.key),
+          field.placeholder,
+        )}
         onCommit={(next) => {
           const clears = field.clearWhenEmpty === "omit" && next.trim().length === 0;
           if (!clears && field.accepts?.(next) === false) {
@@ -773,6 +778,7 @@ function ProviderSettingsFieldRow({
             onChange(nextProviderConfigWithFieldValue(value, field, event.target.value))
           }
           placeholder={field.placeholder}
+          dir={autoFieldDirection(readProviderConfigString(value, field.key), field.placeholder)}
           spellCheck={false}
         />
       ) : field.acceptsSecretReference && environmentId !== undefined ? (
@@ -883,6 +889,7 @@ function ProviderSettingsFieldRow({
               onChange(nextProviderConfigWithFieldValue(value, field, event.target.value))
             }
             placeholder={field.placeholder}
+            dir={autoFieldDirection(readProviderConfigString(value, field.key), field.placeholder)}
             spellCheck={false}
           />
           {description}
@@ -908,6 +915,7 @@ function ProviderSettingsFieldRow({
             value={readProviderConfigString(value, field.key)}
             onCommit={(next) => onChange(nextProviderConfigWithFieldValue(value, field, next))}
             placeholder={field.placeholder}
+            dir={autoFieldDirection(readProviderConfigString(value, field.key), field.placeholder)}
             spellCheck={false}
           />
         ) : (
@@ -920,6 +928,7 @@ function ProviderSettingsFieldRow({
               onChange(nextProviderConfigWithFieldValue(value, field, event.target.value))
             }
             placeholder={field.placeholder}
+            dir={autoFieldDirection(readProviderConfigString(value, field.key), field.placeholder)}
             spellCheck={false}
           />
         )}

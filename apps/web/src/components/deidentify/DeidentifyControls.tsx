@@ -25,7 +25,7 @@ import { ACTIONS, standInNumbersOf, standInOf, type StandInNumber } from "./deid
 function RedactIcon(props: ComponentProps<"svg">) {
   return (
     <svg aria-hidden="true" fill="none" viewBox="0 0 24 24" {...props}>
-      <rect fill="currentColor" height="8" rx="1.5" width="18" x="3" y="8" />
+      <rect fill="currentColor" height="6" rx="1.5" width="16" x="4" y="9" />
     </svg>
   );
 }

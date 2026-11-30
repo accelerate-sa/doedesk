@@ -129,3 +129,29 @@ it("starts a keyboard-sourced menu on its first action when the opener was focus
   void createLocalApi().contextMenu.show(items, { x: 0, y: 0 }, "keyboard");
   expect(label()).toBe("Rename");
 });
+
+it("opens leftward and swaps the submenu arrows in a right-to-left page", async () => {
+  using _fixture = setup();
+  document.documentElement.dir = "rtl";
+  try {
+    const x = Math.round(window.innerWidth * 0.8);
+    void showContextMenuFallback(items, { x, y: 40 }, "keyboard");
+    const menu = document.querySelector<HTMLElement>("[data-context-menu][data-level='0']")!;
+    await expect.poll(() => Math.round(menu.getBoundingClientRect().right)).toBe(x);
+    press("End");
+    expect(label()).toBe("Copy");
+    press("ArrowRight");
+    expect(isContextMenuOpen()).toBe(true);
+    expect(document.querySelector("[data-context-menu][data-level='1']")).toBeNull();
+    press("ArrowLeft");
+    expect(label()).toBe("Path");
+    const submenu = document.querySelector<HTMLElement>("[data-context-menu][data-level='1']")!;
+    await expect
+      .poll(() => submenu.getBoundingClientRect().right <= menu.getBoundingClientRect().left)
+      .toBe(true);
+    press("ArrowRight");
+    expect(label()).toBe("Copy");
+  } finally {
+    document.documentElement.removeAttribute("dir");
+  }
+});
