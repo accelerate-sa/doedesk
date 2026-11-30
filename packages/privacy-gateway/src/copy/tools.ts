@@ -1,7 +1,7 @@
 import * as NodePath from "node:path";
 
+import { CLAUDE_FOLDER } from "./records.ts";
 import type { ConfinedTool } from "./sandbox.ts";
-import { claudeSignIn, codexSignIn, codexTokenCommand } from "./signIns.ts";
 
 /** A described program, and the operating systems a real chat of it was run confined on. */
 export interface DescribedTool extends ConfinedTool {
@@ -30,20 +30,14 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
       DISABLE_AUTOUPDATER: "1",
     }),
     keeps: ["ANTHROPIC_*", "CLAUDE_*", "DISABLE_*", "MAX_*", "MCP_*", "T3CODE_THREAD_ID"],
-    // On macOS its sign-in is in the Keychain, which no confined program may reach.
-    handOver: claudeSignIn,
+    // Its settings folder in place, so it signs in and renews as it does outside; its records of
+    // past chats closed, its own going to the home made for it.
+    ownFolder: { variable: "CLAUDE_CONFIG_DIR", inside: ".claude", folder: CLAUDE_FOLDER },
+    // On macOS its sign-in is the login Keychain's "Claude Code-credentials", named so only when
+    // `CLAUDE_CONFIG_DIR` is unset: there it finds its folder by the home made for it.
+    keychain: true,
+    drops: (platform) => (platform === "darwin" ? ["CLAUDE_CONFIG_DIR"] : []),
     // Claude Code 2.1.332 with Claude Haiku 5.5, on macOS and on Linux (Ubuntu 24.04, WSL2).
-    ranOn: ["darwin", "linux"],
-  },
-  codex: {
-    name: "codex",
-    environment: (home) => ({ CODEX_HOME: NodePath.join(home, ".codex") }),
-    keeps: ["OPENAI_API_KEY", "CODEX_API_KEY", "RUST_LOG", "T3CODE_THREAD_ID"],
-    // Measured on macOS: its TLS asks the Keychain's service, which the sandbox keeps closed.
-    certificates: "CODEX_CA_CERTIFICATE",
-    handOver: codexSignIn,
-    tokenCommand: codexTokenCommand,
-    // Codex 0.172.0: the person's own sign-in on macOS, DoeDesk's ChatGPT sign-in on Linux.
     ranOn: ["darwin", "linux"],
   },
   opencode: {

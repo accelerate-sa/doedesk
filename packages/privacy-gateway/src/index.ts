@@ -63,7 +63,10 @@ export {
   assertConfinable,
   claudeCopySession,
   claudeHomeInCopy,
+  codexCopyArguments,
   codexEmptyFolderArguments,
+  codexCopyConfig,
+  codexCopyEnvironment,
   copyNote,
   COPY_UNCOVERED_ROUTES,
   CopyPlaceError,
@@ -86,6 +89,7 @@ export { confinableTool, CONFINED_TOOLS } from "./copy/tools.ts";
 export type { DescribedTool } from "./copy/tools.ts";
 export { linuxSandbox, startConfined } from "./copy/confined.ts";
 export {
+  claudeHomeInContainer,
   inheritedByWindowsContainer,
   startWindowsContainer,
   WINDOWS_CONTAINER_TOOLS,

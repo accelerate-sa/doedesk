@@ -11,11 +11,9 @@ import {
   confinedCommand,
   portSocket,
   programFoldersOf,
-  rootCertificates,
   SandboxUnavailableError,
 } from "./sandbox.ts";
-import type { TokenRelay } from "./signIns.ts";
-import { startTokenRelay, TOKEN_CLIENT } from "./tokenRelay.ts";
+import { isRecord } from "./records.ts";
 import { startTunnel, type Tunnel } from "./tunnel.ts";
 
 /**
@@ -42,8 +40,8 @@ export interface ConfinedHost {
   readonly node?: string;
   /** True when that Node.js is the app's own Electron program, as in an installed app. */
   readonly nodeIsElectron?: boolean;
-  /** macOS: reads one Keychain item for `ConfinedTool.handOver`. Given by a test. */
-  readonly keychain?: (service: string) => string | undefined;
+  /** macOS: the person's keychain files, in search order. Given by a test. */
+  readonly keychains?: ReadonlyArray<string>;
 }
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -227,6 +225,94 @@ export const linuxSandbox = (
   };
 };
 
+/**
+ * The tool's own folder, laid out for the sandbox. On macOS each entry that is not a record is a
+ * link in the program's home to the real one, which the profile opens in place; on Linux the
+ * folder is bound whole and the chat's own entries cover the records, so a mount point is made in
+ * the real folder for a record the tool has not written yet. Undefined when the person has none.
+ */
+const ownFolderOf = (
+  tool: ConfinedTool,
+  host: ConfinedHost,
+  environment: Environment,
+  home: string,
+): Confinement["own"] => {
+  const described = tool.ownFolder;
+  if (described === undefined) return undefined;
+  // The variable as the app gives it may already name the program's home here: then the default.
+  const named = environment[described.variable];
+  const realFolder =
+    named === undefined || named === "" || named.startsWith(`${home}${NodePath.sep}`)
+      ? NodePath.join(host.home, described.inside)
+      : named;
+  if (!NodeFS.existsSync(realFolder) || !NodeFS.statSync(realFolder).isDirectory()) {
+    return undefined;
+  }
+  const entries = NodeFS.readdirSync(realFolder);
+  const inside = NodePath.join(home, described.inside);
+  NodeFS.mkdirSync(inside, { recursive: true, mode: 0o700 });
+  if (host.platform !== "linux") {
+    const open = entries.filter((entry) => !isRecord(described.folder, entry));
+    for (const entry of open) {
+      const link = NodePath.join(inside, entry);
+      NodeFS.rmSync(link, { recursive: true, force: true });
+      NodeFS.symlinkSync(NodePath.join(realFolder, entry), link);
+    }
+    return { real: realFolder, inside: described.inside, open, records: [] };
+  }
+  const records = [
+    ...new Set([
+      ...Object.keys(described.folder.records).filter(
+        (name) => !name.endsWith("*") && !name.includes("/"),
+      ),
+      ...entries.filter((entry) => isRecord(described.folder, entry)),
+    ]),
+  ];
+  for (const record of records) {
+    const there = NodePath.join(realFolder, record);
+    const ours = NodePath.join(inside, record);
+    const isFile = NodeFS.existsSync(there)
+      ? !NodeFS.statSync(there).isDirectory()
+      : NodePath.extname(record) !== "";
+    if (isFile) {
+      if (!NodeFS.existsSync(there)) NodeFS.writeFileSync(there, "", { mode: 0o600 });
+      if (!NodeFS.existsSync(ours))
+        NodeFS.writeFileSync(ours, record.endsWith(".json") ? "{}" : "", { mode: 0o600 });
+    } else {
+      NodeFS.mkdirSync(there, { recursive: true, mode: 0o700 });
+      NodeFS.mkdirSync(ours, { recursive: true, mode: 0o700 });
+    }
+  }
+  return { real: realFolder, inside: described.inside, open: [], records };
+};
+
+/**
+ * The person's keychains, which the program reaches in place, and a search list in the program's
+ * home that names them: the Keychain finds its files by the home folder's preferences.
+ */
+const keychainsOf = (host: ConfinedHost, home: string): ReadonlyArray<string> => {
+  const security = "/usr/bin/security";
+  const files =
+    host.keychains ??
+    NodeChildProcess.execFileSync(security, ["list-keychains", "-d", "user"], {
+      encoding: "utf8",
+      env: { HOME: host.home, PATH: "/usr/bin:/bin" },
+      timeout: 10_000,
+    })
+      .split("\n")
+      .map((line) => line.trim().replace(/^"|"$/gu, ""))
+      .filter((file) => file !== "");
+  const own = files.filter((file) => file.startsWith(`${host.home}${NodePath.sep}`));
+  // `security` writes the list there only when the folder is there.
+  NodeFS.mkdirSync(NodePath.join(home, "Library", "Preferences"), { recursive: true, mode: 0o700 });
+  NodeChildProcess.execFileSync(security, ["list-keychains", "-d", "user", "-s", ...own], {
+    env: { HOME: home, PATH: "/usr/bin:/bin" },
+    stdio: "ignore",
+    timeout: 10_000,
+  });
+  return [...new Set(own.map((file) => NodePath.dirname(file)))];
+};
+
 export const startConfined = async (input: {
   readonly tool: ConfinedTool;
   readonly place: CopyPlace;
@@ -290,47 +376,15 @@ export const startConfined = async (input: {
     }
   }
   const onLinux = host.platform === "linux";
-  // The relay's caller as the program runs it inside: `curl` on a Mac, the forwarder's Node.js
-  // on Linux, where the chat's socket folder is seen at `LINUX_SOCKETS`.
-  const relaySocket = NodePath.join(sockets, "token");
-  const relay: TokenRelay = onLinux
-    ? {
-        command: "/usr/bin/env",
-        args: [
-          ...(host.nodeIsElectron === true ? ["ELECTRON_RUN_AS_NODE=1"] : []),
-          host.node ?? "node",
-          "-e",
-          TOKEN_CLIENT,
-          "/run/doedesk/token",
-        ],
-      }
-    : {
-        command: "/usr/bin/curl",
-        args: ["-sSf", "--max-time", "90", "--unix-socket", relaySocket, "http://doedesk/token"],
-      };
-  const managed = tool.tokenCommand?.(program.args, relay);
-  const handed = tool.handOver?.({
-    home: host.home,
-    inside: home,
-    environment: program.environment,
-    now: Date.now(),
-    managed: managed !== undefined,
-    platform: host.platform,
-    ...(host.keychain === undefined ? {} : { keychain: host.keychain }),
-  });
-  for (const [file, contents] of Object.entries(handed?.files ?? {})) {
-    const target = NodePath.join(home, file);
-    NodeFS.mkdirSync(NodePath.dirname(target), { recursive: true, mode: 0o700 });
-    NodeFS.writeFileSync(target, contents, { mode: 0o600 });
-  }
-  const roots = NodePath.join(NodeFS.realpathSync(home), "roots.pem");
-  if (tool.certificates !== undefined) NodeFS.writeFileSync(roots, rootCertificates());
+  const own = ownFolderOf(tool, host, program.environment, home);
+  const keychains =
+    tool.keychain === true && host.platform === "darwin" ? keychainsOf(host, home) : [];
 
   // A file the app hands the program by an option lies in the app's own folders.
   const options = tool.fileOptions ?? [];
   const given = new Map<string, string>();
   const folderOptions = tool.folderOptions ?? [];
-  const givenArgs = managed?.args ?? program.args;
+  const givenArgs = program.args;
   const args = givenArgs.map((arg, at) => {
     if (at > 0 && folderOptions.includes(givenArgs[at - 1] ?? "") && isFolder(arg)) {
       return carriedFolder(arg);
@@ -366,26 +420,18 @@ export const startConfined = async (input: {
     ...(input.connect === undefined ? {} : { connect: input.connect }),
   });
   let stopPorts = (): void => {};
-  let stopRelay = (): void => {};
   try {
-    if (managed !== undefined) {
-      stopRelay = await startTokenRelay(relaySocket, managed.broker, managed.request);
-    }
     const confinement: Confinement = {
       place,
       home,
       programFolders,
       ...(standalone ? { programFiles: [executable] } : {}),
       tunnel: tunnel.socket === undefined ? { port: tunnel.port } : { socket: tunnel.socket },
-      environment: {
-        ...variables,
-        ...carried,
-        ...handed?.environment,
-        ...(tool.certificates === undefined ? {} : { [tool.certificates]: roots }),
-      },
+      environment: { ...variables, ...carried },
       ...(input.localPorts === undefined ? {} : { localPorts: input.localPorts }),
       ...(input.listenPorts === undefined ? {} : { listenPorts: input.listenPorts }),
-      ...(managed === undefined || onLinux ? {} : { sockets: [relaySocket] }),
+      ...(own === undefined ? {} : { own }),
+      ...(keychains.length === 0 ? {} : { keychains }),
     };
     // By its real path: macOS refuses to start a program through a link it does not open.
     const command = confinedCommand(
@@ -398,16 +444,18 @@ export const startConfined = async (input: {
     return {
       ...command,
       tunnel,
-      inherited: (environment) => kept(tool, environment),
+      inherited: (environment) => {
+        const given = kept(tool, environment);
+        for (const name of tool.drops?.(host.platform) ?? []) delete given[name];
+        return given;
+      },
       close: async () => {
         stopPorts();
-        stopRelay();
         await tunnel.close();
       },
     };
   } catch (cause) {
     stopPorts();
-    stopRelay();
     await tunnel.close();
     throw cause;
   }

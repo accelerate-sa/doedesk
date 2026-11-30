@@ -1847,7 +1847,12 @@ export const layerQueryRunner: Layer.Layer<
               driver: "claudeAgent",
               command: binaryPath ?? "",
               args: [],
-              env: queryOptions.env,
+              // The person's own settings folder, which the program reaches in place; inside, its
+              // records go to the chat's own.
+              env: {
+                ...queryOptions.env,
+                CLAUDE_CONFIG_DIR: (requestedOptions.env ?? hostEnvironment).CLAUDE_CONFIG_DIR,
+              },
               mcp:
                 ownServer !== undefined && "url" in ownServer
                   ? { endpoint: ownServer.url, headers: ownServer.headers ?? {} }

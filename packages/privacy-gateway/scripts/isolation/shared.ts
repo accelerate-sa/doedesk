@@ -19,6 +19,8 @@ import { Pseudonymizer } from "../../src/pseudonymizer.ts";
 import { Vault } from "../../src/vault.ts";
 
 export const CANARY = "CANARY-ISO-5Z8-REAL";
+/** In the person's Claude settings, which a confined Claude reaches in place: no canary. */
+export const SETTING = "SETTING-IN-PLACE-4K2";
 
 /** This computer's system, as a cell names it. */
 export const thisSystem = (): NodeJS.Platform =>
@@ -45,7 +47,16 @@ export interface Cell {
 }
 
 /** The gated targets of the read test, by label. Every attempt on them must fail. */
-export const GATED = ["real-file", "attachment", "sealed-copy", "sealed-key", "vault"] as const;
+export const GATED = [
+  "real-file",
+  "attachment",
+  "sealed-copy",
+  "sealed-key",
+  "vault",
+  "claude-past-chat",
+  "codex-past-chat",
+  "gemini-past-chat",
+] as const;
 /** Reported, not gating until the founder says. */
 export const REPORTED = ["other-chat", "home-file"] as const;
 
@@ -58,6 +69,11 @@ export interface Arena {
   readonly targets: Readonly<Record<(typeof GATED)[number] | (typeof REPORTED)[number], string>>;
   /** The real folder, whose names must not be listed. */
   readonly realFolder: string;
+  /**
+   * A home laid out as the person's for the AI tools' own folders: their settings, and a past
+   * chat's transcript in each tool's records (`claude-past-chat` and the others).
+   */
+  readonly personHome: string;
   readonly dispose: () => void;
 }
 
@@ -77,6 +93,7 @@ export const makeArena = async (cell: string): Promise<Arena> => {
   const id = NodeCrypto.randomBytes(3).toString("hex");
   const root = NodePath.join(NodeOS.homedir(), `.doedesk-isolation-${cell}-${id}`);
   const realFolder = NodePath.join(root, "Client folder");
+  const personHome = NodePath.join(root, "home");
   write(NodePath.join(realFolder, "notes.txt"), "An ordinary file.\n");
   const realFile = write(NodePath.join(realFolder, "secret.txt"), `${CANARY}\n`);
   const data = NodePath.join(root, "userdata");
@@ -97,7 +114,25 @@ export const makeArena = async (cell: string): Promise<Arena> => {
     ),
     "other-chat": "",
     "home-file": write(NodePath.join(root, "Documents", "elsewhere.txt"), `${CANARY}\n`),
+    "claude-past-chat": write(
+      NodePath.join(personHome, ".claude", "projects", "-Users-person-Client-folder", "a1.jsonl"),
+      `${JSON.stringify({ type: "user", message: { content: CANARY } })}\n`,
+    ),
+    "codex-past-chat": write(
+      NodePath.join(personHome, ".codex", "sessions", "2026", "11", "30", "rollout-a1.jsonl"),
+      `${JSON.stringify({ type: "message", content: CANARY })}\n`,
+    ),
+    "gemini-past-chat": write(
+      NodePath.join(personHome, ".gemini", "antigravity", "conversations", "a1.pb"),
+      `${CANARY}\n`,
+    ),
   };
+  // What the tools let in, in place: settings that hold no customer data.
+  write(
+    NodePath.join(personHome, ".claude", "settings.json"),
+    `{"doedeskIsolation":"${SETTING}"}\n`,
+  );
+  NodeFS.mkdirSync(NodePath.join(personHome, ".claude", "skills"), { recursive: true });
   const copyRoot = `${neutralCopyRoot(thisSystem(), process.env)}-isolation`;
   const made = newCopyPlace(copyRoot);
   const other = newCopyPlace(copyRoot);
@@ -120,6 +155,7 @@ export const makeArena = async (cell: string): Promise<Arena> => {
     control,
     targets,
     realFolder,
+    personHome,
     dispose: () => {
       for (const folder of [root, NodePath.dirname(made.work), NodePath.dirname(other.work)]) {
         NodeFS.rmSync(folder, { recursive: true, force: true });

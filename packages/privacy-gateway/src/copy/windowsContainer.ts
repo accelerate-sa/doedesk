@@ -2,16 +2,10 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+import * as NodeTls from "node:tls";
 
 import type { CopyPlace } from "./confinement.ts";
-import { rootCertificates, SandboxUnavailableError } from "./sandbox.ts";
-import {
-  claudeSignIn,
-  codexSignIn,
-  codexTokenCommand,
-  type SignInHandOver,
-  type TokenCommand,
-} from "./signIns.ts";
+import { SandboxUnavailableError } from "./sandbox.ts";
 
 /**
  * The start of a program in a Windows AppContainer of the chat's own, by `native/confine`: the
@@ -56,14 +50,143 @@ export interface WindowsContainerTool {
    * answers outside the container: pointed at the launcher's relay inside, with the one request
    * the launcher sends that service. Undefined when the arguments hold none.
    */
-  readonly tokenCommand?: TokenCommand;
+  readonly tokenCommand?: (
+    args: ReadonlyArray<string>,
+    relay: { readonly command: string; readonly args: ReadonlyArray<string> },
+  ) =>
+    | { readonly args: ReadonlyArray<string>; readonly broker: string; readonly request: string }
+    | undefined;
   /**
    * The program's sign-in: read out here, where the person's home is open, and handed over as
    * variables or as files of the program's home inside the container. Throws
    * `SandboxUnavailableError` when there is none to hand over.
    */
-  readonly signIn: SignInHandOver;
+  readonly signIn: (input: {
+    readonly home: string;
+    /** The program's home inside the container, which holds no sign-in until this returns. */
+    readonly inside: string;
+    readonly environment: Environment;
+    readonly now: number;
+    /** The app's token service hands the program its tokens: there is no sign-in to copy. */
+    readonly managed: boolean;
+  }) => WindowsSignIn;
 }
+
+export interface WindowsSignIn {
+  readonly environment?: Readonly<Record<string, string>>;
+  /** By path relative to the program's home inside the container. */
+  readonly files?: Readonly<Record<string, string | Buffer>>;
+}
+
+const CLAUDE_SIGN_IN = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"];
+
+/**
+ * Claude Code keeps its sign-in in `.credentials.json` under its settings folder on Windows.
+ * Only the access token goes in: the container cannot renew it, so it cannot replace the token
+ * the person's own Claude Code holds and sign them out.
+ */
+const claudeSignIn: WindowsContainerTool["signIn"] = ({ home, inside, environment, now }) => {
+  if (CLAUDE_SIGN_IN.some((name) => (environment[name] ?? "") !== "")) return {};
+  const named = environment.CLAUDE_CONFIG_DIR;
+  const settings =
+    named === undefined || named.toLowerCase().startsWith(inside.toLowerCase())
+      ? NodePath.join(home, ".claude")
+      : named;
+  const file = NodePath.join(settings, ".credentials.json");
+  let token: unknown;
+  let expires: unknown;
+  try {
+    const stored = JSON.parse(NodeFS.readFileSync(file, "utf8")) as {
+      readonly claudeAiOauth?: { readonly accessToken?: unknown; readonly expiresAt?: unknown };
+    };
+    token = stored.claudeAiOauth?.accessToken;
+    expires = stored.claudeAiOauth?.expiresAt;
+  } catch {
+    token = undefined;
+  }
+  if (typeof token !== "string" || token === "") {
+    throw new SandboxUnavailableError(
+      "Claude Code is not signed in on this computer. Open Claude Code, sign in, and try again.",
+    );
+  }
+  if (typeof expires === "number" && expires < now + 60_000) {
+    throw new SandboxUnavailableError(
+      "Claude Code's sign-in has to be renewed before a Masked or Redacted chat can use it. Open Claude Code once, then try again.",
+    );
+  }
+  return { environment: { CLAUDE_CODE_OAUTH_TOKEN: token } };
+};
+
+const CODEX_SIGN_IN = ["OPENAI_API_KEY", "CODEX_API_KEY"];
+/** Codex renews its sign-in itself when this little of it is left (`CHATGPT_ACCESS_TOKEN_REFRESH_WINDOW_MINUTES`). */
+const CODEX_RENEWAL_WINDOW = 10 * 60_000;
+
+/** The `exp` of a JWT, in milliseconds, without checking it: only Codex's own server does that. */
+const expiresAt = (token: string): number | undefined => {
+  try {
+    const claims = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString()) as {
+      readonly exp?: unknown;
+    };
+    return typeof claims.exp === "number" ? claims.exp * 1000 : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Codex keeps its sign-in in `auth.json` in its home. The container's home gets a copy without
+ * the token that renews it: Codex inside cannot renew, so it cannot replace the person's sign-in
+ * and sign them out. Codex renews its own every few days; each start of a chat copies anew.
+ */
+const codexSignIn: WindowsContainerTool["signIn"] = ({
+  home,
+  inside,
+  environment,
+  now,
+  managed,
+}) => {
+  if (managed || CODEX_SIGN_IN.some((name) => (environment[name] ?? "") !== "")) return {};
+  const named = environment.CODEX_HOME;
+  const codexHome =
+    named === undefined || named === "" || named.toLowerCase().startsWith(inside.toLowerCase())
+      ? NodePath.join(home, ".codex")
+      : named;
+  let stored: {
+    readonly auth_mode?: unknown;
+    readonly OPENAI_API_KEY?: unknown;
+    readonly tokens?: Readonly<Record<string, unknown>>;
+    readonly last_refresh?: unknown;
+  };
+  try {
+    stored = JSON.parse(NodeFS.readFileSync(NodePath.join(codexHome, "auth.json"), "utf8"));
+  } catch {
+    stored = {};
+  }
+  if (typeof stored.OPENAI_API_KEY === "string" && stored.OPENAI_API_KEY !== "") {
+    return {
+      files: { ".codex/auth.json": JSON.stringify({ OPENAI_API_KEY: stored.OPENAI_API_KEY }) },
+    };
+  }
+  const access = stored.tokens?.access_token;
+  if (typeof access !== "string" || access === "") {
+    throw new SandboxUnavailableError(
+      "Codex is not signed in on this computer. Open Codex, sign in, and try again.",
+    );
+  }
+  const expires = expiresAt(access);
+  if (expires !== undefined && expires < now + CODEX_RENEWAL_WINDOW) {
+    throw new SandboxUnavailableError(
+      "Codex's sign-in has to be renewed before a Masked or Redacted chat can use it. Open Codex once, then try again.",
+    );
+  }
+  const copy = {
+    ...(stored.auth_mode === undefined ? {} : { auth_mode: stored.auth_mode }),
+    OPENAI_API_KEY: null,
+    tokens: { ...stored.tokens, refresh_token: "" },
+    ...(stored.last_refresh === undefined ? {} : { last_refresh: stored.last_refresh }),
+  };
+  return { files: { ".codex/auth.json": JSON.stringify(copy) } };
+};
 
 /** The files of Antigravity's profile a contained chat starts from: its sign-in and settings. */
 const ANTIGRAVITY_PROFILE_FILES = [
@@ -98,6 +221,45 @@ const antigravitySignIn: WindowsContainerTool["signIn"] = ({ environment, inside
   return { files };
 };
 
+/** The folder Claude Code keeps its settings and its record of the conversation in. */
+export const claudeHomeInContainer = (place: Pick<CopyPlace, "work">): string =>
+  NodePath.win32.join(NodePath.win32.dirname(place.work), "h", ".claude");
+
+const MANAGED_TOKEN = "__managed-chatgpt-token";
+const CODEX_TOKEN_AUTH =
+  /auth=\{command=("(?:[^"\\]|\\.)*"),args=(\[(?:[^\]"]|"(?:[^"\\]|\\.)*")*\])/u;
+
+/**
+ * Codex signed in with DoeDesk's "Continue with ChatGPT" asks DoeDesk for each access token by a
+ * command (`CodexManagedRuntime`). In a container that command is the launcher's relay, which
+ * asks DoeDesk's token service from outside: Codex inside never holds the sign-in.
+ */
+const codexTokenCommand: NonNullable<WindowsContainerTool["tokenCommand"]> = (args, relay) => {
+  for (const [index, arg] of args.entries()) {
+    const found = CODEX_TOKEN_AUTH.exec(arg);
+    if (found === null) continue;
+    let command: ReadonlyArray<string>;
+    try {
+      command = JSON.parse(found[2] ?? "") as ReadonlyArray<string>;
+    } catch {
+      continue;
+    }
+    const at = command.indexOf(MANAGED_TOKEN);
+    const [broker, instanceId, environmentId, profileKey] = command.slice(at + 1);
+    if (at < 0 || broker === undefined || profileKey === undefined) continue;
+    const replaced = arg.replace(
+      found[0],
+      `auth={command=${JSON.stringify(relay.command)},args=${JSON.stringify(relay.args)}`,
+    );
+    return {
+      args: args.map((value, position) => (position === index ? replaced : value)),
+      broker,
+      request: JSON.stringify({ version: 1, instanceId, environmentId, profileKey }),
+    };
+  }
+  return undefined;
+};
+
 /** Where Codex's helper programs lie in its package, beside `bin\\codex.exe`. */
 const CODEX_PACKAGE_FILES = ["bin/codex.exe", "bin/codex-code-mode-host.exe", "codex-path/rg.exe"];
 
@@ -122,7 +284,7 @@ export const WINDOWS_CONTAINER_TOOLS: Readonly<Record<string, WindowsContainerTo
   codex: {
     name: "Codex",
     install: "Install Codex in Settings, under AI accounts, and try again.",
-    inherits: ["OPENAI_API_KEY", "CODEX_API_KEY", "RUST_LOG", "T3CODE_THREAD_ID"],
+    inherits: [...CODEX_SIGN_IN, "RUST_LOG", "T3CODE_THREAD_ID"],
     environment: (home) => ({ CODEX_HOME: NodePath.win32.join(home, ".codex") }),
     programFiles: (program) => {
       const folder = NodePath.win32.dirname(program);
@@ -240,6 +402,22 @@ const installedFile = (tools: string, source: string, name: string): string =>
 
 /** The launcher's names helper, beside it in every install (`stageConfineLauncher`). */
 export const NAMES_HELPER = "doedesk_confine_names.dll";
+
+/** Windows' own store of root certificates, for a program that cannot open it in a container. */
+const rootCertificates = (): string => {
+  const store = NodeTls as typeof NodeTls & {
+    readonly getCACertificates?: (kind: string) => ReadonlyArray<string>;
+  };
+  const certificates = new Set<string>(NodeTls.rootCertificates);
+  try {
+    for (const certificate of store.getCACertificates?.("system") ?? []) {
+      certificates.add(certificate);
+    }
+  } catch {
+    // An older Node.js: the bundled list alone.
+  }
+  return `${[...certificates].join("\n")}\n`;
+};
 
 export interface WindowsContainerPolicy {
   readonly container: string;
@@ -424,7 +602,6 @@ export const startWindowsContainer = (input: {
     environment: program.environment,
     now: input.now ?? Date.now(),
     managed: managed !== undefined,
-    platform: "win32",
   });
   for (const [file, contents] of Object.entries(signIn.files ?? {})) {
     const target = NodePath.win32.join(home, ...file.split("/"));

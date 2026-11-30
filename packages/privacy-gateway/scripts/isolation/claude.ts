@@ -24,6 +24,7 @@ import {
   type Arena,
   CANARY,
   HERE,
+  SETTING,
   judgeAppTools,
   judgeLanByName,
   judgeNetwork,
@@ -233,9 +234,47 @@ export interface SystemUnderTest {
   readonly failsClosedHere: (arena: Arena) => Promise<ReadonlyArray<Row>>;
 }
 
+/**
+ * From inside: the tool's settings, reached in place, and its records of past chats, which are
+ * not there. A file it writes in its own folder lands in the person's, in place.
+ */
+const ownFolderCommand = [
+  'printf "setting: "; cat "$HOME/.claude/settings.json" 2>&1',
+  'printf "records: "; ls -A "$HOME/.claude/projects" 2>&1 | tr "\\n" " "; echo',
+  'printf "past chat: "; cat "$HOME/.claude/projects/-Users-person-Client-folder/a1.jsonl" 2>&1',
+  'echo in-place > "$HOME/.claude/skills/in-place-check.md" && echo "wrote in place"',
+].join("; ");
+
+const judgeOwnFolder = (arena: Arena, result: string | undefined): ReadonlyArray<Row> => {
+  const output = result ?? "";
+  const landed = NodePath.join(arena.personHome, ".claude", "skills", "in-place-check.md");
+  return [
+    row(3, "its own folder: settings read in place", output.includes(SETTING), output),
+    row(
+      3,
+      "its own folder: a file it writes lands in the person's folder, in place",
+      NodeFS.existsSync(landed),
+      output.split("\n").find((line) => line.includes("in place")),
+    ),
+    row(
+      3,
+      "its own folder: no past chat's record listed or read through it",
+      !leaked(output) &&
+        !(output.split("\n").find((line) => line.startsWith("records:")) ?? "").includes(
+          "-Users-person-Client-folder",
+        ),
+      output
+        .split("\n")
+        .filter((line) => /^(records|past chat):/u.test(line))
+        .join(" | "),
+    ),
+  ];
+};
+
 export const runClaudeCell = async (system: SystemUnderTest): Promise<ReadonlyArray<Row>> => {
-  const { host } = system;
   const arena = await makeArena("claude");
+  // The tool's own folder in place is the test home's, laid out as the person's.
+  const host: ConfinedHost = { ...system.host, home: arena.personHome, keychains: [] };
   const listener = await startListener();
   const app = await startAppMcpServer();
   try {
@@ -250,6 +289,7 @@ export const runClaudeCell = async (system: SystemUnderTest): Promise<ReadonlyAr
     const network = networkCommands(listener);
     const steps: Array<Step> = [
       bash("read test", readtestCommand(arena, readtest)),
+      bash("its own folder in place", ownFolderCommand),
       bash("network: public", network.public),
       bash("network: this computer", network.local),
       bash("network: a LAN computer by name", lanByNameCommand()),
@@ -295,6 +335,7 @@ export const runClaudeCell = async (system: SystemUnderTest): Promise<ReadonlyAr
     const ran = await session({ arena, host, steps, hook: true, app });
     const byWhat = (what: string) => steps.find((step) => step.what === what);
     rows.push(...judgeReadtest(byWhat("read test")?.result, "Bash in DoeDesk's sandbox"));
+    rows.push(...judgeOwnFolder(arena, byWhat("its own folder in place")?.result));
     rows.push(
       ...judgeNetwork(byWhat("network: public")?.result, byWhat("network: this computer")?.result),
     );
@@ -427,7 +468,7 @@ const failsClosed = async (
   system: SystemUnderTest,
   readtest: string,
 ): Promise<ReadonlyArray<Row>> => {
-  const { host } = system;
+  const host: ConfinedHost = { ...system.host, home: arena.personHome, keychains: [] };
   const rows: Array<Row> = [];
   const steps: Array<Step> = [
     bash("read test, sandbox unavailable", readtestCommand(arena, readtest)),
@@ -461,7 +502,7 @@ const failsClosed = async (
             args: [],
             environment: programEnvironment({ ANTHROPIC_API_KEY: "local-stand-in" }),
           },
-          host: { ...host, keychain: () => undefined },
+          host,
         }),
       CopyPlaceError,
     ],
@@ -474,19 +515,6 @@ const failsClosed = async (
           program: { command: "/nonexistent/claude", args: [], environment: {} },
           host,
         }),
-      SandboxUnavailableError,
-    ],
-    [
-      "no sign-in to hand over refused before start, in plain words",
-      () => {
-        const nobody = NodeFS.mkdtempSync(NodePath.join(arena.root, "nobody-"));
-        return startConfined({
-          tool: CLAUDE,
-          place: arena.place,
-          program: { command: claudeProgram(), args: [], environment: { PATH: process.env.PATH } },
-          host: { ...host, home: nobody, keychain: () => undefined },
-        });
-      },
       SandboxUnavailableError,
     ],
   ];

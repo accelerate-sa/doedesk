@@ -1174,17 +1174,22 @@ describe("CodexAdapterV2 process exit", () => {
     }).pipe(Effect.provide(factoryLayer));
   });
 
-  it("gives each chat a Codex process of its own on every system", () => {
-    for (const platform of ["darwin", "linux", "win32"] as const) {
-      // Only that one capability differs.
-      assert.deepStrictEqual(CodexAdapterV2.codexProviderCapabilities(platform), {
-        ...CodexAdapterV2.CodexProviderCapabilitiesV2,
-        sessions: {
-          ...CodexAdapterV2.CodexProviderCapabilitiesV2.sessions,
-          supportsMultipleProviderThreadsPerSession: false,
-        },
-      });
+  it("gives each chat on Windows a Codex process of its own, and shares one elsewhere", () => {
+    for (const platform of ["darwin", "linux"] as const) {
+      assert.isTrue(
+        CodexAdapterV2.codexProviderCapabilities(platform).sessions
+          .supportsMultipleProviderThreadsPerSession,
+      );
     }
+    const windows = CodexAdapterV2.codexProviderCapabilities("win32");
+    // Only that one capability differs.
+    assert.deepStrictEqual(windows, {
+      ...CodexAdapterV2.CodexProviderCapabilitiesV2,
+      sessions: {
+        ...CodexAdapterV2.CodexProviderCapabilitiesV2.sessions,
+        supportsMultipleProviderThreadsPerSession: false,
+      },
+    });
   });
 
   it.effect(
@@ -1450,12 +1455,12 @@ describe("CodexAdapterV2 session initialize", () => {
   );
 
   // regression: on Windows a second Codex chat was handed the first chat's contained process.
-  it.effect("asks on every system for a session of its own for each chat", () =>
+  it.effect("asks on Windows for a session of its own for each chat", () =>
     Effect.gen(function* () {
       for (const [platform, shared] of [
         ["win32", false],
-        ["darwin", false],
-        ["linux", false],
+        ["darwin", true],
+        ["linux", true],
       ] as const) {
         const session = yield* openReplaySession(
           makeCodexReplayTranscript({ scenario: `session-per-chat-${platform}`, entries: [] }),

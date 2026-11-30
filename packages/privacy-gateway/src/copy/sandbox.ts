@@ -2,11 +2,10 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import * as NodeTls from "node:tls";
 
 import { assertConfinable, type CopyPlace, CopyPlaceError } from "./confinement.ts";
 import { SANDBOX_FORWARDER } from "./sandboxForwarder.ts";
-import type { SignInHandOver, TokenCommand } from "./signIns.ts";
+import type { ToolFolder } from "./records.ts";
 
 /**
  * Confinement for a program with no sandbox of its own to set: the app starts it inside one it
@@ -56,18 +55,24 @@ export interface ConfinedTool {
    */
   readonly signIn?: ReadonlyArray<string>;
   /**
-   * A sign-in the app reads out itself, from where a confined program cannot reach (the
-   * Keychain) or without what renews it, and hands over as variables or files of its home.
+   * The tool's own folder (its sign-in, settings, skills), reached in place for reading and
+   * writing, as the tool runs outside DoeDesk. Its records of past chats stay closed, even to
+   * listing; the chat's own records go to the home made for it.
    */
-  readonly handOver?: SignInHandOver;
-  /** A token command of the app's own among its arguments, answered by a relay from outside. */
-  readonly tokenCommand?: TokenCommand;
+  readonly ownFolder?: {
+    /** The variable that names it when the person moved it. */
+    readonly variable: string;
+    /** Where the program looks for it, relative to its home: by default, the person's too. */
+    readonly inside: string;
+    readonly folder: ToolFolder;
+  };
   /**
-   * The variable that names a file of root certificates. On macOS a program that checks
-   * certificates through the Keychain's service (`com.apple.SecurityServer`) cannot in the
-   * sandbox: the app writes the system's certificates into its home and names the file.
+   * macOS: the program keeps its sign-in in the login Keychain and reaches it in place, to read
+   * and to renew it. A command it runs reaches the Keychain too.
    */
-  readonly certificates?: string;
+  readonly keychain?: boolean;
+  /** Variables the program is given by the app (`keeps`) that it must not get on this system. */
+  readonly drops?: (platform: string) => ReadonlyArray<string>;
 }
 
 export interface Confinement {
@@ -92,28 +97,21 @@ export interface Confinement {
   readonly environment?: Readonly<Record<string, string>>;
   /** Ports the program opens that the app calls, as OpenCode's server. */
   readonly listenPorts?: ReadonlyArray<number>;
-  /** macOS: sockets of the app's own the program connects to, as its token relay. */
-  readonly sockets?: ReadonlyArray<string>;
-}
-
-/**
- * The system's root certificates and Node.js's own, as one file, for a program whose TLS asks a
- * system service a confined program may not reach (Windows' store, the macOS Keychain).
- */
-export const rootCertificates = (): string => {
-  const store = NodeTls as typeof NodeTls & {
-    readonly getCACertificates?: (kind: string) => ReadonlyArray<string>;
+  /**
+   * The tool's own folder in place (`ConfinedTool.ownFolder`): `real` where it lies, `inside`
+   * where the program finds it, `open` the entries of it that are not records (macOS opens each
+   * in place; Linux binds the folder whole), `records` those that are (Linux lays the chat's own
+   * over them).
+   */
+  readonly own?: {
+    readonly real: string;
+    readonly inside: string;
+    readonly open: ReadonlyArray<string>;
+    readonly records: ReadonlyArray<string>;
   };
-  const certificates = new Set<string>(NodeTls.rootCertificates);
-  try {
-    for (const certificate of store.getCACertificates?.("system") ?? []) {
-      certificates.add(certificate);
-    }
-  } catch {
-    // An older Node.js: the bundled list alone.
-  }
-  return `${[...certificates].join("\n")}\n`;
-};
+  /** macOS: the folders of the login Keychain, opened for reading and writing. */
+  readonly keychains?: ReadonlyArray<string>;
+}
 
 /** This operating system cannot confine a program to the standard. Written for the person. */
 export class SandboxUnavailableError extends Error {
@@ -284,7 +282,19 @@ export const seatbeltProfile = (tool: ConfinedTool, confinement: Confinement): s
     ...new Set([NodePath.resolve(file), real(file)]),
   ]);
   const ports = [confinement.tunnel.port, ...(confinement.localPorts ?? [])];
-  const sockets = (confinement.sockets ?? []).map(real);
+  // In place: the entries of the tool's own folder, and the Keychain, each with its real path too.
+  const inPlace = [
+    ...(confinement.own?.open ?? []).map((entry) =>
+      NodePath.join(confinement.own?.real ?? "", entry),
+    ),
+    ...(confinement.keychains ?? []),
+  ].flatMap((path) => [...new Set([NodePath.resolve(path), real(path)])]);
+  const services = [
+    ...MAC_SERVICES,
+    ...(tool.services ?? []),
+    // The Keychain's service, through which `security` reads and writes an entry.
+    ...(tool.keychain === true ? ["com.apple.SecurityServer"] : []),
+  ];
   return [
     "(version 1)",
     "(deny default)",
@@ -296,24 +306,22 @@ export const seatbeltProfile = (tool: ConfinedTool, confinement: Confinement): s
     "(allow ipc-posix-sem)",
     `(allow file-read* (literal "/") ${subpaths(read)})`,
     ...(files.length === 0 ? [] : [`(allow file-read* ${literals(files)})`]),
-    `(allow file-read-metadata ${literals([...ancestorsOf([...read, ...files]), ...MAC_SYSTEM_LINKS])})`,
+    `(allow file-read-metadata ${literals([...ancestorsOf([...read, ...files, ...inPlace]), ...MAC_SYSTEM_LINKS])})`,
     `(deny file-read* ${subpaths(MAC_SYSTEM_CLOSED)})`,
     `(allow file-write* ${subpaths(written)})`,
+    ...(inPlace.length === 0 ? [] : [`(allow file-read* file-write* ${subpaths(inPlace)})`]),
     `(allow file-read* file-write-data file-ioctl ${literals(DEVICES)} (subpath "/dev/fd"))`,
     // A terminal the program opens itself. Not `/dev/tty`: typing into the app's own terminal
     // would run a command outside the sandbox.
     "(allow pseudo-tty)",
     '(allow file-read* file-write* file-ioctl (literal "/dev/ptmx"))',
     '(allow file-read* file-write* file-ioctl (require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))',
-    `(allow mach-lookup ${[...MAC_SERVICES, ...(tool.services ?? [])]
-      .map((name) => `(global-name ${quoted(name)})`)
-      .join(" ")})`,
+    `(allow mach-lookup ${services.map((name) => `(global-name ${quoted(name)})`).join(" ")})`,
+    // The Keychain's search list, the one preference it reads: no other domain is opened.
+    ...(tool.keychain === true
+      ? ['(allow user-preference-read (preference-domain "com.apple.security"))']
+      : []),
     `(allow network-outbound ${ports.map((port) => `(remote tcp "localhost:${port}")`).join(" ")})`,
-    ...(sockets.length === 0
-      ? []
-      : [
-          `(allow network-outbound ${sockets.map((socket) => `(remote unix-socket (path-literal ${quoted(socket)}))`).join(" ")})`,
-        ]),
     ...(tool.listens === true
       ? ['(allow network-bind network-inbound (local tcp "localhost:*"))']
       : (confinement.listenPorts ?? []).length > 0
@@ -461,6 +469,7 @@ export const bubblewrapArguments = (
     ...programs.flatMap((folder) => ["--ro-bind", folder, folder]),
     ...files.flatMap(([file, inside]) => ["--ro-bind", file, inside]),
     ...[place.work, place.temp, home].flatMap((folder) => ["--bind", real(folder), real(folder)]),
+    ...ownFolderBinds(confinement),
     "--bind",
     sockets,
     LINUX_SOCKETS,
@@ -478,6 +487,28 @@ export const bubblewrapArguments = (
     // Ends Node.js's own options: the program's arguments are the program's.
     "--",
     JSON.stringify(carried),
+  ];
+};
+
+/**
+ * The tool's own folder, bound whole and in place where the program looks for it, so that it
+ * renews its sign-in and takes its lock there as it does outside. Each record of past chats is
+ * covered by the chat's own entry of that name, which the app made beside it in the home.
+ */
+const ownFolderBinds = (confinement: Confinement): ReadonlyArray<string> => {
+  const own = confinement.own;
+  if (own === undefined) return [];
+  const at = NodePath.join(real(confinement.home), own.inside);
+  return [
+    "--bind",
+    real(own.real),
+    at,
+    // Its source is read where the app made it, outside: the chat's own, never the person's.
+    ...own.records.flatMap((entry) => [
+      "--bind",
+      NodePath.join(at, entry),
+      NodePath.join(at, entry),
+    ]),
   ];
 };
 
@@ -568,6 +599,9 @@ export const confinedCommand = (
     ...confinement.environment,
     ...tool.environment?.(home),
   };
+  for (const name of tool.drops?.(host.platform) ?? []) {
+    delete (environment as Record<string, string | undefined>)[name];
+  }
   const cwd = real(confinement.place.work);
   if (host.platform === "darwin") {
     return {

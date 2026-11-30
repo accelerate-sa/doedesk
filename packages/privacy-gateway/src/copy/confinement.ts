@@ -340,6 +340,65 @@ export const claudeCopySession = (
 
 const toml = (value: string): string => JSON.stringify(value);
 
+/**
+ * Every public host, through Codex's own network proxy: with the proxy on, its guard refuses this
+ * computer and the local network, names that resolve there included (measured on 0.172.0). With
+ * the proxy off a profile's network opens this computer too.
+ */
+const CODEX_NETWORK = { enabled: true, domains: { "*": "allow" } } as const;
+
+/**
+ * The same profile as `codexCopyArguments`, as configuration values for one conversation of a
+ * Codex app-server that serves several: each conversation in a copy is given its own. Measured
+ * on Codex 0.172.0: `thread/start` answers with `activePermissionProfile: doedesk_copy`.
+ */
+export const codexCopyConfig = (
+  place: CopyPlace,
+  programFolders: ReadonlyArray<string>,
+): Readonly<Record<string, unknown>> => {
+  assertConfinable(place);
+  if (programFolders.some((folder) => isUnder(folder, resolved(place.real)))) {
+    throw new CopyPlaceError("The folder lies where the agent's own programs are installed.");
+  }
+  return {
+    "permissions.doedesk_copy": {
+      filesystem: {
+        ":minimal": "read",
+        ":slash_tmp": "deny",
+        ...Object.fromEntries(programFolders.map((folder) => [folder, "read"])),
+        [place.temp]: "write",
+        ":workspace_roots": { ".": "write" },
+      },
+      network: CODEX_NETWORK,
+    },
+    "features.network_proxy": true,
+    default_permissions: "doedesk_copy",
+    // An approval would run a command outside the profile: none is asked for.
+    approval_policy: "never",
+    "shell_environment_policy.set.TMPDIR": place.temp,
+  };
+};
+
+/**
+ * Arguments that start Codex in the copy under a permission profile of its own: commands read
+ * the system's own files and the copy, write the copy and the session's temp folder, and reach
+ * the public internet through Codex's own proxy. The person's folder is closed by not being among them, and is not named.
+ */
+export const codexCopyArguments = (
+  place: CopyPlace,
+  /**
+   * Folders the Codex program and the tools it runs are installed in. Measured: with its own
+   * folder unreadable Codex cannot start a session at all.
+   */
+  programFolders: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
+  assertConfinable(place);
+  if (programFolders.some((folder) => isUnder(folder, resolved(place.real)))) {
+    throw new CopyPlaceError("The folder lies where the agent's own programs are installed.");
+  }
+  return codexProfileArguments(place.temp, programFolders);
+};
+
 const codexProfileArguments = (
   temp: string,
   programFolders: ReadonlyArray<string>,
@@ -373,6 +432,11 @@ export const codexEmptyFolderArguments = (
   folder: { readonly temp: string },
   programFolders: ReadonlyArray<string>,
 ): ReadonlyArray<string> => codexProfileArguments(folder.temp, programFolders);
+
+/** Environment for a Codex session in the copy. */
+export const codexCopyEnvironment = (place: CopyPlace): Readonly<Record<string, string>> => ({
+  TMPDIR: place.temp,
+});
 
 /**
  * What the person wrote, as it is handed to the vendor's program in a chat that runs in a copy:

@@ -19,11 +19,13 @@ import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
 
+/** Providers whose programs have a sandbox of their own that the copy sets (Codex's profile). */
+const OWN_SANDBOX: ReadonlySet<string> = new Set(["codex"]);
+
 /**
- * The server's answer to "can this provider's program be kept inside a chat's copy on this
- * computer", and the start of one that can. On macOS and Linux every described program starts
- * whole in the sandbox the app writes (Seatbelt, bubblewrap); on Windows in an AppContainer, by
- * the app's launcher. A vendor's own sandbox is never what keeps a copy.
+ * Whether a provider's program can be kept inside a chat's copy here, and its start. Codex keeps
+ * its own sandbox on macOS and Linux; every described program starts whole in the app's
+ * (Seatbelt, bubblewrap), and on Windows in an AppContainer by the app's launcher.
  */
 export const makeConfinementSource = (input: {
   readonly platform: string;
@@ -37,7 +39,7 @@ export const makeConfinementSource = (input: {
   readonly nodeIsElectron?: boolean;
   /** Windows: the app's launcher (`doedesk-confine.exe`), when this install carries it. */
   readonly windowsLauncher?: string | undefined;
-  /** Linux: the folder of the static bubblewrap this install carries. */
+  /** Linux: the folder of the static bubblewrap and socat this install carries. */
   readonly linuxSandboxPrograms?: string | undefined;
   /** Linux: what `linuxSandbox` found, given by a test. */
   readonly linuxSandbox?: ReturnType<typeof linuxSandbox>;
@@ -62,6 +64,13 @@ export const makeConfinementSource = (input: {
         ? { confinable: false, reason: found.reason }
         : { confinable: true };
     };
+    if (OWN_SANDBOX.has(driver)) {
+      // On Linux its sandbox is bubblewrap too, the app's carried one where it works.
+      if (input.platform === "linux") return linuxAnswer();
+      return input.platform === "darwin"
+        ? { confinable: true }
+        : { confinable: false, reason: "operatingSystem" };
+    }
     const tool = confinableTool(driver, input.platform);
     if (typeof tool === "string") return { confinable: false, reason: tool };
     return input.platform === "linux" ? linuxAnswer() : { confinable: true };
@@ -196,7 +205,7 @@ const windowsLauncher = Effect.gen(function* () {
 const LINUX_SANDBOX = "linux-sandbox";
 
 /**
- * The static bubblewrap this install carries: named by a variable, beside the resource
+ * The static bubblewrap and socat this install carries: named by a variable, beside the resource
  * monitor in a packaged app (`stageLinuxSandbox`), or as `native/linux-sandbox/build.sh` built
  * them in a checkout.
  */

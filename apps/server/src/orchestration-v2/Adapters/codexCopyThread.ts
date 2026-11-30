@@ -2,11 +2,14 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { codexCopyConfig } from "@t3tools/privacy-gateway";
+import type { WorkingCopy } from "@t3tools/provider-core/server/workingCopy";
+
 /**
- * Whether each chat needs a Codex process of its own: a chat in a copy runs Codex whole in a
- * sandbox or container that holds that copy and nothing else, so one process cannot serve two.
+ * Whether each chat needs a Codex process of its own. On Windows a chat in a copy runs Codex
+ * whole in a container that holds that copy and nothing else, so one process cannot serve two.
  */
-export const codexProcessPerChat = (_platform: NodeJS.Platform): boolean => true;
+export const codexProcessPerChat = (platform: NodeJS.Platform): boolean => platform === "win32";
 
 /**
  * The folders the Codex program and what it was linked from are installed in. With its own
@@ -45,7 +48,27 @@ export const codexWindowsProgram = (binary: string, environment: NodeJS.ProcessE
 };
 
 /**
- * A Codex conversation whose whole program runs in the app's sandbox or container: that is the
+ * What a Codex conversation in a chat's de-identified copy is started and taken up with: the
+ * permission profile stage one measured, and every MCP server of the person's own switched off
+ * for this conversation. The app's own servers stay: the app masks what they return.
+ */
+export const codexCopyThreadConfig = (input: {
+  readonly copy: WorkingCopy;
+  readonly programFolders: ReadonlyArray<string>;
+  /** Every MCP server in the person's Codex configuration, by name. */
+  readonly personMcpServers: ReadonlyArray<string>;
+  readonly ownMcpServers: ReadonlySet<string>;
+}): Readonly<Record<string, unknown>> => ({
+  ...codexCopyConfig(input.copy, input.programFolders),
+  ...Object.fromEntries(
+    input.personMcpServers
+      .filter((name) => !input.ownMcpServers.has(name))
+      .map((name) => [`mcp_servers.${name}.enabled`, false]),
+  ),
+});
+
+/**
+ * A Codex conversation whose whole program runs in a Windows container: the container is the
  * boundary, so Codex's own sandbox is off (it cannot run inside one) and nothing asks to leave
  * it. The person's MCP servers and the account's apps, connectors and plugins stay off, as in
  * every copy; the app's own servers are its relay.

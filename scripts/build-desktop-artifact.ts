@@ -538,7 +538,7 @@ export class LinuxSandboxHostError extends Schema.TaggedError<LinuxSandboxHostEr
   { hostArch: Schema.String, arch: Schema.String },
 ) {
   override get message(): string {
-    return `The Linux sandbox program (bubblewrap) is built on the host: build the ${this.arch} package on a ${this.arch} Linux host, not on '${this.hostArch}'.`;
+    return `The Linux sandbox programs (bubblewrap, socat) are built on the host: build the ${this.arch} package on a ${this.arch} Linux host, not on '${this.hostArch}'.`;
   }
 }
 
@@ -1178,7 +1178,7 @@ export const LINUX_CAPTURE_EXTRA_RESOURCES = [
     filter: gnomeCaptureBundle.files,
   },
 ] as const;
-/** The static bubblewrap a Masked chat is confined with, so nothing is installed. */
+/** The static bubblewrap and socat a Masked chat is confined with, so nothing is installed. */
 export const LINUX_SANDBOX_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/linux-sandbox", to: "linux-sandbox" },
 ] as const;
@@ -2596,10 +2596,10 @@ export const stageConfineLauncher = Effect.fn("stageConfineLauncher")(function* 
 });
 
 /**
- * Linux: the static bubblewrap every agent is confined with in a Masked chat (the app's own
- * sandbox runs it; Codex outside a copy finds it on PATH), built from a pinned upstream source by
- * `native/linux-sandbox/build.sh`, with its licence and source address beside it. Built on the
- * host, so only for the host's own architecture.
+ * Linux: the static bubblewrap and socat every agent is confined with in a Masked chat (Claude
+ * Code and Codex find them on PATH, the app's own sandbox runs them), built from pinned upstream
+ * sources by `native/linux-sandbox/build.sh`, with their licences and source addresses beside
+ * them. Built on the host, so only for the host's own architecture.
  */
 export const stageLinuxSandbox = Effect.fn("stageLinuxSandbox")(function* (input: {
   readonly repoRoot: string;
