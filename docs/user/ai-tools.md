@@ -33,8 +33,9 @@ Under the message you have two choices:
 - **Choose another AI tool.** Pick one that the table lists for your system. Your message is
   still in the message box.
 - **Send this chat Unmasked.** The chat is then sent as written: nothing is replaced, and your
-  AI works in your real folder. The first time, DoeDesk asks you to confirm. Do this only for
-  work that is not confidential.
+  AI works in your real folder and can reach your whole computer. The first time, DoeDesk asks
+  you to confirm. Do this only for work that is not confidential. In a folder with sealed files
+  Unmasked is refused: choose another AI tool there, or unseal the files.
 
 The sentence ends with the reason. What to do for each:
 

@@ -85,7 +85,9 @@ Not all work is confidential. Beside the message box, each chat has three modes:
   a redacted value, the reply says `[REDACTED]`. DoeDesk still remembers the value on your
   computer, so that it is found again.
 - **Unmasked.** The chat is sent to the AI company as written, as it would be without DoeDesk.
-  Nothing is replaced and nothing is put back.
+  Nothing is replaced and nothing is put back. Your AI is not confined: it works in your real
+  folder and can reach your whole computer, DoeDesk's data folder included. That holds in every
+  folder.
 
 Use **Masked** for most confidential work, and always for a Word, Excel or PowerPoint file you
 want edited in place. Use **Redacted** when the AI must hold nothing that could be turned back.
@@ -93,8 +95,8 @@ want edited in place. Use **Redacted** when the AI must hold nothing that could 
 The mode belongs to the chat. It is kept with the chat on the computer the chat runs on, so it
 is the same after a restart and from every device, and other chats are not affected: a masked
 chat stays masked while an unmasked one runs beside it with the same AI tool. A new chat starts
-in the mode you used last. While a chat is unmasked the control is tinted, and so is the shield
-beside it.
+in the mode you used last, except in a folder with sealed files, where it starts Masked. While a
+chat is unmasked the control is tinted, and so is the shield beside it.
 
 - The first time you choose **Unmasked**, DoeDesk asks once and says what it means. After that
   it switches without asking.
@@ -103,14 +105,26 @@ beside it.
   masked chat to **Unmasked** sends that summary with your real values, and your AI then works
   in your real folder. Switching back does not take them back.
 - The mode cannot be changed while changes are waiting for you. Settle them first.
-- Sealed files stay sealed in every mode. In an unmasked chat a passage copied from a sealed
-  file is still taken out, and a sealed value still reaches the AI as its stand-in. That
-  stand-in is not put back in an unmasked chat's reply: you read the stand-in.
+- In a Masked or Redacted chat your AI cannot read a sealed file. An Unmasked chat could reach
+  one where DoeDesk keeps it, so a folder that has sealed files or a sealed folder runs only
+  Masked and Redacted chats:
+  - Unmasked cannot be chosen there, and DoeDesk says why.
+  - A chat that was Unmasked before a file in its folder was sealed is not sent. Switch it to
+    Masked or Redacted from the notice above the message box.
+  - Sealing a file, several files or a folder from an Unmasked chat asks once: seal it and switch
+    this chat to Masked. If you cancel, nothing is sealed.
+  - Once the folder's last sealed file and folder are unsealed, Unmasked can be chosen there
+    again.
+  - Chats with no folder share one place for the files sealed in them: once a file is sealed in
+    one of them, they all follow this rule.
+  - With de-identification off, every chat would work unconfined, so a chat in a folder with
+    sealed files is not sent until you turn it back on or unseal the files.
 - **Review before sending** does not hold up an unmasked chat. In a redacted chat a file opens
   in the De-identification Studio set to redact, and the Studio's own Mask or Redact choice
   follows the chat. What you chose for single values stays.
 - Only you choose the mode. Agents have no tool for it. A chat an agent starts takes the mode of
-  the chat that asked for it, never a less protected one, and a scheduled task's chat is masked.
+  the chat that asked for it, never a less protected one, and is Masked in a folder with sealed
+  files. A scheduled task's chat is masked.
 - Masked and Redacted are offered for every AI tool DoeDesk can keep to a chat's files on this
   computer. With any other tool a Masked or Redacted message is not sent: the chat says so and
   offers another tool or **Unmasked**. See
@@ -509,7 +523,9 @@ answers one result per text, in order:
 ## Sealed files
 
 Masking hides names inside text the model still reads. Sealing keeps a whole file away from the
-model. A sealed file is stored encrypted in the DoeDesk data folder. Its contents are never sent
+model. A sealed file is stored encrypted in the DoeDesk data folder. In a Masked or Redacted chat
+your AI cannot read it, and a folder with sealed files runs only those (see
+[Choosing how a chat is sent](#choosing-how-a-chat-is-sent)). Its contents are never sent
 to your AI company. What is sent about it is a short handle such as `DOC_3` and a label, so the
 agent can tell your files apart (see "What your AI company is told about a sealed file" below).
 When the agent needs something from the file, a small second model, the worker, is sent the file, reads it whole and answers typed questions: a date, an amount, a yes
@@ -657,7 +673,8 @@ reads **Seal**. Rest the pointer on it for the reason. DoeDesk decides on your c
 the file itself, and sends nothing anywhere to do so. A PDF or an image is not checked this way,
 because reading one needs your reading service. The suggestion never blocks sending.
 
-Only you can seal or unseal. Agents have no tool for either.
+Only you can seal or unseal. Agents have no tool for either. Sealing from an Unmasked chat also
+switches that chat to Masked, after one question.
 
 ### Sealing a folder
 

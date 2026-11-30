@@ -20,6 +20,7 @@ import * as Stream from "effect/Stream";
 
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
+import { projectHasSealed } from "../privacy/agentWorkspaces.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
@@ -436,6 +437,21 @@ export const layer: Layer.Layer<
               cohort.delivery.taskIds.length === 0
             )
               return;
+          }
+          // An Unmasked run in a folder that now has sealed files takes nothing more: the message
+          // waits as a new turn, which the turn start refuses and says why.
+          const thread = yield* projections.findThread(input.threadId);
+          if (
+            thread !== null &&
+            (thread.privacyMode ?? "masked") === "unmasked" &&
+            projectHasSealed(thread.projectId)
+          ) {
+            return yield* new ProviderTurnControlError({
+              threadId: input.threadId,
+              operation: "steer",
+              providerTurnId: input.providerTurnId,
+              steerDeclined: true,
+            });
           }
           const loaded = yield* load({ ...input, operation: "steer" });
           if (Option.isNone(loaded.session)) return;

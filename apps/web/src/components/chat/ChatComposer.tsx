@@ -160,7 +160,7 @@ import {
   givenPathsOf,
   toolConfinementOf,
 } from "@t3tools/client-runtime/state/chat-copy";
-import { useThreadConfinementRefusal } from "~/state/entities";
+import { useThreadConfinementRefusal, useThreadSealedRefusal } from "~/state/entities";
 import { useChatCopyComposer } from "../privacy/useChatCopyComposer";
 import { useChatCopyStatus } from "~/privacy/chatCopy";
 import { ChatWorksOnCopyContext } from "~/privacy/chatWorksOnCopy";
@@ -1103,6 +1103,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const chatPrivacy = useChatPrivacyMode({
     environmentId,
     threadRef: routeKind === "server" ? routeThreadRef : null,
+    projectId: activeProjectId ?? null,
     driver: selectedProvider,
     confinement: toolConfinement,
   });
@@ -3540,6 +3541,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     canOperate: canOperateThread,
     onSendAnyway: () => submitComposerRef.current(),
     onSendUnmasked: chatPrivacy.sendUnmasked,
+    onLeaveUnmasked: chatPrivacy.leaveUnmasked,
+    sealedRefusal: useThreadSealedRefusal(routeKind === "server" ? routeThreadRef : null),
     onChooseTool: lockedProvider === null ? openModelPickerStable : null,
   });
   const chatCopyGuard = useStableCallback(chatCopy.guardSend);

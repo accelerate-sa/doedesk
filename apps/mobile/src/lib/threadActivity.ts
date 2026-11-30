@@ -1,4 +1,5 @@
 import { isNotConfinableFailure } from "@t3tools/client-runtime/state/chat-copy";
+import { isUnmaskedSealedRefusal } from "@t3tools/client-runtime/state/thread-privacy";
 import type {
   ThreadPendingApproval,
   ThreadPendingUserInput,
@@ -709,7 +710,7 @@ function itemSummary(
         ? resolve(msg("Usage limit reached"))
         : item.failure.code === PROVIDER_FAILURE_NOT_SENT_CODE
           ? resolve(msg("DoeDesk did not send this request"))
-          : isNotConfinableFailure(item.failure.code)
+          : isNotConfinableFailure(item.failure.code) || isUnmaskedSealedRefusal(item.failure)
             ? resolve(msg("DoeDesk did not send this message"))
             : resolve(msg("Provider error"));
     case "handoff":

@@ -538,6 +538,12 @@ export function useSealedDocuments(projectId: string | null): PrivacySealedListi
   return AsyncResult.isSuccess(result) ? result.value : null;
 }
 
+/** A project's sealed listing as last read, outside React. Null until it has been read once. */
+export const readSealedListing = (projectId: string): PrivacySealedListing | null => {
+  const result = appAtomRegistry.get(sealedListingAtom(projectId));
+  return AsyncResult.isSuccess(result) ? result.value : null;
+};
+
 const sealedAnswersAtom = Atom.family((projectId: string) =>
   Atom.make((get) => {
     get(sealedReadsAtom);

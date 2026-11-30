@@ -75,6 +75,15 @@ export function useThreadConfinementRefusal(
   );
 }
 
+const NO_SEALED_REFUSAL = Atom.make(false).pipe(Atom.withLabel("mobile-no-sealed-refusal"));
+
+/** Whether the server refused a chat's latest turn as Unmasked in a folder with sealed files. */
+export function useThreadSealedRefusal(threadRef: ScopedThreadRef | null): boolean {
+  return useAtomValue(
+    threadRef === null ? NO_SEALED_REFUSAL : environmentThreadDetails.sealedRefusalAtom(threadRef),
+  );
+}
+
 export type SettleOutcome =
   /** `done`: carried out. `stillWaiting`: held again by the server, for a new reason. */
   | {

@@ -195,7 +195,11 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                       modelSelection: target.selection,
                       runtimeMode,
                       interactionMode: DEFAULT_INTERACTION_MODE,
-                      privacyMode: newChatPrivacyMode(environmentId, readPrimaryEnvironmentId()),
+                      privacyMode: newChatPrivacyMode(
+                        environmentId,
+                        readPrimaryEnvironmentId(),
+                        project.id,
+                      ),
                       branch,
                       worktreePath: null,
                       createdAt: createdAt,

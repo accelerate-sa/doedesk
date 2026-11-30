@@ -176,7 +176,7 @@ export function ChatFilesDialog({
           <DialogDescription>
             {unmasked
               ? gt(
-                  "This chat is Unmasked: your AI works in your folder itself and can read every file in it, as written.",
+                  "This chat is Unmasked: your AI works in your folder itself and is not confined, so it can read every file on your computer, as written.",
                 )
               : gt(
                   "Your AI sees only the files you give this chat, with personal details already taken out. It sees nothing else in the folder.",

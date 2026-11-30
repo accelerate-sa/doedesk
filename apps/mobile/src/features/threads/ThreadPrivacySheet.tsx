@@ -310,7 +310,7 @@ export function ThreadPrivacySheet({ route }: StaticScreenProps<PrivacyTarget>) 
           {files === null ? null : !files.active ? (
             <Text className="text-sm leading-normal text-foreground-muted">
               {gt(
-                "This chat is Unmasked: your AI works in your folder itself and can read every file in it, as written.",
+                "This chat is Unmasked: your AI works in your folder itself and is not confined, so it can read every file on your computer, as written.",
               )}
             </Text>
           ) : (

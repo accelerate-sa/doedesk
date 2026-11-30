@@ -6,7 +6,10 @@ import {
   toolConfinementOf,
   UNMASKED_CONSENT,
 } from "@t3tools/client-runtime/state/chat-copy";
-import { sendHeldByConfinement } from "@t3tools/client-runtime/state/thread-privacy";
+import {
+  sendHeldByConfinement,
+  UNMASKED_SEALED_TEXT,
+} from "@t3tools/client-runtime/state/thread-privacy";
 import type { ChatPrivacyMode, ScopedThreadRef, ServerProvider } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { Alert, Pressable, View } from "react-native";
@@ -14,7 +17,11 @@ import { Alert, Pressable, View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { useChatCopyStatus, useThreadConfinementRefusal } from "../../state/chat-copy";
+import {
+  useChatCopyStatus,
+  useThreadConfinementRefusal,
+  useThreadSealedRefusal,
+} from "../../state/chat-copy";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 
@@ -37,6 +44,8 @@ export function ChatCopyNotices(props: {
   const m = useMessages();
   const status = useChatCopyStatus(props.threadRef);
   const refusal = useThreadConfinementRefusal(props.threadRef);
+  // Its computer refused it as Unmasked beside sealed files: only Masked or Redacted is sent there.
+  const sealedRefusal = useThreadSealedRefusal(props.threadRef) && props.mode === "unmasked";
   const setPrivacyMode = useAtomCommand(threadEnvironment.setPrivacyMode);
   const { threadRef } = props;
   if (threadRef === null) return null;
@@ -68,9 +77,39 @@ export function ChatCopyNotices(props: {
       },
     ]);
 
-  if (!cannotConfine && waiting === 0 && (files === null || !files.active)) return null;
+  const leaveUnmasked = (privacyMode: "masked" | "redacted") =>
+    void setPrivacyMode({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId, privacyMode },
+    });
+
+  if (!sealedRefusal && !cannotConfine && waiting === 0 && (files === null || !files.active)) {
+    return null;
+  }
   return (
     <View className="gap-2 px-4 pb-3">
+      {sealedRefusal ? (
+        <View className="gap-2.5 rounded-2xl border border-border bg-card-alt p-3.5">
+          <AppText textRole="footnote" className="text-foreground">
+            {m(UNMASKED_SEALED_TEXT)}
+          </AppText>
+          {props.canOperateThread ? (
+            <View className="flex-row flex-wrap gap-2">
+              <Button
+                size="compact"
+                label={gt("Switch to Masked")}
+                onPress={() => leaveUnmasked("masked")}
+              />
+              <Button
+                size="compact"
+                tone="text"
+                label={gt("Switch to Redacted")}
+                onPress={() => leaveUnmasked("redacted")}
+              />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
       {cannotConfine ? (
         <View className="gap-2.5 rounded-2xl border border-border bg-card-alt p-3.5">
           <AppText textRole="footnote" className="text-foreground">

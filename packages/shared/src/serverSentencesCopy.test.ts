@@ -1,6 +1,7 @@
 import {
   ServerProviderConfinementReason,
   ThreadId,
+  UNMASKED_SEALED_REFUSAL,
   WorkingCopyError,
   WorkingCopyRefusalReason,
   WorkingCopyWithheldReason,
@@ -19,6 +20,7 @@ describe("sentences the server writes in English", () => {
     for (const sentence of [
       "Cancelled because the server shut down before the provider work completed.",
       "DoeDesk restarted and resumed this turn",
+      UNMASKED_SEALED_REFUSAL,
       "Codex provider status has not been checked in this session yet.",
       'The worker answered 401: {"error":"invalid api key"}',
     ]) {

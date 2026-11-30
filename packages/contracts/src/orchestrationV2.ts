@@ -1755,6 +1755,12 @@ const OrchestrationV2ProviderFailureCode = TrimmedNonEmptyString.check(Schema.is
 export const PROVIDER_FAILURE_NOT_SENT_CODE = "doedesk_not_sent";
 
 /**
+ * The `code` of the refusal of an Unmasked turn in a folder that has sealed files: a client says
+ * so (`UNMASKED_SEALED_REFUSAL`) and offers Masked or Redacted.
+ */
+export const PROVIDER_FAILURE_UNMASKED_SEALED_CODE = "doedesk_unmasked_sealed";
+
+/**
  * The `code` of the refusal for a tool that cannot be kept inside a de-identified copy on this
  * computer: a client offers a tool that can, or sending this chat Unmasked.
  */

@@ -6,6 +6,7 @@ import {
   type ChatModeControl,
   chatMaskingState,
   type ChatMaskingState,
+  UNMASKED_SEALED_TEXT,
 } from "@t3tools/client-runtime/state/thread-privacy";
 import type {
   ChatPrivacyMode,
@@ -29,7 +30,8 @@ import { providerWords, resolveProviderWords } from "~/doedesk/providerConnectio
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 import { useChatCopyStatus } from "~/privacy/chatCopy";
-import { clearOpenChatMode, setOpenChatMode, useChatPrivacyMode } from "~/privacy/chatPrivacyMode";
+import { useChatPrivacyMode } from "~/privacy/chatPrivacyMode";
+import { clearOpenChatMode, setOpenChatMode } from "~/privacy/openChatMode";
 import { usePrivacyStatus, useSealedDocuments } from "~/privacy/privacyClient";
 import { useThreadRunPrivacy } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
@@ -80,6 +82,7 @@ const sentencesOf = (
   gt: Translate,
   resolve: Resolve,
   sent: boolean,
+  sealedFolder: boolean,
 ): Array<string> => {
   const { tool, company } = words;
   switch (state.kind) {
@@ -113,7 +116,9 @@ const sentencesOf = (
           ...(sent
             ? [gt("Each message sends this chat's earlier messages again, as written.")]
             : []),
-          gt("Sealed files stay sealed."),
+          gt(
+            "Your AI is not confined in this chat: it can reach your whole computer, DoeDesk's data folder included.",
+          ),
         ];
       }
       return [
@@ -143,8 +148,14 @@ const sentencesOf = (
               tool,
               resolve,
             ),
-            gt("Your message is not sent. Choose another AI tool, or send it Unmasked."),
+            sealedFolder
+              ? gt(
+                  "Your message is not sent. Choose another AI tool: Unmasked is unavailable while this folder has sealed files.",
+                )
+              : gt("Your message is not sent. Choose another AI tool, or send it Unmasked."),
           ];
+        case "sealed":
+          return [resolve(UNMASKED_SEALED_TEXT)];
       }
   }
 };
@@ -154,6 +165,10 @@ type OfferedControl = Extract<ChatModeControl, { kind: "choose" | "fixed" }>;
 /** True for a mode the chosen AI tool cannot carry out on this computer. */
 const notSentWith = (control: OfferedControl, mode: ChatPrivacyMode): boolean =>
   control.kind === "choose" && !control.deidentifies && mode !== "unmasked";
+
+/** True for Unmasked in a folder that has sealed files: choosing it is refused with the reason. */
+const refusedBySealing = (control: OfferedControl, mode: ChatPrivacyMode): boolean =>
+  control.kind === "choose" && control.sealed && mode === "unmasked";
 
 /** What a mode does, or why it cannot be chosen or is not sent. */
 function useModeDescription(
@@ -165,9 +180,13 @@ function useModeDescription(
   return (mode) =>
     locked && mode !== control.mode
       ? gt("Apply or discard the changes that are waiting for you first.")
-      : notSentWith(control, mode)
-        ? gt("Not sent with the AI tool you chose: it cannot be used in a Masked or Redacted chat.")
-        : resolve(CHAT_MODE_DESCRIPTIONS[mode]);
+      : refusedBySealing(control, mode)
+        ? resolve(UNMASKED_SEALED_TEXT)
+        : notSentWith(control, mode)
+          ? gt(
+              "Not sent with the AI tool you chose: it cannot be used in a Masked or Redacted chat.",
+            )
+          : resolve(CHAT_MODE_DESCRIPTIONS[mode]);
 }
 
 /** The three modes side by side, where the composer has room for them. */
@@ -200,11 +219,13 @@ function ChatModeSegments({
             aria-pressed={pressed}
             disabled={(control.kind === "fixed" || locked) && !pressed}
             title={describe(mode)}
+            aria-disabled={refusedBySealing(control, mode) && !pressed ? true : undefined}
             data-not-sent={notSentWith(control, mode) ? "true" : undefined}
             onClick={() => onChoose(mode)}
             className={cn(
               pressed && mode === "unmasked" && EXPOSED_CLASS,
               notSentWith(control, mode) && "text-muted-foreground line-through",
+              refusedBySealing(control, mode) && !pressed && "text-muted-foreground opacity-64",
             )}
           >
             <span data-composer-control-label>{resolve(CHAT_MODE_LABELS[mode])}</span>
@@ -241,8 +262,9 @@ function ChatModeOptions({
             aria-checked={checked}
             data-not-sent={notSentWith(control, mode) ? "true" : undefined}
             disabled={(control.kind === "fixed" || locked) && !checked}
+            aria-disabled={refusedBySealing(control, mode) && !checked ? true : undefined}
             onClick={() => onChoose(mode)}
-            className="flex cursor-pointer items-start gap-2 rounded-md px-1 py-1.5 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64"
+            className="flex cursor-pointer items-start gap-2 rounded-md px-1 py-1.5 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64 aria-disabled:opacity-64"
           >
             <Icon
               aria-hidden="true"
@@ -304,18 +326,28 @@ export function ChatPrivacyStatus({
   const sealed = useSealedDocuments(
     status !== null && (status.sealedDocuments ?? 0) > 0 ? projectId : null,
   );
-  const { mode, control, choose } = useChatPrivacyMode({
+  const { mode, control, choose, sealedFolder, leaveUnmasked } = useChatPrivacyMode({
     environmentId,
     threadRef,
+    projectId,
     driver,
     confinement,
   });
   const chooseMode = useStableCallback(choose);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the command palette, outside this tree, which chat's mode its actions change
+  const canLeave = leaveUnmasked !== undefined;
+  const leave = useStableCallback(
+    (next: "masked" | "redacted"): Promise<boolean> =>
+      leaveUnmasked?.(next) ?? Promise.resolve(false),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the command palette and the seal dialog, outside this tree, which chat's mode their actions change
   useEffect(() => {
-    setOpenChatMode({ control, choose: chooseMode });
+    setOpenChatMode({
+      control,
+      choose: chooseMode,
+      ...(canLeave ? { leaveUnmasked: leave } : {}),
+    });
     return () => clearOpenChatMode(chooseMode);
-  }, [control, chooseMode]);
+  }, [control, chooseMode, canLeave, leave]);
   // The server refuses a change of mode while changes of the AI wait: the control says so first.
   const locked = (useChatCopyStatus(threadRef)?.held.length ?? 0) > 0;
   if (local && status === null) return null;
@@ -325,6 +357,7 @@ export function ChatPrivacyStatus({
     turns,
     sealed: sealed?.documents.length ?? 0,
     mode,
+    sealedFolder,
   });
   if (state === null) return null;
   const offered = control.kind === "choose" || control.kind === "fixed" ? control : null;
@@ -370,7 +403,15 @@ export function ChatPrivacyStatus({
               <ChatModeOptions control={offered} locked={locked} onChoose={choose} />
             )}
             {[
-              ...sentencesOf(state, sentenceWords, confinement, gt, resolve, threadRef !== null),
+              ...sentencesOf(
+                state,
+                sentenceWords,
+                confinement,
+                gt,
+                resolve,
+                threadRef !== null,
+                sealedFolder,
+              ),
               // Who reads this folder's sealed files, said only where there are some.
               ...(status !== null && state.kind === "masked" && state.sealed > 0
                 ? sealedReaderSentences(status, resolve)

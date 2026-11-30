@@ -16,6 +16,7 @@ import {
   requestUnseal,
   useSealPrompt,
 } from "~/privacy/sealPrompt";
+import { clearOpenChatMode, setOpenChatMode } from "~/privacy/openChatMode";
 import { SealPromptHost } from "./SealPromptHost";
 
 const client = vi.hoisted(() => ({
@@ -845,6 +846,103 @@ describe("sealing several files, or a folder", () => {
         expect.objectContaining({ action: "addPath", path: "/case/c.txt" }),
       ),
     );
+  });
+});
+
+describe("sealing from an Unmasked chat", () => {
+  const ai = { driver: ProviderDriverKind.make("claudeAgent"), model: "Haiku" };
+  const SWITCH =
+    "Sealing this file requires Masked mode so your AI cannot reach it. Seal it and switch this chat to Masked?";
+  /** The chat on screen is Unmasked: a seal asked from it switches it first. */
+  const unmaskedChat = (switched: boolean) => {
+    const choose = vi.fn();
+    const leaveUnmasked = vi.fn(async (_next: "masked" | "redacted") => switched);
+    setOpenChatMode({
+      control: { kind: "choose", mode: "unmasked", deidentifies: true, sealed: false },
+      choose,
+      leaveUnmasked,
+    });
+    return { leaveUnmasked, [Symbol.dispose]: () => clearOpenChatMode(choose) };
+  };
+
+  it("offers one step that switches the chat to Masked and then seals, even once sealing is known", async () => {
+    setup(status({ worker: OWN_SERVER, sealConfirmed: CONFIRMED }));
+    client.changeSealedDocuments.mockImplementation(async (request: { action: string }) =>
+      request.action === "inspect" ? answer() : answer({ handle: "DOC_4" }),
+    );
+    using chat = unmaskedChat(true);
+    await using screen = await render(<SealPromptHost />);
+    requestSeal({ projectId: "p", name: "lease.txt", path: "/case/lease.txt", ai });
+
+    await expect.element(screen.getByText(SWITCH)).toBeVisible();
+    expect(client.changeSealedDocuments).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "addPath" }),
+    );
+    await press(screen.getByRole("button", { name: "Seal and switch to Masked" }));
+    await vi.waitFor(() =>
+      expect(client.changeSealedDocuments).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "addPath", path: "/case/lease.txt" }),
+      ),
+    );
+    expect(chat.leaveUnmasked).toHaveBeenCalledWith("masked");
+    expect(chat.leaveUnmasked.mock.invocationCallOrder[0]).toBeLessThan(
+      client.changeSealedDocuments.mock.invocationCallOrder.at(-1) ?? 0,
+    );
+  });
+
+  it("seals nothing when the person declines, or when the chat could not be switched", async () => {
+    setup(status({ worker: OWN_SERVER, sealConfirmed: CONFIRMED }));
+    using chat = unmaskedChat(false);
+    await using screen = await render(<SealPromptHost />);
+    requestSeal({ projectId: "p", name: "lease.txt", path: "/case/lease.txt", ai });
+    await press(screen.getByRole("button", { name: "Cancel" }));
+    await vi.waitFor(() => expect(useSealPrompt.getState().open).toBe(false));
+    expect(chat.leaveUnmasked).not.toHaveBeenCalled();
+
+    requestSeal({ projectId: "p", name: "lease.txt", path: "/case/lease.txt", ai });
+    await press(screen.getByRole("button", { name: "Seal and switch to Masked" }));
+    await expect
+      .element(
+        screen.getByText("This chat could not be switched to Masked, so nothing was sealed."),
+      )
+      .toBeVisible();
+    expect(client.changeSealedDocuments).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "addPath" }),
+    );
+  });
+
+  it("asks the same for several files and for a folder", async () => {
+    setup(status({ worker: OWN_SERVER, sealConfirmed: CONFIRMED }));
+    client.changeSealedDocuments.mockImplementation(async (request: { action: string }) =>
+      request.action === "inspectPaths" || request.action === "inspectFolder"
+        ? answer({ inspected: { files: 2, unsupported: 0, readFirst: 0, inGit: 0 } })
+        : answer({ batch: { sealed: 2, failed: [] } }),
+    );
+    using chat = unmaskedChat(true);
+    await using screen = await render(<SealPromptHost />);
+    requestSealFiles({ projectId: "p", paths: ["/case/a.txt", "/case/b.txt"], ai });
+    await expect
+      .element(screen.getByText(/Sealing these files requires Masked mode/))
+      .toBeVisible();
+    await press(screen.getByRole("button", { name: "Seal and switch to Masked" }));
+    await vi.waitFor(() =>
+      expect(client.changeSealedDocuments).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "addPaths" }),
+      ),
+    );
+    await vi.waitFor(() => expect(useSealPrompt.getState().open).toBe(false));
+
+    requestSealFolder({ projectId: "p", name: "contracts", path: "/case/contracts", ai });
+    await expect
+      .element(screen.getByText(/Sealing this folder requires Masked mode/))
+      .toBeVisible();
+    await press(screen.getByRole("button", { name: "Seal and switch to Masked" }));
+    await vi.waitFor(() =>
+      expect(client.changeSealedDocuments).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "sealFolder" }),
+      ),
+    );
+    expect(chat.leaveUnmasked).toHaveBeenCalledTimes(2);
   });
 });
 

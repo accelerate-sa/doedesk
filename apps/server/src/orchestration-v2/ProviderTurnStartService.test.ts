@@ -31,6 +31,8 @@ import {
   type OrchestrationV2ThreadProjection,
   OrchestrationV2DomainEvent,
   providerNotConfinableReason,
+  PROVIDER_FAILURE_UNMASKED_SEALED_CODE,
+  UNMASKED_SEALED_REFUSAL,
   WorkingCopyError,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -48,7 +50,11 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
-import { setSealedFilesSource, setSealedFolderChecks } from "../privacy/agentWorkspaces.ts";
+import {
+  setSealedFilesSource,
+  setSealedFolderChecks,
+  setSealedProjectCheck,
+} from "../privacy/agentWorkspaces.ts";
 import * as WorkingCopies from "../privacy/WorkingCopies.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
@@ -478,6 +484,7 @@ it.each([
 
 function makeLocalCommandHarness(input: {
   readonly text: string;
+  readonly privacyMode?: "masked" | "redacted" | "unmasked";
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
   readonly steeringRestart?: boolean;
@@ -605,6 +612,7 @@ function makeLocalCommandHarness(input: {
       id: threadId,
       activeProviderThreadId: providerThreadId,
       projectId: ProjectId.make("project-native-account-command"),
+      ...(input.privacyMode === undefined ? {} : { privacyMode: input.privacyMode }),
       runtimeMode: "full-access",
       interactionMode: "default",
       branch: input.worktreePath === undefined ? null : "feature/restore",
@@ -2459,6 +2467,83 @@ effectIt.effect.each([
         ]),
       );
     }).pipe(Effect.ensuring(Effect.sync(() => setSealedFolderChecks(NO_SEALED_FOLDERS)))),
+);
+
+effectIt.effect.each([
+  { mode: "unmasked", sealed: true, starts: false },
+  { mode: "unmasked", sealed: false, starts: true },
+  { mode: "masked", sealed: true, starts: true },
+  { mode: "redacted", sealed: true, starts: true },
+] as const)(
+  "a $mode turn in a folder with sealed files ($sealed) starts: $starts",
+  ({ mode, sealed, starts }) =>
+    Effect.gen(function* () {
+      const asked: Array<string> = [];
+      setSealedProjectCheck((project) => {
+        asked.push(project);
+        return sealed;
+      });
+      const harness = makeLocalCommandHarness({
+        text: "Summarise the contracts",
+        privacyMode: mode,
+        manualContinuation: true,
+        steeringRestart: true,
+        nativeResumeUnsupported: true,
+        sideChat: { contextRun: "delivered" },
+      });
+      yield* harness.start;
+      if (starts) {
+        expect(harness.startTurn).toHaveBeenCalled();
+        return;
+      }
+      expect(asked).toEqual(["project-native-account-command"]);
+      // An Unmasked agent is not confined, so nothing is started or sent: the chat says why.
+      expect(harness.startTurn).not.toHaveBeenCalled();
+      expect(harness.startRootRun).not.toHaveBeenCalled();
+      expect(harness.settledRuns).toEqual(["failed"]);
+      expect(harness.projection().turnItems).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: "error",
+            failure: expect.objectContaining({
+              message: UNMASKED_SEALED_REFUSAL,
+              code: PROVIDER_FAILURE_UNMASKED_SEALED_CODE,
+              retryable: false,
+            }),
+          }),
+        ]),
+      );
+    }).pipe(Effect.ensuring(Effect.sync(() => setSealedProjectCheck(() => false)))),
+);
+
+effectIt.effect(
+  "a turn with de-identification off is not started in a folder with sealed files",
+  () =>
+    Effect.gen(function* () {
+      setSealedProjectCheck(() => true);
+      const harness = makeLocalCommandHarness({ text: "Summarise the contracts" });
+      // No copy: the chat would work in the person's own folder, unconfined.
+      yield* harness.start.pipe(
+        Effect.provideService(
+          WorkingCopies.WorkingCopies,
+          WorkingCopies.WorkingCopies.of({
+            placeFor: () => Effect.undefined,
+          } as unknown as WorkingCopies.WorkingCopies["Service"]),
+        ),
+      );
+      expect(harness.startTurn).not.toHaveBeenCalled();
+      expect(harness.startRootRun).not.toHaveBeenCalled();
+      expect(harness.settledRuns).toEqual(["failed"]);
+      expect(harness.projection().turnItems).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: "error",
+            title: "De-identification is off in a folder with sealed files",
+            failure: expect.objectContaining({ code: "doedesk_not_sent", retryable: false }),
+          }),
+        ]),
+      );
+    }).pipe(Effect.ensuring(Effect.sync(() => setSealedProjectCheck(() => false)))),
 );
 
 effectIt.effect.each([

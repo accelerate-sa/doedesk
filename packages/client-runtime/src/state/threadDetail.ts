@@ -36,7 +36,7 @@ import type {
 } from "./models.ts";
 import { EMPTY_ENVIRONMENT_THREAD_STATE, type EnvironmentThreadState } from "./threadState.ts";
 import { type ConfinementRefusal, confinementRefusalOf } from "./chatCopy.ts";
-import { threadRunPrivacy } from "./threadPrivacy.ts";
+import { threadRunPrivacy, unmaskedSealedRefusalOf } from "./threadPrivacy.ts";
 import {
   createQuestionHistoryProjector,
   derivePendingThreadRequests,
@@ -539,6 +539,13 @@ export function createEnvironmentThreadDetailAtoms<E>(
     }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-checkpoint-summaries:${key}`));
   });
 
+  const sealedRefusalAtomFamily = Atom.family((key: string) =>
+    Atom.make((get) => {
+      const projection = Option.getOrNull(get(threadStateValueAtomFamily(key)).data);
+      return projection !== null && unmaskedSealedRefusalOf(projection);
+    }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-sealed-refusal:${key}`)),
+  );
+
   const confinementRefusalAtomFamily = Atom.family((key: string) => {
     let runs: OrchestrationV2ThreadProjection["runs"] | null = null;
     let turnItems: OrchestrationV2ThreadProjection["turnItems"] | null = null;
@@ -688,6 +695,8 @@ export function createEnvironmentThreadDetailAtoms<E>(
     runPrivacyAtom: (ref: ScopedThreadRef) => runPrivacyAtomFamily(threadKey(ref)),
     /** The server's refusal of the chat's latest turn for a tool it cannot de-identify. */
     confinementRefusalAtom: (ref: ScopedThreadRef) => confinementRefusalAtomFamily(threadKey(ref)),
+    /** Whether the server refused the chat's latest turn as Unmasked beside sealed files. */
+    sealedRefusalAtom: (ref: ScopedThreadRef) => sealedRefusalAtomFamily(threadKey(ref)),
     stateAtom: (ref: ScopedThreadRef) => threadStateValueAtomFamily(threadKey(ref)),
     threadAtom: (ref: ScopedThreadRef) => threadAtomFamily(threadKey(ref)),
     quietThreadAtom: (ref: ScopedThreadRef) => quietThreadAtomFamily(threadKey(ref)),

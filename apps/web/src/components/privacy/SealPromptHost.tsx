@@ -1,4 +1,5 @@
 import { formatCommaList } from "@t3tools/client-runtime/list-format";
+import { SEAL_SWITCH_TEXT } from "@t3tools/client-runtime/state/thread-privacy";
 import type { PrivacyStatus } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
@@ -21,6 +22,7 @@ import {
   type SealLabels,
   type SealCopy,
   type SealRequest,
+  type SwitchChat,
   type UnsealFolderRequest,
   type UnsealRequest,
   unsealedToast,
@@ -88,6 +90,17 @@ export function SealPromptHost() {
   };
 
   /**
+   * Switches the Unmasked chat the seal was asked from to Masked before anything is sealed.
+   * Resolves false, with the reason shown and nothing sealed, when it could not be switched.
+   */
+  const switchedFirst = async (switchChat: SwitchChat | undefined): Promise<boolean> => {
+    if (switchChat === undefined) return true;
+    if (await switchChat().catch(() => false)) return true;
+    setProblem(gt("This chat could not be switched to Masked, so nothing was sealed."));
+    return false;
+  };
+
+  /**
    * Kept on this computer once the person confirms a dialog that named the reader: sealing with
    * that reader asks nothing again, and the file-name choice is the default from then on.
    */
@@ -102,12 +115,14 @@ export function SealPromptHost() {
     );
   };
 
-  const seal = (request: SealRequest, namedReader: boolean) => {
+  const seal = (request: SealRequest, namedReader: boolean, switchChat?: SwitchChat) => {
     setBusy(true);
     setProblem(null);
-    void (namedReader ? recordConfirmed() : Promise.resolve())
-      .then(() => performSeal(request, neutral))
-      .then((failure) => {
+    void switchedFirst(switchChat)
+      .then(async (switched) => {
+        if (!switched) return;
+        if (namedReader) await recordConfirmed();
+        const failure = await performSeal(request, neutral);
         if (failure === null) close();
         else setProblem(failure);
       })
@@ -213,19 +228,22 @@ export function SealPromptHost() {
       resolve,
     );
 
-  const sealFiles = (request: SealFilesRequest) => {
+  const sealFiles = (request: SealFilesRequest, switchChat?: SwitchChat) => {
     setBusy(true);
     setProblem(null);
-    void recordConfirmed()
-      .then(() =>
-        changeSealedDocuments({
+    void switchedFirst(switchChat)
+      .then(async (switched) => {
+        if (!switched) return null;
+        await recordConfirmed();
+        return changeSealedDocuments({
           action: "addPaths",
           projectId: request.projectId,
           paths: request.paths,
           ...neutralLabel,
-        }),
-      )
+        });
+      })
       .then((result) => {
+        if (result === null) return;
         const batch = result.batch;
         if (!result.ok || batch === undefined || batch.sealed === 0) {
           setProblem(
@@ -270,19 +288,22 @@ export function SealPromptHost() {
       .finally(() => setBusy(false));
   };
 
-  const sealFolder = (request: SealFolderRequest) => {
+  const sealFolder = (request: SealFolderRequest, switchChat?: SwitchChat) => {
     setBusy(true);
     setProblem(null);
-    void recordConfirmed()
-      .then(() =>
-        changeSealedDocuments({
+    void switchedFirst(switchChat)
+      .then(async (switched) => {
+        if (!switched) return null;
+        await recordConfirmed();
+        return changeSealedDocuments({
           action: "sealFolder",
           projectId: request.projectId,
           path: request.path,
           ...neutralLabel,
-        }),
-      )
+        });
+      })
       .then((result) => {
+        if (result === null) return;
         const batch = result.batch;
         if (!result.ok || batch === undefined) {
           setProblem(result.message ?? gt("The folder could not be sealed."));
@@ -395,6 +416,12 @@ export function SealPromptHost() {
       .catch(() => setProblem(gt("The worker could not be connected.")))
       .finally(() => setBusy(false));
   };
+
+  /** The confirming button: from an Unmasked chat it also switches the chat. */
+  const sealLabel = (switchChat: SwitchChat | undefined) =>
+    switchChat === undefined
+      ? gt("Seal", { $context: "button that confirms sealing a file" })
+      : gt("Seal and switch to Masked");
 
   const content = (() => {
     if (prompt === null) return null;
@@ -530,8 +557,8 @@ export function SealPromptHost() {
       }
       const confirm =
         prompt.kind === "sealFolder"
-          ? () => sealFolder(prompt.request)
-          : () => sealFiles(prompt.request);
+          ? () => sealFolder(prompt.request, prompt.switchChat)
+          : () => sealFiles(prompt.request, prompt.switchChat);
       const subject = folder ? "folder" : "files";
       // Several files of which none can be read are sealed and sent to nobody.
       const read = folder || inspected.files > 0;
@@ -546,6 +573,17 @@ export function SealPromptHost() {
       return {
         title,
         lines: [
+          ...(prompt.switchChat === undefined
+            ? []
+            : [
+                folder
+                  ? gt(
+                      "Sealing this folder requires Masked mode so your AI cannot reach its files. Seal it and switch this chat to Masked?",
+                    )
+                  : gt(
+                      "Sealing these files requires Masked mode so your AI cannot reach them. Seal them and switch this chat to Masked?",
+                    ),
+              ]),
           ...explained(subject, prompt.request.ai),
           ...(inspected.unsupported > 0
             ? [
@@ -585,9 +623,7 @@ export function SealPromptHost() {
         ),
         action: (
           <Button disabled={busy} onClick={confirm}>
-            {busy
-              ? gt("Sealing…")
-              : gt("Seal", { $context: "button that confirms sealing a file" })}
+            {busy ? gt("Sealing…") : sealLabel(prompt.switchChat)}
           </Button>
         ),
       };
@@ -599,6 +635,7 @@ export function SealPromptHost() {
     return {
       title: gt("Seal {name}?", { name: fileNameInText(request.name) }),
       lines: [
+        ...(prompt.switchChat === undefined ? [] : [resolve(SEAL_SWITCH_TEXT)]),
         ...(read && prompt.explain ? explained("file", request.ai) : []),
         ...(prompt.unreadable
           ? [
@@ -648,8 +685,11 @@ export function SealPromptHost() {
       ),
       action: (
         // Not before the folder was looked through: the words above say what will be sealed.
-        <Button disabled={busy || prompt.copy === "pending"} onClick={() => seal(request, read)}>
-          {busy ? gt("Sealing…") : gt("Seal", { $context: "button that confirms sealing a file" })}
+        <Button
+          disabled={busy || prompt.copy === "pending"}
+          onClick={() => seal(request, read, prompt.switchChat)}
+        >
+          {busy ? gt("Sealing…") : sealLabel(prompt.switchChat)}
         </Button>
       ),
     };

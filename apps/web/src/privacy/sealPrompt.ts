@@ -13,6 +13,7 @@ import { unreadReason } from "~/components/privacy/unreadReason";
 import { toastManager } from "~/components/ui/toast";
 import { m } from "~/i18n/messages";
 import { fileNameInText } from "~/lib/fileNameText";
+import { readOpenChatMode } from "./openChatMode";
 import { changeSealedDocuments, privacyStatusNow, reloadPrivacyStatus } from "./privacyClient";
 
 /**
@@ -81,6 +82,19 @@ export interface UnsealFolderRequest {
   readonly files: number;
 }
 
+/**
+ * Switches the chat a seal was asked from to Masked, when that chat is Unmasked: a folder with
+ * sealed files runs only Masked and Redacted chats. Resolves true once it is Masked.
+ */
+export type SwitchChat = () => Promise<boolean>;
+
+/** For a seal asked from a chat (`ai` set) that is Unmasked: the switch the seal waits for. */
+const switchFor = (ai: SealAi | undefined): SwitchChat | undefined => {
+  if (ai === undefined) return undefined;
+  const leave = readOpenChatMode()?.leaveUnmasked;
+  return leave === undefined ? undefined : () => leave("masked");
+};
+
 /** What the server found before a confirmation. Null until it answers. */
 export type SealInspection = NonNullable<PrivacySealedResult["inspected"]> | null;
 
@@ -114,6 +128,7 @@ export type SealPrompt =
        * sealing with this reader and the dialog is back only for what sealing cannot cover.
        */
       readonly explain: boolean;
+      readonly switchChat?: SwitchChat | undefined;
     }
   | {
       readonly kind: "sealFiles";
@@ -121,6 +136,7 @@ export type SealPrompt =
       readonly inspected: SealInspection;
       readonly seenByChats: boolean;
       readonly labels: SealLabels;
+      readonly switchChat?: SwitchChat | undefined;
     }
   | {
       readonly kind: "sealFolder";
@@ -128,6 +144,7 @@ export type SealPrompt =
       readonly inspected: SealInspection;
       readonly seenByChats: boolean;
       readonly labels: SealLabels;
+      readonly switchChat?: SwitchChat | undefined;
     }
   | { readonly kind: "unseal"; readonly request: UnsealRequest }
   | { readonly kind: "unsealFolder"; readonly request: UnsealFolderRequest };
@@ -401,6 +418,7 @@ export const requestSeal = (request: SealRequest): void => {
     return;
   }
   if (useSealPrompt.getState().working.includes(request)) return;
+  const switchChat = switchFor(request.ai);
   const start: SealFilePrompt = {
     kind: "seal",
     request,
@@ -409,6 +427,7 @@ export const requestSeal = (request: SealRequest): void => {
     unreadable: false,
     labels: null,
     explain: true,
+    switchChat,
     ...(request.path === undefined ? { copy: "pending" as const } : {}),
   };
   // A worker connected from another window or device since this one last read the status.
@@ -435,9 +454,13 @@ export const requestSeal = (request: SealRequest): void => {
       const status = privacyStatusNow();
       // Asked again after the status was read again: the reader may have changed elsewhere.
       const confirmed = sealConfirmedWith(status);
-      if (!confirmed || failed === true || hasCaveat(prompt)) {
+      // From an Unmasked chat the dialog always comes: sealing there switches the chat first.
+      if (!confirmed || failed === true || hasCaveat(prompt) || switchChat !== undefined) {
         useSealPrompt.setState({
-          prompt: { ...prompt, explain: !confirmed || !hasCaveat(prompt) },
+          prompt: {
+            ...prompt,
+            explain: !confirmed || (!hasCaveat(prompt) && switchChat === undefined),
+          },
           open: true,
         });
         return;
@@ -521,7 +544,14 @@ export const requestSealFiles = (request: SealFilesRequest): void => {
     return;
   }
   useSealPrompt.setState({
-    prompt: { kind: "sealFiles", request, inspected: null, seenByChats: false, labels: null },
+    prompt: {
+      kind: "sealFiles",
+      request,
+      inspected: null,
+      seenByChats: false,
+      labels: null,
+      switchChat: switchFor(request.ai),
+    },
     open: true,
   });
   void reloadPrivacyStatus().catch(() => undefined);
@@ -534,7 +564,14 @@ export const requestSealFiles = (request: SealFilesRequest): void => {
 
 export const requestSealFolder = (request: SealFolderRequest): void => {
   useSealPrompt.setState({
-    prompt: { kind: "sealFolder", request, inspected: null, seenByChats: false, labels: null },
+    prompt: {
+      kind: "sealFolder",
+      request,
+      inspected: null,
+      seenByChats: false,
+      labels: null,
+      switchChat: switchFor(request.ai),
+    },
     open: true,
   });
   void reloadPrivacyStatus().catch(() => undefined);

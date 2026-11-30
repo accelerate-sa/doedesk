@@ -1443,7 +1443,10 @@ export default function ChatView(props: ChatViewProps) {
     automaticEnvironment,
     autoUpdateEnvironments,
   });
-  const newChatWorksOnCopy = useNewChatWorksOnCopy(activeThreadEnvironmentId ?? null);
+  const newChatWorksOnCopy = useNewChatWorksOnCopy(
+    activeThreadEnvironmentId ?? null,
+    activeThreadProjectId ?? null,
+  );
   const privacyComposerBannerItems = usePrivacyComposerBanners(
     activeThreadEnvironmentId ?? null,
     activeThreadProjectId ?? null,

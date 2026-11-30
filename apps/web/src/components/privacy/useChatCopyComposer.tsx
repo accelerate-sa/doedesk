@@ -19,6 +19,8 @@ import {
 import {
   type ChatModeControl,
   sendHeldByConfinement,
+  sendHeldBySealing,
+  UNMASKED_SEALED_TEXT,
 } from "@t3tools/client-runtime/state/thread-privacy";
 import type {
   ChatPrivacyMode,
@@ -96,6 +98,12 @@ export function useChatCopyComposer(input: {
   /** Sends the message as it stands, past the check. */
   readonly onSendAnyway: () => void;
   readonly onSendUnmasked: () => void;
+  /**
+   * Switches this Unmasked chat to Masked or Redacted. Undefined when it cannot be switched here.
+   */
+  readonly onLeaveUnmasked: ((next: "masked" | "redacted") => void) | undefined;
+  /** The server refused this chat's latest turn because it is Unmasked beside sealed files. */
+  readonly sealedRefusal: boolean;
   /** Opens the list of AI tools. Null where the tool cannot be changed. */
   readonly onChooseTool: (() => void) | null;
 }): {
@@ -175,6 +183,13 @@ export function useChatCopyComposer(input: {
       acknowledged,
     });
   const heldByConfinement = sendHeldByConfinement({ status: input.status, confinement, mode });
+  // Unmasked beside sealed files: this computer knows it, or another computer's server said so.
+  const heldBySealing =
+    sendHeldBySealing({
+      mode,
+      sealedFolder: input.control.kind === "choose" && input.control.sealed,
+    }) ||
+    (mode === "unmasked" && input.sealedRefusal);
 
   const openFiles = () => {
     setFilesProblem(null);
@@ -216,7 +231,7 @@ export function useChatCopyComposer(input: {
   };
 
   const guardSend = () => {
-    if (heldByConfinement) return false;
+    if (heldByConfinement || heldBySealing) return false;
     if (emptyHanded(asked)) {
       setEmptyHandedAsked(chatKey, true);
       return false;
@@ -225,16 +240,42 @@ export function useChatCopyComposer(input: {
   };
 
   const bannerItems: Array<ComposerBannerStackItem> = [];
-  if (heldByConfinement && confinement.kind === "notConfinable") {
+  const leave = input.canOperate ? input.onLeaveUnmasked : undefined;
+  if (heldBySealing) {
+    bannerItems.push({
+      id: "privacy-unmasked-sealed",
+      variant: "warning",
+      icon: <ShieldAlertIcon />,
+      title: resolve(UNMASKED_SEALED_TEXT),
+      actions:
+        leave === undefined ? undefined : (
+          <>
+            <Button size="xs" variant="ghost" onClick={() => leave("masked")}>
+              {gt("Switch to Masked")}
+            </Button>
+            <Button size="xs" variant="ghost" onClick={() => leave("redacted")}>
+              {gt("Switch to Redacted")}
+            </Button>
+          </>
+        ),
+    });
+  } else if (heldByConfinement && confinement.kind === "notConfinable") {
+    // A folder with sealed files takes no Unmasked chat: only another AI tool is offered there.
+    const sealedFolder = input.control.kind === "choose" && input.control.sealed;
     const canUnmask =
       input.canOperate &&
+      !sealedFolder &&
       (input.control.kind === "choose" || (input.control.kind === "readOnly" && input.sent));
     bannerItems.push({
       id: "privacy-cannot-confine",
       variant: "warning",
       icon: <ShieldAlertIcon />,
       title: notConfinableSentence(confinement, input.toolName, resolve),
-      description: gt("Your message is not sent. Choose another AI tool, or send it Unmasked."),
+      description: sealedFolder
+        ? gt(
+            "Your message is not sent. Choose another AI tool: Unmasked is unavailable while this folder has sealed files.",
+          )
+        : gt("Your message is not sent. Choose another AI tool, or send it Unmasked."),
       actions:
         input.onChooseTool === null && !canUnmask ? undefined : (
           <>

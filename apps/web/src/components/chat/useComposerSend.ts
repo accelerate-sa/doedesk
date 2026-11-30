@@ -1549,7 +1549,11 @@ export function useComposerSend(input: ComposerSendInput) {
                       modelSelection: threadCreateModelSelection,
                       runtimeMode,
                       interactionMode: DEFAULT_INTERACTION_MODE,
-                      privacyMode: newChatPrivacyMode(environmentId, readPrimaryEnvironmentId()),
+                      privacyMode: newChatPrivacyMode(
+                        environmentId,
+                        readPrimaryEnvironmentId(),
+                        activeProject.id,
+                      ),
                       branch: activeThreadBranch,
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,

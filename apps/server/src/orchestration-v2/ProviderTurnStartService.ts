@@ -22,7 +22,9 @@ import {
   NodeId,
   ThreadId,
   PROVIDER_FAILURE_NOT_SENT_CODE,
+  PROVIDER_FAILURE_UNMASKED_SEALED_CODE,
   providerNotConfinableCode,
+  UNMASKED_SEALED_REFUSAL,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -47,6 +49,7 @@ import {
   noteAgentWorkspace,
   noteSealedFilesTold,
   owesSealedFilesNote,
+  projectHasSealed,
   sealedFilesNote,
   sealedFoldersBeforeTurn,
 } from "../privacy/agentWorkspaces.ts";
@@ -103,6 +106,10 @@ import {
   restartCancelledBackgroundWorkNote,
   stoppedDelegatedTasksNote,
 } from "./RestartBackgroundNote.ts";
+
+/** Why a turn that would run unconfined in a folder with sealed files was not started. */
+const SEALED_UNCONFINED_REFUSAL =
+  "De-identification is off for this chat, so your AI would not be confined, and this folder has sealed files it could then reach. Turn de-identification on in Settings, under Privacy, or unseal the files first.";
 
 export class ProviderTurnStartError extends Schema.TaggedError<ProviderTurnStartError>()(
   "ProviderTurnStartError",
@@ -784,6 +791,21 @@ export const layer: Layer.Layer<
           });
         },
       );
+      // An Unmasked chat's agent is not confined: in a folder with sealed files it could reach
+      // their stored copies and keys. Checked before anything is prepared or sent.
+      if (
+        (projection.thread.privacyMode ?? "masked") === "unmasked" &&
+        projectHasSealed(projection.thread.projectId)
+      ) {
+        yield* settleStartFailure({
+          signal: "unmasked-with-sealed-files",
+          title: "Unmasked mode is unavailable in this folder",
+          error: new ProviderTurnStartError({ runId: run.id, cause: UNMASKED_SEALED_REFUSAL }),
+          message: UNMASKED_SEALED_REFUSAL,
+          code: PROVIDER_FAILURE_UNMASKED_SEALED_CODE,
+        });
+        return;
+      }
       if (
         expandAssistantCitationsForProvider(providerMessage.text).length >
         PROVIDER_SEND_TURN_MAX_INPUT_CHARS
@@ -1051,6 +1073,22 @@ export const layer: Layer.Layer<
           code: unconfinable
             ? providerNotConfinableCode(workingCopy.failure.confinement)
             : PROVIDER_FAILURE_NOT_SENT_CODE,
+        });
+        return;
+      }
+      // De-identification is off for this chat (for every chat, or for its AI tool): its agent
+      // would work unconfined, as an Unmasked one does, beside sealed files.
+      if (
+        Option.isSome(workingCopies) &&
+        workingCopy?.success === undefined &&
+        projectHasSealed(projection.thread.projectId)
+      ) {
+        yield* settleStartFailure({
+          signal: "unconfined-with-sealed-files",
+          title: "De-identification is off in a folder with sealed files",
+          error: new ProviderTurnStartError({ runId: run.id, cause: SEALED_UNCONFINED_REFUSAL }),
+          message: SEALED_UNCONFINED_REFUSAL,
+          code: PROVIDER_FAILURE_NOT_SENT_CODE,
         });
         return;
       }

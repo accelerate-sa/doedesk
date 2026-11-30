@@ -968,7 +968,7 @@ export const hiddenValueCount = (items: ReadonlyArray<Pick<DeidentifyItem, "acti
 
 /** What sending a chat unmasked means, asked where the app cannot know it was read before. */
 export const UNMASKED_CONSENT = msg(
-  "This chat will be sent as written: names and other personal details in your messages and files reach the AI company, and your AI works in your folder itself. Sealed files stay sealed.",
+  "This chat will be sent as written: names and other personal details in your messages and files reach the AI company, and your AI is not confined: it can reach your whole computer, DoeDesk's data folder included.",
 );
 
 /** Where the permission mode is chosen: what it means in a chat that works on a copy. */

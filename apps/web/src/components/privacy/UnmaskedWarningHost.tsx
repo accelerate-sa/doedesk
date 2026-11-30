@@ -53,7 +53,7 @@ export function UnmaskedWarningHost() {
               ) : null}
               <AlertDialogDescription>
                 {gt(
-                  "Sealed files stay sealed. A new chat starts in the mode you used last, so your next one starts unmasked too.",
+                  "In an Unmasked chat your AI is not confined: it can reach your whole computer, DoeDesk's data folder included. A new chat starts in the mode you used last, so your next one starts unmasked too, except in a folder with sealed files.",
                 )}
               </AlertDialogDescription>
             </AlertDialogHeader>
