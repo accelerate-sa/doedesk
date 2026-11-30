@@ -599,6 +599,10 @@ export const confinedCommand = (
     ...confinement.environment,
     ...tool.environment?.(home),
   };
+  if (tool.keychain === true && host.platform === "darwin") {
+    // The Keychain files a program's entry under the account name, which the program reads here.
+    (environment as Record<string, string | undefined>).USER = NodeOS.userInfo().username;
+  }
   for (const name of tool.drops?.(host.platform) ?? []) {
     delete (environment as Record<string, string | undefined>)[name];
   }
