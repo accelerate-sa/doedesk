@@ -179,6 +179,9 @@ const MAC_SYSTEM: ReadonlyArray<string> = [
   "/private/var/select",
 ];
 
+/** Links to system folders that tools name, such as `/etc/ssl/cert.pem` for curl's certificates. */
+const MAC_SYSTEM_LINKS: ReadonlyArray<string> = ["/etc"];
+
 /** Inside the system folders, and no program: the data of services such as a database. */
 const MAC_SYSTEM_CLOSED: ReadonlyArray<string> = [
   "/opt/homebrew/var",
@@ -247,7 +250,7 @@ export const seatbeltProfile = (tool: ConfinedTool, confinement: Confinement): s
     "(allow ipc-posix-sem)",
     `(allow file-read* (literal "/") ${subpaths(read)})`,
     ...(files.length === 0 ? [] : [`(allow file-read* ${literals(files)})`]),
-    `(allow file-read-metadata ${literals(ancestorsOf([...read, ...files]))})`,
+    `(allow file-read-metadata ${literals([...ancestorsOf([...read, ...files]), ...MAC_SYSTEM_LINKS])})`,
     `(deny file-read* ${subpaths(MAC_SYSTEM_CLOSED)})`,
     `(allow file-write* ${subpaths(written)})`,
     `(allow file-read* file-write-data file-ioctl ${literals(DEVICES)} (subpath "/dev/fd"))`,

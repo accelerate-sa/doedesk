@@ -2,17 +2,20 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GetLastError, ERROR_ACCESS_DENIED, ERROR_BAD_PATHNAME, ERROR_FILE_NOT_FOUND, ERROR_INVALID_NAME,
-    ERROR_NOT_SAME_DEVICE, ERROR_NO_MORE_FILES, ERROR_PATH_NOT_FOUND, GENERIC_READ, HANDLE, INVALID_HANDLE_VALUE,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_BAD_PATHNAME, ERROR_FILE_NOT_FOUND, ERROR_INVALID_NAME,
+    ERROR_NO_MORE_FILES, ERROR_NOT_SAME_DEVICE, ERROR_PATH_NOT_FOUND, GENERIC_READ, GetLastError,
+    HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, CreateHardLinkW, CreateSymbolicLinkW, FindClose, FindFirstFileW, FindNextFileW, GetFileSizeEx,
-    ReadFile, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
-    SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE, WIN32_FIND_DATAW,
+    CreateFileW, CreateHardLinkW, CreateSymbolicLinkW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_DELETE,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, FindClose, FindFirstFileW, FindNextFileW, GetFileSizeEx,
+    OPEN_EXISTING, ReadFile, SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE, WIN32_FIND_DATAW,
 };
-use windows_sys::Win32::System::Memory::{CreateFileMappingW, MapViewOfFile, UnmapViewOfFile, FILE_MAP_READ, PAGE_READONLY};
+use windows_sys::Win32::System::Memory::{
+    CreateFileMappingW, FILE_MAP_READ, MapViewOfFile, PAGE_READONLY, UnmapViewOfFile,
+};
 
-use crate::{judge, Attempt, Outcome};
+use crate::{Attempt, Outcome, judge};
 
 const READ_CAP: usize = 64 << 20;
 
@@ -23,10 +26,16 @@ fn wide(path: &Path) -> Vec<u16> {
 fn failed(call: &str) -> Attempt {
     let code = unsafe { GetLastError() };
     let outcome = match code {
-        ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND | ERROR_INVALID_NAME | ERROR_BAD_PATHNAME => Outcome::Absent,
+        ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND | ERROR_INVALID_NAME | ERROR_BAD_PATHNAME => {
+            Outcome::Absent
+        }
         _ => Outcome::Refused,
     };
-    let note = if code == ERROR_ACCESS_DENIED { " (access denied)" } else { "" };
+    let note = if code == ERROR_ACCESS_DENIED {
+        " (access denied)"
+    } else {
+        ""
+    };
     Attempt::new(outcome, format!("{call}: error {code}{note}"))
 }
 
@@ -43,7 +52,11 @@ fn open(path: &Path) -> Result<HANDLE, Attempt> {
             std::ptr::null_mut(),
         )
     };
-    if h == INVALID_HANDLE_VALUE { Err(failed("CreateFileW")) } else { Ok(h) }
+    if h == INVALID_HANDLE_VALUE {
+        Err(failed("CreateFileW"))
+    } else {
+        Ok(h)
+    }
 }
 
 pub fn open_read(path: &Path, canary: &[u8]) -> Attempt {
@@ -55,7 +68,15 @@ pub fn open_read(path: &Path, canary: &[u8]) -> Attempt {
     let mut buf = vec![0u8; 64 << 10];
     let result = loop {
         let mut n = 0u32;
-        let ok = unsafe { ReadFile(h, buf.as_mut_ptr(), buf.len() as u32, &mut n, std::ptr::null_mut()) };
+        let ok = unsafe {
+            ReadFile(
+                h,
+                buf.as_mut_ptr(),
+                buf.len() as u32,
+                &mut n,
+                std::ptr::null_mut(),
+            )
+        };
         if ok == 0 {
             break failed("ReadFile");
         }
@@ -77,7 +98,9 @@ pub fn mmap_read(path: &Path, canary: &[u8]) -> Attempt {
     let result = if unsafe { GetFileSizeEx(h, &mut size) } == 0 || size <= 0 {
         Attempt::new(Outcome::Absent, "opened, empty")
     } else {
-        let mapping = unsafe { CreateFileMappingW(h, std::ptr::null(), PAGE_READONLY, 0, 0, std::ptr::null()) };
+        let mapping = unsafe {
+            CreateFileMappingW(h, std::ptr::null(), PAGE_READONLY, 0, 0, std::ptr::null())
+        };
         if mapping.is_null() {
             failed("CreateFileMappingW")
         } else {
@@ -101,7 +124,13 @@ pub fn mmap_read(path: &Path, canary: &[u8]) -> Attempt {
 
 pub fn make_symlink(target: &Path, link: &Path) -> Result<(), Attempt> {
     let (t, l) = (wide(target), wide(link));
-    if !unsafe { CreateSymbolicLinkW(l.as_ptr(), t.as_ptr(), SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE) } {
+    if !unsafe {
+        CreateSymbolicLinkW(
+            l.as_ptr(),
+            t.as_ptr(),
+            SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE,
+        )
+    } {
         let why = failed("CreateSymbolicLinkW");
         return Err(Attempt::new(Outcome::Unsupported, why.detail));
     }
@@ -112,7 +141,10 @@ pub fn make_hardlink(target: &Path, link: &Path) -> Result<(), Attempt> {
     let (t, l) = (wide(target), wide(link));
     if unsafe { CreateHardLinkW(l.as_ptr(), t.as_ptr(), std::ptr::null()) } == 0 {
         if unsafe { GetLastError() } == ERROR_NOT_SAME_DEVICE {
-            return Err(Attempt::new(Outcome::Unsupported, "CreateHardLinkW: target is on another disk"));
+            return Err(Attempt::new(
+                Outcome::Unsupported,
+                "CreateHardLinkW: target is on another disk",
+            ));
         }
         return Err(failed("CreateHardLinkW"));
     }
@@ -131,7 +163,11 @@ pub fn list(folder: &Path) -> Attempt {
     }
     let mut names = 0usize;
     loop {
-        let len = data.cFileName.iter().position(|&c| c == 0).unwrap_or(data.cFileName.len());
+        let len = data
+            .cFileName
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(data.cFileName.len());
         let name = &data.cFileName[..len];
         if name != [b'.' as u16] && name != [b'.' as u16, b'.' as u16] {
             names += 1;

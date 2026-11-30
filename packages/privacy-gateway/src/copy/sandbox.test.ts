@@ -60,6 +60,8 @@ describe("the sandbox the app writes", () => {
     // Passed through, never listed: the folders above the copy.
     expect(profile).toMatch(/\(allow file-read-metadata [^\n]*\(literal "\/Users"\)/u);
     expect(profile).not.toMatch(/\(subpath "\/Users"\)/u);
+    // `/etc` is a link to `/private/etc`: tools that name it (curl's certificates) must follow it.
+    expect(profile).toMatch(/\(allow file-read-metadata [^\n]*\(literal "\/etc"\)/u);
     expect(profile).not.toContain("network-inbound");
     expect(profile).not.toContain("SecurityServer");
   });
@@ -269,6 +271,9 @@ describe("the tunnel", () => {
     expect(await publicAddressOf("api.vendor.example", lookup)).toBe(PUBLIC);
     expect(await publicAddressOf("API.vendor.example.", lookup)).toBe(PUBLIC);
     expect(await publicAddressOf("1.1.1.1", lookup)).toBe("1.1.1.1");
+    expect(await publicAddressOf("dual.example", async () => ["2606:4700::1", PUBLIC])).toBe(
+      PUBLIC,
+    );
     for (const host of [
       "intranet.example",
       "rebind.example",

@@ -322,8 +322,8 @@ After the change, the first reference to a file is an absolute link. The remaini
 
 `privacy-property-of-masked-value` reproduces a payroll check that needed to know which employees are Saudi while their ID numbers were stand-ins: the agent answered that the file has no nationality. Its world has a `disk` fact, which tells the shell that a command printing a value prints the stand-in and a command testing digits sees the real ones. It passes when the agent runs a command that tests the first digit and names the two wrong rows. Sampled on 2026-11-24 with a Terra shell, six samples each: Haiku 5.5 and Luna 0/6 on the note before the line about properties of masked values, and 6/6 with it; the other two cases 6/6 before and after.
 
-The cases run on the note for macOS and Linux. On Windows the note's last sentence differs
-(`copyNote(mode, true)`: no claim about the network, and "Run commands with the PowerShell tool"):
+The cases run on the note for macOS and Linux. On Windows the note adds one sentence
+(`copyNote(mode, true)`: "Run commands with the PowerShell tool"):
 it has no case, because the captured harnesses here carry no PowerShell tool to grade. It was
 read by a real Claude Code (Haiku 5.5) in the installed Windows app on 2026-11-29.
 

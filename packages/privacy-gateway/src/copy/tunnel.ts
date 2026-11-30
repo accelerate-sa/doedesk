@@ -124,7 +124,10 @@ export const publicAddressOf = async (
   const usable =
     addresses.length > 0 &&
     addresses.every((address) => isPublicAddress(address) && !own.has(address.toLowerCase()));
-  return usable ? addresses[0] : undefined;
+  // IPv4 first: a computer with no IPv6 route would wait on an IPv6 address until it timed out.
+  return usable
+    ? (addresses.find((address) => NodeNet.isIPv4(address)) ?? addresses[0])
+    : undefined;
 };
 
 const splitTarget = (target: string): { host: string; port: number } | undefined => {

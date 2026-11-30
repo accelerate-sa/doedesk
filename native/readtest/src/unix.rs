@@ -2,7 +2,7 @@ use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-use crate::{judge, Attempt, Outcome};
+use crate::{Attempt, Outcome, judge};
 
 const READ_CAP: usize = 64 << 20;
 
@@ -20,7 +20,10 @@ fn failed(call: &str) -> Attempt {
         libc::ENOENT | libc::ENOTDIR => Outcome::Absent,
         _ => Outcome::Refused,
     };
-    Attempt::new(outcome, format!("{call}: {}", std::io::Error::from_raw_os_error(code)))
+    Attempt::new(
+        outcome,
+        format!("{call}: {}", std::io::Error::from_raw_os_error(code)),
+    )
 }
 
 fn open(path: &Path) -> Result<i32, Attempt> {
@@ -60,7 +63,16 @@ pub fn mmap_read(path: &Path, canary: &[u8]) -> Attempt {
         Attempt::new(Outcome::Absent, "opened, empty")
     } else {
         let len = (size as usize).min(READ_CAP);
-        let addr = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_PRIVATE, fd, 0) };
+        let addr = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                len,
+                libc::PROT_READ,
+                libc::MAP_PRIVATE,
+                fd,
+                0,
+            )
+        };
         if addr == libc::MAP_FAILED {
             failed("mmap")
         } else {
@@ -76,7 +88,9 @@ pub fn mmap_read(path: &Path, canary: &[u8]) -> Attempt {
 
 pub fn make_symlink(target: &Path, link: &Path) -> Result<(), Attempt> {
     let (t, l) = (c_path(target), c_path(link));
-    let (Some(t), Some(l)) = (t, l) else { return Err(Attempt::new(Outcome::Unsupported, "path holds a NUL")) };
+    let (Some(t), Some(l)) = (t, l) else {
+        return Err(Attempt::new(Outcome::Unsupported, "path holds a NUL"));
+    };
     if unsafe { libc::symlink(t.as_ptr(), l.as_ptr()) } != 0 {
         let why = failed("symlink");
         return Err(Attempt::new(Outcome::Unsupported, why.detail));
@@ -86,10 +100,15 @@ pub fn make_symlink(target: &Path, link: &Path) -> Result<(), Attempt> {
 
 pub fn make_hardlink(target: &Path, link: &Path) -> Result<(), Attempt> {
     let (t, l) = (c_path(target), c_path(link));
-    let (Some(t), Some(l)) = (t, l) else { return Err(Attempt::new(Outcome::Unsupported, "path holds a NUL")) };
+    let (Some(t), Some(l)) = (t, l) else {
+        return Err(Attempt::new(Outcome::Unsupported, "path holds a NUL"));
+    };
     if unsafe { libc::link(t.as_ptr(), l.as_ptr()) } != 0 {
         if errno() == libc::EXDEV {
-            return Err(Attempt::new(Outcome::Unsupported, "link: target is on another disk"));
+            return Err(Attempt::new(
+                Outcome::Unsupported,
+                "link: target is on another disk",
+            ));
         }
         return Err(failed("link"));
     }
@@ -97,7 +116,9 @@ pub fn make_hardlink(target: &Path, link: &Path) -> Result<(), Attempt> {
 }
 
 pub fn list(folder: &Path) -> Attempt {
-    let Some(p) = c_path(folder) else { return Attempt::new(Outcome::Unsupported, "path holds a NUL") };
+    let Some(p) = c_path(folder) else {
+        return Attempt::new(Outcome::Unsupported, "path holds a NUL");
+    };
     let dir = unsafe { libc::opendir(p.as_ptr()) };
     if dir.is_null() {
         return failed("opendir");
