@@ -215,7 +215,7 @@ function ColumnRow(props: {
   } as const;
   const content = (
     <>
-      <span dir="auto" className="min-w-0 flex-1 truncate text-line-start">
+      <span dir="auto" className="min-w-0 flex-1 truncate bidi-line-start">
         {props.label}
       </span>
       {props.selected ? (
@@ -390,7 +390,7 @@ function OptionRowText(props: { label: string; value: string }) {
   return (
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="truncate text-muted-foreground text-xs">{props.label}</span>
-      <span dir="auto" className="truncate text-line-start">
+      <span dir="auto" className="truncate bidi-line-start">
         {props.value}
       </span>
     </span>
@@ -481,7 +481,7 @@ function OptionMenuRow(props: {
             <MenuRadioItem key={choice.id} value={choice.id} closeOnClick>
               <span className="flex items-center gap-3">
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span dir="auto" className="truncate text-line-start">
+                  <span dir="auto" className="truncate bidi-line-start">
                     {choice.label}
                   </span>
                   {choice.description ? (
@@ -567,7 +567,7 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
           </span>
           <span
             dir="auto"
-            className="ms-auto min-w-0 truncate text-muted-foreground text-xs text-line-start"
+            className="ms-auto min-w-0 truncate text-muted-foreground text-xs bidi-line-start"
           >
             {picker.modelLabel}
           </span>

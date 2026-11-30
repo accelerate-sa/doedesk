@@ -120,7 +120,7 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
             </div>
           ) : (
             // A provider's error is usually English: its own direction keeps its full stop at its end.
-            <div dir={ownTextDirection(error)} className="text-line-start">
+            <div dir={ownTextDirection(error)} className="bidi-line-start">
               <ExpandableText text={error} collapsedText={getThreadErrorBannerMessage(error)} />
             </div>
           )}

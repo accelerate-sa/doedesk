@@ -235,7 +235,7 @@ function NoticeCard({
               {item.description ? (
                 <span
                   dir={ownTextDirection(item.description)}
-                  className="w-0 min-w-0 grow truncate text-muted-foreground @max-[400px]:sr-only text-line-start"
+                  className="w-0 min-w-0 grow truncate text-muted-foreground @max-[400px]:sr-only bidi-line-start"
                 >
                   {item.description}
                 </span>

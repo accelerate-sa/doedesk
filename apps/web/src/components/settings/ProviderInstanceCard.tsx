@@ -1214,7 +1214,7 @@ export function ProviderInstanceCard({
                       {needsAttention && inlineStatusDetail ? (
                         // The tool's own message, often English: its own line in its own
                         // direction, so a cut falls at its end and not inside the Arabic line.
-                        <span dir="auto" className="line-clamp-2 text-line-start">
+                        <span dir="auto" className="line-clamp-2 bidi-line-start">
                           {inlineStatusDetail}
                         </span>
                       ) : null}

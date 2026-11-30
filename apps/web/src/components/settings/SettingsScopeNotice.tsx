@@ -156,7 +156,7 @@ export function SettingsScopeNotice({
               render={
                 <span
                   dir="auto"
-                  className="block truncate text-xs text-muted-foreground text-line-start"
+                  className="block truncate text-xs text-muted-foreground bidi-line-start"
                 />
               }
               label={choice.secondary}

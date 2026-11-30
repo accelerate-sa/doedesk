@@ -524,7 +524,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 /* A name, path or message in its own direction (dir="auto" or "ltr") inside a line of the
    interface: it stays at the line's start like the interface's own words, and a cut falls at its
    own end. Chrome resolves text-align: match-parent against the element's own direction. */
-@utility text-line-start {
+@utility bidi-line-start {
   text-align: left;
   :dir(rtl) > & {
     text-align: right;

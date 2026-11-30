@@ -72,7 +72,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
         <div
           // A Latin model name in an Arabic list keeps its start when cut short.
           dir="auto"
-          className="min-w-0 truncate text-sm font-normal leading-snug text-line-start"
+          className="min-w-0 truncate text-sm font-normal leading-snug bidi-line-start"
           // Names the row in full on hover only when it is cut off.
           onPointerEnter={(event) => {
             const name = event.currentTarget;
@@ -87,7 +87,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
         {props.subProvider ? (
           <span
             dir="auto"
-            className="min-w-0 shrink truncate text-xs text-muted-foreground/70 text-line-start"
+            className="min-w-0 shrink truncate text-xs text-muted-foreground/70 bidi-line-start"
           >
             {props.subProvider}
           </span>

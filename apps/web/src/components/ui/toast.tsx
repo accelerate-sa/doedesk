@@ -223,7 +223,7 @@ function ToastDescriptionAndExpandable({
   const descriptionTrigger = toastData?.expandableDescriptionTrigger ?? false;
   const gt = useGT();
   const descriptionClassName = cn(
-    "min-w-0 select-text wrap-break-word text-muted-foreground text-line-start",
+    "min-w-0 select-text wrap-break-word text-muted-foreground bidi-line-start",
     errorDescriptionClampClass(toastType, toastDescription),
   );
   const [open, setOpen] = useState(false);

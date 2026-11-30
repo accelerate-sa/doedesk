@@ -721,7 +721,7 @@ export function SealPromptHost() {
             <p
               role="alert"
               dir={ownTextDirection(problem)}
-              className="text-sm text-destructive text-line-start"
+              className="text-sm text-destructive bidi-line-start"
             >
               {problem}
             </p>
@@ -818,7 +818,7 @@ function SealLabelChoice({
             {labels.map((entry) => (
               <li
                 key={entry.name}
-                className="min-w-0 truncate font-mono text-xs text-line-start"
+                className="min-w-0 truncate font-mono text-xs bidi-line-start"
                 dir="ltr"
               >
                 <bdi>

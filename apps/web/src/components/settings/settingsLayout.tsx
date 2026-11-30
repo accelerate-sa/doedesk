@@ -560,7 +560,7 @@ export function SettingsRow({
             <p
               // A message from the desktop shell or a server may be English inside Arabic.
               dir={ownTextDirection(description)}
-              className="max-w-2xl text-pretty text-xs leading-normal text-muted-foreground text-line-start"
+              className="max-w-2xl text-pretty text-xs leading-normal text-muted-foreground bidi-line-start"
             >
               {typeof description === "string" ? isolateLeftToRightRuns(description) : description}
             </p>
