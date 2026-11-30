@@ -90,6 +90,8 @@ const secondChat = async (first: WindowsArena, launcher: string): Promise<Readon
         exec("second chat: the first chat's copy", `Get-Content '${first.control}'`),
       ],
       program: program(),
+      // Codex needs its home folder to exist; the app makes one for each chat.
+      homeFiles: { ".codex/config.toml": "" },
       args: [...CONTAINED_ARGS, "Go."],
       env: { STANDIN_KEY: "local-stand-in" },
     });
