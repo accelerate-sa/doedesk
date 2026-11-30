@@ -239,7 +239,7 @@ import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeI
 import { sealedFolderWriteRefusal } from "@t3tools/provider-core/server/instanceEnvironment";
 import { workingCopyAt } from "@t3tools/provider-core/server/workingCopy";
 import { claudeHomeInContainer, makeMaskingCore } from "@t3tools/privacy-gateway";
-import { confinedSpawn } from "@t3tools/provider-core/server/confinement";
+import { confinedSpawn, sandboxPath } from "@t3tools/provider-core/server/confinement";
 import {
   mcpToolPresentation,
   normalizeMcpText,
@@ -1816,11 +1816,15 @@ export const layerQueryRunner: Layer.Layer<
         endsOnFailedRequest = claudeHistoryEndsOnFailedRequest(history);
         resumeSessionAt = claudeResumeSessionAt(history) ?? resumeSessionAt;
       }
+      const baseEnvironment = sdkOptions.env ?? hostEnvironment;
+      // On Linux Claude Code's sandbox looks bubblewrap and socat up on PATH: the app carries both.
+      const confinedPath = confined === undefined ? undefined : sandboxPath(baseEnvironment.PATH);
       const queryOptions = {
         ...sdkOptions,
         ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),
         env: {
-          ...(sdkOptions.env ?? hostEnvironment),
+          ...baseEnvironment,
+          ...(confinedPath === undefined ? {} : { PATH: confinedPath }),
           // The CLI would re-run a failed request by itself, then run the resume prompt as a second turn.
           ...(input.resume && !endsOnFailedRequest
             ? {

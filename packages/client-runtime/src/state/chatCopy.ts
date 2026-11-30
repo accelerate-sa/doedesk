@@ -659,6 +659,11 @@ const NOT_CONFINABLE_REASONS: Readonly<Record<string, (tool: string) => string>>
       "{tool} cannot be used in a Masked or Redacted chat: the computer this chat runs on is missing a program DoeDesk needs for it.",
       { tool },
     ),
+  sandboxBlocked: (tool) =>
+    msg(
+      "{tool} cannot be used in a Masked or Redacted chat: the computer this chat runs on does not allow the sandbox that keeps it to the copy of your files. On Ubuntu, an administrator can allow it.",
+      { tool },
+    ),
   signInUnreachable: (tool) =>
     msg(
       "{tool} cannot be used in a Masked or Redacted chat: its sign-in cannot be reached from one. Sign in to {tool} again in Settings, under AI accounts, then send again.",
