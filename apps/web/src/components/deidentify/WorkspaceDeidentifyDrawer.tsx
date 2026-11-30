@@ -94,7 +94,7 @@ function FileRow({ file, onOpen }: { file: DeidentifyWorkspaceFile; onOpen: () =
             <FileName name={file.path.slice(slash + 1)} />
           </span>
           {folder === "" ? null : (
-            <span className="block truncate text-muted-foreground text-xs" dir="ltr">
+            <span className="file-name block truncate text-muted-foreground text-xs" dir="ltr">
               {folder}
             </span>
           )}

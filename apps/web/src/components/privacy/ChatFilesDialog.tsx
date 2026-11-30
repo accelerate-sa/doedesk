@@ -84,7 +84,7 @@ function FileRow({
           // A note is a sentence: it wraps instead of being cut off at the dialog's width.
           <span className="text-muted-foreground text-xs">{note}</span>
         ) : parent === "" ? null : (
-          <span className="truncate text-muted-foreground text-xs">
+          <span className="file-name truncate text-muted-foreground text-xs">
             <bdi dir="ltr">{parent}</bdi>
           </span>
         )}
@@ -346,7 +346,10 @@ export function ChatFilesDialog({
                               <FileName name={name} />
                             </span>
                             {entry.path === name ? null : (
-                              <bdi dir="ltr" className="truncate text-muted-foreground text-xs">
+                              <bdi
+                                dir="ltr"
+                                className="file-name truncate text-muted-foreground text-xs"
+                              >
                                 {entry.path.slice(0, -name.length - 1)}
                               </bdi>
                             )}

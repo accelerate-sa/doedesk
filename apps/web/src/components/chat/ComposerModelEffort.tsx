@@ -215,7 +215,9 @@ function ColumnRow(props: {
   } as const;
   const content = (
     <>
-      <span className="min-w-0 flex-1 truncate">{props.label}</span>
+      <span dir="auto" className="min-w-0 flex-1 truncate text-line-start">
+        {props.label}
+      </span>
       {props.selected ? (
         <>
           {props.isDefault ? (
@@ -388,7 +390,9 @@ function OptionRowText(props: { label: string; value: string }) {
   return (
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="truncate text-muted-foreground text-xs">{props.label}</span>
-      <span className="truncate">{props.value}</span>
+      <span dir="auto" className="truncate text-line-start">
+        {props.value}
+      </span>
     </span>
   );
 }
@@ -477,7 +481,9 @@ function OptionMenuRow(props: {
             <MenuRadioItem key={choice.id} value={choice.id} closeOnClick>
               <span className="flex items-center gap-3">
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate">{choice.label}</span>
+                  <span dir="auto" className="truncate text-line-start">
+                    {choice.label}
+                  </span>
                   {choice.description ? (
                     <span className="line-clamp-2 text-muted-foreground text-xs">
                       {choice.description}
@@ -559,7 +565,10 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
                 ? gt("Options", { $context: "heading for model options" })
                 : gt("Effort", { $context: "heading for reasoning effort levels" }))}
           </span>
-          <span className="ms-auto min-w-0 truncate text-muted-foreground text-xs">
+          <span
+            dir="auto"
+            className="ms-auto min-w-0 truncate text-muted-foreground text-xs text-line-start"
+          >
             {picker.modelLabel}
           </span>
         </div>

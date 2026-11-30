@@ -1,4 +1,5 @@
 import { SettingsGroup } from "./SettingsGroup";
+import { isolateLeftToRightRuns } from "@t3tools/shared/textDirection";
 import { AuthSettingsWriteScope } from "@t3tools/contracts";
 import { usePrimaryEnvironmentId, usePrimaryEnvironment } from "../../state/environments";
 import { useEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
@@ -557,7 +558,7 @@ export function SettingsRow({
           </div>
           {description ? (
             <p className="max-w-2xl text-pretty text-xs leading-normal text-muted-foreground">
-              {description}
+              {typeof description === "string" ? isolateLeftToRightRuns(description) : description}
             </p>
           ) : null}
           {renderedStatus ? (

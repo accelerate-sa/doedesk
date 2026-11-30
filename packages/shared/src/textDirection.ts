@@ -32,6 +32,32 @@ export function isolateLeftToRight(text: string): string {
   return `\u2066${text}\u2069`;
 }
 
+const KEY = String.raw`(?:[⌘⌥⇧⌃]|\b(?:Ctrl|Alt|Shift|Cmd|Option|Enter|Return|Tab|Esc|Space)\b)`;
+const LEFT_TO_RIGHT_RUN = new RegExp(
+  [
+    // A key chord: "⌘ + Enter", "Ctrl+Shift+N".
+    String.raw`${KEY}(?:\s*\+\s*(?:${KEY}|\b[A-Z0-9]\b))+`,
+    String.raw`\bhttps?:\/\/[^\s«»"]+`,
+    // A path from home or the root: "~/", "~/.codex", "/usr/local/bin/t3".
+    String.raw`~\/[^\s«»"]*|(?<![\p{L}\p{N}/])\/[^\s«»"/][^\s«»"]*`,
+  ].join("|"),
+  "gu",
+);
+const TRAILING_PUNCTUATION = /[.,;:!?)\]،؛؟]+$/u;
+
+/**
+ * Isolates the left-to-right runs inside translated prose (key chords, paths, addresses), so in
+ * a right-to-left sentence "⌘ + Enter" is not drawn "Enter + ⌘" nor "~/" as "/~". The sentence's
+ * own punctuation after a run stays outside it.
+ */
+export function isolateLeftToRightRuns(text: string): string {
+  return text.replace(LEFT_TO_RIGHT_RUN, (run) => {
+    const tail = TRAILING_PUNCTUATION.exec(run)?.[0] ?? "";
+    const body = run.slice(0, run.length - tail.length);
+    return body === "" ? run : `${isolateLeftToRight(body)}${tail}`;
+  });
+}
+
 export function hasRightToLeftLetter(text: string): boolean {
   return RTL_LETTER.test(text);
 }

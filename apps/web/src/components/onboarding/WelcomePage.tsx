@@ -2180,7 +2180,7 @@ function ImportCandidateList({
               }
             />
             <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-1.5 text-start">
-              <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground transition-transform rtl:rotate-180 group-data-panel-open:rotate-90" />
+              <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90" />
               <span className="truncate text-sm text-muted-foreground">{gt("Other folders")}</span>
               <span className="ms-auto shrink-0 text-xs text-muted-foreground tabular-nums">
                 {gt("{count, plural, one {{count} folder} other {{count} folders}}", {
@@ -2240,7 +2240,7 @@ function ImportRepositoryGroup({
           onCheckedChange={(checked) => onToggle(keys, checked === true)}
         />
         <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-1.5 text-start">
-          <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground transition-transform rtl:rotate-180 group-data-panel-open:rotate-90" />
+          <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90" />
           <span className="truncate text-sm font-medium">{group.label}</span>
           <ImportRowMeta
             sources={[...new Set(group.candidates.flatMap((c) => c.sources))]}

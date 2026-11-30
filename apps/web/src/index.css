@@ -521,6 +521,16 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+/* A name, path or message in its own direction (dir="auto" or "ltr") inside a line of the
+   interface: it stays at the line's start like the interface's own words, and a cut falls at its
+   own end. Chrome resolves text-align: match-parent against the element's own direction. */
+@utility text-line-start {
+  text-align: left;
+  :dir(rtl) > & {
+    text-align: right;
+  }
+}
+
 @utility surface-glass {
   background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
@@ -2437,6 +2447,12 @@ html[dir="rtl"] .font-mono {
 
 html[dir="rtl"] .file-name {
   text-align: right;
+}
+
+/* A left-to-right name (`FileName` draws a Latin one as a single left-to-right bdi) is cut at
+   its own end, not at the start of the row's direction. */
+.file-name:has(> bdi[dir="ltr"]:only-child) {
+  direction: ltr;
 }
 
 .chat-markdown.user-message-markdown :not(pre) > code {

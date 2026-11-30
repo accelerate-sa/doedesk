@@ -1202,19 +1202,21 @@ export function ProviderInstanceCard({
                 <span
                   tabIndex={statusDiagnostic ? 0 : undefined}
                   aria-live="polite"
-                  className="pointer-events-auto line-clamp-2 [overflow-wrap:anywhere]"
+                  className="pointer-events-auto flex min-w-0 flex-col [overflow-wrap:anywhere]"
                 >
                   {updateProgress ? (
-                    gt("Updating · {progress}", { progress: updateProgress })
+                    <span className="line-clamp-2">
+                      {gt("Updating · {progress}", { progress: updateProgress })}
+                    </span>
                   ) : (
                     <>
-                      {summary.headline}
+                      <span className="line-clamp-2">{summary.headline}</span>
                       {needsAttention && inlineStatusDetail ? (
-                        // The tool's own message is often English: isolated, it keeps its order.
-                        <>
-                          {" · "}
-                          <bdi>{inlineStatusDetail}</bdi>
-                        </>
+                        // The tool's own message, often English: its own line in its own
+                        // direction, so a cut falls at its end and not inside the Arabic line.
+                        <span dir="auto" className="line-clamp-2 text-line-start">
+                          {inlineStatusDetail}
+                        </span>
                       ) : null}
                     </>
                   )}
