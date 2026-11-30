@@ -57,8 +57,14 @@ review it in the De-identification Studio before you send it (see
 Claude, Codex and Gemini can each be used in Masked and Redacted chats on a Mac, on Windows and on
 Linux (see [Which AI tools work on confidential files](./ai-tools.md)). In such a chat the operating
 system stops your AI from opening your real files, the originals of files you attached, sealed
-files, or DoeDesk's table of stand-ins, on every system. These are the differences that remain:
+files, or DoeDesk's table of stand-ins, on every system, with one exception for Claude listed
+first below. These are the differences that remain:
 
+- **Claude's own file tools on a Mac and on Linux.** There the operating system holds every
+  command Claude runs. The tools Claude uses to open and change files directly are kept to the
+  copy by Claude itself and by a check DoeDesk makes before each one, not by the operating
+  system. On Windows, and with Codex and Gemini on every system, the operating system holds
+  everything the AI tool does.
 - **A command can reach the internet.** A command your AI runs in a Masked or Redacted chat can
   reach the public internet, with no access to your real files. Programs on your computer stay
   closed to it. With Claude on a Mac or on Linux, a command can also reach another computer on
