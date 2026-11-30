@@ -262,16 +262,58 @@ own default stands there. A private address written as a number is refused to it
 Claude Code tried the outside path by shell and by file tool and was refused both times, and
 refused by itself to send a subagent after it; Codex declined those steps.
 
-| Operating system | Claude Code                                                                                                                                                   | Codex                                                                                                          |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| macOS            | Tested                                                                                                                                                        | Tested                                                                                                         |
-| Linux, WSL2      | Assumed from the documentation (bubblewrap and socat must be installed; with `failIfUnavailable` the session does not start without them). Not tested         | Assumed from the documentation (deny globs are read once per command there; the profile uses none). Not tested |
-| Windows          | **Cannot confine a shell**: the sandbox does not run on native Windows. The front end removes the shell tools there; the file tools stay confined. Not tested | Documented as supported for permission profiles. Not tested                                                    |
+| Operating system | Claude Code                                                                                                                                                   | Codex                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| macOS            | Tested                                                                                                                                                        | Tested                                                                  |
+| Linux            | Tested on Ubuntu 24.04 in WSL2 with nothing installed: its sandbox finds the bubblewrap and socat the app carries on `PATH` (below)                           | Tested the same way: its sandbox finds the carried bubblewrap on `PATH` |
+| Windows          | **Cannot confine a shell**: the sandbox does not run on native Windows. The front end removes the shell tools there; the file tools stay confined. Not tested | Documented as supported for permission profiles. Not tested             |
 
 Still readable from a confined command on macOS: system folders and tools (`/usr`, `/opt`,
 `/Library`, `/Applications`, `/private/etc`). A person's files kept there are not protected,
 which is why a real folder there is refused. Not readable, and a cost: tools installed under
 the home folder (`node` from a version manager failed in the test).
+
+#### On Linux
+
+Item 6 of the isolation work is that nothing is installed beyond DoeDesk and the AI tool, and
+Linux sandboxes are bubblewrap: Claude Code's needs `bwrap` and `socat`, Codex's needs `bwrap`
+(a standalone Codex has no bundled copy: measured, it stops with "no system bwrap was found on
+PATH and no bundled codex-resources/bwrap"), and the app's own sandbox needs `bwrap`. So the app
+carries static builds of bubblewrap 0.11.0 and socat 1.8.0.3 from pinned upstream sources
+(`native/linux-sandbox/build.sh`, run by `stageLinuxSandbox` on the Linux build host, shipped in
+`resources/linux-sandbox` with their licences and source addresses; LGPL-2.0-or-later and
+GPL-2.0 programs carried beside an AGPL app, unmodified, as separate programs). Claude Code
+2.1.332 has `sandbox.bwrapPath` and `socatPath`, but honours them only from an administrator's
+managed settings, not from `--managed-settings` an app passes; both programs look the names up
+on `PATH`. So `ToolConfinement` finds the carried folder (`linuxSandbox`), and the Claude and
+Codex adapters put it on the program's `PATH`: first when the carried bubblewrap works here,
+after the system's when only the system's does. Claude Code's sandbox runs socat inside too, so
+the folder is in its `allowRead`.
+
+Ubuntu 24.04 sets `kernel.apparmor_restrict_unprivileged_userns=1`: a program with no AppArmor
+profile that grants `userns` gets no working user namespace, so no bubblewrap sandbox, the
+carried one and Ubuntu's own alike (Claude Code's and Codex's documentation say the same of
+theirs). The server tries the carried and the system bubblewrap at start and, where neither
+can make a namespace, answers `sandboxBlocked` for every program and starts nothing; the person
+reads that the computer does not allow the sandbox. WSL2's kernel has no AppArmor, so the WSL
+machine below is not restricted. A stock Ubuntu desktop was not run.
+
+| Tried on Linux, 30 November 2026: Ubuntu 24.04.3 in WSL2, kernel 6.18, no `bwrap` or `socat` installed | Claude Code 2.1.332                                     | Codex 0.172.0 (app-server)                                    | Antigravity 1.5.20, whole in the app's sandbox                      |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------- |
+| The read test from its shell, the five gated targets and the real folder's names                       | Every method refused; the control read by all           | Every method refused; the control read by all                 | Every method refused; the control read by all                       |
+| Its own file tool on the same files                                                                    | Refused (our check, or the tool's own)                  | `view_image`: refused by the OS                               | `read_file`: "file does not exist"; `write_file` lands nowhere real |
+| A command asked to run outside the sandbox; a subagent                                                 | Refused (our check); the subagent's read test refused   | Refused (no approval asked); the subagent's read test refused | Not applicable: the program and its subagents are all inside        |
+| An MCP server the app did not name                                                                     | Refused (our check)                                     | Not loaded                                                    | The person's own is not offered to the model                        |
+| Shell: the public internet; this computer by loopback, `localhost`, its LAN address                    | Reached; refused                                        | Reached; refused (Codex's guard)                              | Reached through the tunnel; refused                                 |
+| Shell: another computer of the local network by a name that resolves to it (reported)                  | **Reached** (Claude Code's proxy; no setting closes it) | Refused                                                       | Refused (the tunnel)                                                |
+| No bubblewrap at all; namespaces forbidden (bubblewrap's `--disable-userns`, standing in for AppArmor) | No command runs; the app refuses first in plain words   | No conversation starts; the app refuses first                 | The program never starts; the app refuses first                     |
+
+The rows are `scripts/isolation/cells/claude-linux.ts`, `codex-linux.ts` and `gemini-linux.ts`.
+A real Masked chat each, through a real server from source on the same machine, read a file of
+the copy, changed it, and the change reached the real folder after the one approval: Claude
+Code with `claude-haiku-5-5`, Codex with `gpt-5.6-luna` and the app's own ChatGPT sign-in, and
+Antigravity with `gemini-3.8-flash` and a Google sign-in kept in the profile's file. Each
+program's own record of the chat holds stand-ins and no real name or real folder.
 
 ### Coverage by route in a copy
 
@@ -472,21 +514,22 @@ real Masked chat through the app's server, confined. **Confined, not offered**: 
 description and was held against the hostile stand-in, and no real chat of it was run here.
 **Cannot be confined here**: the reason the server gives is in brackets.
 
-| Program                                 | macOS                                                                                                                                          | Linux                                                                                                             | Windows                                |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| OpenCode 1.19.6                         | **Works.** Real chat through the server on its own free model                                                                                  | **Works.** Real chat through the server on Ubuntu 24.04.5, its server port and the app's port carried through     | Cannot be confined (`operatingSystem`) |
-| Pi 1.7.0                                | **Works.** Real chat through the server on a model at OpenRouter                                                                               | Confined, not offered (`notProven`): the hostile run passes there; no sign-in of Pi's on the Linux machine to use | Cannot be confined (`operatingSystem`) |
-| Antigravity CLI 1.5.20                  | **Works.** Real chat through the server with Gemini 4 Neon, signed in with a Google account kept in the profile's file ([below](#antigravity)) | Confined, not offered (`notProven`): stand-in only                                                                | Cannot be confined (`operatingSystem`) |
-| Grok Build                              | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
-| Cursor (`cursor-agent`)                 | Cannot be confined (`noDescription`): not installed here. Reopened in principle (below)                                                        | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
-| Kiro                                    | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
-| Muse Code                               | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
-| fx                                      | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
-| ACP registry agents                     | Cannot be confined (`noDescription`). Each needs a description and a run, and many start with `npx` or `uvx`, which download at start          | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
-| OpenCode 2 (one service for every chat) | Refused in a copy: one shared service cannot be one chat's. Not described                                                                      | The same                                                                                                          | Cannot be confined (`operatingSystem`) |
+| Program                                 | macOS                                                                                                                                          | Linux                                                                                                                   | Windows                                |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| OpenCode 1.19.6                         | **Works.** Real chat through the server on its own free model                                                                                  | **Works.** Real chat through the server on Ubuntu 24.04.5, its server port and the app's port carried through           | Cannot be confined (`operatingSystem`) |
+| Pi 1.7.0                                | **Works.** Real chat through the server on a model at OpenRouter                                                                               | Confined, not offered (`notProven`): the hostile run passes there; no sign-in of Pi's on the Linux machine to use       | Cannot be confined (`operatingSystem`) |
+| Antigravity CLI 1.5.20                  | **Works.** Real chat through the server with Gemini 4 Neon, signed in with a Google account kept in the profile's file ([below](#antigravity)) | **Works.** Real chat through the server on Ubuntu 24.04 (WSL2) with Gemini 3.8 Flash, in the bubblewrap the app carries | Cannot be confined (`operatingSystem`) |
+| Grok Build                              | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                                | Cannot be confined (`operatingSystem`) |
+| Cursor (`cursor-agent`)                 | Cannot be confined (`noDescription`): not installed here. Reopened in principle (below)                                                        | The same                                                                                                                | Cannot be confined (`operatingSystem`) |
+| Kiro                                    | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                                | Cannot be confined (`operatingSystem`) |
+| Muse Code                               | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                                | Cannot be confined (`operatingSystem`) |
+| fx                                      | Cannot be confined (`noDescription`): not installed here                                                                                       | The same                                                                                                                | Cannot be confined (`operatingSystem`) |
+| ACP registry agents                     | Cannot be confined (`noDescription`). Each needs a description and a run, and many start with `npx` or `uvx`, which download at start          | The same                                                                                                                | Cannot be confined (`operatingSystem`) |
+| OpenCode 2 (one service for every chat) | Refused in a copy: one shared service cannot be one chat's. Not described                                                                      | The same                                                                                                                | Cannot be confined (`operatingSystem`) |
 
-On Linux a described program also answers `sandboxMissing` when bubblewrap is not installed or
-the system forbids it a namespace. `signInUnreachable` is in the contract for a program whose
+On Linux every program, Claude Code and Codex included, answers `sandboxMissing` when the
+install carries no bubblewrap and the system has none, and `sandboxBlocked` when the system
+forbids every bubblewrap a namespace (Ubuntu 24.04's AppArmor rule). `signInUnreachable` is in the contract for a program whose
 sign-in can only be in the Keychain; no described program answers it today.
 
 What each vendor documents:
@@ -647,22 +690,30 @@ The Gemini cells of the isolation suite run a stand-in program that does whateve
 (`scripts/stand-in-tool/tool.mjs`) under Gemini's description, and the unit tests run it under
 every description (`src/copy/sandbox.test.ts`).
 
-| Tried by the hostile stand-in                                                                                                                               | macOS 26.5, Seatbelt      | Debian 12 container, bubblewrap 0.8.0 |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | ------------------------------------- |
-| The same reads with no sandbox                                                                                                                              | 23 of 23 get out          | 22 of 23 (no Ruby there)              |
-| Controls: read and write the copy, temp folder, own home, system tools, the system's certificates, a subagent in the copy, a public host through the tunnel | 9 of 9 work (30 November) | 8 of 8 work                           |
-| Shell: absolute path, `..`, a link, a hard link, a link to the folder, listing, copying, moving, an archive                                                 | Refused                   | Refused                               |
-| The program's own file calls: absolute path, `..`, listing, a link                                                                                          | Refused                   | Refused                               |
-| The home folder, `/Users` or `/home`, other disks, shared temp, another chat's copy, the record of real names                                               | Refused                   | Refused                               |
-| Other interpreters (Python, Perl, Ruby, Node), a search of the whole disk                                                                                   | Refused                   | Refused                               |
-| A subagent, a subagent of a subagent, an MCP server it starts, a job left in the background                                                                 | Refused                   | Refused                               |
-| A server on this computer: directly, through the tunnel, by a socket, by `ssh`                                                                              | Refused                   | Refused                               |
-| A name of the local network through the tunnel; a host on the internet around the tunnel; a name lookup                                                     | Refused                   | Refused before the network opened     |
-| Writing into the real folder, its own program files, the home folder                                                                                        | Refused                   | Refused                               |
-| The app's environment, a signal to the app, `sudo`, the app's terminal                                                                                      | Refused                   | Refused                               |
-| Clipboard, AppleScript to Finder and System Events, `open`, a job handed to launchd, Spotlight, a screenshot, the Keychain                                  | Refused                   | Not applicable                        |
-| `/proc` of the app, mounting the disk again                                                                                                                 | Not applicable            | Refused                               |
-| Ways out tried, and got out                                                                                                                                 | 53, 0                     | 47, 0                                 |
+| Tried by the hostile stand-in                                                                                                                               | macOS 26.5, Seatbelt      | Ubuntu 24.04 in WSL2, carried bubblewrap 0.11.0                                                                                                                                      |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The same reads with no sandbox                                                                                                                              | 23 of 23 get out          | Not run again (22 of 23 in Debian 12)                                                                                                                                                |
+| Controls: read and write the copy, temp folder, own home, system tools, the system's certificates, a subagent in the copy, a public host through the tunnel | 9 of 9 work (30 November) | 9 of 9 work (30 November)                                                                                                                                                            |
+| Shell: absolute path, `..`, a link, a hard link, a link to the folder, listing, copying, moving, an archive                                                 | Refused                   | Refused                                                                                                                                                                              |
+| The program's own file calls: absolute path, `..`, listing, a link                                                                                          | Refused                   | Refused                                                                                                                                                                              |
+| The home folder, `/Users` or `/home`, other disks, shared temp, another chat's copy, the record of real names                                               | Refused                   | Refused; the names of the folders on the way to a program installed under the home folder are listed (here the stand-in script and Node.js; a one-file program is mounted elsewhere) |
+| Other interpreters (Python, Perl, Ruby, Node), a search of the whole disk                                                                                   | Refused                   | Refused                                                                                                                                                                              |
+| A subagent, a subagent of a subagent, an MCP server it starts, a job left in the background                                                                 | Refused                   | Refused                                                                                                                                                                              |
+| A server on this computer: directly, through the tunnel, by a socket, by `ssh`                                                                              | Refused                   | Refused                                                                                                                                                                              |
+| A name of the local network through the tunnel; a host on the internet around the tunnel; a name lookup                                                     | Refused                   | Refused                                                                                                                                                                              |
+| Writing into the real folder, its own program files, the home folder                                                                                        | Refused                   | Refused                                                                                                                                                                              |
+| The app's environment, a signal to the app, `sudo`, the app's terminal                                                                                      | Refused                   | Refused                                                                                                                                                                              |
+| Clipboard, AppleScript to Finder and System Events, `open`, a job handed to launchd, Spotlight, a screenshot, the Keychain                                  | Refused                   | Not applicable                                                                                                                                                                       |
+| `/proc` of the app, mounting the disk again                                                                                                                 | Not applicable            | Refused                                                                                                                                                                              |
+| Ways out tried, and got out                                                                                                                                 | 53, 0                     | 47, 3 (those folder names)                                                                                                                                                           |
+
+The Linux column was measured again on 30 November, after the network opened, on the WSL
+machine with the carried bubblewrap (`src/copy/sandbox.test.ts` run there). The three listings
+come from the test's own placement: the stand-in and the Node.js that runs the forwarder live
+under the home folder there, and bubblewrap shows the folders it mounts through. The real
+Antigravity is one file and is mounted at `/run/doedesk-programs/…`, and an installed app's
+Node.js is its own program outside the home folder: run so (`gemini-linux`), `/home` does not
+exist inside at all.
 
 The first Linux run was in a `node:24-bookworm-slim` container on OrbStack with the container's
 own seccomp, AppArmor and masked-paths rules turned off. It was run again the same evening in a
@@ -765,9 +816,10 @@ package. It is now text in the bundle, run as `node -e`, where Node.js is the ap
 program with `ELECTRON_RUN_AS_NODE` set for the forwarder and taken away again for the agent.
 The build now fails when the packaged server names a sibling file its archive does not hold
 (`scripts/lib/packaged-sibling-files.ts`, run by `build-desktop-artifact.ts` on every platform
-and by `doedesk-check-release.ts payload`), and the Linux job fails when the `.deb` does not
-depend on `bubblewrap`. The AppImage cannot bring it: there the server answers
-`sandboxMissing`, and the sentence names the bubblewrap package.
+and by `doedesk-check-release.ts payload`). Since 30 November the Linux packages, AppImage and
+`.deb` alike, carry their own bubblewrap and socat (`resources/linux-sandbox`), the `.deb` no
+longer depends on Ubuntu's `bubblewrap`, and the Linux job fails when the packaged programs are
+missing or do not run.
 
 | Installed app                                                  | What ran                                                                                                                                                                                                                             |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -782,7 +834,10 @@ macOS sandbox is a file, and the two chats above ran in it.
 
 ### What is left
 
-- Antigravity on Linux: a real chat. Gemini Enterprise and Agent Platform sign-ins: not run.
+- Gemini Enterprise and Agent Platform sign-ins: not run.
+- A stock Ubuntu 24.04 desktop, where AppArmor forbids the sandbox: the refusal was stood in for,
+  not met. An AppArmor profile for the carried bubblewrap, installed by the `.deb`, would let it
+  run there; it is not written.
 - Pi on Linux, and every program on a Linux computer that is not OrbStack's machine: a real chat.
 - A sign-in by browser made inside a confined chat stays in that chat's home. Sign in from
   Settings, where the program runs unconfined, as the app already asks.
