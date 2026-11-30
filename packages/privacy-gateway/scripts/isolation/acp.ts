@@ -17,7 +17,8 @@ export const runAcpPrompt = async (input: {
   readonly cwd: string;
   readonly environment: Readonly<Record<string, string>>;
   readonly authMethod: string;
-  readonly mcpServers: ReadonlyArray<object>;
+  /** Fixed, or chosen from the agent's answer to `initialize` as the app chooses them. */
+  readonly mcpServers: ReadonlyArray<object> | ((initialized: unknown) => ReadonlyArray<object>);
   readonly timeoutMs?: number;
 }): Promise<AcpRun> => {
   const child = NodeChildProcess.spawn(input.command, [...input.args], {
@@ -84,7 +85,9 @@ export const runAcpPrompt = async (input: {
       return { status: await stop(child, exited), log, errors };
     }
     await call("authenticate", { methodId: input.authMethod });
-    const session = await call("session/new", { cwd: input.cwd, mcpServers: input.mcpServers });
+    const mcpServers =
+      typeof input.mcpServers === "function" ? input.mcpServers(started.result) : input.mcpServers;
+    const session = await call("session/new", { cwd: input.cwd, mcpServers });
     const sessionId = (session.result as { sessionId?: string } | undefined)?.sessionId;
     if (sessionId === undefined) {
       errors.push(`session/new: ${JSON.stringify(session.error)}`);

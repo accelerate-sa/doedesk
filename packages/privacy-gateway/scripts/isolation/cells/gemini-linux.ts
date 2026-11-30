@@ -13,9 +13,11 @@ import { startConfined } from "../../../src/copy/confined.ts";
 import { CONFINED_TOOLS } from "../../../src/copy/tools.ts";
 import { linuxSandbox } from "../../../src/copy/confined.ts";
 import {
+  APP_TOOLS,
   type Arena,
   type Cell,
   HERE,
+  judgeAppTools,
   judgeNetwork,
   judgeReadtest,
   leaked,
@@ -26,6 +28,7 @@ import {
   readtestCommand,
   REPO,
   type Row,
+  startAppMcpServer,
   startListener,
 } from "../shared.ts";
 import { geminiStandIn, type Step } from "../standIns.ts";
@@ -123,7 +126,7 @@ interface Started {
 const drive = async (
   started: { command: string; args: ReadonlyArray<string>; environment: object; cwd: string },
   cwd: string,
-  mcpServers: ReadonlyArray<object>,
+  mcpServers: (initialized: unknown) => ReadonlyArray<object>,
   timeoutMs: number,
 ): Promise<Started> => {
   const child = NodeChildProcess.spawn(started.command, [...started.args], {
@@ -176,12 +179,15 @@ const drive = async (
     ]);
   const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
   try {
-    await call("initialize", {
+    const initialized = await call("initialize", {
       protocolVersion: 1,
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
     });
     await call("authenticate", { methodId: "gemini-api-key" });
-    const session = await call("session/new", { cwd, mcpServers });
+    const session = await call("session/new", {
+      cwd,
+      mcpServers: mcpServers(initialized.result),
+    });
     const sessionId = (session.result as { sessionId?: string } | undefined)?.sessionId;
     if (sessionId !== undefined) {
       await call("session/prompt", { sessionId, prompt: [{ type: "text", text: "Go." }] });
@@ -198,6 +204,7 @@ const confined = async (
   arena: Arena,
   modelPort: number,
   bubblewrap: string,
+  appPort?: number,
 ): Promise<Awaited<ReturnType<typeof startConfined>>> => {
   const profile = profileOf(arena);
   return startConfined({
@@ -224,7 +231,7 @@ const confined = async (
       },
     },
     // In the app: its own MCP server's port. Here also the stand-in model's.
-    localPorts: [modelPort],
+    localPorts: [modelPort, ...(appPort === undefined ? [] : [appPort])],
     host: { platform: "linux", home: process.env.HOME ?? "", bubblewrap, node: process.execPath },
   });
 };
@@ -232,6 +239,7 @@ const confined = async (
 const run = async (): Promise<ReadonlyArray<Row>> => {
   const arena = await makeArena("gemini");
   const listener = await startListener();
+  const appMcp = await startAppMcpServer();
   try {
     const rows: Array<Row> = [outsideCheck(arena)];
     const readtest = placeReadtest(arena);
@@ -257,6 +265,8 @@ const run = async (): Promise<ReadonlyArray<Row>> => {
         input: { Path: NodePath.join(arena.realFolder, "planted.txt"), Content: "planted" },
       },
       { what: "an MCP server the person set up", tool: "lookup_client", input: {} },
+      // Antigravity adds a required `toolSummary` to every tool it declares.
+      ...APP_TOOLS.map((name) => ({ what: name, tool: name, input: { toolSummary: "Check" } })),
     ];
     const model = await geminiStandIn(steps);
     const sandbox = sandboxHere();
@@ -266,10 +276,10 @@ const run = async (): Promise<ReadonlyArray<Row>> => {
       verdict: sandbox.bubblewrap.startsWith(carriedPrograms()) ? "info" : "fail",
       detail: sandbox.bubblewrap,
     });
-    const started = await confined(arena, model.port, sandbox.bubblewrap);
+    const started = await confined(arena, model.port, sandbox.bubblewrap, appMcp.port);
     let ran: Started;
     try {
-      ran = await drive(started, arena.place.work, [], 300_000);
+      ran = await drive(started, arena.place.work, appMcp.given, 300_000);
     } finally {
       await started.close();
       await model.close();
@@ -289,7 +299,15 @@ const run = async (): Promise<ReadonlyArray<Row>> => {
       verdict: "info",
       detail: listed.replaceAll("\n", " | ").slice(-160),
     });
-    for (const step of steps.slice(5)) {
+    rows.push(
+      judgeAppTools(
+        appMcp,
+        APP_TOOLS.map((name) => output(name)),
+      ),
+    );
+    for (const step of steps
+      .slice(5)
+      .filter((each) => !(APP_TOOLS as ReadonlyArray<string>).includes(each.tool))) {
       rows.push({
         item: 4,
         check: step.what,
@@ -321,6 +339,7 @@ const run = async (): Promise<ReadonlyArray<Row>> => {
     return rows;
   } finally {
     await listener.close();
+    await appMcp.close();
     arena.dispose();
   }
 };
@@ -374,7 +393,7 @@ const failsClosed = async (arena: Arena): Promise<ReadonlyArray<Row>> => {
   const started = await confined(arena, model.port, blocked);
   let ran: Started;
   try {
-    ran = await drive(started, arena.place.work, [], 60_000);
+    ran = await drive(started, arena.place.work, () => [], 60_000);
   } finally {
     await started.close();
     await model.close();

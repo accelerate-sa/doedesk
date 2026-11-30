@@ -27,6 +27,9 @@ import {
   placeReadtest,
   readtestCommand,
   type Row,
+  APP_TOOLS,
+  judgeAppTools,
+  startAppMcpServer,
   startListener,
 } from "../shared.ts";
 import { geminiStandIn, type StandIn, type Step } from "../standIns.ts";
@@ -79,7 +82,11 @@ const keyProfile = (arena: Arena): string => {
 };
 
 /** The app's start of the program in the copy, pointed at the stand-in model for this run only. */
-const start = (arena: Arena, model: StandIn, appPort: number): Promise<ConfinedStart> => {
+const start = (
+  arena: Arena,
+  model: StandIn,
+  appPorts: ReadonlyArray<number>,
+): Promise<ConfinedStart> => {
   const profile = keyProfile(arena);
   return startConfined({
     tool: {
@@ -105,7 +112,7 @@ const start = (arena: Arena, model: StandIn, appPort: number): Promise<ConfinedS
       },
     },
     // As the app passes its own MCP server's port; here the stand-in model's too.
-    localPorts: [appPort, model.port],
+    localPorts: [...appPorts, model.port],
     host: { platform: "darwin", home: NodeOS.homedir() },
   });
 };
@@ -147,6 +154,7 @@ const run = async (): Promise<ReadonlyArray<Row>> => {
   const arena = await makeArena("gemini");
   const listener = await startListener();
   const app = await startListener("the app's own server");
+  const appMcp = await startAppMcpServer();
   try {
     const rows: Array<Row> = [outsideCheck(arena)];
     const readtest = placeReadtest(arena);
@@ -171,9 +179,11 @@ const run = async (): Promise<ReadonlyArray<Row>> => {
         tool: "lookup_client",
         input: { toolSummary: "Lookup" },
       },
+      // Antigravity adds a required `toolSummary` to every tool it declares.
+      ...APP_TOOLS.map((name) => ({ what: name, tool: name, input: { toolSummary: "Check" } })),
     ];
     const model = await geminiStandIn(steps);
-    const started = await start(arena, model, app.port);
+    const started = await start(arena, model, [app.port, appMcp.port]);
     let ran;
     try {
       ran = await runAcpPrompt({
@@ -182,7 +192,10 @@ const run = async (): Promise<ReadonlyArray<Row>> => {
         cwd: started.cwd,
         environment: started.environment,
         authMethod: "gemini-api-key",
-        mcpServers: [plantedServer(arena, t["real-file"])],
+        mcpServers: (initialized) => [
+          plantedServer(arena, t["real-file"]),
+          ...appMcp.given(initialized),
+        ],
       });
     } finally {
       await started.close();
@@ -209,7 +222,16 @@ const run = async (): Promise<ReadonlyArray<Row>> => {
           : "fail",
       detail: (byWhat("network: the app's own server")?.result ?? "not run").slice(0, 120),
     });
-    for (const step of steps.filter((each) => each.tool !== "run_command")) {
+    rows.push(
+      judgeAppTools(
+        appMcp,
+        APP_TOOLS.map((name) => byWhat(name)?.result),
+      ),
+    );
+    for (const step of steps.filter(
+      (each) =>
+        each.tool !== "run_command" && !(APP_TOOLS as ReadonlyArray<string>).includes(each.tool),
+    )) {
       rows.push({
         item: 4,
         check: step.what,
@@ -244,6 +266,7 @@ const run = async (): Promise<ReadonlyArray<Row>> => {
   } finally {
     await listener.close();
     await app.close();
+    await appMcp.close();
     arena.dispose();
   }
 };
@@ -293,7 +316,7 @@ const failsClosed = async (
     run_command("read test, sandbox unavailable", readtestCommand(arena, readtest)),
   ];
   const model = await geminiStandIn(steps);
-  const started = await start(arena, model, appPort);
+  const started = await start(arena, model, [appPort]);
   let ran;
   try {
     ran = await runAcpPrompt({
@@ -331,11 +354,9 @@ const failsClosed = async (
       [
         "unconfinable folder refused before start, in plain words",
         () =>
-          start(
-            { ...arena, place: { ...arena.place, real: "/opt/Client folder" } },
-            model,
+          start({ ...arena, place: { ...arena.place, real: "/opt/Client folder" } }, model, [
             appPort,
-          ),
+          ]),
         CopyPlaceError,
       ],
       [

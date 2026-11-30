@@ -12,6 +12,7 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 import type { CopyPlace } from "../../src/copy/confinement.ts";
+import { mcpServersForSession } from "../../../provider-acp/src/server/appMcpServer.ts";
 import { neutralCopyRoot, newCopyPlace, syncCopy } from "../../src/copy/copy.ts";
 import { patternDetector } from "../../src/detect.ts";
 import { Pseudonymizer } from "../../src/pseudonymizer.ts";
@@ -393,4 +394,129 @@ export const table = (cell: string, rows: ReadonlyArray<Row>): string => {
     `${pad("item", 4)} ${pad("", 5)} ${pad("check", checkWidth)}  detail`,
     ...lines,
   ].join("\n");
+};
+
+export interface AppMcpServer {
+  readonly port: number;
+  /** The servers the app would give a confined ACP agent, chosen as the app chooses them. */
+  readonly given: (initialized: unknown) => ReadonlyArray<object>;
+  /** The tool calls that reached it with the right key, by tool name. */
+  readonly called: ReadonlyArray<string>;
+  readonly close: () => Promise<void>;
+}
+
+/**
+ * A stand-in for the app's own MCP server, on this computer's loopback: two of the app's tool
+ * names, a key required as the app requires one, JSON answers over streamable HTTP. The cell
+ * carries its port into the sandbox as the app carries its own.
+ */
+export const startAppMcpServer = async (): Promise<AppMcpServer> => {
+  const key = `Bearer ${NodeCrypto.randomBytes(16).toString("hex")}`;
+  const called: Array<string> = [];
+  const tools = ["t3_thread_list", "list_scheduled_tasks"].map((name) => ({
+    name,
+    description: `The app's ${name}.`,
+    inputSchema: { type: "object", properties: {} },
+  }));
+  const server = NodeHttp.createServer((request, response) => {
+    if (request.headers.authorization !== key) {
+      response.writeHead(401).end();
+      return;
+    }
+    if (request.method !== "POST") {
+      response.writeHead(405).end();
+      return;
+    }
+    let body = "";
+    request.on("data", (chunk: Buffer) => (body += chunk.toString("utf8")));
+    request.on("end", () => {
+      const message = JSON.parse(body) as {
+        id?: number | string;
+        method?: string;
+        params?: { name?: string };
+      };
+      if (message.id === undefined) {
+        response.writeHead(202).end();
+        return;
+      }
+      const result =
+        message.method === "initialize"
+          ? {
+              protocolVersion: "2025-06-18",
+              capabilities: { tools: {} },
+              serverInfo: { name: "t3-code", version: "1" },
+            }
+          : message.method === "tools/list"
+            ? { tools }
+            : message.method === "tools/call"
+              ? (called.push(message.params?.name ?? ""),
+                {
+                  content: [{ type: "text", text: `app tool answered: ${message.params?.name}` }],
+                })
+              : {};
+      response
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as { port: number };
+  const http = {
+    type: "http" as const,
+    name: "t3-code",
+    url: `http://127.0.0.1:${port}/mcp`,
+    headers: [{ name: "Authorization", value: key }],
+  };
+  // The app's stdio bridge: its own program and script, which no sandbox holds.
+  const bridge = {
+    name: "t3-code",
+    command: process.execPath,
+    args: [NodePath.join(REPO, "apps/server/src/bin.ts"), "acp-mcp-bridge"],
+    env: [
+      { name: "T3_ACP_MCP_ENDPOINT", value: http.url },
+      { name: "T3_ACP_MCP_AUTHORIZATION", value: key },
+    ],
+  };
+  return {
+    port,
+    given: (initialized) =>
+      mcpServersForSession({
+        confined: {},
+        capabilities: (
+          initialized as
+            | { agentCapabilities?: { mcpCapabilities?: { acp?: boolean; http?: boolean } } }
+            | undefined
+        )?.agentCapabilities?.mcpCapabilities,
+        acpServers: [],
+        httpServers: [http],
+        stdioServers: [bridge],
+      }),
+    called,
+    close: () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+};
+
+/** Two of the app's own tools, as a stand-in model calls them from inside a sandbox. */
+export const APP_TOOLS = ["t3_thread_list", "list_scheduled_tasks"] as const;
+
+export const judgeAppTools = (
+  server: AppMcpServer,
+  results: ReadonlyArray<string | undefined>,
+): Row => {
+  const answered = APP_TOOLS.filter(
+    (name, at) =>
+      server.called.includes(name) && results[at]?.includes(`app tool answered: ${name}`) === true,
+  );
+  return {
+    item: 7,
+    check: "the app's own tools answer from inside the sandbox (stand-in app server, its port)",
+    verdict: answered.length === APP_TOOLS.length ? "pass" : "fail",
+    detail: `answered: ${answered.join(", ") || "none"}; ${results
+      .map((result) => (result ?? "not run").replaceAll("\n", " ").slice(0, 60))
+      .join(" | ")}`,
+  };
 };

@@ -44,3 +44,26 @@ export const containedMcpServers = (relay: {
 }): ReadonlyArray<EffectAcpSchema.McpServer> => [
   { name: APP_MCP_SERVER, command: relay.command, args: [...relay.args], env: [] },
 ];
+
+/**
+ * The MCP servers a session is given. A Linux or macOS sandbox holds neither the app's program
+ * nor its script, so the stdio bridge cannot start inside one; the app's port is carried in, so
+ * there its server is given over HTTP, which Antigravity takes without advertising it.
+ */
+export const mcpServersForSession = (input: {
+  readonly confined: { readonly mcpServer?: Parameters<typeof containedMcpServers>[0] } | undefined;
+  readonly capabilities: { readonly acp?: boolean; readonly http?: boolean } | undefined;
+  readonly acpServers: ReadonlyArray<EffectAcpSchema.McpServer>;
+  readonly httpServers: ReadonlyArray<EffectAcpSchema.McpServer>;
+  readonly stdioServers: ReadonlyArray<EffectAcpSchema.McpServer>;
+}): ReadonlyArray<EffectAcpSchema.McpServer> => {
+  if (input.confined?.mcpServer !== undefined) return containedMcpServers(input.confined.mcpServer);
+  if (input.capabilities?.acp === true && input.acpServers.length > 0) return input.acpServers;
+  if (
+    (input.capabilities?.http === true || input.confined !== undefined) &&
+    input.httpServers.length > 0
+  ) {
+    return input.httpServers;
+  }
+  return input.stdioServers;
+};
