@@ -38,7 +38,7 @@ import {
   sandboxHere,
   withoutNamespaces,
 } from "../linux.ts";
-import { gatewayAddress, judgeLanByName, lanByNameCommand } from "../linux.ts";
+import { gatewayAddress, judgeLanByName, lanByNameCommand } from "../shared.ts";
 
 const tool = CONFINED_TOOLS.antigravity!;
 

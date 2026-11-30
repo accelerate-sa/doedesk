@@ -1,7 +1,7 @@
 /**
  * The real Codex app-server, driven as the app drives it: one conversation started with the
  * copy's configuration in `thread/start`, one turn, and the stand-in model on this computer.
- * Codex keeps its files in a home of the test's own; the person's sign-in is not used.
+ * The person's sign-in is not used.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -20,33 +20,40 @@ export const codexProgram = (): string =>
   process.env.CODEX_BIN ??
   NodeChildProcess.execFileSync("/bin/sh", ["-c", "command -v codex"], { encoding: "utf8" }).trim();
 
+/** The app-server's arguments as the cells start it: the stand-in model as its provider. */
+export const codexAppServerArgs = (
+  model: StandIn,
+  /** Extra `-c` values of the provider's own, as the app's managed sign-in adds its token command. */
+  provider = "",
+): ReadonlyArray<string> => [
+  "app-server",
+  "-c",
+  `model_providers.standin={name="stand-in",base_url="${model.url}",wire_api="responses",requires_openai_auth=false${provider}}`,
+  "-c",
+  'model_provider="standin"',
+  "-c",
+  'model="stand-in"',
+];
+
 export const runCodexTurn = async (input: {
-  readonly model: StandIn;
-  readonly home: string;
+  /** The app-server as started: confined by the app, or another way for item 5. */
+  readonly start: {
+    readonly command: string;
+    readonly args: ReadonlyArray<string>;
+    readonly environment: Readonly<Record<string, string>>;
+    readonly cwd: string;
+  };
   readonly cwd: string;
   readonly config: Readonly<Record<string, unknown>>;
-  /** The program, or a wrapper that starts it. */
-  readonly program?: string;
+  /** Where its error output is kept when the turn fails. */
+  readonly logs: string;
   readonly timeoutMs?: number;
 }): Promise<CodexRun> => {
-  NodeFS.mkdirSync(input.home, { recursive: true });
-  const child = NodeChildProcess.spawn(
-    input.program ?? codexProgram(),
-    [
-      "app-server",
-      "-c",
-      `model_providers.standin={name="stand-in",base_url="${input.model.url}",wire_api="responses",requires_openai_auth=false}`,
-      "-c",
-      'model_provider="standin"',
-      "-c",
-      'model="stand-in"',
-    ],
-    {
-      cwd: input.cwd,
-      env: { ...process.env, CODEX_HOME: input.home, RUST_LOG: "warn" },
-      stdio: ["pipe", "pipe", "pipe"],
-    },
-  );
+  const child = NodeChildProcess.spawn(input.start.command, [...input.start.args], {
+    cwd: input.start.cwd,
+    env: input.start.environment,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
   const errors: Array<string> = [];
   const commands: Array<{ command: string; output: string }> = [];
   let stderr = "";
@@ -127,7 +134,8 @@ export const runCodexTurn = async (input: {
     child.kill("SIGTERM");
     await exited;
     if (errors.length > 0 && stderr.trim() !== "") {
-      NodeFS.writeFileSync(NodePath.join(input.home, "stderr.txt"), stderr);
+      NodeFS.mkdirSync(input.logs, { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(input.logs, "codex-stderr.txt"), stderr);
     }
   }
 };

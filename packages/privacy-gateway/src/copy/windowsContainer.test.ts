@@ -7,11 +7,11 @@ import { describe, expect, it } from "vite-plus/test";
 import { neutralCopyRoot, removeUnusedCopyRoot } from "./copy.ts";
 import { SandboxUnavailableError } from "./sandbox.ts";
 import {
-  claudeHomeInContainer,
   inheritedByWindowsContainer,
   WINDOWS_CONTAINER_TOOLS,
   windowsContainerPolicy,
 } from "./windowsContainer.ts";
+import { claudeHomeInCopy } from "./confinement.ts";
 
 const HOME = "C:\\Users\\Sara";
 const place = {
@@ -73,7 +73,7 @@ describe("what the launcher is told for a chat on Windows", () => {
     expect(policy.environment.PATH).toBe(
       "C:\\WINDOWS\\System32;C:\\WINDOWS;C:\\WINDOWS\\System32\\Wbem;C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0",
     );
-    expect(policy.environment.CLAUDE_CONFIG_DIR).toBe(claudeHomeInContainer(place));
+    expect(policy.environment.CLAUDE_CONFIG_DIR).toBe(claudeHomeInCopy(place, "win32"));
   });
 
   it("answers for the app's MCP server on a pipe, with the key outside the program's reach", () => {
@@ -136,6 +136,7 @@ describe("Claude Code's sign-in for a container", () => {
       claudeAiOauth: { accessToken: "access", refreshToken: "renew", expiresAt: now + 3_600_000 },
     });
     const variables = claude.signIn({
+      platform: "win32",
       home: person.home,
       inside,
       environment: {},
@@ -151,7 +152,16 @@ describe("Claude Code's sign-in for a container", () => {
       claudeAiOauth: { accessToken: "access", expiresAt: now + 3_600_000 },
     });
     const environment = { CLAUDE_CONFIG_DIR: NodePath.join(inside, ".claude") };
-    expect(claude.signIn({ home: person.home, inside, environment, now, managed: false })).toEqual({
+    expect(
+      claude.signIn({
+        platform: "win32",
+        home: person.home,
+        inside,
+        environment,
+        now,
+        managed: false,
+      }),
+    ).toEqual({
       environment: { CLAUDE_CODE_OAUTH_TOKEN: "access" },
     });
   });
@@ -159,19 +169,40 @@ describe("Claude Code's sign-in for a container", () => {
   it("leaves a key the person set themselves as it is", () => {
     using person = signedIn(undefined);
     const environment = { ANTHROPIC_API_KEY: "key" };
-    expect(claude.signIn({ home: person.home, inside, environment, now, managed: false })).toEqual(
-      {},
-    );
+    expect(
+      claude.signIn({
+        platform: "win32",
+        home: person.home,
+        inside,
+        environment,
+        now,
+        managed: false,
+      }),
+    ).toEqual({});
   });
 
   it("starts nothing without a sign-in, or with one that has run out", () => {
     using nobody = signedIn(undefined);
     expect(() =>
-      claude.signIn({ home: nobody.home, inside, environment: {}, now, managed: false }),
+      claude.signIn({
+        platform: "win32",
+        home: nobody.home,
+        inside,
+        environment: {},
+        now,
+        managed: false,
+      }),
     ).toThrow(SandboxUnavailableError);
     using late = signedIn({ claudeAiOauth: { accessToken: "access", expiresAt: now - 1 } });
     expect(() =>
-      claude.signIn({ home: late.home, inside, environment: {}, now, managed: false }),
+      claude.signIn({
+        platform: "win32",
+        home: late.home,
+        inside,
+        environment: {},
+        now,
+        managed: false,
+      }),
     ).toThrow(/renewed/u);
   });
 });
@@ -203,6 +234,7 @@ describe("Codex in a container", () => {
       last_refresh: "2026-11-30T04:15:53Z",
     });
     const handed = codex.signIn({
+      platform: "win32",
       home: person.home,
       inside,
       environment: {},
@@ -224,23 +256,45 @@ describe("Codex in a container", () => {
     using person = signedIn({ tokens: { access_token: jwt(now + 86_400_000) } });
     const moved = { CODEX_HOME: NodePath.join(person.home, ".codex") };
     expect(
-      codex.signIn({ home: "C:\\nowhere", inside, environment: moved, now, managed: false }).files,
+      codex.signIn({
+        platform: "win32",
+        home: "C:\\nowhere",
+        inside,
+        environment: moved,
+        now,
+        managed: false,
+      }).files,
     ).toBeDefined();
     const ownHome = { CODEX_HOME: NodePath.join(inside, ".codex") };
     expect(
-      codex.signIn({ home: person.home, inside, environment: ownHome, now, managed: false }).files,
+      codex.signIn({
+        platform: "win32",
+        home: person.home,
+        inside,
+        environment: ownHome,
+        now,
+        managed: false,
+      }).files,
     ).toBeDefined();
   });
 
   it("passes a key as it is, and starts nothing without a sign-in or with one about to run out", () => {
     using keyed = signedIn({ OPENAI_API_KEY: "sk-key" });
     expect(
-      codex.signIn({ home: keyed.home, inside, environment: {}, now, managed: false }).files,
+      codex.signIn({
+        platform: "win32",
+        home: keyed.home,
+        inside,
+        environment: {},
+        now,
+        managed: false,
+      }).files,
     ).toEqual({
       ".codex/auth.json": JSON.stringify({ OPENAI_API_KEY: "sk-key" }),
     });
     expect(
       codex.signIn({
+        platform: "win32",
         home: keyed.home,
         inside,
         environment: { CODEX_API_KEY: "k" },
@@ -250,11 +304,25 @@ describe("Codex in a container", () => {
     ).toEqual({});
     using nobody = signedIn(undefined);
     expect(() =>
-      codex.signIn({ home: nobody.home, inside, environment: {}, now, managed: false }),
+      codex.signIn({
+        platform: "win32",
+        home: nobody.home,
+        inside,
+        environment: {},
+        now,
+        managed: false,
+      }),
     ).toThrow(/not signed in/u);
     using late = signedIn({ tokens: { access_token: jwt(now + 60_000), refresh_token: "r" } });
     expect(() =>
-      codex.signIn({ home: late.home, inside, environment: {}, now, managed: false }),
+      codex.signIn({
+        platform: "win32",
+        home: late.home,
+        inside,
+        environment: {},
+        now,
+        managed: false,
+      }),
     ).toThrow(/renewed/u);
   });
 
@@ -282,7 +350,14 @@ describe("Codex in a container", () => {
     expect(codex.tokenCommand?.(["app-server", "-c", 'model="x"'], relay)).toBeUndefined();
     // No sign-in is copied where DoeDesk hands out the tokens.
     expect(
-      codex.signIn({ home: "C:\\nowhere", inside, environment: {}, now, managed: true }),
+      codex.signIn({
+        platform: "win32",
+        home: "C:\\nowhere",
+        inside,
+        environment: {},
+        now,
+        managed: true,
+      }),
     ).toEqual({});
   });
 
@@ -342,6 +417,7 @@ describe("Antigravity in a container", () => {
       NodeFS.writeFileSync(NodePath.join(profile, "antigravity-acp", "settings.json"), "{}");
       NodeFS.writeFileSync(NodePath.join(profile, "antigravity-acp", "conversations", "x.pb"), "c");
       const handed = antigravity.signIn({
+        platform: "win32",
         home: HOME,
         inside,
         environment: { GEMINI_HOME: profile },

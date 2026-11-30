@@ -24,8 +24,9 @@ const on = (platform: string, windowsLauncher?: string) =>
   });
 
 describe("whether a provider can be confined on this computer", () => {
-  it("answers for Claude Code and Codex by their own sandboxes", () => {
+  it("answers for Claude Code and Codex by the app's own sandbox or container", () => {
     expect(on("darwin").of("claudeAgent")).toEqual({ confinable: true });
+    expect(on("darwin").of("codex")).toEqual({ confinable: true });
     expect(on("win32").of("codex")).toEqual({ confinable: false, reason: "sandboxMissing" });
   });
 
@@ -49,10 +50,9 @@ describe("whether a provider can be confined on this computer", () => {
     for (const driver of ["claudeAgent", "codex"]) {
       expect(works.of(driver), driver).toEqual({ confinable: true });
     }
-    // Claude Code and Codex find the carried bubblewrap (and socat) on their PATH.
+    // Codex outside a copy finds the carried bubblewrap on its PATH, for its own sandbox.
     expect(works.sandboxPath("/usr/bin")).toBe("/opt/DoeDesk/resources/linux-sandbox:/usr/bin");
     expect(works.sandboxPath(undefined)).toBe("/opt/DoeDesk/resources/linux-sandbox:/usr/bin");
-    expect(works.sandboxPrograms()).toBe("/opt/DoeDesk/resources/linux-sandbox");
     for (const reason of ["sandboxMissing", "sandboxBlocked"] as const) {
       const refused = linux({ reason, missing: "Why, in plain words." });
       for (const driver of ["claudeAgent", "codex", ...Object.keys(CONFINED_TOOLS)]) {
@@ -62,7 +62,6 @@ describe("whether a provider can be confined on this computer", () => {
         expect(answer, `${driver} ${reason}`).toEqual({ confinable: false, reason });
       }
       expect(refused.sandboxPath("/usr/bin")).toBe("/usr/bin");
-      expect(refused.sandboxPrograms()).toBeUndefined();
     }
   });
 
@@ -111,7 +110,6 @@ describe("whether a provider can be confined on this computer", () => {
           expect(missing.message).toMatch(/was not found/u);
         }
         expect(checks).toHaveLength(2);
-        // Claude Code and Codex keep their own sandboxes and need no forwarder.
         expect(source.of("codex")).toEqual({ confinable: true });
       }).pipe(
         Effect.ensuring(
@@ -206,7 +204,7 @@ describe("whether a provider can be confined on this computer", () => {
           ? { confinable: true }
           : { confinable: false, reason: "notProven" },
       );
-      if (driver !== "antigravity") {
+      if (!["antigravity", "claudeAgent", "codex"].includes(driver)) {
         expect(on("win32").of(driver), driver).toEqual({
           confinable: false,
           reason: "operatingSystem",

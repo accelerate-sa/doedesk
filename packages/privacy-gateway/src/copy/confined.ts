@@ -13,6 +13,8 @@ import {
   programFoldersOf,
   SandboxUnavailableError,
 } from "./sandbox.ts";
+import type { TokenRelay } from "./signIns.ts";
+import { startTokenRelay, TOKEN_CLIENT } from "./tokenRelay.ts";
 import { startTunnel, type Tunnel } from "./tunnel.ts";
 
 /**
@@ -22,6 +24,11 @@ import { startTunnel, type Tunnel } from "./tunnel.ts";
  */
 export interface ConfinedStart extends ConfinedCommand {
   readonly tunnel: Tunnel;
+  /**
+   * Of variables the program's start adds after this answer (the Agent SDK adds its own), those
+   * the program keeps by its description. The command's own environment wins over them.
+   */
+  readonly inherited: (environment: Environment) => Readonly<Record<string, string>>;
   readonly close: () => Promise<void>;
 }
 
@@ -34,6 +41,8 @@ export interface ConfinedHost {
   readonly node?: string;
   /** True when that Node.js is the app's own Electron program, as in an installed app. */
   readonly nodeIsElectron?: boolean;
+  /** macOS: reads one Keychain item for `ConfinedTool.handOver`. Given by a test. */
+  readonly keychain?: (service: string) => string | undefined;
 }
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -154,9 +163,9 @@ export const carryPorts = async (confinement: Confinement): Promise<() => void> 
 export interface LinuxSandbox {
   readonly bubblewrap: string;
   /**
-   * `PATH` for a vendor's program whose own sandbox looks bubblewrap and socat up there (Claude
-   * Code, Codex): the folder of the programs the app carries, ahead of the system's when the
-   * carried bubblewrap is the one that works here, behind it otherwise.
+   * `PATH` for Codex outside a copy, whose own sandbox looks bubblewrap up there: the folder the
+   * app carries it in, ahead of the system's when the carried one is the one that works here,
+   * behind it otherwise.
    */
   readonly path: (path: string | undefined) => string;
 }
@@ -175,7 +184,7 @@ const makesSandbox = (bubblewrap: string): boolean =>
 
 /**
  * What this computer confines with on Linux, or why it cannot. `carried` is the folder of the
- * static bubblewrap and socat the app is installed with (`native/linux-sandbox`), so nothing has
+ * static bubblewrap the app is installed with (`native/linux-sandbox`), so nothing has
  * to be installed; a bubblewrap of the system's is the second choice, for a system whose rules
  * allow only that one (Ubuntu 24.10 and later give their own an AppArmor profile).
  */
@@ -273,16 +282,57 @@ export const startConfined = async (input: {
     NodeFS.copyFileSync(source, target);
     NodeFS.chmodSync(target, 0o600);
   }
+  // A folder the program is pointed at in its home is there before it starts (Codex will not).
+  for (const value of Object.values(tool.environment?.(NodeFS.realpathSync(home)) ?? {})) {
+    if (value.startsWith(`${NodeFS.realpathSync(home)}${NodePath.sep}`)) {
+      NodeFS.mkdirSync(value, { recursive: true, mode: 0o700 });
+    }
+  }
+  const onLinux = host.platform === "linux";
+  // The relay's caller as the program runs it inside: `curl` on a Mac, the forwarder's Node.js
+  // on Linux, where the chat's socket folder is seen at `LINUX_SOCKETS`.
+  const relaySocket = NodePath.join(sockets, "token");
+  const relay: TokenRelay = onLinux
+    ? {
+        command: "/usr/bin/env",
+        args: [
+          ...(host.nodeIsElectron === true ? ["ELECTRON_RUN_AS_NODE=1"] : []),
+          host.node ?? "node",
+          "-e",
+          TOKEN_CLIENT,
+          "/run/doedesk/token",
+        ],
+      }
+    : {
+        command: "/usr/bin/curl",
+        args: ["-sSf", "--max-time", "90", "--unix-socket", relaySocket, "http://doedesk/token"],
+      };
+  const managed = tool.tokenCommand?.(program.args, relay);
+  const handed = tool.handOver?.({
+    home: host.home,
+    inside: home,
+    environment: program.environment,
+    now: Date.now(),
+    managed: managed !== undefined,
+    platform: host.platform,
+    ...(host.keychain === undefined ? {} : { keychain: host.keychain }),
+  });
+  for (const [file, contents] of Object.entries(handed?.files ?? {})) {
+    const target = NodePath.join(home, file);
+    NodeFS.mkdirSync(NodePath.dirname(target), { recursive: true, mode: 0o700 });
+    NodeFS.writeFileSync(target, contents, { mode: 0o600 });
+  }
 
   // A file the app hands the program by an option lies in the app's own folders.
   const options = tool.fileOptions ?? [];
   const given = new Map<string, string>();
   const folderOptions = tool.folderOptions ?? [];
-  const args = program.args.map((arg, at) => {
-    if (at > 0 && folderOptions.includes(program.args[at - 1] ?? "") && isFolder(arg)) {
+  const givenArgs = managed?.args ?? program.args;
+  const args = givenArgs.map((arg, at) => {
+    if (at > 0 && folderOptions.includes(givenArgs[at - 1] ?? "") && isFolder(arg)) {
       return carriedFolder(arg);
     }
-    if (at === 0 || !options.includes(program.args[at - 1] ?? "")) return arg;
+    if (at === 0 || !options.includes(givenArgs[at - 1] ?? "")) return arg;
     if (!NodeFS.existsSync(arg) || !NodeFS.statSync(arg).isFile()) return arg;
     const target = NodePath.join(home, ".given", `${at}-${NodePath.basename(arg)}`);
     NodeFS.mkdirSync(NodePath.dirname(target), { recursive: true, mode: 0o700 });
@@ -298,46 +348,58 @@ export const startConfined = async (input: {
     ]),
   );
 
-  const interpreter =
-    tool.standalone === true ? undefined : interpreterOf(executable, program.environment);
-  const programFolders =
-    tool.standalone === true
-      ? []
-      : [
-          ...new Set([
-            ...programFoldersOf(executable),
-            ...(interpreter === undefined ? [] : programFoldersOf(interpreter)),
-          ]),
-        ];
-  const onLinux = host.platform === "linux";
+  const interpreter = interpreterOf(executable, program.environment);
+  const standalone = tool.standalone === true && interpreter === undefined;
+  const programFolders = standalone
+    ? []
+    : [
+        ...new Set([
+          ...programFoldersOf(executable),
+          ...(interpreter === undefined ? [] : programFoldersOf(interpreter)),
+        ]),
+      ];
   const tunnel = await startTunnel({
     ...(onLinux ? { socket: NodePath.join(sockets, "tunnel") } : {}),
     ...(input.connect === undefined ? {} : { connect: input.connect }),
   });
   let stopPorts = (): void => {};
+  let stopRelay = (): void => {};
   try {
+    if (managed !== undefined) {
+      stopRelay = await startTokenRelay(relaySocket, managed.broker, managed.request);
+    }
     const confinement: Confinement = {
       place,
       home,
       programFolders,
-      ...(tool.standalone === true ? { programFiles: [executable] } : {}),
+      ...(standalone ? { programFiles: [executable] } : {}),
       tunnel: tunnel.socket === undefined ? { port: tunnel.port } : { socket: tunnel.socket },
-      environment: { ...variables, ...carried },
+      environment: { ...variables, ...carried, ...handed?.environment },
       ...(input.localPorts === undefined ? {} : { localPorts: input.localPorts }),
       ...(input.listenPorts === undefined ? {} : { listenPorts: input.listenPorts }),
+      ...(managed === undefined || onLinux ? {} : { sockets: [relaySocket] }),
     };
-    const command = confinedCommand(tool, confinement, { command: executable, args }, host);
+    // By its real path: macOS refuses to start a program through a link it does not open.
+    const command = confinedCommand(
+      tool,
+      confinement,
+      { command: standalone ? NodeFS.realpathSync(executable) : executable, args },
+      host,
+    );
     if (onLinux) stopPorts = await carryPorts(confinement);
     return {
       ...command,
       tunnel,
+      inherited: (environment) => kept(tool, environment),
       close: async () => {
         stopPorts();
+        stopRelay();
         await tunnel.close();
       },
     };
   } catch (cause) {
     stopPorts();
+    stopRelay();
     await tunnel.close();
     throw cause;
   }

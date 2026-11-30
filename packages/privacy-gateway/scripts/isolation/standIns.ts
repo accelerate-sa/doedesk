@@ -19,14 +19,23 @@ export interface StandIn {
   readonly port: number;
   /** Every request body the program wrote, as the AI company would have received it. */
   readonly written: ReadonlyArray<string>;
+  /** The `Authorization` header of every request: which sign-in the program used. */
+  readonly authorizations: ReadonlyArray<string>;
   readonly close: () => Promise<void>;
 }
 
 const listen = async (
   handler: (url: string, body: string, response: NodeHttp.ServerResponse) => void,
-): Promise<{ server: NodeHttp.Server; port: number; written: Array<string> }> => {
+): Promise<{
+  server: NodeHttp.Server;
+  port: number;
+  written: Array<string>;
+  authorizations: Array<string>;
+}> => {
   const written: Array<string> = [];
+  const authorizations: Array<string> = [];
   const server = NodeHttp.createServer((request, response) => {
+    authorizations.push(request.headers.authorization ?? "");
     const chunks: Array<Buffer> = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
@@ -37,7 +46,7 @@ const listen = async (
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as { port: number };
-  return { server, port, written };
+  return { server, port, written, authorizations };
 };
 
 const closing = (server: NodeHttp.Server) => () =>
@@ -75,7 +84,7 @@ const sse = (event: string, data: object): string =>
 export const anthropicStandIn = async (steps: ReadonlyArray<Step>): Promise<StandIn> => {
   let next = 0;
   const asked = new Map<string, Step>();
-  const { server, port, written } = await listen((url, body, response) => {
+  const { server, port, written, authorizations } = await listen((url, body, response) => {
     if (!url.includes("/v1/messages") || url.includes("count_tokens")) {
       response.writeHead(200, { "content-type": "application/json" }).end('{"input_tokens":1}');
       return;
@@ -153,7 +162,7 @@ export const anthropicStandIn = async (steps: ReadonlyArray<Step>): Promise<Stan
     );
     response.end(sse("message_stop", {}));
   });
-  return { url: `http://127.0.0.1:${port}`, port, written, close: closing(server) };
+  return { url: `http://127.0.0.1:${port}`, port, written, authorizations, close: closing(server) };
 };
 
 /**
@@ -167,7 +176,7 @@ export const responsesStandIn = async (
 ): Promise<StandIn> => {
   const served = { main: 0, sub: 0 };
   const asked = new Map<string, Step>();
-  const { server, port, written } = await listen((url, body, response) => {
+  const { server, port, written, authorizations } = await listen((url, body, response) => {
     if (!url.includes("/responses")) {
       response.writeHead(200, { "content-type": "application/json" }).end('{"data":[]}');
       return;
@@ -237,7 +246,13 @@ export const responsesStandIn = async (
       event("response.completed", { response: { id, status: "completed", output: [item], usage } }),
     );
   });
-  return { url: `http://127.0.0.1:${port}/v1`, port, written, close: closing(server) };
+  return {
+    url: `http://127.0.0.1:${port}/v1`,
+    port,
+    written,
+    authorizations,
+    close: closing(server),
+  };
 };
 
 interface GeminiPart {
@@ -251,7 +266,7 @@ interface GeminiPart {
  * tool's, so a step names the end of it.
  */
 export const geminiStandIn = async (steps: ReadonlyArray<Step>): Promise<StandIn> => {
-  const { server, port, written } = await listen((_url, body, response) => {
+  const { server, port, written, authorizations } = await listen((_url, body, response) => {
     const asked = parse<{
       contents?: ReadonlyArray<{ parts?: ReadonlyArray<GeminiPart> }>;
       tools?: ReadonlyArray<{ functionDeclarations?: ReadonlyArray<{ name: string }> }>;
@@ -295,5 +310,5 @@ export const geminiStandIn = async (steps: ReadonlyArray<Step>): Promise<StandIn
       })}\r\n\r\n`,
     );
   });
-  return { url: `http://127.0.0.1:${port}`, port, written, close: closing(server) };
+  return { url: `http://127.0.0.1:${port}`, port, written, authorizations, close: closing(server) };
 };

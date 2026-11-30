@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 
 import { assertConfinable, type CopyPlace, CopyPlaceError } from "./confinement.ts";
 import { SANDBOX_FORWARDER } from "./sandboxForwarder.ts";
+import type { SignInHandOver, TokenCommand } from "./signIns.ts";
 
 /**
  * Confinement for a program with no sandbox of its own to set: the app starts it inside one it
@@ -22,7 +23,10 @@ export interface ConfinedTool {
    * (`com.apple.SecurityServer`), and opens it to every command the program runs as well.
    */
   readonly services?: ReadonlyArray<string>;
-  /** The program is one file that needs nothing beside it: only that file is opened. */
+  /**
+   * The program is one file that needs nothing beside it: only that file is opened. A script in
+   * its place (an install through a package manager) is opened with its folders as any other.
+   */
   readonly standalone?: boolean;
   /** The program opens ports of its own on this computer, for its own parts to talk over. */
   readonly listens?: boolean;
@@ -50,6 +54,13 @@ export interface ConfinedTool {
    * none to copy, and is not confined until it is given one in a file.
    */
   readonly signIn?: ReadonlyArray<string>;
+  /**
+   * A sign-in the app reads out itself, from where a confined program cannot reach (the
+   * Keychain) or without what renews it, and hands over as variables or files of its home.
+   */
+  readonly handOver?: SignInHandOver;
+  /** A token command of the app's own among its arguments, answered by a relay from outside. */
+  readonly tokenCommand?: TokenCommand;
 }
 
 export interface Confinement {
@@ -74,6 +85,8 @@ export interface Confinement {
   readonly environment?: Readonly<Record<string, string>>;
   /** Ports the program opens that the app calls, as OpenCode's server. */
   readonly listenPorts?: ReadonlyArray<number>;
+  /** macOS: sockets of the app's own the program connects to, as its token relay. */
+  readonly sockets?: ReadonlyArray<string>;
 }
 
 /** This operating system cannot confine a program to the standard. Written for the person. */
@@ -240,6 +253,7 @@ export const seatbeltProfile = (tool: ConfinedTool, confinement: Confinement): s
     ...new Set([NodePath.resolve(file), real(file)]),
   ]);
   const ports = [confinement.tunnel.port, ...(confinement.localPorts ?? [])];
+  const sockets = (confinement.sockets ?? []).map(real);
   return [
     "(version 1)",
     "(deny default)",
@@ -264,6 +278,11 @@ export const seatbeltProfile = (tool: ConfinedTool, confinement: Confinement): s
       .map((name) => `(global-name ${quoted(name)})`)
       .join(" ")})`,
     `(allow network-outbound ${ports.map((port) => `(remote tcp "localhost:${port}")`).join(" ")})`,
+    ...(sockets.length === 0
+      ? []
+      : [
+          `(allow network-outbound ${sockets.map((socket) => `(remote unix-socket (path-literal ${quoted(socket)}))`).join(" ")})`,
+        ]),
     ...(tool.listens === true
       ? ['(allow network-bind network-inbound (local tcp "localhost:*"))']
       : (confinement.listenPorts ?? []).length > 0
@@ -508,6 +527,9 @@ export const confinedCommand = (
     ALL_PROXY: proxy,
     all_proxy: proxy,
     NODE_USE_ENV_PROXY: "1",
+    // The app's own server is called directly, never through the tunnel, which refuses it.
+    NO_PROXY: "127.0.0.1,localhost,::1",
+    no_proxy: "127.0.0.1,localhost,::1",
     ...confinement.environment,
     ...tool.environment?.(home),
   };

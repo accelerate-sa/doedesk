@@ -118,9 +118,7 @@ import * as PortScanner from "../../preview/PortScanner.ts";
 import * as PrivacyGateway from "../../privacy/PrivacyGateway.ts";
 import {
   codexContainedThreadConfig,
-  codexCopyThreadConfig,
   codexProcessPerChat,
-  codexProgramFolders,
   codexWindowsProgram,
 } from "./codexCopyThread.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
@@ -1764,13 +1762,10 @@ function codexMcpServerNames(mcpServers: unknown): CodexMcpServerNames {
   };
 }
 
-/** Where Codex programs this server has started are installed. See `codexProgramFolders`. */
-const startedCodexProgramFolders = new Set<string>();
-
 /**
- * Copies whose app-server runs whole in a Windows container, by the copy's folder, with the
- * relay that stands for the app's MCP server inside it. Codex's own sandbox stays off there:
- * the container is the boundary, and Codex's Windows sandbox cannot run inside one.
+ * Copies whose app-server runs whole in the app's sandbox or container, by the copy's folder,
+ * with the relay that stands for the app's MCP server inside a Windows container. Codex's own
+ * sandbox stays off there: the app's is the boundary, and Codex's cannot run inside it.
  */
 const containedCopies = new Map<
   string,
@@ -1801,6 +1796,10 @@ function codexThreadRuntimeParams(input: {
   // again, also where Codex is not told its folder: it does not keep the profile by itself.
   const copy = workingCopyAt(input.runtimePolicy?.cwd) ?? workingCopyOfThread(input.threadId);
   const contained = copy === undefined ? undefined : containedCopies.get(copy.work);
+  if (copy !== undefined && contained === undefined) {
+    // Never reached: a copy's app-server is opened confined or not at all. Fail closed anyway.
+    throw new Error("This Codex conversation's copy has no confined program.");
+  }
   const relay = contained?.mcpServer;
   const t3Endpoint =
     t3Server === undefined || relay === undefined
@@ -1817,17 +1816,10 @@ function codexThreadRuntimeParams(input: {
       ...CODEX_THREAD_CONFIG,
       ...(copy === undefined
         ? {}
-        : contained !== undefined
-          ? (codexContainedThreadConfig({
-              personMcpServers: input.stdioMcpServers?.all ?? [],
-              ownMcpServers: CODEX_T3_MCP_SERVERS,
-            }) as Readonly<Record<string, Schema.Json>>)
-          : (codexCopyThreadConfig({
-              copy,
-              programFolders: [...startedCodexProgramFolders],
-              personMcpServers: input.stdioMcpServers?.all ?? [],
-              ownMcpServers: CODEX_T3_MCP_SERVERS,
-            }) as Readonly<Record<string, Schema.Json>>)),
+        : (codexContainedThreadConfig({
+            personMcpServers: input.stdioMcpServers?.all ?? [],
+            ownMcpServers: CODEX_T3_MCP_SERVERS,
+          }) as Readonly<Record<string, Schema.Json>>)),
       // One app-server serves many threads, so the id goes in per-thread shell config, not its env.
       ...(input.threadId === null
         ? {}
@@ -2084,36 +2076,33 @@ export const layerAppServerClientFactory: Layer.Layer<
       open: Effect.fn("CodexAdapterV2.open")(function* (input) {
         const scope = yield* Scope.Scope;
         const baseEnvironment = codexAppServerEnvironment(input.environment);
-        // On macOS and Linux one app-server serves every conversation, a copy's among them. Its
-        // Linux sandbox finds bubblewrap on PATH: the app carries one for computers without.
+        // Outside a copy Codex's own Linux sandbox finds bubblewrap on PATH: the app carries one.
         const path = sandboxPath(baseEnvironment.PATH);
         const environment = {
           ...baseEnvironment,
           ...(path === undefined ? {} : { PATH: path }),
           ...(input.settings.homePath ? { CODEX_HOME: input.settings.homePath } : {}),
         };
-        for (const folder of codexProgramFolders(
-          input.settings.binaryPath || "codex",
-          environment,
-        )) {
-          startedCodexProgramFolders.add(folder);
-        }
         const args = codexAppServerArgs(
           resolveCodexLaunchArgs(input.settings.launchArgs, input.environment),
         );
-        // Windows has no Codex sandbox that keeps reads in the copy: in one, the whole program
-        // starts in a container that holds the copy and nothing else, or it does not start. Each
-        // chat there has an app-server of its own (`codexProcessPerChat`).
+        // In a copy the whole program starts in the app's sandbox (macOS, Linux) or container
+        // (Windows), which holds the copy and nothing else, or it does not start. Each chat has an
+        // app-server of its own (`codexProcessPerChat`).
         const copy = workingCopyAt(input.runtimePolicy.cwd);
+        const platform = yield* HostProcess.Platform;
         const container =
-          copy === undefined || (yield* HostProcess.Platform) !== "win32"
+          copy === undefined
             ? undefined
             : yield* confinedSpawn(copy.work, {
                 driver: CODEX_PROVIDER,
-                command: codexWindowsProgram(input.settings.binaryPath || "codex", {
-                  ...process.env,
-                  ...environment,
-                }),
+                command:
+                  platform === "win32"
+                    ? codexWindowsProgram(input.settings.binaryPath || "codex", {
+                        ...process.env,
+                        ...environment,
+                      })
+                    : input.settings.binaryPath || "codex",
                 args,
                 env: { ...process.env, ...environment },
                 mcp: input.mcp,

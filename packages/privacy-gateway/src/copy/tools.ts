@@ -1,4 +1,7 @@
+import * as NodePath from "node:path";
+
 import type { ConfinedTool } from "./sandbox.ts";
+import { claudeSignIn, codexSignIn, codexTokenCommand } from "./signIns.ts";
 
 /** A described program, and the operating systems a real chat of it was run confined on. */
 export interface DescribedTool extends ConfinedTool {
@@ -16,6 +19,31 @@ export interface DescribedTool extends ConfinedTool {
  * hostile stand-in and one real chat, and then naming the system in `ranOn`.
  */
 export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
+  claudeAgent: {
+    name: "claude",
+    // The native install is one file; an install through npm is a script and gets its folders.
+    standalone: true,
+    environment: (home) => ({
+      // Its settings and its record of the conversation, which the app reads (`claudeCopySession`).
+      CLAUDE_CONFIG_DIR: NodePath.join(home, ".claude"),
+      // An update would be downloaded into a home that is removed with the chat.
+      DISABLE_AUTOUPDATER: "1",
+    }),
+    keeps: ["ANTHROPIC_*", "CLAUDE_*", "DISABLE_*", "MAX_*", "MCP_*", "T3CODE_THREAD_ID"],
+    // On macOS its sign-in is in the Keychain, which no confined program may reach.
+    handOver: claudeSignIn,
+    // Claude Code 2.1.332 with Claude Haiku 5.5, on macOS and on Linux (Ubuntu 24.04, WSL2).
+    ranOn: ["darwin", "linux"],
+  },
+  codex: {
+    name: "codex",
+    environment: (home) => ({ CODEX_HOME: NodePath.join(home, ".codex") }),
+    keeps: ["OPENAI_API_KEY", "CODEX_API_KEY", "RUST_LOG", "T3CODE_THREAD_ID"],
+    handOver: codexSignIn,
+    tokenCommand: codexTokenCommand,
+    // Codex 0.172.0: the person's own sign-in on macOS, DoeDesk's ChatGPT sign-in on Linux.
+    ranOn: ["darwin", "linux"],
+  },
   opencode: {
     name: "opencode",
     // The app's own settings for it (permissions, the app's MCP server) and its server password.

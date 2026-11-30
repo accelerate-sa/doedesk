@@ -238,12 +238,8 @@ import {
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import { sealedFolderWriteRefusal } from "@t3tools/provider-core/server/instanceEnvironment";
 import { workingCopyAt } from "@t3tools/provider-core/server/workingCopy";
-import { claudeHomeInContainer, makeMaskingCore } from "@t3tools/privacy-gateway";
-import {
-  confinedSpawn,
-  sandboxPath,
-  sandboxPrograms,
-} from "@t3tools/provider-core/server/confinement";
+import { claudeHomeInCopy, makeMaskingCore } from "@t3tools/privacy-gateway";
+import { confinedSpawn } from "@t3tools/provider-core/server/confinement";
 import {
   mcpToolPresentation,
   normalizeMcpText,
@@ -1794,8 +1790,7 @@ export const layerQueryRunner: Layer.Layer<
               core: makeMaskingCore({ pseudonymizer: copyContext.pseudonymizer }),
               platform,
               ownMcpServer: CLAUDE_T3_MCP_SERVER,
-              contained: platform === "win32" ? { home: claudeHomeInContainer(copy) } : undefined,
-              sandboxPrograms: sandboxPrograms(),
+              contained: { home: claudeHomeInCopy(copy, platform) },
             });
       const ownMcpServers = confined === undefined ? requestedMcpServers : confined.mcpServers;
       const sdkOptions = (
@@ -1825,14 +1820,11 @@ export const layerQueryRunner: Layer.Layer<
         resumeSessionAt = claudeResumeSessionAt(history) ?? resumeSessionAt;
       }
       const baseEnvironment = sdkOptions.env ?? hostEnvironment;
-      // On Linux Claude Code's sandbox looks bubblewrap and socat up on PATH: the app carries both.
-      const confinedPath = confined === undefined ? undefined : sandboxPath(baseEnvironment.PATH);
       const queryOptions = {
         ...sdkOptions,
         ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),
         env: {
           ...baseEnvironment,
-          ...(confinedPath === undefined ? {} : { PATH: confinedPath }),
           // The CLI would re-run a failed request by itself, then run the resume prompt as a second turn.
           ...(input.resume && !endsOnFailedRequest
             ? {
@@ -1843,34 +1835,13 @@ export const layerQueryRunner: Layer.Layer<
           [PortScanner.AGENT_THREAD_ENV]: input.threadId,
         },
       };
-      // The SDK can prepend a scope wrapper to native binaries; script entries run through node.
+      // In a copy the whole program starts inside the app's sandbox (macOS, Linux) or container
+      // (Windows), which holds the copy and nothing else, or it does not start.
       const binaryPath = queryOptions.pathToClaudeCodeExecutable;
-      const launch =
-        binaryPath === undefined || CLAUDE_SCRIPT_EXTENSIONS.some((ext) => binaryPath.endsWith(ext))
-          ? undefined
-          : yield* agentScope.wrap({
-              command: binaryPath,
-              args: [],
-              name: "claude",
-              threadId: input.threadId,
-              env: queryOptions.env,
-            });
-      const options =
-        launch === undefined || launch.args.length === 0
-          ? queryOptions
-          : {
-              ...queryOptions,
-              pathToClaudeCodeExecutable: launch.command,
-              executableArgs: [...launch.args, ...(queryOptions.executableArgs ?? [])],
-            };
-      const unit = launch?.unit;
-      const stopScope = unit === undefined ? undefined : () => void runFork(agentScope.stop(unit));
-      // Windows has no sandbox of Claude Code's own: in a copy the whole program starts in a
-      // container that holds the copy and nothing else, or it does not start.
       const containerScope = yield* Scope.make();
       const ownServer = ownMcpServers?.[CLAUDE_T3_MCP_SERVER];
       const container =
-        copy === undefined || platform !== "win32"
+        copy === undefined
           ? undefined
           : yield* confinedSpawn(copy.work, {
               driver: "claudeAgent",
@@ -1885,12 +1856,42 @@ export const layerQueryRunner: Layer.Layer<
               Effect.provideService(Scope.Scope, containerScope),
               Effect.mapError((cause) => queryRunnerError(cause, "confine")),
             );
-      if (copy !== undefined && platform === "win32" && container === undefined) {
+      if (copy !== undefined && container === undefined) {
         return yield* queryRunnerError(
           "This chat's AI cannot be kept inside its de-identified copy on this computer.",
           "confine",
         );
       }
+      // The SDK can prepend a scope wrapper to native binaries; script entries run through node.
+      // Confined, the program is the sandbox's command, and the SDK's arguments follow it.
+      const launched =
+        container === undefined ? binaryPath : platform === "win32" ? undefined : container.command;
+      const launch =
+        launched === undefined || CLAUDE_SCRIPT_EXTENSIONS.some((ext) => launched.endsWith(ext))
+          ? undefined
+          : yield* agentScope.wrap({
+              command: launched,
+              args: container === undefined || platform === "win32" ? [] : [...container.args],
+              name: "claude",
+              threadId: input.threadId,
+              env: queryOptions.env,
+            });
+      const options =
+        container !== undefined && platform !== "win32"
+          ? {
+              ...queryOptions,
+              pathToClaudeCodeExecutable: launch?.command ?? container.command,
+              executableArgs: [...(launch?.args ?? container.args)],
+            }
+          : launch === undefined || launch.args.length === 0
+            ? queryOptions
+            : {
+                ...queryOptions,
+                pathToClaudeCodeExecutable: launch.command,
+                executableArgs: [...launch.args, ...(queryOptions.executableArgs ?? [])],
+              };
+      const unit = launch?.unit;
+      const stopScope = unit === undefined ? undefined : () => void runFork(agentScope.stop(unit));
       // A container reaches no server on this computer: the app's MCP server is a relay inside.
       const mcpServers: typeof ownMcpServers =
         container?.mcpServer === undefined || ownMcpServers === undefined
@@ -1923,8 +1924,18 @@ export const layerQueryRunner: Layer.Layer<
             let stderrDone = () => {};
             stderrClosed = new Promise((resolve) => (stderrDone = resolve));
             const child = spawnClaudeProcessGroup(
-              spawnOptions,
-              stopScope,
+              container === undefined
+                ? spawnOptions
+                : {
+                    ...spawnOptions,
+                    cwd: container.cwd,
+                    // The sandbox's own environment: the app's holds keys and names the person.
+                    env: { ...container.inherited?.(spawnOptions.env), ...container.env },
+                  },
+              () => {
+                stopScope?.();
+                if (container !== undefined) runFork(Scope.close(containerScope, Exit.void));
+              },
               appendStderr,
               stderrDone,
               providerProcesses.register,
