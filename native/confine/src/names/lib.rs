@@ -4,6 +4,12 @@
 //! program (Codex) cannot even find its own home folder there. Here the same question is
 //! answered from the name Windows does give (`\Device\HarddiskVolume1\...`) and the drive letter
 //! of the program's own path. It opens nothing the container could not open already.
+//!
+//! Windows also refuses a container a named pipe in the global namespace (`\\.\pipe\name`),
+//! where Codex makes one for each MCP server it starts: the pipes the program makes, and only
+//! those, are made in the container's own namespace (`\\.\pipe\LOCAL\name`), open to the
+//! program's own account and its container (Codex's own permissions name only the owner, which
+//! a container's access check does not accept on its own).
 
 #![cfg_attr(not(windows), allow(dead_code))]
 
@@ -50,6 +56,28 @@ pub fn volume_of(dos: &[u16], nt: &[u16]) -> Option<(Vec<u16>, Vec<u16>)> {
     Some((device.to_vec(), dos[..2].to_vec()))
 }
 
+/// The part after `\\.\pipe\` of a pipe name in the global namespace; none for one already in
+/// the container's own (`LOCAL\`) or for any other path.
+pub fn global_pipe(name: &[u16]) -> Option<&[u16]> {
+    let prefix: Vec<u16> = "\\\\.\\pipe\\".encode_utf16().collect();
+    if name.len() <= prefix.len() || !equal_ignoring_case(&name[..prefix.len()], &prefix) {
+        return None;
+    }
+    let rest = &name[prefix.len()..];
+    let local: Vec<u16> = "LOCAL\\".encode_utf16().collect();
+    if rest.len() >= local.len() && equal_ignoring_case(&rest[..local.len()], &local) {
+        return None;
+    }
+    Some(rest)
+}
+
+/// The same pipe in the container's own namespace.
+pub fn local_pipe(rest: &[u16]) -> Vec<u16> {
+    let mut name: Vec<u16> = "\\\\.\\pipe\\LOCAL\\".encode_utf16().collect();
+    name.extend_from_slice(rest);
+    name
+}
+
 fn equal_ignoring_case(a: &[u16], b: &[u16]) -> bool {
     a.len() == b.len()
         && char::decode_utf16(a.iter().copied())
@@ -71,7 +99,11 @@ mod hooks {
         CloseHandle, ERROR_ACCESS_DENIED, GetLastError, HANDLE, HMODULE, INVALID_HANDLE_VALUE,
         SetLastError,
     };
-    use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+        SDDL_REVISION_1,
+    };
+    use windows_sys::Win32::Security::{GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_QUERY};
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_DELETE, FILE_SHARE_READ,
         FILE_SHARE_WRITE, OPEN_EXISTING,
@@ -81,8 +113,8 @@ mod hooks {
     };
     use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
     use windows_sys::Win32::System::Threading::{
-        CREATE_SUSPENDED, IsWow64Process, PROCESS_INFORMATION, QueryFullProcessImageNameW,
-        ResumeThread, STARTUPINFOW,
+        CREATE_SUSPENDED, GetCurrentProcess, IsWow64Process, OpenProcessToken, PROCESS_INFORMATION,
+        QueryFullProcessImageNameW, ResumeThread, STARTUPINFOW,
     };
     use windows_sys::core::BOOL;
 
@@ -105,6 +137,30 @@ mod hooks {
         *mut PROCESS_INFORMATION,
     ) -> BOOL;
 
+    type CreatePipe = unsafe extern "system" fn(
+        *const u16,
+        u32,
+        u32,
+        u32,
+        u32,
+        u32,
+        u32,
+        *const SECURITY_ATTRIBUTES,
+    ) -> HANDLE;
+    type CreateFile = unsafe extern "system" fn(
+        *const u16,
+        u32,
+        u32,
+        *const SECURITY_ATTRIBUTES,
+        u32,
+        u32,
+        HANDLE,
+    ) -> HANDLE;
+
+    static REAL_CREATE_PIPE: AtomicUsize = AtomicUsize::new(0);
+    static REAL_CREATE_FILE: AtomicUsize = AtomicUsize::new(0);
+    /// Pipes this program made in its own namespace, by the name it gave them, in lower case.
+    static MOVED_PIPES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
     static REAL_FINAL_PATH: AtomicUsize = AtomicUsize::new(0);
     static REAL_CREATE_PROCESS: AtomicUsize = AtomicUsize::new(0);
     static OWN_PATH: OnceLock<Vec<u16>> = OnceLock::new();
@@ -207,6 +263,175 @@ mod hooks {
         name.len() as u32
     }
 
+    unsafe fn zero_ended<'a>(text: *const u16) -> &'a [u16] {
+        let mut length = 0;
+        // SAFETY: the caller hands a zero-ended string.
+        unsafe {
+            while *text.add(length) != 0 {
+                length += 1;
+            }
+            std::slice::from_raw_parts(text, length)
+        }
+    }
+
+    /// The permissions of a moved pipe: the system, the owner, and this program's container.
+    fn pipe_security() -> *mut c_void {
+        static SECURITY: OnceLock<usize> = OnceLock::new();
+        *SECURITY.get_or_init(|| {
+            // SAFETY: Win32 calls on this process's own token; the descriptor lives as long as
+            // the process.
+            unsafe {
+                let mut token: HANDLE = null_mut();
+                if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+                    return 0;
+                }
+                let mut buffer = vec![0u8; 256];
+                let mut length = 0;
+                // TokenAppContainerSid
+                let read = GetTokenInformation(
+                    token,
+                    31,
+                    buffer.as_mut_ptr().cast(),
+                    buffer.len() as u32,
+                    &mut length,
+                );
+                CloseHandle(token);
+                let sid = *buffer.as_ptr().cast::<*mut c_void>();
+                if read == 0 || sid.is_null() {
+                    return 0;
+                }
+                let mut text: *mut u16 = null_mut();
+                if ConvertSidToStringSidW(sid, &mut text) == 0 {
+                    return 0;
+                }
+                let container = String::from_utf16_lossy(zero_ended(text));
+                let sddl: Vec<u16> = format!("D:P(A;;GA;;;SY)(A;;GA;;;OW)(A;;GA;;;{container})")
+                    .encode_utf16()
+                    .chain(std::iter::once(0))
+                    .collect();
+                let mut descriptor: *mut c_void = null_mut();
+                if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    sddl.as_ptr(),
+                    SDDL_REVISION_1,
+                    &mut descriptor,
+                    null_mut(),
+                ) == 0
+                {
+                    return 0;
+                }
+                descriptor as usize
+            }
+        }) as *mut c_void
+    }
+
+    unsafe extern "system" fn create_pipe(
+        name: *const u16,
+        open: u32,
+        mode: u32,
+        instances: u32,
+        out_size: u32,
+        in_size: u32,
+        timeout: u32,
+        attributes: *const SECURITY_ATTRIBUTES,
+    ) -> HANDLE {
+        // SAFETY: set from the import table before any call can reach the hook; the name is the
+        // caller's zero-ended string.
+        unsafe {
+            let real =
+                std::mem::transmute::<usize, CreatePipe>(REAL_CREATE_PIPE.load(Ordering::Acquire));
+            let given = if name.is_null() {
+                &[][..]
+            } else {
+                zero_ended(name)
+            };
+            let Some(rest) = super::global_pipe(given) else {
+                return real(
+                    name, open, mode, instances, out_size, in_size, timeout, attributes,
+                );
+            };
+            let mut moved = super::local_pipe(rest);
+            moved.push(0);
+            if let Ok(mut pipes) = MOVED_PIPES.lock() {
+                let key = String::from_utf16_lossy(rest).to_lowercase();
+                if !pipes.contains(&key) {
+                    pipes.push(key);
+                }
+            }
+            let security = pipe_security();
+            let own = SECURITY_ATTRIBUTES {
+                nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: security,
+                bInheritHandle: if attributes.is_null() {
+                    0
+                } else {
+                    (*attributes).bInheritHandle
+                },
+            };
+            let attributes = if security.is_null() {
+                attributes
+            } else {
+                &raw const own
+            };
+            real(
+                moved.as_ptr(),
+                open,
+                mode,
+                instances,
+                out_size,
+                in_size,
+                timeout,
+                attributes,
+            )
+        }
+    }
+
+    unsafe extern "system" fn create_file(
+        name: *const u16,
+        access: u32,
+        share: u32,
+        attributes: *const SECURITY_ATTRIBUTES,
+        disposition: u32,
+        flags: u32,
+        template: HANDLE,
+    ) -> HANDLE {
+        // SAFETY: as `create_pipe`; only a pipe this program moved is opened under its new name.
+        unsafe {
+            let real =
+                std::mem::transmute::<usize, CreateFile>(REAL_CREATE_FILE.load(Ordering::Acquire));
+            let given = if name.is_null() {
+                &[][..]
+            } else {
+                zero_ended(name)
+            };
+            let moved = super::global_pipe(given).filter(|rest| {
+                let key = String::from_utf16_lossy(rest).to_lowercase();
+                MOVED_PIPES.lock().is_ok_and(|pipes| pipes.contains(&key))
+            });
+            let Some(rest) = moved else {
+                return real(
+                    name,
+                    access,
+                    share,
+                    attributes,
+                    disposition,
+                    flags,
+                    template,
+                );
+            };
+            let mut local = super::local_pipe(rest);
+            local.push(0);
+            real(
+                local.as_ptr(),
+                access,
+                share,
+                attributes,
+                disposition,
+                flags,
+                template,
+            )
+        }
+    }
+
     /// A program the tool starts that is not one of Windows' own, and is 64-bit like the helper.
     fn wants_helper(process: HANDLE) -> bool {
         let mut buffer = vec![0u16; 32_768];
@@ -307,6 +532,12 @@ mod hooks {
                             b"CreateProcessW" => {
                                 Some((&REAL_CREATE_PROCESS, create_process as *const () as usize))
                             }
+                            b"CreateNamedPipeW" => {
+                                Some((&REAL_CREATE_PIPE, create_pipe as *const () as usize))
+                            }
+                            b"CreateFileW" => {
+                                Some((&REAL_CREATE_FILE, create_file as *const () as usize))
+                            }
                             _ => None,
                         };
                         if let Some((real, hook)) = hook {
@@ -398,6 +629,26 @@ mod tests {
             None
         );
         assert_eq!(volume_of(&w("C:\\a"), &w("\\a")), None);
+    }
+
+    #[test]
+    fn a_pipe_the_program_makes_moves_to_the_containers_own_namespace() {
+        assert_eq!(
+            global_pipe(&w("\\\\.\\pipe\\codex-mcp-1")),
+            Some(&w("codex-mcp-1")[..])
+        );
+        assert_eq!(
+            global_pipe(&w("\\\\.\\PIPE\\codex-mcp-1")),
+            Some(&w("codex-mcp-1")[..])
+        );
+        assert_eq!(global_pipe(&w("\\\\.\\pipe\\LOCAL\\codex-mcp-1")), None);
+        assert_eq!(global_pipe(&w("\\\\.\\pipe\\local\\x")), None);
+        assert_eq!(global_pipe(&w("C:\\pipe\\x")), None);
+        assert_eq!(global_pipe(&w("\\\\.\\pipe\\")), None);
+        assert_eq!(
+            local_pipe(&w("codex-mcp-1")),
+            w("\\\\.\\pipe\\LOCAL\\codex-mcp-1")
+        );
     }
 
     #[test]

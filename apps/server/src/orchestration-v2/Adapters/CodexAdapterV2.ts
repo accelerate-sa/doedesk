@@ -117,6 +117,7 @@ import { resolveAttachmentPath, resolveAttachmentPathById } from "../../attachme
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as PrivacyGateway from "../../privacy/PrivacyGateway.ts";
 import {
+  codexContainedThreadConfig,
   codexCopyThreadConfig,
   codexProgramFolders,
   codexWindowsProgram,
@@ -1801,7 +1802,10 @@ function codexThreadRuntimeParams(input: {
       ...(copy === undefined
         ? {}
         : contained !== undefined
-          ? { sandbox_mode: "danger-full-access", approval_policy: "never" }
+          ? (codexContainedThreadConfig({
+              personMcpServers: input.stdioMcpServers?.all ?? [],
+              ownMcpServers: CODEX_T3_MCP_SERVERS,
+            }) as Readonly<Record<string, Schema.Json>>)
           : (codexCopyThreadConfig({
               copy,
               programFolders: [...startedCodexProgramFolders],

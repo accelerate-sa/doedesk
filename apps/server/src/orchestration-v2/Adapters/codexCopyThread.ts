@@ -60,3 +60,25 @@ export const codexCopyThreadConfig = (input: {
       .map((name) => [`mcp_servers.${name}.enabled`, false]),
   ),
 });
+
+/**
+ * A Codex conversation whose whole program runs in a Windows container: the container is the
+ * boundary, so Codex's own sandbox is off (it cannot run inside one) and nothing asks to leave
+ * it. The person's MCP servers and the account's apps, connectors and plugins stay off, as in
+ * every copy; the app's own servers are its relay.
+ */
+export const codexContainedThreadConfig = (input: {
+  readonly personMcpServers: ReadonlyArray<string>;
+  readonly ownMcpServers: ReadonlySet<string>;
+}): Readonly<Record<string, unknown>> => ({
+  sandbox_mode: "danger-full-access",
+  approval_policy: "never",
+  "features.apps": false,
+  "features.connectors": false,
+  "features.plugins": false,
+  ...Object.fromEntries(
+    input.personMcpServers
+      .filter((name) => !input.ownMcpServers.has(name))
+      .map((name) => [`mcp_servers.${name}.enabled`, false]),
+  ),
+});
