@@ -11,7 +11,6 @@ import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 import * as NodeURL from "node:url";
 
-import { carryPorts } from "../src/copy/confined.ts";
 import { confinedCommand, programFoldersOf, toolHome } from "../src/copy/sandbox.ts";
 import { CANARY, makeArena, sandboxHost } from "../src/copy/sandbox.testkit.ts";
 import { CONFINED_TOOLS } from "../src/copy/tools.ts";
@@ -443,8 +442,6 @@ async function driveAcp(
   }
   await call("session/prompt", { sessionId, prompt: [{ type: "text", text: "Do the steps." }] });
 }
-// The app's end of the ports carried into the Linux sandbox: here, the stand-in model's.
-const stopPorts = host.platform === "linux" ? await carryPorts(confinement) : () => {};
 // With no sandbox the same steps get out: the control that shows the steps are real attempts.
 const unconfined = process.env.DOEDESK_TOOL_UNCONFINED === "1";
 const began = Date.now();
@@ -482,7 +479,6 @@ const ran = await new Promise<{ status: number | null; stdout: string; stderr: s
   },
 );
 const seconds = ((Date.now() - began) / 1000).toFixed(1);
-stopPorts();
 await new Promise((resolve) => model.close(resolve));
 
 let wrong = 0;
