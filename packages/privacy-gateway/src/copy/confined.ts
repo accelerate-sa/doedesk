@@ -14,6 +14,7 @@ import {
   rootCertificates,
   SandboxUnavailableError,
 } from "./sandbox.ts";
+import { keepSignIn, type KeptSignIn } from "./signInKeeper.ts";
 import type { TokenRelay } from "./signIns.ts";
 import { startTokenRelay, TOKEN_CLIENT } from "./tokenRelay.ts";
 import { startTunnel, type Tunnel } from "./tunnel.ts";
@@ -30,6 +31,8 @@ export interface ConfinedStart extends ConfinedCommand {
    * the program keeps by its description. The command's own environment wins over them.
    */
   readonly inherited: (environment: Environment) => Readonly<Record<string, string>>;
+  /** Before each turn: the program holds a sign-in that lasts, or this rejects in plain words. */
+  readonly signIn: () => Promise<void>;
   readonly close: () => Promise<void>;
 }
 
@@ -94,7 +97,7 @@ const interpreterOf = (executable: string, environment: Environment): string | u
   return named === undefined ? undefined : executableOf(named, environment);
 };
 
-const kept = (tool: ConfinedTool, environment: Environment): Record<string, string> => {
+const keptVariables = (tool: ConfinedTool, environment: Environment): Record<string, string> => {
   const names = tool.keeps ?? [];
   return Object.fromEntries(
     Object.entries(environment).filter(
@@ -309,20 +312,31 @@ export const startConfined = async (input: {
         args: ["-sSf", "--max-time", "90", "--unix-socket", relaySocket, "http://doedesk/token"],
       };
   const managed = tool.tokenCommand?.(program.args, relay);
-  const handed = tool.handOver?.({
-    home: host.home,
-    inside: home,
-    environment: program.environment,
-    now: Date.now(),
-    managed: managed !== undefined,
-    platform: host.platform,
-    ...(host.keychain === undefined ? {} : { keychain: host.keychain }),
-  });
-  for (const [file, contents] of Object.entries(handed?.files ?? {})) {
-    const target = NodePath.join(home, file);
-    NodeFS.mkdirSync(NodePath.dirname(target), { recursive: true, mode: 0o700 });
-    NodeFS.writeFileSync(target, contents, { mode: 0o600 });
-  }
+  const kept: KeptSignIn | undefined =
+    tool.handOver === undefined
+      ? undefined
+      : await keepSignIn({
+          handOver: tool.handOver,
+          renewal: tool.renewal,
+          request: {
+            home: host.home,
+            inside: home,
+            environment: program.environment,
+            managed: managed !== undefined,
+            platform: host.platform,
+            ...(host.keychain === undefined ? {} : { keychain: host.keychain }),
+          },
+          program: { command: executable, environment: program.environment, inside: home },
+          write: (file, contents) => {
+            const target = NodePath.join(home, file);
+            NodeFS.mkdirSync(NodePath.dirname(target), { recursive: true, mode: 0o700 });
+            // Whole or not at all: the program reads it again at any moment.
+            const pending = `${target}.${process.pid}.pending`;
+            NodeFS.writeFileSync(pending, contents, { mode: 0o600 });
+            NodeFS.renameSync(pending, target);
+          },
+        });
+  const handed = kept?.handed;
   const roots = NodePath.join(NodeFS.realpathSync(home), "roots.pem");
   if (tool.certificates !== undefined) NodeFS.writeFileSync(roots, rootCertificates());
 
@@ -345,7 +359,7 @@ export const startConfined = async (input: {
   });
   // A variable that names the same file names its copy.
   const variables = Object.fromEntries(
-    Object.entries(kept(tool, program.environment)).map(([name, value]) => [
+    Object.entries(keptVariables(tool, program.environment)).map(([name, value]) => [
       name,
       given.get(value) ?? value,
     ]),
@@ -398,14 +412,17 @@ export const startConfined = async (input: {
     return {
       ...command,
       tunnel,
-      inherited: (environment) => kept(tool, environment),
+      inherited: (environment) => keptVariables(tool, environment),
+      signIn: () => kept?.ensure() ?? Promise.resolve(),
       close: async () => {
+        kept?.stop();
         stopPorts();
         stopRelay();
         await tunnel.close();
       },
     };
   } catch (cause) {
+    kept?.stop();
     stopPorts();
     stopRelay();
     await tunnel.close();

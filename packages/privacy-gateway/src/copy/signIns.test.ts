@@ -21,8 +21,30 @@ const temp = (): { readonly path: string } & Disposable => {
 const now = Date.UTC(2026, 10, 30, 12);
 const stored = (expiresAt: number) =>
   JSON.stringify({
-    claudeAiOauth: { accessToken: "access", refreshToken: "renews", expiresAt },
+    claudeAiOauth: {
+      accessToken: "access",
+      refreshToken: "renews",
+      refreshTokenExpiresAt: expiresAt + 1,
+      expiresAt,
+      scopes: ["user:inference"],
+      subscriptionType: "max",
+    },
   });
+
+/** What goes into the program's settings folder: the access token, never what renews it. */
+const credentials = (expiresAt: number) => ({
+  files: {
+    ".claude/.credentials.json": JSON.stringify({
+      claudeAiOauth: {
+        accessToken: "access",
+        expiresAt,
+        scopes: ["user:inference"],
+        subscriptionType: "max",
+      },
+    }),
+  },
+  expiresAt,
+});
 
 describe("Claude Code's sign-in, handed to a confined program", () => {
   it("names its Keychain item as Claude Code does, by the settings folder when one is named", () => {
@@ -32,20 +54,19 @@ describe("Claude Code's sign-in, handed to a confined program", () => {
     expect(claudeKeychainService(folder)).toBe(`Claude Code-credentials-${hash}`);
   });
 
-  it("on macOS reads the Keychain and hands over the access token alone", () => {
+  it("on macOS reads the Keychain and hands over the access token alone, as a file", () => {
     using home = temp();
     const asked: Array<string> = [];
     const handed = claudeSignIn({
       home: home.path,
       inside: "/Users/Shared/DoeDesk/a1/h",
       environment: {},
-      now,
       managed: false,
       platform: "darwin",
       keychain: (service) => (asked.push(service), stored(now + 3_600_000)),
     });
     expect(asked).toEqual(["Claude Code-credentials"]);
-    expect(handed).toEqual({ environment: { CLAUDE_CODE_OAUTH_TOKEN: "access" } });
+    expect(handed).toEqual(credentials(now + 3_600_000));
     expect(JSON.stringify(handed)).not.toContain("renews");
   });
 
@@ -60,38 +81,36 @@ describe("Claude Code's sign-in, handed to a confined program", () => {
       home: home.path,
       inside: "/var/tmp/doedesk-1000/a1/h",
       environment: {},
-      now,
       managed: false,
       platform: "linux",
       keychain: () => {
         throw new Error("asked the Keychain");
       },
     });
-    expect(handed).toEqual({ environment: { CLAUDE_CODE_OAUTH_TOKEN: "access" } });
+    expect(handed).toEqual(credentials(now + 3_600_000));
   });
 
-  it("refuses in plain words when there is none, or it must be renewed first", () => {
+  it("refuses in plain words when there is none, and hands one that ran out to be renewed", () => {
     using home = temp();
     const ask = (item: string | undefined) => () =>
       claudeSignIn({
         home: home.path,
         inside: "/x",
         environment: {},
-        now,
         managed: false,
         platform: "darwin",
         keychain: () => item,
       });
     expect(ask(undefined)).toThrow(SandboxUnavailableError);
     expect(ask(undefined)).toThrow(/not signed in on this computer/u);
-    expect(ask(stored(now + 30_000))).toThrow(/has to be renewed/u);
+    // Whether it lasts is `keepSignIn`'s to judge, after the tool's own program renewed it.
+    expect(ask(stored(now - 30_000))()).toEqual(credentials(now - 30_000));
     // A key of the person's own is the program's sign-in: nothing is read.
     expect(
       claudeSignIn({
         home: home.path,
         inside: "/x",
         environment: { ANTHROPIC_API_KEY: "key" },
-        now,
         managed: false,
         platform: "darwin",
         keychain: () => {
@@ -208,6 +227,7 @@ describe("DoeDesk's ChatGPT sign-in, for Codex in a sandbox", () => {
     );
     expect(handed).toContain(jwt);
     expect(handed).not.toContain("renews");
+    expect(JSON.parse(handed).tokens.refresh_token).toBe("");
     expect(started.environment.CODEX_HOME?.startsWith(NodeFS.realpathSync(at("chat/h")))).toBe(
       true,
     );

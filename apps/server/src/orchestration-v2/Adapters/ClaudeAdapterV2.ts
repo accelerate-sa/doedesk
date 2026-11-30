@@ -238,8 +238,8 @@ import {
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import { sealedFolderWriteRefusal } from "@t3tools/provider-core/server/instanceEnvironment";
 import { workingCopyAt } from "@t3tools/provider-core/server/workingCopy";
-import { claudeHomeInCopy, makeMaskingCore } from "@t3tools/privacy-gateway";
-import { confinedSpawn } from "@t3tools/provider-core/server/confinement";
+import { CLAUDE_RENEWAL_NEEDED, claudeHomeInCopy, makeMaskingCore } from "@t3tools/privacy-gateway";
+import { confinedSpawn, ensureConfinedSignIn } from "@t3tools/provider-core/server/confinement";
 import {
   mcpToolPresentation,
   normalizeMcpText,
@@ -1847,7 +1847,12 @@ export const layerQueryRunner: Layer.Layer<
               driver: "claudeAgent",
               command: binaryPath ?? "",
               args: [],
-              env: queryOptions.env,
+              // The person's own settings folder, where their sign-in is read and renewed; inside,
+              // the program is given the chat's own.
+              env: {
+                ...queryOptions.env,
+                CLAUDE_CONFIG_DIR: (requestedOptions.env ?? hostEnvironment).CLAUDE_CONFIG_DIR,
+              },
               mcp:
                 ownServer !== undefined && "url" in ownServer
                   ? { endpoint: ownServer.url, headers: ownServer.headers ?? {} }
@@ -12091,10 +12096,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 }
               }
               if (message.error === "authentication_failed") {
-                context.authenticationFailureMessage = claudeSignedOutMessage({
-                  configDir: adapterOptions.environment.CLAUDE_CONFIG_DIR,
-                  cwd: path.resolve(context.input.runtimePolicy.cwd ?? "."),
-                });
+                // In a copy the app hands the program its sign-in: the person renews nothing there.
+                context.authenticationFailureMessage =
+                  workingCopyAt(context.input.runtimePolicy.cwd) === undefined
+                    ? claudeSignedOutMessage({
+                        configDir: adapterOptions.environment.CLAUDE_CONFIG_DIR,
+                        cwd: path.resolve(context.input.runtimePolicy.cwd ?? "."),
+                      })
+                    : CLAUDE_RENEWAL_NEEDED;
               }
             }
           }
@@ -12943,6 +12952,17 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ordinal: ++subagent.nextChildItemOrdinal,
               now,
             });
+            return;
+          }
+          if (
+            message.type === "assistant" &&
+            message.error === "authentication_failed" &&
+            workingCopyAt(context.input.runtimePolicy.cwd) !== undefined
+          ) {
+            // In a copy the turn's failure says the sign-in sentence; this line names a command.
+            if (assistantText !== null) {
+              context.assistant.noticeTexts.add(normalizeClaudeResultText(assistantText.text));
+            }
             return;
           }
           if (isClaudeGoalAcknowledgement(message)) {
@@ -14742,6 +14762,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       Effect.provideService(Path.Path, path),
                     );
             const querySession = yield* openQuery(turnInput, nativeThreadId, queryPolicy);
+            // In a copy the program cannot renew its sign-in: the app hands it a lasting one.
+            yield* ensureConfinedSignIn(turnInput.runtimePolicy.cwd).pipe(
+              Effect.mapError((cause) => queryRunnerError(cause, "confine")),
+            );
             yield* applySessionTitle(querySession.query, nativeThreadId, turnInput.appThread.title);
             const autoCompactWindow = yield* resolveAutoCompactWindow(
               querySession.settingsCwd,

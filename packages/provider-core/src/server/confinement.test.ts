@@ -5,6 +5,7 @@ import * as Scope from "effect/Scope";
 
 import {
   confinedSpawn,
+  ensureConfinedSignIn,
   providerConfinement,
   setConfinedSignInCheck,
   setConfinementSource,
@@ -28,6 +29,52 @@ const inCopies = () =>
   });
 
 describe("a provider's program in a chat's copy", () => {
+  it.effect(
+    "is made sure of its sign-in before each turn, while it runs, in words for the person",
+    () =>
+      Effect.gen(function* () {
+        inCopies();
+        let asked = 0;
+        let lasts = true;
+        setConfinementSource({
+          of: () => ({ confinable: true }),
+          confine: async () => ({
+            command: "sandbox",
+            args: [],
+            env: {},
+            cwd: COPY.work,
+            signIn: async () => {
+              asked += 1;
+              if (!lasts) {
+                throw Object.assign(
+                  new Error(
+                    "Codex's sign-in has to be renewed before a Masked or Redacted chat can use it. Open Codex once, then try again.",
+                  ),
+                  { name: "SandboxUnavailableError" },
+                );
+              }
+            },
+            close: async () => {},
+          }),
+        });
+        // Nothing to make sure of in a person's own folder, or before the program starts.
+        yield* ensureConfinedSignIn("/Users/person/case");
+        yield* ensureConfinedSignIn(COPY.work);
+        assert.strictEqual(asked, 0);
+        const scope = yield* Scope.make();
+        yield* confinedSpawn(COPY.work, SPAWN).pipe(Effect.provideService(Scope.Scope, scope));
+        yield* ensureConfinedSignIn(COPY.work);
+        assert.strictEqual(asked, 1);
+        lasts = false;
+        const refused = yield* ensureConfinedSignIn(COPY.work).pipe(Effect.flip);
+        assert.strictEqual(refused._tag, "ConfinementRefusedError");
+        assert.match(refused.message, /^Codex's sign-in has to be renewed/u);
+        yield* Scope.close(scope, Exit.void);
+        yield* ensureConfinedSignIn(COPY.work);
+        assert.strictEqual(asked, 2);
+      }),
+  );
+
   it.effect("starts as it always did in a person's own folder", () =>
     Effect.gen(function* () {
       inCopies();

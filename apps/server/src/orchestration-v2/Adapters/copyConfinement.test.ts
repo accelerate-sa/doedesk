@@ -10,7 +10,11 @@ import * as Effect from "effect/Effect";
 import { confineClaudeQuery, withCopyConfinement } from "./claudeCopyQuery.ts";
 import { claudeRuntimeQueryPolicyForRuntimePolicy } from "./ClaudeAdapterV2.ts";
 import { buildCodexTurnStartParams } from "./CodexAdapterV2.ts";
-import { codexContainedThreadConfig, codexWindowsProgram } from "./codexCopyThread.ts";
+import {
+  codexContainedThreadConfig,
+  codexSignInFailed,
+  codexWindowsProgram,
+} from "./codexCopyThread.ts";
 
 const copy: WorkingCopy = {
   work: "/Users/Shared/DoeDesk/1a2b3c4d/work",
@@ -92,6 +96,25 @@ describe("a Codex conversation in a de-identified copy", () => {
         "mcp_servers.github.enabled": false,
       },
     );
+  });
+
+  it("knows Codex's words for a handed sign-in that ran out", () => {
+    // Codex 0.172.0 with an empty renewing token, as measured in DoeDesk's sandbox.
+    assert.isTrue(codexSignInFailed("Failed to refresh token: 400 Bad Request"));
+    assert.isTrue(
+      codexSignInFailed(
+        "Your access token could not be refreshed because your refresh token has expired. Please log out and sign in again.",
+      ),
+    );
+    assert.isTrue(
+      codexSignInFailed(
+        "unexpected status 401 Unauthorized: Provided authentication token is expired. Please try signing in again.",
+      ),
+    );
+    assert.isTrue(codexSignInFailed("workspace routing discovery unauthorized (401)"));
+    assert.isFalse(codexSignInFailed("stream disconnected before completion"));
+    assert.isFalse(codexSignInFailed("unexpected status 500: unauthorized tool"));
+    assert.isFalse(codexSignInFailed(undefined));
   });
 
   it("is started on Windows from its own program file, never a script", () => {

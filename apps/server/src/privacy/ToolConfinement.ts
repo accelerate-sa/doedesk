@@ -93,7 +93,7 @@ export const makeConfinementSource = (input: {
             "This copy of DoeDesk lacks the program that keeps an AI tool inside its copy on Windows. Install DoeDesk again.",
           );
         }
-        const started = startWindowsContainer({
+        const started = await startWindowsContainer({
           driver: spawn.driver,
           launcher: input.windowsLauncher,
           place: { work: copy.work, temp: copy.temp, real: copy.real },
@@ -113,6 +113,7 @@ export const makeConfinementSource = (input: {
           ...(started.mcpServer === undefined ? {} : { mcpServer: started.mcpServer }),
           inherited: (environment: Readonly<Record<string, string | undefined>>) =>
             inheritedByWindowsContainer(spawn.driver, environment),
+          signIn: started.signIn,
           close: started.close,
         };
       }
@@ -160,6 +161,7 @@ export const makeConfinementSource = (input: {
         env: started.environment,
         cwd: started.cwd,
         inherited: started.inherited,
+        signIn: started.signIn,
         close: started.close,
       };
     },

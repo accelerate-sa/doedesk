@@ -85,6 +85,7 @@ export type { ConfinedCommand, ConfinedTool, Confinement } from "./copy/sandbox.
 export { confinableTool, CONFINED_TOOLS } from "./copy/tools.ts";
 export type { DescribedTool } from "./copy/tools.ts";
 export { linuxSandbox, startConfined } from "./copy/confined.ts";
+export { CLAUDE_RENEWAL_NEEDED, CODEX_RENEWAL_NEEDED } from "./copy/signIns.ts";
 export {
   inheritedByWindowsContainer,
   startWindowsContainer,

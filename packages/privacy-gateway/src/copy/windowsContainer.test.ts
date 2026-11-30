@@ -140,10 +140,12 @@ describe("Claude Code's sign-in for a container", () => {
       home: person.home,
       inside,
       environment: {},
-      now,
       managed: false,
     });
-    expect(variables).toEqual({ environment: { CLAUDE_CODE_OAUTH_TOKEN: "access" } });
+    expect(Object.keys(variables.files ?? {})).toEqual([".claude/.credentials.json"]);
+    expect(variables.expiresAt).toBe(now + 3_600_000);
+    expect(variables.environment).toBeUndefined();
+    expect(JSON.stringify(variables)).toContain("access");
     expect(JSON.stringify(variables)).not.toContain("renew");
   });
 
@@ -158,12 +160,9 @@ describe("Claude Code's sign-in for a container", () => {
         home: person.home,
         inside,
         environment,
-        now,
         managed: false,
       }),
-    ).toEqual({
-      environment: { CLAUDE_CODE_OAUTH_TOKEN: "access" },
-    });
+    ).toMatchObject({ expiresAt: now + 3_600_000 });
   });
 
   it("leaves a key the person set themselves as it is", () => {
@@ -175,13 +174,12 @@ describe("Claude Code's sign-in for a container", () => {
         home: person.home,
         inside,
         environment,
-        now,
         managed: false,
       }),
     ).toEqual({});
   });
 
-  it("starts nothing without a sign-in, or with one that has run out", () => {
+  it("starts nothing without a sign-in, and hands one that ran out to be renewed", () => {
     using nobody = signedIn(undefined);
     expect(() =>
       claude.signIn({
@@ -189,21 +187,19 @@ describe("Claude Code's sign-in for a container", () => {
         home: nobody.home,
         inside,
         environment: {},
-        now,
         managed: false,
       }),
     ).toThrow(SandboxUnavailableError);
     using late = signedIn({ claudeAiOauth: { accessToken: "access", expiresAt: now - 1 } });
-    expect(() =>
+    expect(
       claude.signIn({
         platform: "win32",
         home: late.home,
         inside,
         environment: {},
-        now,
         managed: false,
-      }),
-    ).toThrow(/renewed/u);
+      }).expiresAt,
+    ).toBe(now - 1);
   });
 });
 
@@ -238,7 +234,6 @@ describe("Codex in a container", () => {
       home: person.home,
       inside,
       environment: {},
-      now,
       managed: false,
     });
     const written = String(handed.files?.[".codex/auth.json"]);
@@ -261,7 +256,6 @@ describe("Codex in a container", () => {
         home: "C:\\nowhere",
         inside,
         environment: moved,
-        now,
         managed: false,
       }).files,
     ).toBeDefined();
@@ -272,13 +266,12 @@ describe("Codex in a container", () => {
         home: person.home,
         inside,
         environment: ownHome,
-        now,
         managed: false,
       }).files,
     ).toBeDefined();
   });
 
-  it("passes a key as it is, and starts nothing without a sign-in or with one about to run out", () => {
+  it("passes a key as it is, starts nothing without a sign-in, and hands one that runs out to be renewed", () => {
     using keyed = signedIn({ OPENAI_API_KEY: "sk-key" });
     expect(
       codex.signIn({
@@ -286,7 +279,6 @@ describe("Codex in a container", () => {
         home: keyed.home,
         inside,
         environment: {},
-        now,
         managed: false,
       }).files,
     ).toEqual({
@@ -298,7 +290,6 @@ describe("Codex in a container", () => {
         home: keyed.home,
         inside,
         environment: { CODEX_API_KEY: "k" },
-        now,
         managed: false,
       }),
     ).toEqual({});
@@ -309,21 +300,19 @@ describe("Codex in a container", () => {
         home: nobody.home,
         inside,
         environment: {},
-        now,
         managed: false,
       }),
     ).toThrow(/not signed in/u);
     using late = signedIn({ tokens: { access_token: jwt(now + 60_000), refresh_token: "r" } });
-    expect(() =>
+    expect(
       codex.signIn({
         platform: "win32",
         home: late.home,
         inside,
         environment: {},
-        now,
         managed: false,
-      }),
-    ).toThrow(/renewed/u);
+      }).expiresAt,
+    ).toBe(now + 60_000);
   });
 
   it("asks DoeDesk for each token through the launcher when signed in with ChatGPT in DoeDesk", () => {
@@ -355,7 +344,6 @@ describe("Codex in a container", () => {
         home: "C:\\nowhere",
         inside,
         environment: {},
-        now,
         managed: true,
       }),
     ).toEqual({});
@@ -421,7 +409,6 @@ describe("Antigravity in a container", () => {
         home: HOME,
         inside,
         environment: { GEMINI_HOME: profile },
-        now: 0,
         managed: false,
       });
       expect(Object.keys(handed.files ?? {}).toSorted()).toEqual([

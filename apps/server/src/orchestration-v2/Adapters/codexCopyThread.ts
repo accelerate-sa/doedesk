@@ -65,3 +65,12 @@ export const codexContainedThreadConfig = (input: {
       .map((name) => [`mcp_servers.${name}.enabled`, false]),
   ),
 });
+
+// Codex 0.172.0 when the access token it was handed runs out: it cannot renew one without the
+// token that renews it, and the server's 401 asks the person to sign in again.
+const CODEX_SIGN_IN_FAILURE =
+  /Failed to refresh token|could not be refreshed|refresh token|sign(?:ing)? in again|\b401\b.*unauthori[sz]ed|unauthori[sz]ed.*\b401\b/isu;
+
+/** Whether a failed turn's words say Codex's sign-in ran out. */
+export const codexSignInFailed = (message: string | undefined): boolean =>
+  message !== undefined && CODEX_SIGN_IN_FAILURE.test(message);

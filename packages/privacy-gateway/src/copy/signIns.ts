@@ -20,7 +20,6 @@ export interface SignInInput {
   /** The program's home inside the sandbox, which holds no sign-in until this returns. */
   readonly inside: string;
   readonly environment: Environment;
-  readonly now: number;
   /** The app's token service hands the program its tokens: there is no sign-in to copy. */
   readonly managed: boolean;
   /** The operating system the program runs on: on macOS Claude Code's sign-in is in the Keychain. */
@@ -33,10 +32,20 @@ export interface HandedSignIn {
   readonly environment?: Readonly<Record<string, string>>;
   /** By path relative to the program's home inside. */
   readonly files?: Readonly<Record<string, string | Buffer>>;
+  /** When what was handed over stops working, in milliseconds: undefined for a key. */
+  readonly expiresAt?: number;
 }
 
-/** Throws `SandboxUnavailableError`, in words for the person, when there is none to hand over. */
+/**
+ * Throws `SandboxUnavailableError`, in words for the person, when there is none to hand over. A
+ * sign-in that has run out is handed over with its `expiresAt`: `keepSignIn` renews it.
+ */
 export type SignInHandOver = (input: SignInInput) => HandedSignIn;
+
+export const CLAUDE_RENEWAL_NEEDED =
+  "Claude Code's sign-in has to be renewed before a Masked or Redacted chat can use it. Open Claude Code once, then try again.";
+export const CODEX_RENEWAL_NEEDED =
+  "Codex's sign-in has to be renewed before a Masked or Redacted chat can use it. Open Codex once, then try again.";
 
 const CLAUDE_SIGN_IN = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"];
 
@@ -70,26 +79,33 @@ export const claudeKeychainService = (configDir: string | undefined): string =>
     ? "Claude Code-credentials"
     : `Claude Code-credentials-${NodeCrypto.createHash("sha256").update(configDir).digest("hex").slice(0, 8)}`;
 
+/** The settings folder of the person's own Claude Code, or undefined for the default one. */
+const ownClaudeFolder = (environment: Environment, inside: string): string | undefined => {
+  const named = environment.CLAUDE_CONFIG_DIR;
+  return named === undefined || named === "" || named.toLowerCase().startsWith(inside.toLowerCase())
+    ? undefined
+    : named;
+};
+
 /**
  * Claude Code keeps its sign-in in the login Keychain on macOS and in `.credentials.json` under
- * its settings folder elsewhere. Only the access token goes in, as `CLAUDE_CODE_OAUTH_TOKEN`.
+ * its settings folder elsewhere. It goes in as that file in the program's settings folder, without
+ * the token that renews it: Claude Code reads the file again before each request (measured with
+ * 2.1.332), so a newer access token the app writes there is used without a restart.
  */
 export const claudeSignIn: SignInHandOver = ({
   home,
   inside,
   environment,
-  now,
   platform,
   keychain = securityKeychain,
 }) => {
   if (CLAUDE_SIGN_IN.some((name) => (environment[name] ?? "") !== "")) return {};
-  const named = environment.CLAUDE_CONFIG_DIR;
-  const own =
-    named === undefined || named === "" || named.toLowerCase().startsWith(inside.toLowerCase());
-  const settings = own ? NodePath.join(home, ".claude") : named;
+  const named = ownClaudeFolder(environment, inside);
+  const settings = named ?? NodePath.join(home, ".claude");
   const stored = (): string | undefined => {
     if (platform === "darwin") {
-      const item = keychain(claudeKeychainService(own ? undefined : named));
+      const item = keychain(claudeKeychainService(named));
       if (item !== undefined) return item;
     }
     try {
@@ -98,33 +114,33 @@ export const claudeSignIn: SignInHandOver = ({
       return undefined;
     }
   };
-  let token: unknown;
-  let expires: unknown;
+  let oauth: Readonly<Record<string, unknown>> | undefined;
   try {
-    const parsed = JSON.parse(stored() ?? "{}") as {
-      readonly claudeAiOauth?: { readonly accessToken?: unknown; readonly expiresAt?: unknown };
-    };
-    token = parsed.claudeAiOauth?.accessToken;
-    expires = parsed.claudeAiOauth?.expiresAt;
+    oauth = (
+      JSON.parse(stored() ?? "{}") as { readonly claudeAiOauth?: Readonly<Record<string, unknown>> }
+    ).claudeAiOauth;
   } catch {
-    token = undefined;
+    oauth = undefined;
   }
+  const token = oauth?.accessToken;
   if (typeof token !== "string" || token === "") {
     throw new SandboxUnavailableError(
       "Claude Code is not signed in on this computer. Open Claude Code, sign in, and try again.",
     );
   }
-  if (typeof expires === "number" && expires < now + 60_000) {
-    throw new SandboxUnavailableError(
-      "Claude Code's sign-in has to be renewed before a Masked or Redacted chat can use it. Open Claude Code once, then try again.",
-    );
-  }
-  return { environment: { CLAUDE_CODE_OAUTH_TOKEN: token } };
+  const expires = typeof oauth?.expiresAt === "number" ? oauth.expiresAt : undefined;
+  const kept = Object.fromEntries(
+    ["accessToken", "expiresAt", "scopes", "subscriptionType", "rateLimitTier"]
+      .filter((key) => oauth?.[key] !== undefined)
+      .map((key) => [key, oauth?.[key]]),
+  );
+  return {
+    files: { ".claude/.credentials.json": JSON.stringify({ claudeAiOauth: kept }) },
+    ...(expires === undefined ? {} : { expiresAt: expires }),
+  };
 };
 
 const CODEX_SIGN_IN = ["OPENAI_API_KEY", "CODEX_API_KEY"];
-/** Codex renews its sign-in itself when this little of it is left (`CHATGPT_ACCESS_TOKEN_REFRESH_WINDOW_MINUTES`). */
-const CODEX_RENEWAL_WINDOW = 10 * 60_000;
 
 /** The `exp` of a JWT, in milliseconds, without checking it: only Codex's own server does that. */
 const expiresAt = (token: string): number | undefined => {
@@ -138,18 +154,22 @@ const expiresAt = (token: string): number | undefined => {
   }
 };
 
+/** The home of the person's own Codex, or undefined for the default one. */
+const ownCodexHome = (environment: Environment, inside: string): string | undefined => {
+  const named = environment.CODEX_HOME;
+  return named === undefined || named === "" || named.toLowerCase().startsWith(inside.toLowerCase())
+    ? undefined
+    : named;
+};
+
 /**
  * Codex keeps its sign-in in `auth.json` in its home. The program's home inside gets a copy
- * without the token that renews it. Codex renews its own every few days; each start of a chat
- * copies anew.
+ * without the token that renews it. Codex reads the file again when it changes (measured with
+ * 0.172.0), so a newer access token the app writes there is used without a restart.
  */
-export const codexSignIn: SignInHandOver = ({ home, inside, environment, now, managed }) => {
+export const codexSignIn: SignInHandOver = ({ home, inside, environment, managed }) => {
   if (managed || CODEX_SIGN_IN.some((name) => (environment[name] ?? "") !== "")) return {};
-  const named = environment.CODEX_HOME;
-  const codexHome =
-    named === undefined || named === "" || named.toLowerCase().startsWith(inside.toLowerCase())
-      ? NodePath.join(home, ".codex")
-      : named;
+  const codexHome = ownCodexHome(environment, inside) ?? NodePath.join(home, ".codex");
   let stored: {
     readonly auth_mode?: unknown;
     readonly OPENAI_API_KEY?: unknown;
@@ -173,18 +193,16 @@ export const codexSignIn: SignInHandOver = ({ home, inside, environment, now, ma
     );
   }
   const expires = expiresAt(access);
-  if (expires !== undefined && expires < now + CODEX_RENEWAL_WINDOW) {
-    throw new SandboxUnavailableError(
-      "Codex's sign-in has to be renewed before a Masked or Redacted chat can use it. Open Codex once, then try again.",
-    );
-  }
   const copy = {
     ...(stored.auth_mode === undefined ? {} : { auth_mode: stored.auth_mode }),
     OPENAI_API_KEY: null,
     tokens: { ...stored.tokens, refresh_token: "" },
     ...(stored.last_refresh === undefined ? {} : { last_refresh: stored.last_refresh }),
   };
-  return { files: { ".codex/auth.json": JSON.stringify(copy) } };
+  return {
+    files: { ".codex/auth.json": JSON.stringify(copy) },
+    ...(expires === undefined ? {} : { expiresAt: expires }),
+  };
 };
 
 export interface TokenRelay {

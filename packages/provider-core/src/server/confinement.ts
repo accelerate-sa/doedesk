@@ -64,6 +64,11 @@ export interface ConfinedSpawn {
   readonly inherited?: (
     environment: Readonly<Record<string, string | undefined>>,
   ) => Readonly<Record<string, string>>;
+  /**
+   * Before each turn: the program holds a sign-in that lasts, renewed outside when the tool would
+   * renew it. Rejects with the sandbox's refusal, in words for the person.
+   */
+  readonly signIn?: () => Promise<void>;
   readonly close: () => Promise<void>;
 }
 
@@ -127,6 +132,35 @@ export const providerConfinement = (
     : answer;
 };
 
+const refused = (driver: string, cause: unknown) =>
+  new ConfinementRefusedError({
+    driver,
+    // Only the sandbox's own refusals are written for a person; other errors can name paths.
+    detail:
+      cause instanceof Error && cause.name === "SandboxUnavailableError"
+        ? cause.message
+        : CONFINEMENT_START_FAILURE,
+    cause,
+  });
+
+/** The sign-in keepers of the confined programs running now, by their copy's folder. */
+const signIns = new Map<
+  string,
+  { readonly driver: string; readonly ensure: () => Promise<void> }
+>();
+
+/**
+ * Before a turn in a copy: the confined program holds a sign-in that lasts, or the turn is
+ * refused in plain words. Nothing to do in a person's own folder.
+ */
+export const ensureConfinedSignIn = (
+  cwd: string | null | undefined,
+): Effect.Effect<void, ConfinementRefusedError> => {
+  const kept = signIns.get(workingCopyAt(cwd)?.work ?? "");
+  if (kept === undefined) return Effect.void;
+  return Effect.tryPromise({ try: kept.ensure, catch: (cause) => refused(kept.driver, cause) });
+};
+
 /**
  * For the place a provider starts its program. In a person's own folder the answer is undefined
  * and the program starts as it always did. In a chat's copy it is the command that starts the
@@ -140,18 +174,19 @@ export const confinedSpawn = (
   if (copy === undefined) return Effect.undefined;
   return Effect.acquireRelease(
     Effect.tryPromise({
-      try: () => source.confine(copy, spawn),
-      catch: (cause) =>
-        new ConfinementRefusedError({
-          driver: spawn.driver,
-          // Only the sandbox's own refusals are written for a person; other errors can name paths.
-          detail:
-            cause instanceof Error && cause.name === "SandboxUnavailableError"
-              ? cause.message
-              : CONFINEMENT_START_FAILURE,
-          cause,
-        }),
+      try: async () => {
+        const confined = await source.confine(copy, spawn);
+        if (confined.signIn !== undefined) {
+          signIns.set(copy.work, { driver: spawn.driver, ensure: confined.signIn });
+        }
+        return confined;
+      },
+      catch: (cause) => refused(spawn.driver, cause),
     }),
-    (confined) => Effect.promise(() => confined.close()),
+    (confined) =>
+      Effect.promise(() => {
+        if (signIns.get(copy.work)?.ensure === confined.signIn) signIns.delete(copy.work);
+        return confined.close();
+      }),
   );
 };
