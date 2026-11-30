@@ -274,7 +274,7 @@ it("goes through what was found in each file, and is ready to send once all are 
     changes: [{ type: "setReviewState", state: "reviewed" }],
   });
   // The last file reviewed leads back to the stop, which now sends.
-  expect(view.container.textContent).toContain("Ready to send");
+  expect(view.container.textContent).toContain("Ready to send?");
   expect(view.container.textContent).toContain("letter.txt[reviewed]");
   expect(view.labels()).toEqual(["Close the sheet", "Send"]);
   await view.press("Send");
