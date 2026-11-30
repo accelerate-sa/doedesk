@@ -1,3 +1,4 @@
+import { useDirection } from "@base-ui/react/direction-provider";
 import type { DeidentifyAction, DeidentifyItem } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { EraserIcon, EyeIcon, Trash2Icon, VenetianMaskIcon } from "lucide-react";
@@ -21,11 +22,24 @@ import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 import { itemLabel, numberedLabel, REDACTED_SHOWN } from "./deidentifyLabels";
 import { ACTIONS, standInNumbersOf, standInOf, type StandInNumber } from "./deidentifyModel";
 
-/** A redaction bar: what a redacted value looks like on the page. */
+/**
+ * A redacted field: drawn in outline at the stroke of the mask and eye beside it, so the three
+ * weigh the same (a solid bar read as a minus sign).
+ */
 function RedactIcon(props: ComponentProps<"svg">) {
   return (
-    <svg aria-hidden="true" fill="none" viewBox="0 0 24 24" {...props}>
-      <rect fill="currentColor" height="6" rx="1.5" width="16" x="4" y="9" />
+    <svg
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="2"
+      viewBox="0 0 24 24"
+      {...props}
+    >
+      <rect height="8" rx="1.5" width="18" x="3" y="8" />
+      <path d="M7 12h10" />
     </svg>
   );
 }
@@ -81,6 +95,9 @@ export function ActionControl({
   readonly worded?: boolean;
 }) {
   const gt = useGT();
+  // Interface, not document: it reads in the interface's direction even inside a left-to-right
+  // file shown in an Arabic window.
+  const direction = useDirection();
   const words: Readonly<Record<DeidentifyAction, string>> = {
     mask: gt("Mask", { $context: "verb, replaces a value with a stand-in" }),
     redact: gt("Redact", { $context: "verb, removes a value for good" }),
@@ -105,7 +122,7 @@ export function ActionControl({
             ? gt("Clear row")
             : gt("Clear", { $context: "verb, removes marks from cells" });
   return (
-    <div className="flex items-center gap-1" data-slot="deidentify-action-control">
+    <div className="flex items-center gap-1" data-slot="deidentify-action-control" dir={direction}>
       <ToggleGroup
         aria-label={gt("Action", { $context: "what is done with a value" })}
         value={action === null ? [] : [action]}
