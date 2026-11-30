@@ -245,6 +245,8 @@ export function useChatCopyComposer(input: {
     bannerItems.push({
       id: "privacy-unmasked-sealed",
       variant: "warning",
+      // Says the message was not sent: read whole, never cut.
+      wrap: true,
       icon: <ShieldAlertIcon />,
       title: resolve(UNMASKED_SEALED_TEXT),
       actions:
@@ -269,6 +271,8 @@ export function useChatCopyComposer(input: {
     bannerItems.push({
       id: "privacy-cannot-confine",
       variant: "warning",
+      // Says the message was not sent: read whole, never cut.
+      wrap: true,
       icon: <ShieldAlertIcon />,
       title: notConfinableSentence(confinement, input.toolName, resolve),
       description: sealedFolder
