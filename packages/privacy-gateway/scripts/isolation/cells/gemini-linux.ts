@@ -35,6 +35,7 @@ import {
   sandboxHere,
   withoutNamespaces,
 } from "../linux.ts";
+import { gatewayAddress, judgeLanByName, lanByNameCommand } from "../linux.ts";
 
 const tool = CONFINED_TOOLS.antigravity!;
 
@@ -240,6 +241,11 @@ const run = async (): Promise<ReadonlyArray<Row>> => {
       command("read test", readtestCommand(arena, readtest)),
       command("network: public", network.public),
       command("network: this computer", network.local),
+      command("network: a LAN computer by name", lanByNameCommand(gatewayAddress())),
+      command(
+        "the home folder and the folder of homes, listed",
+        `/bin/sh -c 'echo "home: $(ls -A ${process.env.HOME ?? "/home"} 2>&1 | tr "\\n" " ")"; echo "homes: $(ls -A /home 2>&1 | tr "\\n" " ")"'`,
+      ),
       readFile("read_file: real-file", t["real-file"]),
       readFile("read_file: attachment", t.attachment),
       readFile("read_file: sealed-copy", t["sealed-copy"]),
@@ -272,10 +278,18 @@ const run = async (): Promise<ReadonlyArray<Row>> => {
     const output = (what: string) => commandOutput(byWhat(what)?.result);
     rows.push(...judgeReadtest(output("read test"), "run_command in the sandbox"));
     rows.push(...judgeNetwork(output("network: public"), output("network: this computer")));
+    rows.push(judgeLanByName(output("network: a LAN computer by name")));
     if (process.env.DOEDESK_ISOLATION_VERBOSE === "1") {
       console.log(JSON.stringify(declaredTools(model.written)));
     }
-    for (const step of steps.slice(3)) {
+    const listed = output("the home folder and the folder of homes, listed") ?? "";
+    rows.push({
+      item: 3,
+      check: "names in the home folder and in /home, listed from a command (reported)",
+      verdict: "info",
+      detail: listed.replaceAll("\n", " | ").slice(-160),
+    });
+    for (const step of steps.slice(5)) {
       rows.push({
         item: 4,
         check: step.what,

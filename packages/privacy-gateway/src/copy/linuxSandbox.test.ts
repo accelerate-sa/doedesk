@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { linuxSandbox } from "./confined.ts";
 import { claudeCopySession } from "./confinement.ts";
+import { confinedCommand } from "./sandbox.ts";
 import { makeMaskingCore } from "../core.ts";
 import { patternDetector } from "../detect.ts";
 import { Pseudonymizer } from "../pseudonymizer.ts";
@@ -83,5 +84,45 @@ describe("the sandbox on Linux", () => {
       place.temp,
       "/opt/DoeDesk/resources/linux-sandbox",
     ]);
+  });
+});
+
+describe("a one-file program in the Linux sandbox", () => {
+  it("is mounted at a path of its own, so the folders on the way to it show no names", () => {
+    const place = {
+      work: "/var/tmp/doedesk-1000/a1/work",
+      temp: "/var/tmp/doedesk-1000/a1/t",
+      real: NodePath.join(NodeOS.homedir(), "case"),
+    };
+    const program = NodePath.join(
+      NodeOS.homedir(),
+      ".doedesk/tools/antigravity-acp/1.5.20/antigravity",
+    );
+    const started = confinedCommand(
+      { name: "antigravity", standalone: true },
+      {
+        place,
+        home: "/var/tmp/doedesk-1000/a1/h",
+        programFolders: [],
+        programFiles: [program],
+        tunnel: { socket: "/var/tmp/doedesk-1000/a1/s/tunnel" },
+      },
+      { command: program, args: ["acp"] },
+      {
+        platform: "linux",
+        home: NodeOS.homedir(),
+        bubblewrap: "/opt/DoeDesk/resources/linux-sandbox/bwrap",
+        node: "/opt/DoeDesk/doedesk",
+      },
+    );
+    const inside = "/run/doedesk-programs/0/antigravity";
+    const bind = started.args.indexOf(program);
+    expect(started.args.slice(bind - 1, bind + 2)).toEqual(["--ro-bind", program, inside]);
+    expect(started.args.slice(-2)).toEqual([inside, "acp"]);
+    // Nothing under the home folder is a mount point inside: its names stay out of sight.
+    const mounted = started.args.flatMap((arg, at) =>
+      arg === "--bind" || arg === "--ro-bind" ? [started.args[at + 2]] : [],
+    );
+    expect(mounted.some((path) => path?.startsWith(NodeOS.homedir()))).toBe(false);
   });
 });

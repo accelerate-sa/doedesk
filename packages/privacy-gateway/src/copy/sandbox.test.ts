@@ -212,7 +212,7 @@ describe("the sandbox the app writes", () => {
 describe("the programs the app confines", () => {
   it("offers Gemini where a real chat of it ran confined", () => {
     expect(confinableTool("antigravity", "darwin")).toBe(CONFINED_TOOLS.antigravity);
-    expect(confinableTool("antigravity", "linux")).toBe("notProven");
+    expect(confinableTool("antigravity", "linux")).toBe(CONFINED_TOOLS.antigravity);
     expect(confinableTool("antigravity", "win32")).toBe("operatingSystem");
     expect(CONFINED_TOOLS.antigravity?.services ?? []).toEqual([]);
   });

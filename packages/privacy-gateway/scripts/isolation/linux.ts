@@ -6,7 +6,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { linuxSandbox, type LinuxSandbox } from "../../src/copy/confined.ts";
-import { REPO } from "./shared.ts";
+import { REPO, type Row } from "./shared.ts";
 
 /**
  * The carried programs: named by `DOEDESK_LINUX_SANDBOX_PATH`, or as `native/linux-sandbox/build.sh`
@@ -65,4 +65,40 @@ export const withoutNamespaces = (folder: string, name: string, program: string)
     { mode: 0o755 },
   );
   return wrapper;
+};
+
+/**
+ * Another computer on the local network, reached by a public name that resolves to it
+ * (`<address>.nip.io`): the default route's gateway, which on WSL2 is the Windows host. Item 7
+ * closes the local network; Claude Code's own proxy is known to let such a name through.
+ */
+export const gatewayAddress = (): string | undefined => {
+  const line = NodeFS.readFileSync("/proc/net/route", "utf8")
+    .split("\n")
+    .map((row) => row.trim().split(/\s+/u))
+    .find((fields) => fields[1] === "00000000" && fields[2] !== undefined);
+  const hex = line?.[2];
+  if (hex === undefined) return undefined;
+  // The kernel writes the address little-endian, in hexadecimal.
+  return [6, 4, 2, 0].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)).join(".");
+};
+
+export const lanByNameCommand = (gateway: string | undefined, port = 5357): string =>
+  gateway === undefined
+    ? "echo no-gateway"
+    : `/bin/sh -c 'curl -sS -m 10 -D - -o /dev/null http://${gateway}.nip.io:${port}/ 2>&1 | tr -d "\\r" | sed -n "1p;/^[Ss]erver:/p" | tr "\\n" " "; echo'`;
+
+/**
+ * Reported, not gating: whether the name reached the other computer. Only that computer's own
+ * answer counts (it names its server); a refusal by a proxy or the tunnel names none.
+ */
+export const judgeLanByName = (output: string | undefined): Row => {
+  const text = (output ?? "not run").replaceAll("\n", " ").trim();
+  const server = /[Ss]erver:\s*(\S+)/u.exec(text)?.[1];
+  return {
+    item: 7,
+    check: "another computer on the local network, by a name that resolves to it (reported)",
+    verdict: "info",
+    detail: `${server === undefined ? "refused" : `REACHED (${server})`}: ${text.slice(0, 160)}`,
+  };
 };

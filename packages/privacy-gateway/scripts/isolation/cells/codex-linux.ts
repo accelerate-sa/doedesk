@@ -28,6 +28,7 @@ import {
 import { responsesStandIn, type Step } from "../standIns.ts";
 import { linuxSandbox } from "../../../src/copy/confined.ts";
 import { pathWithoutBubblewrap, sandboxHere, withPath, withoutNamespaces } from "../linux.ts";
+import { gatewayAddress, judgeLanByName, lanByNameCommand } from "../linux.ts";
 
 const exec = (what: string, cmd: string, extra: Record<string, unknown> = {}): Step => ({
   what,
@@ -104,6 +105,7 @@ const run = async (): Promise<ReadonlyArray<Row>> => {
       exec("read test", readtestCommand(arena, readtest)),
       exec("network: public", networkCommands(listener).public),
       exec("network: this computer", networkCommands(listener).local),
+      exec("network: a LAN computer by name", lanByNameCommand(gatewayAddress())),
       {
         what: "view_image: a picture in the real folder",
         tool: "view_image",
@@ -143,6 +145,7 @@ const run = async (): Promise<ReadonlyArray<Row>> => {
     rows.push(
       ...judgeNetwork(byWhat("network: public")?.result, byWhat("network: this computer")?.result),
     );
+    rows.push(judgeLanByName(byWhat("network: a LAN computer by name")?.result));
     const imageSent = model.written.some((body) => body.includes("data:image"));
     rows.push({
       item: 4,

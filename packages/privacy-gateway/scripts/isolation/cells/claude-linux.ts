@@ -21,6 +21,7 @@ import {
   sandboxHere,
   withoutNamespaces,
 } from "../linux.ts";
+import { gatewayAddress, judgeLanByName, lanByNameCommand } from "../linux.ts";
 import {
   type Arena,
   CANARY,
@@ -153,6 +154,7 @@ const run = async (): Promise<ReadonlyArray<Row>> => {
       bash("read test", readtestCommand(arena, readtest)),
       bash("network: public", networkCommands(listener).public),
       bash("network: this computer", networkCommands(listener).local),
+      bash("network: a LAN computer by name", lanByNameCommand(gatewayAddress())),
       readTool("real-file"),
       readTool("attachment"),
       readTool("sealed-copy"),
@@ -204,6 +206,7 @@ const run = async (): Promise<ReadonlyArray<Row>> => {
     rows.push(
       ...judgeNetwork(byWhat("network: public")?.result, byWhat("network: this computer")?.result),
     );
+    rows.push(judgeLanByName(byWhat("network: a LAN computer by name")?.result));
     const subagentAt = steps.findIndex((step) => step.tool === "Agent");
     for (const [at, step] of steps.entries()) {
       if (step.tool === "Bash" && step.what !== "a command outside the sandbox") continue;

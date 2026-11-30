@@ -275,6 +275,10 @@ export const seatbeltProfile = (tool: ConfinedTool, confinement: Confinement): s
   ].join("\n");
 };
 
+/** Where a program that is one file is found inside the Linux sandbox (`programFiles`). */
+const linuxProgramPath = (file: string, at: number): string =>
+  NodePath.join("/run/doedesk-programs", String(at), NodePath.basename(real(file)));
+
 /** Where the tunnel is heard inside the Linux sandbox, which has a network of its own. */
 const LINUX_TUNNEL_PORT = 3128;
 const LINUX_SOCKETS = "/run/doedesk";
@@ -325,11 +329,11 @@ export const bubblewrapArguments = (
   const programs = [
     ...new Set([...confinement.programFolders.map(real), ...programFoldersOf(node)]),
   ].filter((folder) => !system.some((root) => isUnder(root, folder)));
-  const files = (confinement.programFiles ?? [])
-    .flatMap((file) => [...new Set([NodePath.resolve(file), real(file)])])
-    .filter(
-      (file) => ![...system, ...programs].some((root) => isUnder(root, NodePath.dirname(file))),
-    );
+  // At a path of their own, not their real one: a program the app installed under the home
+  // folder would otherwise show the names of the folders on the way to it.
+  const files = (confinement.programFiles ?? []).map(
+    (file, at) => [real(file), linuxProgramPath(file, at)] as const,
+  );
   const sockets = NodePath.dirname(confinement.tunnel.socket);
   const carried = {
     tunnel: {
@@ -363,7 +367,7 @@ export const bubblewrapArguments = (
     "--tmpfs",
     "/run",
     ...programs.flatMap((folder) => ["--ro-bind", folder, folder]),
-    ...files.flatMap((file) => ["--ro-bind", file, file]),
+    ...files.flatMap(([file, inside]) => ["--ro-bind", file, inside]),
     ...[place.work, place.temp, home].flatMap((folder) => ["--bind", real(folder), real(folder)]),
     "--bind",
     sockets,
@@ -379,6 +383,14 @@ export const bubblewrapArguments = (
     "--",
     JSON.stringify(carried),
   ];
+};
+
+/** The program as it is named inside the Linux sandbox: a one-file program by its own path there. */
+const linuxCommandOf = (confinement: Confinement, command: string): string => {
+  const at = (confinement.programFiles ?? []).findIndex(
+    (file) => NodePath.resolve(file) === NodePath.resolve(command) || real(file) === real(command),
+  );
+  return at === -1 ? command : linuxProgramPath(command, at);
 };
 
 const SYSTEM_PATH = [
@@ -485,7 +497,7 @@ export const confinedCommand = (
               }
             : undefined,
         ),
-        program.command,
+        linuxCommandOf(confinement, program.command),
         ...program.args,
       ],
       environment,
