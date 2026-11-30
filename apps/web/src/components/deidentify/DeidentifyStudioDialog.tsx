@@ -264,7 +264,10 @@ function StudioBody({
             >
               <ChevronLeftIcon className="rtl:rotate-180" />
             </IconAction>
-            <span className="min-w-10 text-center text-muted-foreground text-xs tabular-nums">
+            <span
+              className="min-w-10 text-center text-muted-foreground text-xs tabular-nums"
+              dir="ltr"
+            >
               {`${queue.position} / ${queue.total}`}
             </span>
             <IconAction

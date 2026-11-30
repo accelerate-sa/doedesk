@@ -1346,13 +1346,19 @@ function ConnectionsSettingsContent({
                 description={
                   primaryServerUpdateState.status !== "idle" ? (
                     <ServerUpdateProgress state={primaryServerUpdateState} />
+                  ) : primaryServerConfig?.environment.serverVersion ||
+                    primaryEnvironment?.displayUrl ? (
+                    // A version and an address read left to right in any language.
+                    <bdi dir="ltr">
+                      {[
+                        primaryServerConfig?.environment.serverVersion ?? null,
+                        primaryEnvironment?.displayUrl ?? null,
+                      ]
+                        .filter((value): value is string => value !== null)
+                        .join(" · ")}
+                    </bdi>
                   ) : (
-                    [
-                      primaryServerConfig?.environment.serverVersion ?? null,
-                      primaryEnvironment?.displayUrl ?? null,
-                    ]
-                      .filter((value): value is string => value !== null)
-                      .join(" · ") || gt("Loading…")
+                    gt("Loading…")
                   )
                 }
                 control={

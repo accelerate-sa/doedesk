@@ -199,8 +199,8 @@ function SealedFolderRows({
         >
           <ChevronRightIcon
             className={cn(
-              "size-3.5 shrink-0 text-muted-foreground rtl:-scale-x-100",
-              open && "rotate-90 rtl:rotate-90",
+              "size-3.5 shrink-0 text-muted-foreground",
+              open ? "rotate-90" : "rtl:rotate-180",
             )}
             aria-hidden
           />

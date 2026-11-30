@@ -212,7 +212,11 @@ function DrawerBody({
           variant="outline"
         >
           {progress === null ? <ScanSearchIcon /> : <Spinner />}
-          {progress === null ? scanLabel : `${progress.done} / ${progress.total}`}
+          {progress === null ? (
+            scanLabel
+          ) : (
+            <span dir="ltr">{`${progress.done} / ${progress.total}`}</span>
+          )}
         </Button>
       </div>
       <div className="flex shrink-0 flex-col gap-2 border-b px-4 pb-3">

@@ -288,6 +288,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       props.isComposerOwned && "max-w-56",
     ),
     "data-chat-provider-model-picker-label": "true",
+    // A Latin model name keeps its start when cut short in a right-to-left composer.
+    dir: "auto",
   } as const;
 
   const picker = (

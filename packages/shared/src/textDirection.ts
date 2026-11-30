@@ -36,6 +36,30 @@ export function hasRightToLeftLetter(text: string): boolean {
   return RTL_LETTER.test(text);
 }
 
+/**
+ * `dir` for a field whose value reads left to right (an address, a key, a model id) under a
+ * placeholder that may be translated: an empty field keeps the page's direction for a
+ * right-to-left placeholder, which `dir="ltr"` (or `"auto"`, which ignores placeholders) would
+ * draw backwards. `autoFieldDirection` is for values that may be in either script.
+ */
+export function leftToRightFieldDirection(
+  value: string,
+  placeholder: string | undefined,
+): "ltr" | undefined {
+  return value === "" && placeholder !== undefined && hasRightToLeftLetter(placeholder)
+    ? undefined
+    : "ltr";
+}
+
+export function autoFieldDirection(
+  value: string,
+  placeholder: string | undefined,
+): "auto" | undefined {
+  return value === "" && placeholder !== undefined && hasRightToLeftLetter(placeholder)
+    ? undefined
+    : "auto";
+}
+
 function wordDirection(word: string): TextDirection | undefined {
   const letter = LETTER.exec(word)?.[0];
   if (!letter) return undefined;

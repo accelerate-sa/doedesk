@@ -1,4 +1,5 @@
 import { useGT } from "gt-react";
+import { leftToRightFieldDirection } from "@t3tools/shared/textDirection";
 
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -34,6 +35,9 @@ export function WorkerServerFields({
   readonly showReasoningEffort?: boolean;
 }) {
   const gt = useGT();
+  const apiKeyPlaceholder = gt("API key (optional)");
+  const modelPlaceholder = gt("Model");
+  const effortPlaceholder = gt("Reasoning effort (optional)");
   return (
     <>
       <Input
@@ -46,18 +50,18 @@ export function WorkerServerFields({
         onChange={(event) => onChange({ baseUrl: event.target.value })}
       />
       <Input
-        dir="ltr"
+        dir={leftToRightFieldDirection(form.apiKey, apiKeyPlaceholder)}
         type="password"
         autoComplete="off"
-        placeholder={gt("API key (optional)")}
+        placeholder={apiKeyPlaceholder}
         aria-label={gt("API key")}
         disabled={disabled}
         value={form.apiKey}
         onChange={(event) => onChange({ apiKey: event.target.value })}
       />
       <Input
-        dir="ltr"
-        placeholder={gt("Model")}
+        dir={leftToRightFieldDirection(form.model, modelPlaceholder)}
+        placeholder={modelPlaceholder}
         aria-label={gt("Model")}
         disabled={disabled}
         value={form.model}
@@ -86,8 +90,8 @@ export function WorkerServerFields({
         </Select>
         {showReasoningEffort ? (
           <Input
-            dir="ltr"
-            placeholder={gt("Reasoning effort (optional)")}
+            dir={leftToRightFieldDirection(form.reasoningEffort, effortPlaceholder)}
+            placeholder={effortPlaceholder}
             aria-label={gt("Reasoning effort")}
             disabled={disabled}
             value={form.reasoningEffort}

@@ -195,7 +195,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     "Noto Naskh Arabic", -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui,
     sans-serif;
   --font-mono:
-    ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+    ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono",
+    "Noto Naskh Arabic", monospace;
   /* The brand serif: reading is long text (answers, documents), display is titles.
      Each face is limited to its script, so one stack sets digits in Newsreader's
      figures, Latin in Redaction and Arabic in a naskh. Thmanyah Serif is only in

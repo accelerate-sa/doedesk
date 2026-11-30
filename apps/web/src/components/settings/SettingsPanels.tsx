@@ -34,6 +34,7 @@ import {
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { resolvePastedPath } from "@t3tools/shared/path";
+import { leftToRightFieldDirection } from "@t3tools/shared/textDirection";
 import { sourceCodeUrl } from "@t3tools/shared/sourceCode";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
@@ -2056,6 +2057,10 @@ export function ThreadsSettingsPanel() {
               onCommit={(next) => updateSettings({ addProjectBaseDirectory: next })}
               normalizeDraft={resolvePastedPath}
               placeholder={mixedAddProjectBaseDirectory ? gt("Mixed") : "~/"}
+              dir={leftToRightFieldDirection(
+                mixedAddProjectBaseDirectory ? "" : settings.addProjectBaseDirectory,
+                mixedAddProjectBaseDirectory ? gt("Mixed") : "~/",
+              )}
               spellCheck={false}
               aria-label={gt("Add folder base directory")}
             />
