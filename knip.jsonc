@@ -193,6 +193,8 @@
         // The isolation suite loads each cell by path.
         "scripts/isolation/run.ts",
         "scripts/isolation/cells/*.ts",
+        // Started by path inside a Windows container, beside the tool it drives.
+        "scripts/isolation/windowsStandIn.ts",
         "scripts/confinement-sandbox.ts",
         "scripts/confinement-tool.ts",
         // Run on a Windows computer by path; it starts the stand-in program by path.

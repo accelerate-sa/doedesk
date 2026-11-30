@@ -453,10 +453,9 @@ pub fn prepare(policy: &Policy) -> Result<Identity, Failure> {
 }
 
 /// A job the whole tree is born in. Closing it, which the launcher's own end does, ends every
-/// process in it; none can leave it, and none reaches the clipboard. Desktops may be made: only on
-/// the container's own window station, where Antigravity runs each command on one of its own
-/// (measured: `CreateDesktop: Access is denied` otherwise); the launcher's window station, where
-/// one cannot be made, does not let the container make a desktop.
+/// process in it; none can leave it, and none reaches the clipboard. Desktops may be made on the
+/// container's own window station: Antigravity runs each command on one of its own (measured:
+/// `CreateDesktop: Access is denied` otherwise).
 fn make_job() -> Result<HANDLE, Failure> {
     // SAFETY: Win32 calls on a handle this function owns.
     unsafe {
@@ -529,7 +528,8 @@ fn account_sid() -> Result<String, Failure> {
 /// the container cannot have a window station of its own.
 unsafe fn admit_to_station(station: HANDLE, container: PSID) -> Result<(), Failure> {
     // WINSTA_ENUMDESKTOPS | WINSTA_READATTRIBUTES | WINSTA_ACCESSGLOBALATOMS | WINSTA_ENUMERATE
-    // | READ_CONTROL. Not WINSTA_ACCESSCLIPBOARD.
+    // | READ_CONTROL. Not WINSTA_ACCESSCLIPBOARD, not WINSTA_CREATEDESKTOP: here Antigravity cannot
+    // run a command on a desktop of its own (measured: with it, the command still does not start).
     const ACCESS: u32 = 0x0001 | 0x0002 | 0x0020 | 0x0100 | 0x0002_0000;
     const WRITE_DAC: u32 = 0x0004_0000;
     // SAFETY: Win32 security calls on handles and locals; allocations are freed below.
