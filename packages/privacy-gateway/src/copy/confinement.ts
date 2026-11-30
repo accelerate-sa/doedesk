@@ -226,6 +226,11 @@ export interface ClaudeCopyOptions {
    * is given there, where it keeps its record of the conversation.
    */
   readonly contained?: { readonly home: string } | undefined;
+  /**
+   * Linux: the folder of the bubblewrap and socat the app carries, on Claude Code's `PATH`. Its
+   * sandbox runs socat inside as well, for the network, so the folder is opened to reading.
+   */
+  readonly sandboxPrograms?: string | undefined;
 }
 
 interface ClaudeHookInput {
@@ -327,7 +332,11 @@ export const claudeCopySession = (
         filesystem: {
           // The person's folder is not named here: this list is sent with every request.
           denyRead: [...TEMP_FOLDERS, ...HOME_FILES_CLOSED],
-          allowRead: [place.work, place.temp],
+          allowRead: [
+            place.work,
+            place.temp,
+            ...(options.sandboxPrograms === undefined ? [] : [options.sandboxPrograms]),
+          ],
           allowWrite: [place.temp],
         },
         // No `network` key: Claude Code's own default. It closes this computer to commands and

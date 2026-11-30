@@ -51,11 +51,14 @@ export const confineClaudeQuery = <Query extends ConfinableQuery, Servers extend
   readonly ownMcpServer: string;
   /** Windows: the program runs whole in a container, with this settings folder inside it. */
   readonly contained?: { readonly home: string } | undefined;
+  /** Linux: the folder of the sandbox programs the app carries, put on the program's PATH. */
+  readonly sandboxPrograms?: string | undefined;
 }) => {
   const session = claudeCopySession(input.core, input.copy, {
     platform: input.platform,
     allowedMcpServers: [input.ownMcpServer],
     contained: input.contained,
+    sandboxPrograms: input.sandboxPrograms,
   });
   const { options } = input;
   // The chat's title is the person's wording and may name a client: the program names its own

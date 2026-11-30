@@ -239,7 +239,11 @@ import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeI
 import { sealedFolderWriteRefusal } from "@t3tools/provider-core/server/instanceEnvironment";
 import { workingCopyAt } from "@t3tools/provider-core/server/workingCopy";
 import { claudeHomeInContainer, makeMaskingCore } from "@t3tools/privacy-gateway";
-import { confinedSpawn, sandboxPath } from "@t3tools/provider-core/server/confinement";
+import {
+  confinedSpawn,
+  sandboxPath,
+  sandboxPrograms,
+} from "@t3tools/provider-core/server/confinement";
 import {
   mcpToolPresentation,
   normalizeMcpText,
@@ -1788,6 +1792,7 @@ export const layerQueryRunner: Layer.Layer<
               platform,
               ownMcpServer: CLAUDE_T3_MCP_SERVER,
               contained: platform === "win32" ? { home: claudeHomeInContainer(copy) } : undefined,
+              sandboxPrograms: sandboxPrograms(),
             });
       const ownMcpServers = confined === undefined ? requestedMcpServers : confined.mcpServers;
       const sdkOptions = (

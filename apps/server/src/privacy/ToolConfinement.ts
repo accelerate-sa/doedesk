@@ -80,6 +80,10 @@ export const makeConfinementSource = (input: {
       // No PATH given: the program inherits the server's, which the helpers' folder joins.
       return "missing" in found ? path : found.path(path ?? input.environment.PATH);
     },
+    sandboxPrograms: () =>
+      input.platform === "linux" && !("missing" in sandbox())
+        ? input.linuxSandboxPrograms
+        : undefined,
     confine: async (
       copy: { readonly work: string; readonly temp: string; readonly real: string },
       spawn: {
