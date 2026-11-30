@@ -63,6 +63,7 @@ import {
   setSealedFilesSource,
   setSealedFolderChecks,
   setSealedFolderPaths,
+  setSealedProjectCheck,
 } from "./agentWorkspaces.ts";
 
 /**
@@ -746,6 +747,7 @@ export const make = Effect.fn("PrivacyGateway.make")(function* (stateDirectory: 
   }));
   setSealedFolderLookup(controller.sealedFolderContaining);
   setSealedFolderPaths(controller.sealedFolderPaths);
+  setSealedProjectCheck(controller.hasSealed);
   setSealedFolderChecks({
     beforeTurn: controller.sealedFoldersBeforeTurn,
     sweepSoon: controller.sweepSealedFoldersSoon,

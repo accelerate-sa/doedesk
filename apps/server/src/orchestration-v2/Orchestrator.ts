@@ -83,6 +83,7 @@ import {
   TurnItemId,
   TrimmedNonEmptyString,
   managedRuntimeModeCeilingMessage,
+  UNMASKED_SEALED_REFUSAL,
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
@@ -97,6 +98,7 @@ import { isNewThreadTitle, isPlaceholderThreadTitle } from "./placeholderThreadT
 import { combinePullRequestWatchWakes, type PullRequestWatchWake } from "./pullRequestWatch.ts";
 import { outputRequestProblem } from "./runOutput.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
+import { projectHasSealed } from "../privacy/agentWorkspaces.ts";
 import { recordThreadOpen } from "@t3tools/shared/paletteSearch";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import {
@@ -336,6 +338,16 @@ export class OrchestratorProviderSelectionBusyError extends Schema.TaggedError<O
   }
 }
 
+/** Unmasked was chosen for a chat whose folder has sealed files. */
+export class OrchestratorUnmaskedSealedError extends Schema.TaggedError<OrchestratorUnmaskedSealedError>()(
+  "OrchestratorUnmaskedSealedError",
+  { commandId: CommandId, threadId: ThreadId },
+) {
+  override get message(): string {
+    return UNMASKED_SEALED_REFUSAL;
+  }
+}
+
 const isOrchestratorDispatchError = Schema.is(OrchestratorDispatchError);
 
 /** The ceiling refusal under however many dispatch errors wrapped it on the way out. */
@@ -402,6 +414,7 @@ export const OrchestratorV2Error = Schema.Union([
   OrchestratorThreadAboveModeLimitError,
   OrchestratorProviderSelectionBusyError,
   OrchestratorRuntimeModeAboveCeilingError,
+  OrchestratorUnmaskedSealedError,
 ]);
 export type OrchestratorV2Error = typeof OrchestratorV2Error.Type;
 
@@ -4129,12 +4142,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Only a person chooses a chat's mode. A thread an agent or the server starts takes the mode
     // of the thread that asked for it, and is masked when no thread did or it cannot be read.
     const askedFrom = command.initialMessage?.senderThreadId;
-    const privacyMode =
+    const askedMode =
       command.createdBy === "user"
         ? command.privacyMode
         : askedFrom === undefined
           ? undefined
           : (yield* findThread(askedFrom))?.privacyMode;
+    // A folder with sealed files runs no Unmasked chat: a new one there starts masked.
+    const privacyMode =
+      askedMode === "unmasked" && projectHasSealed(command.projectId) ? undefined : askedMode;
     const thread: OrchestrationV2AppThread = {
       createdBy: command.createdBy,
       creationSource: command.creationSource,
@@ -4521,6 +4537,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: command.commandId,
         commandType: command.type,
         cause: `Thread ${command.threadId} is deleted.`,
+      });
+    }
+    if (
+      command.type === "thread.privacy-mode.set" &&
+      command.privacyMode === "unmasked" &&
+      projectHasSealed(thread.projectId)
+    ) {
+      return yield* new OrchestratorUnmaskedSealedError({
+        commandId: command.commandId,
+        threadId: command.threadId,
       });
     }
     if (
@@ -16681,7 +16707,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // Refusals depend on modes the user can change; a recorded rejection would block the retry.
           if (
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
-            cause._tag === "OrchestratorRuntimeModeAboveCeilingError"
+            cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
+            cause._tag === "OrchestratorUnmaskedSealedError"
           ) {
             return yield* cause;
           }

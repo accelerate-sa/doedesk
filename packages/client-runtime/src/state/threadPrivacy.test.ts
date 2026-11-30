@@ -1,12 +1,21 @@
-import type { PrivacyStatus, PrivacyTurnRecord, RunId } from "@t3tools/contracts";
+import {
+  type PrivacyStatus,
+  type PrivacyTurnRecord,
+  PROVIDER_FAILURE_UNMASKED_SEALED_CODE,
+  type RunId,
+  UNMASKED_SEALED_REFUSAL,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ToolConfinement } from "./chatCopy.ts";
 import {
   chatMaskingState,
   chatModeControl,
+  folderHasSealed,
+  isUnmaskedSealedRefusal,
   markedRunIds,
   sendHeldByConfinement,
+  sendHeldBySealing,
   threadRunPrivacy,
   turnPrivacyHeadline,
   type ThreadRunPrivacy,
@@ -175,21 +184,21 @@ describe("chatModeControl", () => {
       status(),
       CONFINABLE,
       "redacted",
-      { kind: "choose", mode: "redacted", deidentifies: true },
+      { kind: "choose", mode: "redacted", deidentifies: true, sealed: false },
     ],
     [
       "starts masked",
       status(),
       CONFINABLE,
       undefined,
-      { kind: "choose", mode: "masked", deidentifies: true },
+      { kind: "choose", mode: "masked", deidentifies: true, sealed: false },
     ],
     [
       "offers them for a tool it cannot de-identify, and says so",
       status(),
       NOT_CONFINABLE,
       "masked",
-      { kind: "choose", mode: "masked", deidentifies: false },
+      { kind: "choose", mode: "masked", deidentifies: false, sealed: false },
     ],
     [
       "shows Unmasked while de-identification is off, and offers nothing else",
@@ -228,6 +237,46 @@ describe("chatModeControl", () => {
       kind: "readOnly",
       mode: "unmasked",
     });
+  });
+});
+
+describe("a folder with sealed files", () => {
+  const none = { documents: [], folders: [] };
+  it("is one with a sealed file or a sealed folder", () => {
+    expect(folderHasSealed(null)).toBe(false);
+    expect(folderHasSealed(none)).toBe(false);
+    expect(folderHasSealed({ ...none, documents: [{}] })).toBe(true);
+    expect(folderHasSealed({ ...none, folders: [{}] })).toBe(true);
+  });
+
+  it("offers no Unmasked, holds an Unmasked chat's message, and says why", () => {
+    const sealedFolder = true;
+    expect(chatModeControl({ status: status(), confinement: CONFINABLE, sealedFolder })).toEqual({
+      kind: "choose",
+      mode: "masked",
+      deidentifies: true,
+      sealed: true,
+    });
+    expect(sendHeldBySealing({ mode: "unmasked", sealedFolder })).toBe(true);
+    expect(sendHeldBySealing({ mode: "masked", sealedFolder })).toBe(false);
+    expect(sendHeldBySealing({ mode: "unmasked", sealedFolder: false })).toBe(false);
+    const state = (mode: "masked" | "unmasked") =>
+      chatMaskingState({
+        status: status(),
+        confinement: CONFINABLE,
+        turns: [],
+        sealed: 1,
+        mode,
+        sealedFolder,
+      });
+    expect(state("unmasked")).toEqual({ kind: "notSending", reason: "sealed" });
+    expect(state("masked")).toEqual({ kind: "masked", sealed: 1, redacted: false });
+  });
+
+  it("knows the server's refusal by its code or by its sentence", () => {
+    expect(isUnmaskedSealedRefusal({ code: PROVIDER_FAILURE_UNMASKED_SEALED_CODE })).toBe(true);
+    expect(isUnmaskedSealedRefusal({ message: UNMASKED_SEALED_REFUSAL })).toBe(true);
+    expect(isUnmaskedSealedRefusal({ code: "doedesk_not_sent", message: "other" })).toBe(false);
   });
 });
 

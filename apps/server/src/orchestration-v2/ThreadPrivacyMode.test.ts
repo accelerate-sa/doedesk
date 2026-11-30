@@ -11,9 +11,11 @@ import {
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { setSealedProjectCheck } from "../privacy/agentWorkspaces.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -139,5 +141,66 @@ it.layer(layerTest)("a chat's privacy mode", (it) => {
       });
       assert.equal(fromRedacted.mode, "redacted");
     }),
+  );
+
+  it.effect("is never Unmasked in a folder with sealed files, until the last one is unsealed", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const before = yield* create({
+        id: "unmasked-before-seal",
+        createdBy: "user",
+        asks: "unmasked",
+      });
+      let sealed = true;
+      setSealedProjectCheck((project) => sealed && project === "project:thread-privacy-mode");
+
+      // A new chat starts masked whatever the person used last, and so does an agent's chat
+      // asked for by a chat that was Unmasked before the file was sealed.
+      const fresh = yield* create({ id: "sealed-new", createdBy: "user", asks: "unmasked" });
+      assert.equal(fresh.mode, undefined);
+      const child = yield* create({
+        id: "sealed-agent-child",
+        createdBy: "agent",
+        askedFrom: before.threadId,
+      });
+      assert.equal(child.mode, undefined);
+      const redacted = yield* create({
+        id: "sealed-redacted",
+        createdBy: "user",
+        asks: "redacted",
+      });
+      assert.equal(redacted.mode, "redacted");
+
+      const setMode = (id: string, privacyMode: ChatPrivacyMode) =>
+        orchestrator
+          .dispatch({
+            type: "thread.privacy-mode.set",
+            commandId: CommandId.make(`set:${id}`),
+            threadId: fresh.threadId,
+            privacyMode,
+          })
+          .pipe(Effect.exit);
+      const refused = yield* setMode("sealed-unmasked", "unmasked");
+      assert.isTrue(Exit.isFailure(refused));
+      assert.include(
+        String(Exit.isFailure(refused) ? refused.cause : ""),
+        "OrchestratorUnmaskedSealedError",
+      );
+      assert.equal((yield* projections.getThreadShell(fresh.threadId))?.privacyMode, undefined);
+      // The chat that was Unmasked before can be switched to a mode that is allowed.
+      yield* orchestrator.dispatch({
+        type: "thread.privacy-mode.set",
+        commandId: CommandId.make("set:before-masked"),
+        threadId: before.threadId,
+        privacyMode: "masked",
+      });
+      assert.equal((yield* projections.getThreadShell(before.threadId))?.privacyMode, "masked");
+
+      // The last sealed file is unsealed: Unmasked is offered there again.
+      sealed = false;
+      assert.isTrue(Exit.isSuccess(yield* setMode("unsealed-unmasked", "unmasked")));
+      assert.equal((yield* projections.getThreadShell(fresh.threadId))?.privacyMode, "unmasked");
+    }).pipe(Effect.ensuring(Effect.sync(() => setSealedProjectCheck(() => false)))),
   );
 });

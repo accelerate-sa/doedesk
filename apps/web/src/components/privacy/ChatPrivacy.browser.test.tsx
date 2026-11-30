@@ -1,9 +1,11 @@
 import type { ToolConfinement } from "@t3tools/client-runtime/state/chat-copy";
 import type { PrivacyStatus, PrivacyTurnRecord } from "@t3tools/contracts";
 import { EnvironmentId, ProjectId, ProviderDriverKind, RunId, ThreadId } from "@t3tools/contracts";
+import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { Locator } from "vite-plus/test/browser";
 
+import { toastManager } from "~/components/ui/toast";
 import { fileNameInText } from "~/lib/fileNameText";
 
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
@@ -83,6 +85,7 @@ const setup = (privacy: PrivacyStatus, record?: PrivacyTurnRecord) => {
     mock.mockReset();
   }
   client.setPrivacyPreference.mockResolvedValue(undefined);
+  commands.setThreadMode.mockResolvedValue(AsyncResult.success(undefined));
   copy.useChatCopyStatus.mockReset();
   copy.useChatCopyStatus.mockReturnValue(null);
   environments.usePrimaryEnvironmentId.mockReturnValue(environmentId);
@@ -465,6 +468,52 @@ describe("the status beside the message box", () => {
       .toBeInTheDocument();
     // That computer's settings are not known here: the mode is shown, not offered.
     expect(screen.container.querySelector("[data-chat-privacy-modes]")).toBeNull();
+  });
+
+  it("refuses Unmasked in a folder with sealed files, says why, and offers it again once unsealed", async () => {
+    const sentence =
+      "Unmasked mode is unavailable while this folder has sealed files, because it lets your AI access your computer freely. Use Masked or Redacted, or unseal them first.";
+    setup(status({ unmaskedWarningRead: true, sealedDocuments: 1 }));
+    client.useSealedDocuments.mockReturnValue({
+      documents: [{ handle: "DOC_1" }],
+      outputs: [],
+      clear: { mostOnOneDocument: 0, perDocument: 40 },
+    });
+    using toasts = vi.spyOn(toastManager, "add");
+    await using screen = await render(chip("claudeAgent"));
+    const modes = screen.getByRole("group", { name: "How this chat is sent" });
+    const unmasked = modes.getByRole("button", { name: "Unmasked" });
+    await expect.element(unmasked).toHaveAttribute("title", sentence);
+    await press(unmasked);
+    expect(commands.setThreadMode).not.toHaveBeenCalled();
+    expect(client.setPrivacyPreference).not.toHaveBeenCalled();
+    expect(toasts).toHaveBeenLastCalledWith(expect.objectContaining({ title: sentence }));
+    await press(modes.getByRole("button", { name: "Redacted" }));
+    expect(commands.setThreadMode).toHaveBeenLastCalledWith({
+      environmentId,
+      input: { threadId: threadRef.threadId, privacyMode: "redacted" },
+    });
+
+    // A chat that was Unmasked before the file was sealed is held, and says why.
+    entities.useQuietThreadShell.mockReturnValue({ projectId, privacyMode: "unmasked" });
+    await screen.rerender(chip("claudeAgent"));
+    await expect
+      .element(screen.getByRole("button", { name: "Privacy of this chat: Held" }))
+      .toHaveAttribute("data-chat-privacy-status", "notSending");
+
+    // The last sealed file is unsealed: Unmasked is offered there again.
+    entities.useQuietThreadShell.mockReturnValue({ projectId });
+    client.useSealedDocuments.mockReturnValue(null);
+    client.usePrivacyStatus.mockReturnValue({
+      kind: "ready",
+      status: status({ unmaskedWarningRead: true, sealedDocuments: 0 }),
+    });
+    await screen.rerender(chip("claudeAgent"));
+    await press(modes.getByRole("button", { name: "Unmasked" }));
+    expect(commands.setThreadMode).toHaveBeenLastCalledWith({
+      environmentId,
+      input: { threadId: threadRef.threadId, privacyMode: "unmasked" },
+    });
   });
 
   it("puts what sealed files cost in the popover, not in a notice above the message box", async () => {

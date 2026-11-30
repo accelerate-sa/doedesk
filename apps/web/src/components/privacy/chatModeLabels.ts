@@ -21,5 +21,7 @@ export const CHAT_MODE_LABELS: Readonly<Record<ChatPrivacyMode, string>> = {
 export const CHAT_MODE_DESCRIPTIONS: Readonly<Record<ChatPrivacyMode, string>> = {
   masked: msg("Personal details are replaced with stand-ins and put back in the reply."),
   redacted: msg("Personal details are removed. Nothing is put back in the reply."),
-  unmasked: msg("Sent as written, personal details included."),
+  unmasked: msg(
+    "Sent as written, personal details included. Your AI can reach your whole computer.",
+  ),
 };

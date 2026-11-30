@@ -135,7 +135,12 @@ const held = (
 });
 
 const CONFINABLE: ToolConfinement = { kind: "confinable" };
-const CHOOSE: ChatModeControl = { kind: "choose", mode: "masked", deidentifies: true };
+const CHOOSE: ChatModeControl = {
+  kind: "choose",
+  mode: "masked",
+  deidentifies: true,
+  sealed: false,
+};
 
 const setServer = (status: WorkingCopyStatus | null, folder: ReadonlyArray<Entry> = []) => {
   server.update.mockReset();
@@ -183,6 +188,8 @@ interface ChatProps {
   readonly chatKey?: string;
   readonly onSent?: (prompt: string) => void;
   readonly onSendUnmasked?: () => void;
+  readonly onLeaveUnmasked?: (next: "masked" | "redacted") => void;
+  readonly sealedRefusal?: boolean;
   readonly onChooseTool?: () => void;
 }
 
@@ -208,6 +215,8 @@ function Chat(props: ChatProps) {
     canOperate: true,
     onSendAnyway: () => send(),
     onSendUnmasked: props.onSendUnmasked ?? (() => {}),
+    onLeaveUnmasked: props.onLeaveUnmasked,
+    sealedRefusal: props.sealedRefusal ?? false,
     onChooseTool: props.onChooseTool ?? null,
   });
   const send = () => {
@@ -1005,6 +1014,72 @@ describe("changes that wait for the person", () => {
   });
 });
 
+describe("an Unmasked chat in a folder with sealed files", () => {
+  const sealedSentence =
+    "Unmasked mode is unavailable while this folder has sealed files, because it lets your AI access your computer freely. Use Masked or Redacted, or unseal them first.";
+
+  it("is not sent, says why, and offers Masked or Redacted", async () => {
+    setServer(null);
+    const onSent = vi.fn();
+    const onLeaveUnmasked = vi.fn();
+    await using screen = await renderChat({
+      mode: "unmasked",
+      control: { kind: "choose", mode: "unmasked", deidentifies: true, sealed: true },
+      onSent,
+      onLeaveUnmasked,
+    });
+    await press(screen.getByRole("button", { name: "Send" }));
+    expect(onSent).not.toHaveBeenCalled();
+    await expect.element(screen.getByText(sealedSentence)).toBeVisible();
+    await press(screen.getByRole("button", { name: "Switch to Masked" }));
+    expect(onLeaveUnmasked).toHaveBeenLastCalledWith("masked");
+    await press(screen.getByRole("button", { name: "Switch to Redacted" }));
+    expect(onLeaveUnmasked).toHaveBeenLastCalledWith("redacted");
+  });
+
+  it("offers only another AI tool when the chosen one cannot run Masked there", async () => {
+    setServer(null);
+    const onSendUnmasked = vi.fn();
+    await using screen = await renderChat({
+      sent: false,
+      confinement: { kind: "notConfinable", reason: "notProven" },
+      control: { kind: "choose", mode: "masked", deidentifies: false, sealed: true },
+      onSendUnmasked,
+      onChooseTool: vi.fn(),
+    });
+    await press(screen.getByRole("button", { name: "Send" }));
+    await expect
+      .element(screen.getByRole("button", { name: "Choose another AI tool" }))
+      .toBeVisible();
+    expect(screen.getByRole("button", { name: "Send this chat Unmasked" }).query()).toBeNull();
+  });
+
+  it("is held once another computer's server refused it, and sends once the last file is unsealed", async () => {
+    setServer(null);
+    const onSent = vi.fn();
+    await using refused = await renderChat({
+      status: null,
+      mode: "unmasked",
+      control: { kind: "readOnly", mode: "unmasked" },
+      sealedRefusal: true,
+      onSent,
+    });
+    await press(refused.getByRole("button", { name: "Send" }));
+    expect(onSent).not.toHaveBeenCalled();
+    await expect.element(refused.getByText(sealedSentence)).toBeVisible();
+
+    // The way back: with no sealed file left, Unmasked is sent as before.
+    await using unsealed = await renderChat({
+      mode: "unmasked",
+      control: { kind: "choose", mode: "unmasked", deidentifies: true, sealed: false },
+      onSent,
+    });
+    expect(unsealed.getByText(sealedSentence).query()).toBeNull();
+    await press(unsealed.getByRole("button", { name: "Send" }));
+    expect(onSent).toHaveBeenCalledOnce();
+  });
+});
+
 describe("an AI tool that cannot be de-identified on this computer", () => {
   const unable: ToolConfinement = { kind: "notConfinable", reason: "notProven" };
 
@@ -1017,7 +1092,7 @@ describe("an AI tool that cannot be de-identified on this computer", () => {
       sent: false,
       prompt: "summarise @Settlement.docx",
       confinement: unable,
-      control: { kind: "choose", mode: "masked", deidentifies: false },
+      control: { kind: "choose", mode: "masked", deidentifies: false, sealed: false },
       onSent,
       onSendUnmasked,
       onChooseTool,

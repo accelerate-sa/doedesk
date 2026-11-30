@@ -22,6 +22,27 @@ const FIXED: ReadonlyMap<string, string> = new Map([
     "The agent runtime exited and stopped background work",
     msg("The agent runtime exited and stopped background work"),
   ],
+  // An Unmasked chat refused in a folder with sealed files (`UNMASKED_SEALED_REFUSAL`).
+  [
+    "Unmasked mode is unavailable while this folder has sealed files, because it lets your AI access your computer freely. Use Masked or Redacted, or unseal them first.",
+    msg(
+      "Unmasked mode is unavailable while this folder has sealed files, because it lets your AI access your computer freely. Use Masked or Redacted, or unseal them first.",
+    ),
+  ],
+  [
+    "Unmasked mode is unavailable in this folder",
+    msg("Unmasked mode is unavailable in this folder"),
+  ],
+  [
+    "De-identification is off for this chat, so your AI would not be confined, and this folder has sealed files it could then reach. Turn de-identification on in Settings, under Privacy, or unseal the files first.",
+    msg(
+      "De-identification is off for this chat, so your AI would not be confined, and this folder has sealed files it could then reach. Turn de-identification on in Settings, under Privacy, or unseal the files first.",
+    ),
+  ],
+  [
+    "De-identification is off in a folder with sealed files",
+    msg("De-identification is off in a folder with sealed files"),
+  ],
   // Why a message was not sent to the AI: the de-identified copy, as `WorkingCopyError` says it.
   [
     "This chat works in your own folder, so there is no de-identified copy to change.",

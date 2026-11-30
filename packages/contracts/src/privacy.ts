@@ -16,6 +16,14 @@ export type PrivacyMode = typeof PrivacyMode.Type;
 export const ChatPrivacyMode = Schema.Literals(["masked", "redacted", "unmasked"]);
 export type ChatPrivacyMode = typeof ChatPrivacyMode.Type;
 
+/**
+ * Why the server refused an Unmasked chat in a folder that has sealed files or sealed folders:
+ * an Unmasked chat's agent is not confined, so it could reach the sealed store. The server's
+ * English; clients show their own translation of the same sentence.
+ */
+export const UNMASKED_SEALED_REFUSAL =
+  "Unmasked mode is unavailable while this folder has sealed files, because it lets your AI access your computer freely. Use Masked or Redacted, or unseal them first.";
+
 export const PrivacyLocale = Schema.Literals(["en", "ar"]);
 export type PrivacyLocale = typeof PrivacyLocale.Type;
 
@@ -118,6 +126,8 @@ export const PrivacyStatus = Schema.Struct({
   worker: Schema.optionalKey(PrivacyWorkerStatus),
   /** Sealed documents held on this device, over all projects. */
   sealedDocuments: Schema.optionalKey(Schema.Number),
+  /** Sealed folders on this device, over all projects. */
+  sealedFolders: Schema.optionalKey(Schema.Number),
   /**
    * Turns that have not started yet because a file is still arriving in a sealed folder of
    * their project: the folder's name and how many files are waited for.

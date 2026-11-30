@@ -2,6 +2,7 @@ import type { ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell
 import { msg } from "gt-react";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import { isNotConfinableFailure } from "@t3tools/client-runtime/state/chat-copy";
+import { isUnmaskedSealedRefusal } from "@t3tools/client-runtime/state/thread-privacy";
 import {
   type AssetResource,
   type OrchestrationV2Checkpoint,
@@ -324,8 +325,9 @@ export function providerErrorPresentation(
       detail: serverSentence(item.failure.message, resolve),
     };
   }
-  // The chat's AI tool cannot be de-identified on that computer: the message never left.
-  if (isNotConfinableFailure(item.failure.code)) {
+  // The chat's AI tool cannot be de-identified on that computer, or the chat is Unmasked beside
+  // sealed files: the message never left.
+  if (isNotConfinableFailure(item.failure.code) || isUnmaskedSealedRefusal(item.failure)) {
     return {
       label: resolve(msg("DoeDesk did not send this message")),
       detail: serverSentence(item.failure.message, resolve),

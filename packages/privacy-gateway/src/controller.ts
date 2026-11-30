@@ -364,6 +364,8 @@ export interface PrivacyControllerStatus {
   readonly worker: PrivacyWorkerStatus;
   /** Sealed documents held on this device, over all projects. */
   readonly sealedDocuments: number;
+  /** Sealed folders on this device, over all projects. */
+  readonly sealedFolders: number;
   /** Turns that have not started because a file is still arriving in a sealed folder. */
   readonly sealingBeforeTurn: ReadonlyArray<SealedFolderHold>;
   /** Whether the worker also checks every text for references and names. */
@@ -746,6 +748,11 @@ export interface PrivacyController {
   readonly sealedFolderContaining: (path: string) => string | undefined;
   /** Every sealed folder, of any project: nothing in one is to be copied for undo. */
   readonly sealedFolderPaths: () => ReadonlyArray<string>;
+  /**
+   * Whether a project has a sealed file or a sealed folder. Such a project runs only Masked and
+   * Redacted chats: an Unmasked chat's agent is not confined and could reach the sealed store.
+   */
+  readonly hasSealed: (project: string) => boolean;
   readonly sealedListing: (project: string) => PrivacySealedListing;
   readonly resetSealedLimits: (project: string) => void;
   /** Every answer the remote model was given in clear about a project's sealed documents. */
@@ -2477,6 +2484,8 @@ export const startPrivacyController = async (
     sweepSealedFoldersSoon: sealedFolders.sweepSoon,
     sealedFolderContaining: sealedFolders.containing,
     sealedFolderPaths: sealedFolders.paths,
+    hasSealed: (project) =>
+      sealedStore.list(project).length > 0 || sealedFolders.list(project).length > 0,
     resetSealedLimits: (project) => sealedStore.resetLedger(project),
     sealedClearAnswers: (project) => sealedStore.clearAnswers(project),
     sealedOutputDetail: (project, name) => {
@@ -2502,6 +2511,7 @@ export const startPrivacyController = async (
       },
       worker: workerStatus(),
       sealedDocuments: sealedCount(),
+      sealedFolders: sealedFolders.paths().length,
       sealingBeforeTurn: sealedFolders.holds(),
       secondPass: config.secondPass === true,
       active: gateway !== undefined && config.mode !== "off",

@@ -310,6 +310,15 @@ export function useThreadConfinementRefusal(
   );
 }
 
+const NO_SEALED_REFUSAL_ATOM = Atom.make(false).pipe(Atom.withLabel("web-no-sealed-refusal"));
+
+/** Whether the server refused a chat's latest turn as Unmasked in a folder with sealed files. */
+export function useThreadSealedRefusal(ref: ScopedThreadRef | null): boolean {
+  return useAtomValue(
+    ref === null ? NO_SEALED_REFUSAL_ATOM : environmentThreadDetails.sealedRefusalAtom(ref),
+  );
+}
+
 /** What was done for the privacy of each recorded turn of a chat, oldest first. */
 export function useThreadRunPrivacy(ref: ScopedThreadRef | null): ReadonlyArray<ThreadRunPrivacy> {
   return useAtomValue(

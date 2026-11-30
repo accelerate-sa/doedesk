@@ -1,12 +1,69 @@
-import type {
-  ChatPrivacyMode,
-  OrchestrationV2ThreadProjection,
-  PrivacyStatus,
-  PrivacyTurnRecord,
-  RunId,
+import {
+  type ChatPrivacyMode,
+  type OrchestrationV2ThreadProjection,
+  type PrivacyStatus,
+  type PrivacyTurnRecord,
+  PROVIDER_FAILURE_UNMASKED_SEALED_CODE,
+  type RunId,
+  UNMASKED_SEALED_REFUSAL,
 } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 
 import type { ToolConfinement } from "./chatCopy.ts";
+
+/** Why Unmasked cannot be chosen in a folder that has sealed files or sealed folders. */
+export const UNMASKED_SEALED_TEXT = msg(
+  "Unmasked mode is unavailable while this folder has sealed files, because it lets your AI access your computer freely. Use Masked or Redacted, or unseal them first.",
+);
+
+/** The one step offered when a file is sealed from an Unmasked chat. */
+export const SEAL_SWITCH_TEXT = msg(
+  "Sealing this file requires Masked mode so your AI cannot reach it. Seal it and switch this chat to Masked?",
+);
+
+/**
+ * Whether a folder's chats are kept to Masked and Redacted: it has a sealed file or a sealed
+ * folder, and an Unmasked chat's agent is not confined, so it could reach their stored copies.
+ */
+export const folderHasSealed = (
+  listing: {
+    readonly documents: ReadonlyArray<unknown>;
+    readonly folders?: ReadonlyArray<unknown>;
+  } | null,
+): boolean =>
+  listing !== null && (listing.documents.length > 0 || (listing.folders?.length ?? 0) > 0);
+
+/** Whether a computer holds any sealed file or sealed folder: only then is a folder's listing read. */
+export const holdsSealed = (status: PrivacyStatus | null): boolean =>
+  status !== null && ((status.sealedDocuments ?? 0) > 0 || (status.sealedFolders ?? 0) > 0);
+
+/**
+ * Whether the server refused a turn or a change of mode because the chat's folder has sealed
+ * files: by the turn's failure code, or by the sentence a refused command carries.
+ */
+export const isUnmaskedSealedRefusal = (failure: {
+  readonly code?: string | null | undefined;
+  readonly message?: string | null | undefined;
+}): boolean =>
+  failure.code === PROVIDER_FAILURE_UNMASKED_SEALED_CODE ||
+  failure.message === UNMASKED_SEALED_REFUSAL;
+
+/** Whether the latest turn of a chat was refused for being Unmasked beside sealed files. */
+export const unmaskedSealedRefusalOf = (
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">,
+): boolean => {
+  const latest = projection.runs.reduce<OrchestrationV2ThreadProjection["runs"][number] | null>(
+    (last, run) => (last === null || run.ordinal > last.ordinal ? run : last),
+    null,
+  );
+  return (
+    latest !== null &&
+    projection.turnItems.some(
+      (item) =>
+        item.type === "error" && item.runId === latest.id && isUnmaskedSealedRefusal(item.failure),
+    )
+  );
+};
 
 /** A run and what was done for its privacy. */
 export interface ThreadRunPrivacy {
@@ -36,10 +93,13 @@ export type ChatMaskingState =
   | { readonly kind: "masked"; readonly sealed: number; readonly redacted: boolean }
   /** `off`: de-identification is off on that computer. `chat`: the person chose it for this chat. */
   | { readonly kind: "notMasked"; readonly reason: "off" | "chat" }
-  /** `cannotConfine`: the chosen AI tool cannot be de-identified on that computer. */
+  /**
+   * `cannotConfine`: the chosen AI tool cannot be de-identified on that computer. `sealed`: the
+   * chat is Unmasked and its folder has sealed files, where only Masked and Redacted are sent.
+   */
   | {
       readonly kind: "notSending";
-      readonly reason: "notSetUp" | "terms" | "stopped" | "cannotConfine";
+      readonly reason: "notSetUp" | "terms" | "stopped" | "cannotConfine" | "sealed";
     };
 
 export interface ChatMaskingInput {
@@ -53,6 +113,8 @@ export interface ChatMaskingInput {
   readonly sealed: number;
   /** The chat's own mode, or for a chat not sent yet the one it would start in. Unset: masked. */
   readonly mode?: ChatPrivacyMode | undefined;
+  /** The chat's folder has sealed files or sealed folders (`folderHasSealed`). */
+  readonly sealedFolder?: boolean | undefined;
 }
 
 /**
@@ -83,6 +145,9 @@ export const chatMaskingState = (input: ChatMaskingInput): ChatMaskingState | nu
   if (status.mode === "unconfigured") return { kind: "notSending", reason: "notSetUp" };
   if (!status.active) return { kind: "notSending", reason: "stopped" };
   if (status.acceptance?.blocked === true) return { kind: "notSending", reason: "terms" };
+  if (mode === "unmasked" && input.sealedFolder === true) {
+    return { kind: "notSending", reason: "sealed" };
+  }
   if (mode === "unmasked") return { kind: "notMasked", reason: "chat" };
   if (cannotConfine) return { kind: "notSending", reason: "cannotConfine" };
   return { kind: "masked", sealed: input.sealed, redacted: mode === "redacted" };
@@ -91,7 +156,7 @@ export const chatMaskingState = (input: ChatMaskingInput): ChatMaskingState | nu
 /**
  * What the control beside the message box can do. `choose`: the person picks; with
  * `deidentifies` false the chosen AI tool cannot be de-identified on that computer, so only
- * Unmasked is sent. `fixed`: de-identification is off outside the chat. `readOnly`: it runs on
+ * Unmasked is sent; with `sealed` the folder has sealed files, so Unmasked cannot be chosen. `fixed`: de-identification is off outside the chat. `readOnly`: it runs on
  * another computer. `unavailable`: nothing is sent; the chat's status says why.
  */
 export type ChatModeControl =
@@ -99,6 +164,7 @@ export type ChatModeControl =
       readonly kind: "choose";
       readonly mode: ChatPrivacyMode;
       readonly deidentifies: boolean;
+      readonly sealed: boolean;
     }
   | { readonly kind: "fixed"; readonly mode: "unmasked"; readonly reason: "off" }
   | { readonly kind: "readOnly"; readonly mode: ChatPrivacyMode }
@@ -109,7 +175,7 @@ export const controlledMode = (control: ChatModeControl): ChatPrivacyMode =>
   control.kind === "unavailable" ? "masked" : control.mode;
 
 export const chatModeControl = (
-  input: Pick<ChatMaskingInput, "status" | "confinement" | "mode">,
+  input: Pick<ChatMaskingInput, "status" | "confinement" | "mode" | "sealedFolder">,
 ): ChatModeControl => {
   const { status } = input;
   if (status === null) return { kind: "readOnly", mode: input.mode ?? "masked" };
@@ -121,8 +187,17 @@ export const chatModeControl = (
     kind: "choose",
     mode: input.mode ?? "masked",
     deidentifies: input.confinement.kind !== "notConfinable",
+    sealed: input.sealedFolder === true,
   };
 };
+
+/**
+ * Whether a message of this chat is held back here because the chat is Unmasked in a folder
+ * that has sealed files. The server refuses it too; this says so before anything is sent.
+ */
+export const sendHeldBySealing = (
+  input: Pick<ChatMaskingInput, "mode" | "sealedFolder">,
+): boolean => input.mode === "unmasked" && input.sealedFolder === true;
 
 /**
  * Whether a message of this chat is held back here because its AI tool cannot be de-identified.

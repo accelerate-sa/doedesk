@@ -32,12 +32,19 @@ script through `fill_sealed` that the person runs. If this is reopened, the
 conditions set then were: a yes or no only, never the exit code; no network at all; and the person
 approving each command with its real values in view, not a standing switch.
 
-**Sealing leaves the other-hosts rule alone.** An agent never holds a sealed value to send (see
-above), and the rule does not stop a program that ignores the proxy settings. Tightening it for
-sealed documents would contain nothing, and it would cut every agent on the device off from the
-web, because the proxy cannot tell which folder a connection comes from. What an agent that sets
-out to leak can still reach is the sealed store's key on disk and a finished file the person
-saved into the folder; a host rule closes neither.
+**A folder with sealed files runs only Masked and Redacted chats** (decided by Gemini 4 Neon,
+approved by the founder, 30 November 2026). Sealing holds because of confinement: a sealed
+file's stored copy and its key lie in DoeDesk's data folder, which the operating system keeps a
+Masked or Redacted chat's agent out of. An Unmasked chat's agent, and any chat's while
+de-identification is off for it, is unconfined and could read both, so sealing would hold only
+against accident. The server is the guard: `projectHasSealed` (`agentWorkspaces.ts`) refuses
+`thread.privacy-mode.set` to Unmasked, an Unmasked or unconfined turn at its start, and
+steering into a running Unmasked turn (the message waits as a new turn, which is refused); a
+new thread there starts masked whatever the person or the parent thread asked. The rule is per
+project because the sealed store is, so chats with no folder, which share the built-in project,
+are held together. A turn already running when the folder's first file is sealed is not
+stopped and ends unconfined. Unconfined chats in folders without sealed files are not limited,
+and the user docs say so.
 
 **Sealing a file moves it; only the person can move it back.** A file sealed from the folder
 is deleted there once its bytes read back from the store (`sealedFiles.ts`), and unsealing

@@ -38,6 +38,10 @@ review it in the De-identification Studio before you send it (see
 - **An Unmasked chat** sends everything as written, and turning masking off does the same for
   every chat. Switching a Masked chat to Unmasked sends a summary of the chat so far with your
   real values.
+- **An Unmasked chat is not confined, in any folder.** Your AI works in your real folder and can
+  reach your whole computer, DoeDesk's data folder included. The same is true of every chat
+  while masking is off. DoeDesk does not limit what such a chat can open; that is why a folder
+  with sealed files runs only Masked and Redacted chats.
 - **Text DoeDesk writes for you outside the chat.** Commit messages, pull-request text, branch
   names and voice clean-up are sent as written, also when the chat is Masked. If a client's
   name is in a change, it reaches the AI company that writes the commit message. A chat's title
@@ -65,6 +69,11 @@ See [Which AI tools work on confidential files](./ai-tools.md).
 
 ## Sealed files
 
+- In a Masked or Redacted chat your AI cannot read a sealed file. An Unmasked chat could, so it
+  cannot be used in a folder that has sealed files (see
+  [Choosing how a chat is sent](./privacy.md#choosing-how-a-chat-is-sent)). A file sealed while
+  an Unmasked chat in its folder is already working stays within that chat's reach until the
+  chat's current turn ends.
 - Sealing needs a worker to read sealed files: a model on your own server, or one DoeDesk Cloud
   hosts for organizations under an agreement. Without one, a sealed file stays sealed and
   cannot be asked about.

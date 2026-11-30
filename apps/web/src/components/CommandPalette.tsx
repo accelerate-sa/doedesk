@@ -261,7 +261,8 @@ import {
 } from "./CommandPaletteAddProject";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import { useOpenChatFiles } from "~/privacy/chatCopy";
-import { useOpenChatMode } from "~/privacy/chatPrivacyMode";
+import { UNMASKED_SEALED_TEXT } from "@t3tools/client-runtime/state/thread-privacy";
+import { useOpenChatMode } from "~/privacy/openChatMode";
 import { CHAT_MODE_DESCRIPTIONS, CHAT_MODE_LABELS, CHAT_MODES } from "./privacy/chatModeLabels";
 import {
   CommandPaletteThreadQueryContext,
@@ -1656,7 +1657,11 @@ function OpenCommandPaletteDialog(props: {
         value: `action:chat-privacy:${mode}`,
         searchTerms: ["privacy", "de-identify", "mask", "redact", "unmask", "send as written"],
         title: gt("Send this chat: {mode}", { mode: messages(CHAT_MODE_LABELS[mode]) }),
-        description: messages(CHAT_MODE_DESCRIPTIONS[mode]),
+        // Choosing Unmasked beside sealed files is refused with this same sentence.
+        description:
+          control.sealed && mode === "unmasked"
+            ? messages(UNMASKED_SEALED_TEXT)
+            : messages(CHAT_MODE_DESCRIPTIONS[mode]),
         icon: <ShieldIcon className={ITEM_ICON_CLASS} />,
         checked: control.mode === mode,
         run: async () => choose(mode),

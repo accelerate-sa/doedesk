@@ -78,6 +78,19 @@ export const noteSealedFilesTold = (providerThreadId: string, note: string): voi
   }
 };
 
+let sealedInProject: (project: string) => boolean = () => false;
+
+/** Set by the privacy gateway: whether a project has a sealed file or a sealed folder. */
+export const setSealedProjectCheck = (check: (project: string) => boolean): void => {
+  sealedInProject = check;
+};
+
+/**
+ * Whether a project runs only Masked and Redacted chats: it has a sealed file or a sealed
+ * folder, which an Unmasked chat's unconfined agent could reach in DoeDesk's data folder.
+ */
+export const projectHasSealed = (project: string): boolean => sealedInProject(project);
+
 let sealedFolderPaths: () => ReadonlyArray<string> = () => [];
 
 /** Set by the privacy gateway: every sealed folder on this computer. */
