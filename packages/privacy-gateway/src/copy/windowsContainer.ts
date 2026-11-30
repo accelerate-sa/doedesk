@@ -5,7 +5,6 @@ import * as NodePath from "node:path";
 
 import type { CopyPlace } from "./confinement.ts";
 import { rootCertificates, SandboxUnavailableError } from "./sandbox.ts";
-import { CLAUDE_RENEWAL, CODEX_RENEWAL, keepSignIn, type SignInRenewal } from "./signInKeeper.ts";
 import {
   claudeSignIn,
   codexSignIn,
@@ -64,8 +63,6 @@ export interface WindowsContainerTool {
    * `SandboxUnavailableError` when there is none to hand over.
    */
   readonly signIn: SignInHandOver;
-  /** How the tool's own program renews that sign-in, outside, while the chat runs. */
-  readonly renewal?: SignInRenewal;
 }
 
 /** The files of Antigravity's profile a contained chat starts from: its sign-in and settings. */
@@ -121,7 +118,6 @@ export const WINDOWS_CONTAINER_TOOLS: Readonly<Record<string, WindowsContainerTo
       DISABLE_AUTOUPDATER: "1",
     }),
     signIn: claudeSignIn,
-    renewal: CLAUDE_RENEWAL,
   },
   codex: {
     name: "Codex",
@@ -147,7 +143,6 @@ export const WINDOWS_CONTAINER_TOOLS: Readonly<Record<string, WindowsContainerTo
     certificates: "CODEX_CA_CERTIFICATE",
     tokenCommand: codexTokenCommand,
     signIn: codexSignIn,
-    renewal: CODEX_RENEWAL,
   },
   antigravity: {
     name: "Antigravity",
@@ -365,12 +360,10 @@ export interface WindowsContainerStart {
   readonly cwd: string;
   /** The app's MCP server as the program is told of it: a relay inside, over a pipe. */
   readonly mcpServer?: { readonly command: string; readonly args: ReadonlyArray<string> };
-  /** Before each turn: the program holds a sign-in that lasts, or this rejects in plain words. */
-  readonly signIn: () => Promise<void>;
   readonly close: () => Promise<void>;
 }
 
-export const startWindowsContainer = async (input: {
+export const startWindowsContainer = (input: {
   readonly driver: string;
   /** `doedesk-confine.exe`, as the app is installed. */
   readonly launcher: string;
@@ -385,9 +378,8 @@ export const startWindowsContainer = async (input: {
   readonly mcp?:
     | { readonly endpoint: string; readonly headers: Readonly<Record<string, string>> }
     | undefined;
-  /** Stands for the clock and the tool's own program in a test. */
-  readonly keeping?: Pick<Parameters<typeof keepSignIn>[0], "clock" | "renewal">;
-}): Promise<WindowsContainerStart> => {
+  readonly now?: number;
+}): WindowsContainerStart => {
   const tool = WINDOWS_CONTAINER_TOOLS[input.driver];
   if (tool === undefined) {
     throw new SandboxUnavailableError(
@@ -426,28 +418,19 @@ export const startWindowsContainer = async (input: {
     command: launcherInside,
     args: ["token", tokenPipe],
   });
-  const kept = await keepSignIn({
-    handOver: tool.signIn,
-    renewal: input.keeping === undefined ? tool.renewal : input.keeping.renewal,
-    ...(input.keeping?.clock === undefined ? {} : { clock: input.keeping.clock }),
-    request: {
-      home: input.home,
-      inside: home,
-      environment: program.environment,
-      managed: managed !== undefined,
-      platform: "win32",
-    },
-    program: { command: program.command, environment: program.environment, inside: home },
-    write: (file, contents) => {
-      const target = NodePath.win32.join(home, ...file.split("/"));
-      NodeFS.mkdirSync(NodePath.win32.dirname(target), { recursive: true });
-      // Whole or not at all: the program reads it again at any moment.
-      const pending = `${target}.${process.pid}.pending`;
-      NodeFS.writeFileSync(pending, contents);
-      NodeFS.renameSync(pending, target);
-    },
+  const signIn = tool.signIn({
+    home: input.home,
+    inside: home,
+    environment: program.environment,
+    now: input.now ?? Date.now(),
+    managed: managed !== undefined,
+    platform: "win32",
   });
-  const signIn = kept.handed;
+  for (const [file, contents] of Object.entries(signIn.files ?? {})) {
+    const target = NodePath.win32.join(home, ...file.split("/"));
+    NodeFS.mkdirSync(NodePath.win32.dirname(target), { recursive: true });
+    NodeFS.writeFileSync(target, contents);
+  }
   if (tool.certificates !== undefined) {
     NodeFS.writeFileSync(NodePath.win32.join(home, "roots.pem"), rootCertificates());
   }
@@ -492,10 +475,8 @@ export const startWindowsContainer = async (input: {
     environment,
     cwd: place.work,
     ...(pipe === undefined ? {} : { mcpServer: { command: launcherInside, args: ["mcp", pipe] } }),
-    signIn: kept.ensure,
     close: () =>
       new Promise((resolve) => {
-        kept.stop();
         // The container's registration goes with the run; its grants stay with the folders.
         NodeChildProcess.execFile(
           input.launcher,

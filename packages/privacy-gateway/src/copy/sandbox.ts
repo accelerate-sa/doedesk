@@ -6,7 +6,6 @@ import * as NodeTls from "node:tls";
 
 import { assertConfinable, type CopyPlace, CopyPlaceError } from "./confinement.ts";
 import { SANDBOX_FORWARDER } from "./sandboxForwarder.ts";
-import type { SignInRenewal } from "./signInKeeper.ts";
 import type { SignInHandOver, TokenCommand } from "./signIns.ts";
 
 /**
@@ -61,8 +60,6 @@ export interface ConfinedTool {
    * Keychain) or without what renews it, and hands over as variables or files of its home.
    */
   readonly handOver?: SignInHandOver;
-  /** How the tool's own program renews the handed sign-in, outside, while the chat runs. */
-  readonly renewal?: SignInRenewal;
   /** A token command of the app's own among its arguments, answered by a relay from outside. */
   readonly tokenCommand?: TokenCommand;
   /**

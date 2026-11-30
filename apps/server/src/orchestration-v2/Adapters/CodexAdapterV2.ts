@@ -119,7 +119,6 @@ import * as PrivacyGateway from "../../privacy/PrivacyGateway.ts";
 import {
   codexContainedThreadConfig,
   codexProcessPerChat,
-  codexSignInFailed,
   codexWindowsProgram,
 } from "./codexCopyThread.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
@@ -143,9 +142,9 @@ import {
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import { codexAppServerArgs, resolveCodexLaunchArgs } from "../../provider/codexLaunchArgs.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
-import { confinedSpawn, ensureConfinedSignIn } from "@t3tools/provider-core/server/confinement";
+import { confinedSpawn } from "@t3tools/provider-core/server/confinement";
 import { workingCopyAt, workingCopyOfThread } from "@t3tools/provider-core/server/workingCopy";
-import { CODEX_RENEWAL_NEEDED, copyNote } from "@t3tools/privacy-gateway";
+import { copyNote } from "@t3tools/privacy-gateway";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
@@ -7083,13 +7082,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               ) {
                 failure = { ...failure, class: "transport_error" };
               }
-              if (
-                workingCopyAt(input.context.input.runtimePolicy.cwd) !== undefined &&
-                codexSignInFailed(failure.message)
-              ) {
-                // In a copy the app hands Codex its sign-in: the person renews nothing there.
-                failure = { ...failure, message: CODEX_RENEWAL_NEEDED };
-              }
               const failureItemId = codexFailureItemId(input.context);
               return {
                 type: "turn.terminal",
@@ -8265,8 +8257,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             }
             const mcpSession = yield* mcpSessions.read(turnInput.threadId);
             const models = adapterOptions.models === undefined ? [] : yield* adapterOptions.models;
-            // In a copy the program cannot renew its sign-in: the app hands it a lasting one.
-            yield* ensureConfinedSignIn(turnInput.runtimePolicy.cwd);
             const configuredReasoningSummary = yield* client
               .request("config/read", { cwd: turnInput.runtimePolicy.cwd, includeLayers: false })
               .pipe(

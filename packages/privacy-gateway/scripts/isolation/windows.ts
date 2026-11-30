@@ -287,7 +287,7 @@ const failsClosed = async (driver: string, arena: Arena, launcher: string): Prom
   });
   // The tool's own program cannot be found: refused in plain words, before anything starts.
   try {
-    await startWindowsContainer({
+    startWindowsContainer({
       driver,
       launcher,
       place: { ...arena.place, real: arena.realFolder },

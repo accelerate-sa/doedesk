@@ -1,7 +1,6 @@
 import * as NodePath from "node:path";
 
 import type { ConfinedTool } from "./sandbox.ts";
-import { CLAUDE_RENEWAL, CODEX_RENEWAL } from "./signInKeeper.ts";
 import { claudeSignIn, codexSignIn, codexTokenCommand } from "./signIns.ts";
 
 /** A described program, and the operating systems a real chat of it was run confined on. */
@@ -33,7 +32,6 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
     keeps: ["ANTHROPIC_*", "CLAUDE_*", "DISABLE_*", "MAX_*", "MCP_*", "T3CODE_THREAD_ID"],
     // On macOS its sign-in is in the Keychain, which no confined program may reach.
     handOver: claudeSignIn,
-    renewal: CLAUDE_RENEWAL,
     // Claude Code 2.1.332 with Claude Haiku 5.5, on macOS and on Linux (Ubuntu 24.04, WSL2).
     ranOn: ["darwin", "linux"],
   },
@@ -44,7 +42,6 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
     // Measured on macOS: its TLS asks the Keychain's service, which the sandbox keeps closed.
     certificates: "CODEX_CA_CERTIFICATE",
     handOver: codexSignIn,
-    renewal: CODEX_RENEWAL,
     tokenCommand: codexTokenCommand,
     // Codex 0.172.0: the person's own sign-in on macOS, DoeDesk's ChatGPT sign-in on Linux.
     ranOn: ["darwin", "linux"],

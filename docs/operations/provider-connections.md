@@ -278,32 +278,18 @@ inside cannot replace the sign-in the person's own program holds:
 - **Claude Code** on macOS keeps its sign-in in the login Keychain. The app reads the item with
   `/usr/bin/security`, the program Claude Code itself reads and writes it with; the item's access
   list names `security`, so macOS shows the person nothing (measured with 2.1.332: the chats ran
-  unattended). On Linux and Windows it reads `.credentials.json` in the person's settings
-  folder. The access token and its end go in as `.credentials.json` in the program's settings
-  folder, without the refresh token; a key of the person's own goes in as it is.
+  unattended). On Linux it reads `.credentials.json` in the settings folder. Only the access
+  token goes in, as `CLAUDE_CODE_OAUTH_TOKEN`; a key of the person's own goes in as it is. A token
+  with less than a minute left is refused with "Claude Code's sign-in has to be renewed…". When
+  one runs out during a chat (about eight hours after Claude Code last renewed it), the turn
+  fails with Claude Code's "OAuth access token is invalid", shown as the app's sentence that
+  Claude could not authenticate; a new chat, after the person's own Claude Code has renewed the
+  sign-in, works again.
 - **Codex** with the person's own sign-in gets `auth.json` without its refresh token. With the
   app's "Continue with ChatGPT", Codex's token command is pointed at a relay: a socket in the
   chat's own folder (`copy/tokenRelay.ts`) that the app answers with a fresh token from its token
   service outside, called inside with `curl` on macOS and with the forwarder's Node.js on Linux.
   Such a chat never runs out of sign-in.
-
-Both programs read that file again before their next request (measured: Claude Code 2.1.332
-by the file's change, Codex 0.172.0 on a change or a 401), so a newer token written there from
-outside is used without a restart. The app keeps it fresh (`copy/signInKeeper.ts`, every system):
-before each turn (`ensureConfinedSignIn`) and 30 seconds into the window in which the tool would
-renew itself (Claude Code: five minutes before the end; Codex: ten), it reads the person's
-sign-in again; inside that window it has the tool's own program renew it, outside any sandbox and
-on the person's own sign-in, then writes what is stored. Claude Code renews as it starts, before
-it answers `initialize`, so the app starts it as its status check does (no prompt, no settings,
-hooks or MCP servers); `claude auth status` does not renew. Codex's app-server renews on
-`account/read` with `refreshToken`. Neither sends a request to a model. When renewing fails
-(signed out, offline) the turn is refused before anything is sent with "…sign-in has to be
-renewed…", and a turn that fails mid-way on a refused token says the same sentence, not the
-tool's own words. Proven on macOS with a test settings folder and the real programs: a made-up
-token refused by Anthropic (401) and then a renewed one in the same program; one that ran out
-between turns and at a chat's start; a renewal handed in during a turn of 106 seconds; Codex
-with made-up tokens refused by OpenAI at start and mid-chat. A renewal that succeeds was not
-forced with a real refresh token: it needs the person's, and using a copy would sign them out.
 
 The person's folder is never named in a setting, and one that lies where the sandbox opens system
 files (`/opt`, `/Library`) is refused (`assertConfinable`).
@@ -846,10 +832,10 @@ Antigravity each run whole in an AppContainer of the chat's own, started by `nat
   which the launcher allows on the container's own window station.
 - **The app's MCP server** is reached over a pipe the launcher serves; the relay inside holds no
   key.
-- **Sign-ins.** Claude Code: the access token alone, as `.credentials.json` in the container's
-  settings folder. Codex with the person's own sign-in: a copy of `auth.json` without the token
-  that renews it, so it cannot replace theirs. The app keeps both fresh from outside, as on
-  macOS and Linux (`copy/signInKeeper.ts`). Codex with DoeDesk's "Continue with
+- **Sign-ins.** Claude Code: the access token alone, in the launcher's environment. Codex with
+  the person's own sign-in: a copy of `auth.json` without the token that renews it, so it cannot
+  replace theirs; when the copied token runs out mid-chat the turn fails and the person opens
+  Codex once (Codex renews its own every few days). Codex with DoeDesk's "Continue with
   ChatGPT": its token command becomes `doedesk-confine token <pipe>`, and the launcher asks
   DoeDesk's token service outside the container, so DoeDesk renews and nothing that renews enters
   the container. Antigravity: a copy of the profile's Google sign-in file in the container's

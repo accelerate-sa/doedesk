@@ -75,11 +75,10 @@ remain:
 - **Secure web requests from Windows' own tools.** On Windows a command cannot open secure
   (`https://`) addresses with Windows' own tools, such as `curl.exe` and PowerShell. The AI
   tool's own connections are not affected.
-- **When the AI tool's sign-in cannot be renewed.** DoeDesk renews the sign-in of Claude and of
-  your own Codex sign-in for the tool, before each message and during long ones, as the tool
-  itself would. If that fails, because you were signed out of the tool or the computer is
-  offline, the chat says the tool's sign-in has to be renewed: open the tool once, then send
-  again in the same chat.
+- **A long chat can outlast the sign-in.** With Claude, and with your own Codex sign-in rather
+  than **Continue with ChatGPT**, a chat that runs for many hours can outlast the sign-in DoeDesk
+  hands to the tool. The chat then says the tool could not sign in; open the tool once to renew
+  it, and start a new chat.
 - **Names of recent files on Windows.** On Windows the AI tool can read the names, never the
   contents, of recently opened files and folders, and your account's environment variables. The
   details are in [DoeDesk on Windows](./windows.md).
