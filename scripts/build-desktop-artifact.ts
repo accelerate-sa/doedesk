@@ -358,6 +358,11 @@ export const LINUX_DESKTOP_BUILD_PREREQUISITES = [
     packages: ["libsecret-1-dev", "pkg-config"],
   },
   { id: "imagemagick", description: "ImageMagick", packages: ["imagemagick"] },
+  {
+    id: "linux-sandbox",
+    description: "meson, ninja and libcap's static library, for the bubblewrap the app carries",
+    packages: ["meson", "ninja-build", "libcap-dev"],
+  },
 ] as const;
 
 export class LinuxDesktopBuildPrerequisitesMissingError extends Schema.TaggedError<LinuxDesktopBuildPrerequisitesMissingError>()(
@@ -525,6 +530,15 @@ const desktopIconPlatformNames = {
   linux: "Linux",
   win: "Windows",
 } satisfies Record<typeof BuildPlatform.Type, string>;
+
+export class LinuxSandboxHostError extends Schema.TaggedError<LinuxSandboxHostError>()(
+  "LinuxSandboxHostError",
+  { hostArch: Schema.String, arch: Schema.String },
+) {
+  override get message(): string {
+    return `The Linux sandbox programs (bubblewrap, socat) are built on the host: build the ${this.arch} package on a ${this.arch} Linux host, not on '${this.hostArch}'.`;
+  }
+}
 
 export class LinuxBrowserSecretHostError extends Schema.TaggedError<LinuxBrowserSecretHostError>()(
   "LinuxBrowserSecretHostError",
@@ -1161,6 +1175,10 @@ export const LINUX_CAPTURE_EXTRA_RESOURCES = [
     to: "gnome-extension",
     filter: gnomeCaptureBundle.files,
   },
+] as const;
+/** The static bubblewrap and socat a Masked chat is confined with, so nothing is installed. */
+export const LINUX_SANDBOX_EXTRA_RESOURCES = [
+  { from: "apps/desktop/prod-resources/linux-sandbox", to: "linux-sandbox" },
 ] as const;
 export const LINUX_BROWSER_SECRET_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/browser-secret", to: "browser-secret" },
@@ -2021,6 +2039,14 @@ export const preflightLinuxDesktopBuild = Effect.fn("preflightLinuxDesktopBuild"
         desktopBuildProbeSucceeds(ChildProcess.make("magick", ["-version"]), "magick"),
         desktopBuildProbeSucceeds(ChildProcess.make("convert", ["-version"]), "convert"),
       ]).pipe(Effect.map(([magick, convert]) => magick || convert)),
+      "linux-sandbox": Effect.all([
+        desktopBuildProbeSucceeds(ChildProcess.make("meson", ["--version"]), "meson"),
+        desktopBuildProbeSucceeds(ChildProcess.make("ninja", ["--version"]), "ninja"),
+        desktopBuildProbeSucceeds(
+          ChildProcess.make("pkg-config", ["--exists", "libcap"]),
+          "libcap",
+        ),
+      ]).pipe(Effect.map((found) => found.every(Boolean))),
     },
     { concurrency: "unbounded" },
   );
@@ -2568,6 +2594,45 @@ export const stageConfineLauncher = Effect.fn("stageConfineLauncher")(function* 
   );
 });
 
+/**
+ * Linux: the static bubblewrap and socat every agent is confined with in a Masked chat (Claude
+ * Code and Codex find them on PATH, the app's own sandbox runs them), built from pinned upstream
+ * sources by `native/linux-sandbox/build.sh`, with their licences and source addresses beside
+ * them. Built on the host, so only for the host's own architecture.
+ */
+export const stageLinuxSandbox = Effect.fn("stageLinuxSandbox")(function* (input: {
+  readonly repoRoot: string;
+  readonly stageResourcesDir: string;
+  readonly platform: typeof BuildPlatform.Type;
+  readonly arch: typeof BuildArch.Type;
+  readonly verbose: boolean;
+}) {
+  if (input.platform !== "linux") return;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const hostArch = yield* HostProcess.Architecture;
+  const built = path.join(input.repoRoot, "native/linux-sandbox/out", input.arch);
+  const reuse = yield* Config.Boolean("T3CODE_DESKTOP_REUSE_LINUX_SANDBOX").pipe(
+    Config.withDefault(false),
+  );
+  if (!reuse || !(yield* fs.exists(path.join(built, "bwrap")))) {
+    const hostPlatform = yield* HostProcess.Platform;
+    if (hostPlatform !== "linux" || hostArch !== input.arch) {
+      return yield* new LinuxSandboxHostError({
+        hostArch: `${hostPlatform}-${hostArch}`,
+        arch: input.arch,
+      });
+    }
+    yield* runCommand(
+      ChildProcess.make("sh", [path.join(input.repoRoot, "native/linux-sandbox/build.sh"), built], {
+        cwd: input.repoRoot,
+      }),
+      { label: `build the Linux sandbox programs (${input.arch})`, verbose: input.verbose },
+    );
+  }
+  yield* fs.copy(built, path.join(input.stageResourcesDir, "linux-sandbox"));
+});
+
 export const stageBrowserSecret = Effect.fn("stageBrowserSecret")(function* (input: {
   readonly repoRoot: string;
   readonly stageResourcesDir: string;
@@ -2974,6 +3039,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ...DESKTOP_EXTRA_RESOURCES,
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
+      ...(platform === "linux" ? LINUX_SANDBOX_EXTRA_RESOURCES : []),
       ...(platform === "mac" ? MAC_APPLE_SPEECH_EXTRA_RESOURCES : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
       ...(platform === "win" && wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
@@ -3123,8 +3189,6 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       depends: [
         "libasound2t64 | libasound2",
         "libatspi2.0-0t64 | libatspi2.0-0",
-        // The sandbox every agent but Claude Code and Codex is kept in during a Masked chat.
-        "bubblewrap",
         "libgbm1",
         "libgtk-3-0t64 | libgtk-3-0",
         "libnotify4",
@@ -4050,6 +4114,13 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     verbose: options.verbose,
   });
   yield* stageConfineLauncher({
+    repoRoot,
+    stageResourcesDir,
+    platform: options.platform,
+    arch: options.arch,
+    verbose: options.verbose,
+  });
+  yield* stageLinuxSandbox({
     repoRoot,
     stageResourcesDir,
     platform: options.platform,

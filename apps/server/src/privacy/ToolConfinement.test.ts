@@ -21,7 +21,9 @@ describe("whether a provider can be confined on this computer", () => {
   });
 
   it("on Linux answers for every program by the bubblewrap it finds, and says why not", () => {
-    const linux = (found: Parameters<typeof makeConfinementSource>[0]["linuxSandbox"]) =>
+    const linux = (
+      found: NonNullable<Parameters<typeof makeConfinementSource>[0]["linuxSandbox"]>,
+    ) =>
       makeConfinementSource({
         platform: "linux",
         home: "/home/person",
