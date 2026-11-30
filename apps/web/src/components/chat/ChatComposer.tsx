@@ -252,6 +252,7 @@ import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { attachedFilePathInFolder, requestSeal } from "~/privacy/sealPrompt";
 import { sealAiOf } from "../privacy/sealAi";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
+import { COMPOSER_FOOTER_TIGHT_CLASS, useComposerFooterTight } from "./useComposerFooterTight";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
@@ -1232,6 +1233,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   const [isDragOverComposer, setIsDragOverComposer] = useState(false);
   const [isComposerFooterCompact, setIsComposerFooterCompact] = useState(false);
+  const [composerFooter, setComposerFooter] = useState<HTMLDivElement | null>(null);
+  const isComposerFooterTight = useComposerFooterTight(composerFooter);
   const [isComposerPrimaryActionsCompact, setIsComposerPrimaryActionsCompact] = useState(false);
   const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
   const isMobileViewport = useMediaQuery("max-sm");
@@ -4319,9 +4322,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
               {isComposerCollapsedMobile && speechInput.state.phase === "idle" ? null : (
                 <div
+                  ref={setComposerFooter}
                   data-chat-composer-footer="true"
+                  data-chat-composer-footer-tight={isComposerFooterTight ? "true" : undefined}
                   className={cn(
                     "flex min-w-0 flex-nowrap items-center overflow-visible px-2 pb-2",
+                    COMPOSER_FOOTER_TIGHT_CLASS,
                     pendingUserInputs.length > 0 && "pt-2",
                     showMobilePendingAnswerActions &&
                       speechInput.state.phase === "idle" &&
