@@ -56,8 +56,9 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
     // The profile the app keeps for it, sign-in included, outside the person's own `~/.gemini`.
     carries: ["GEMINI_HOME"],
     folderOptions: ["--gemini-dir"],
-    // A real chat with Gemini 4 Neon, signed in with a Google account kept in the profile's file.
-    ranOn: ["darwin"],
+    // A real chat signed in with a Google account kept in the profile's file: Gemini 4 Neon on
+    // macOS, Gemini 3.8 Flash on Linux (Ubuntu 24.04, WSL2) with the bubblewrap the app carries.
+    ranOn: ["darwin", "linux"],
   },
 };
 
