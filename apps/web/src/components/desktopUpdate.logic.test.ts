@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { DesktopUpdateState } from "@t3tools/contracts";
 
+import type { MessageResolver } from "../i18n/messages";
+
 import {
   canCheckForUpdate,
   getDesktopManualUpdateNotice,
@@ -206,7 +208,7 @@ describe("canCheckForUpdate", () => {
 
 describe("getDesktopUpdateDisabledReason", () => {
   const disabled = { enabled: false, status: "disabled" as const };
-  const translate = (message: string) => `translated: ${message.length > 0 ? "known" : ""}`;
+  const translate = (() => "translated: known") as unknown as MessageResolver;
 
   it("reads a reason it knows in the person's language", () => {
     expect(
