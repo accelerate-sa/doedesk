@@ -1,4 +1,8 @@
-import { CONFINED_TOOLS } from "@t3tools/privacy-gateway";
+import { CONFINED_TOOLS, linuxSandbox } from "@t3tools/privacy-gateway";
+import { serverSentence } from "@t3tools/shared/serverSentencesCopy";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- linuxSandbox reads a real executable named bwrap.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeConfinementSource } from "./ToolConfinement.ts";
@@ -87,6 +91,46 @@ describe("whether a provider can be confined on this computer", () => {
     await expect(
       on("win32", launcher).confine(copy, { ...spawn, driver: "codex", command: "codex.cmd" }),
     ).rejects.toThrow(/Codex's own program file/u);
+  });
+
+  it("refuses in sentences every client says in its own language", async () => {
+    const launcher = "C:\\Program Files\\DoeDesk\\resources\\confine\\doedesk-confine.exe";
+    const copy = {
+      work: "C:\\DoeDesk-1a2b3c4d\\a1\\work",
+      temp: "C:\\DoeDesk-1a2b3c4d\\a1\\t",
+      real: "C:\\Users\\person\\case",
+    };
+    const spawn = { driver: "codex", command: "C:\\opencode.exe", args: [], env: {} };
+    const refusals = await Promise.all(
+      [
+        on("win32", launcher).confine(copy, { ...spawn, driver: "opencode" }),
+        on("win32").confine(copy, spawn),
+        on("win32", launcher).confine(copy, { ...spawn, command: "codex.cmd" }),
+        on("win32", launcher).confine(copy, { ...spawn, driver: "claudeAgent", command: "x.cmd" }),
+        on("win32", launcher).confine(copy, { ...spawn, driver: "antigravity", command: "x" }),
+        on("darwin").confine(copy, { ...spawn, driver: "unknown" }),
+      ].map((started) => started.then(String, (cause: Error) => cause.message)),
+    );
+    const carried = NodeFS.mkdtempSync(`${NodeOS.tmpdir()}/linux-sandbox-`);
+    NodeFS.writeFileSync(`${carried}/bwrap`, "", { mode: 0o755 });
+    refusals.push(
+      ...[linuxSandbox({ PATH: "/nonexistent" }), linuxSandbox({}, carried, () => false)].map(
+        (found) => ("missing" in found ? found.missing : "found"),
+      ),
+    );
+    NodeFS.rmSync(carried, { recursive: true });
+    const translated = ((message: unknown) =>
+      typeof message === "string" ? "<t>" : message) as Parameters<typeof serverSentence>[1];
+    expect(refusals).toEqual(
+      expect.arrayContaining([
+        "This AI tool cannot be kept inside the de-identified copy on Windows.",
+        "A Masked chat on Windows needs Codex's own program file (.exe). Install Codex in DoeDesk's settings and try again.",
+        expect.stringContaining("Ubuntu 24.04 forbids it"),
+      ]),
+    );
+    for (const refusal of refusals) {
+      expect(serverSentence(refusal, translated), refusal).not.toContain(refusal.slice(0, 20));
+    }
   });
 
   it("offers a described program only where a real chat of it was run", () => {

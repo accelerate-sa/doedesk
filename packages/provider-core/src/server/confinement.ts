@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 
+import { CONFINEMENT_START_FAILURE } from "./failure.ts";
 import { type WorkingCopy, workingCopyAt } from "./workingCopy.ts";
 
 /**
@@ -148,10 +149,11 @@ export const confinedSpawn = (
       catch: (cause) =>
         new ConfinementRefusedError({
           driver: spawn.driver,
+          // Only the sandbox's own refusals are written for a person; other errors can name paths.
           detail:
-            cause instanceof Error
+            cause instanceof Error && cause.name === "SandboxUnavailableError"
               ? cause.message
-              : "This agent cannot be kept inside the de-identified copy on this computer.",
+              : CONFINEMENT_START_FAILURE,
           cause,
         }),
     }),

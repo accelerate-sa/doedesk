@@ -3,8 +3,11 @@ import {
   EnvironmentId,
   ThreadId,
   type ServerProvider,
+  UNMASKED_SEALED_REFUSAL,
   type WorkingCopyStatus,
 } from "@t3tools/contracts";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Cause from "effect/Cause";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -82,6 +85,7 @@ vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ b
 vi.mock("../../state/chat-copy", () => ({
   useChatCopyStatus: () => computer.status,
   useThreadConfinementRefusal: () => computer.refusal,
+  useThreadSealedRefusal: () => false,
   useHeldPreview: (_thread: unknown, id: string) => {
     const preview = computer.previews[id];
     return preview === undefined
@@ -382,6 +386,7 @@ it("shows above the message box what waits, what the AI can see, and a tool that
   );
   await view.press("Choose another AI tool");
   expect(onChooseTool).toHaveBeenCalledOnce();
+  computer.setPrivacyMode.mockResolvedValue(AsyncResult.success(undefined));
   await view.press("Send this chat Unmasked");
   // The phone cannot know the question was read before, so it asks every time.
   expect(alerts.at(-1)?.title).toBe("Send this chat unmasked?");
@@ -391,6 +396,22 @@ it("shows above the message box what waits, what the AI can see, and a tool that
     environmentId,
     input: { threadId, privacyMode: "unmasked" },
   });
+  expect(alerts.at(-1)?.title).toBe("Send this chat unmasked?");
+
+  // The folder has sealed files: the computer refuses, and the phone stops offering Unmasked.
+  computer.setPrivacyMode.mockResolvedValue(
+    AsyncResult.failure(Cause.fail(new Error(UNMASKED_SEALED_REFUSAL))),
+  );
+  await view.press("Send this chat Unmasked");
+  await act(async () => alerts.at(-1)?.buttons[1]?.onPress?.());
+  expect(alerts.at(-1)?.title).toBe("Unmasked mode is unavailable in this folder");
+  expect(alerts.at(-1)?.message).toBe(UNMASKED_SEALED_REFUSAL);
+  expect(alerts.at(-1)?.buttons.map((button) => button.text)).toEqual([
+    "OK",
+    "Choose another AI tool",
+  ]);
+  expect(view.container.textContent).toContain("Your message is not sent. Choose another AI tool.");
+  expect(view.container.textContent).not.toContain("Send this chat Unmasked");
 
   // Unmasked needs no de-identification: the notice goes.
   const unmasked = notices("unmasked");

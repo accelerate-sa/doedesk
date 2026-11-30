@@ -48,6 +48,20 @@ export const isUnmaskedSealedRefusal = (failure: {
   failure.code === PROVIDER_FAILURE_UNMASKED_SEALED_CODE ||
   failure.message === UNMASKED_SEALED_REFUSAL;
 
+/**
+ * Whether a command the server refused, such as a change to Unmasked, was refused because the
+ * chat's folder has sealed files. Reads the refusal and the errors it was wrapped in.
+ */
+export const refusedForSealedFiles = (failure: unknown): boolean => {
+  let current = failure;
+  for (let depth = 0; depth < 4 && typeof current === "object" && current !== null; depth++) {
+    const { message, cause } = current as { readonly message?: unknown; readonly cause?: unknown };
+    if (typeof message === "string" && isUnmaskedSealedRefusal({ message })) return true;
+    current = cause;
+  }
+  return typeof current === "string" && isUnmaskedSealedRefusal({ message: current });
+};
+
 /** Whether the latest turn of a chat was refused for being Unmasked beside sealed files. */
 export const unmaskedSealedRefusalOf = (
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">,

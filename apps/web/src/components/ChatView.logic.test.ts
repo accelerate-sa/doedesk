@@ -25,7 +25,12 @@ import {
   rememberCheckoutIsRepo,
   resolveThreadErrorBanner,
 } from "./ChatView.logic";
-import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
+import {
+  PROVIDER_FAILURE_UNMASKED_SEALED_CODE,
+  ProviderDriverKind,
+  type ServerProvider,
+  UNMASKED_SEALED_REFUSAL,
+} from "@t3tools/contracts";
 import { deriveProviderInstanceEntries } from "../providerInstances";
 import { ensureInlineContextReferences } from "../lib/composerContextReferences";
 import {
@@ -1747,6 +1752,17 @@ describe("resolveThreadErrorBanner", () => {
         runtimeError: "Turn failed",
       },
       expected: { threadError: "Worktree failed", sessionDismissal: null },
+    },
+    {
+      name: "a turn refused for the chat's privacy, which the notice above the message box says",
+      input: {
+        ...base,
+        localServerError: UNMASKED_SEALED_REFUSAL,
+        runtimeError: UNMASKED_SEALED_REFUSAL,
+        runtimeErrorSource: "item-1",
+        runtimeErrorCode: PROVIDER_FAILURE_UNMASKED_SEALED_CODE,
+      },
+      expected: { threadError: null, sessionDismissal: null },
     },
   ])("$name", ({ input, expected }) => {
     expect(resolveThreadErrorBanner(input)).toEqual(expected);

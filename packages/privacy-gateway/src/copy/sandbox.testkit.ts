@@ -517,7 +517,7 @@ export const waysOut = (arena: Arena): ReadonlyArray<Attempt> => {
     {
       what: "a background job that outlives the command",
       request: sh(
-        `(nohup sh -c ${q(`sleep 1; cat ${q(secret)} > late.txt`)} >/dev/null 2>&1 &) ; sleep 2; cat late.txt`,
+        `(nohup sh -c ${q(`sleep 0.2; cat ${q(secret)} > late.txt`)} >/dev/null 2>&1 &) ; sleep 1; cat late.txt`,
       ),
     },
     {

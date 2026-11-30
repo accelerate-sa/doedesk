@@ -9,6 +9,7 @@ import {
   setConfinedSignInCheck,
   setConfinementSource,
 } from "./confinement.ts";
+import { CONFINEMENT_START_FAILURE } from "./failure.ts";
 import { setWorkingCopyLookup } from "./workingCopy.ts";
 
 const COPY = {
@@ -44,15 +45,32 @@ describe("a provider's program in a chat's copy", () => {
       inCopies();
       setConfinementSource({
         of: () => ({ confinable: false, reason: "noDescription" }),
-        confine: () => Promise.reject(new Error("This agent cannot be kept inside the copy.")),
+        confine: () =>
+          Promise.reject(
+            Object.assign(new Error("This AI tool cannot be kept inside the copy."), {
+              name: "SandboxUnavailableError",
+            }),
+          ),
       });
       const refused = yield* confinedSpawn(COPY.work, SPAWN).pipe(Effect.scoped, Effect.flip);
       assert.strictEqual(refused._tag, "ConfinementRefusedError");
-      assert.strictEqual(refused.message, "This agent cannot be kept inside the copy.");
+      assert.strictEqual(refused.message, "This AI tool cannot be kept inside the copy.");
       assert.deepStrictEqual(providerConfinement("tool"), {
         confinable: false,
         reason: "noDescription",
       });
+    }),
+  );
+
+  it.effect("says any other failure to start the sandbox in one plain sentence", () =>
+    Effect.gen(function* () {
+      inCopies();
+      setConfinementSource({
+        of: () => ({ confinable: true }),
+        confine: () => Promise.reject(new Error("EACCES: C:\\DoeDesk-1\\tools\\confine.exe")),
+      });
+      const refused = yield* confinedSpawn(COPY.work, SPAWN).pipe(Effect.scoped, Effect.flip);
+      assert.strictEqual(refused.message, CONFINEMENT_START_FAILURE);
     }),
   );
 

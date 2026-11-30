@@ -100,7 +100,7 @@ export const makeConfinementSource = (input: {
       if (input.platform === "win32") {
         if (input.windowsLauncher === undefined) {
           throw new SandboxUnavailableError(
-            "This DoeDesk install lacks the program that keeps an agent inside its copy on Windows. Install DoeDesk again.",
+            "This DoeDesk install lacks the program that keeps an AI tool inside its copy on Windows. Install DoeDesk again.",
           );
         }
         const started = startWindowsContainer({
@@ -129,7 +129,7 @@ export const makeConfinementSource = (input: {
       const tool = confinableTool(spawn.driver, input.platform);
       if (typeof tool === "string") {
         throw new SandboxUnavailableError(
-          "This agent cannot be kept inside the de-identified copy on this computer.",
+          "This AI tool cannot be kept inside the de-identified copy on this computer.",
         );
       }
       const host = input.platform === "linux" ? sandbox() : undefined;

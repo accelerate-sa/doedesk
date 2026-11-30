@@ -394,7 +394,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       >
         {!warning ? (
           <p className="ms-7 whitespace-pre-wrap break-words py-1 text-sm leading-relaxed text-foreground/80">
-            {serverSentence(failureItem.failure.message, m)}
+            {workEntry.detail?.trim() || serverSentence(failureItem.failure.message, m)}
           </p>
         ) : null}
         {verificationUrl !== undefined ? (

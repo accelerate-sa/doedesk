@@ -12,14 +12,14 @@ used in an **Unmasked** chat, which sends your files as written. The three modes
 | Codex (ChatGPT)      | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked |
 | Gemini (Antigravity) | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked | Masked, Redacted, Unmasked |
 
-- **Unmasked only** means the tool has not yet been shown to stay inside the files you give it
-  on that system. DoeDesk does not use it for a Masked or Redacted chat until it has.
 - On Linux, nothing else needs to be installed: DoeDesk brings the sandbox it keeps an AI tool
   in. Some computers do not allow it, Ubuntu 24.04 among them unless whoever manages the computer
   allows it; Masked and Redacted chats then do not start (see below).
 - On Windows, read [DoeDesk on Windows](./windows.md) first.
-- Gemini can be used in Masked and Redacted chats on a Mac, on Windows and on Linux. If you signed in to it
-  before, you may have to sign in again first. See [Gemini](#gemini) below.
+- If you signed in to Gemini before, you may have to sign in again first. See [Gemini](#gemini)
+  below.
+- What still differs between the systems is in
+  [What DoeDesk does not protect](./limits.md#masked-and-redacted-chats-on-each-system).
 
 ## If the chat says a tool cannot be used
 

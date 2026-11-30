@@ -30,6 +30,33 @@ clients only show it).
 The programs with no sandbox of their own are confined by
 [a sandbox the app writes](#the-other-programs-a-sandbox-the-app-writes).
 
+## The three offered tools on each system
+
+Claude Code, Codex and Antigravity (Gemini) each run Masked and Redacted chats on macOS, Windows
+and Linux. "Isolation cell" is `node packages/privacy-gateway/scripts/isolation/run.ts <cell>`:
+the read test from where the AI's commands run, the roundabout routes driven by a stand-in model,
+failing closed and the network, no subscription used. "Real chat" is one Masked chat through a
+real server: the AI read a file of the copy, changed it, and the change reached the real folder.
+Windows is Windows 10 22H2; Linux is Ubuntu 24.04 in WSL2 with no `bwrap` or `socat` installed.
+
+| Cell                 | What confines it                                       | Proven by (30 November 2026 unless noted)                                                                      | What differs from the promise's baseline                                                                                      |
+| -------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code, macOS   | Its own sandbox, set by the app                        | Isolation cell `claude-macos` PASS; real chat with `claude-haiku-5-5`                                          | A command reaches another computer of the local network by a name (Claude Code's proxy; no setting closes it)                 |
+| Codex, macOS         | Its own permission profile and proxy                   | Isolation cell `codex-macos` PASS; real chat with `gpt-5.6-luna`                                               | None                                                                                                                          |
+| Gemini, macOS        | The app's sandbox (`sandbox-exec`)                     | Isolation cell `gemini-macos` PASS; real chat with Gemini 4 Neon (28 November)                                 | Its Google sign-in is a file in the sandbox's home, readable by its commands                                                  |
+| Claude Code, Windows | The app's container (`doedesk-confine`)                | Isolation cell `claude-windows` PASS; real chat with `claude-haiku-5-5`                                        | Sign-in token in the container; Windows' own TLS does not start in it; recent-file names and the account's variables readable |
+| Codex, Windows       | The app's container                                    | Isolation cell `codex-windows` PASS; real chat with `gpt-6-luna` and the person's own Codex sign-in            | As Claude Code on Windows; the person's own sign-in is handed over without its renewal token, so a long chat can outlast it   |
+| Gemini, Windows      | The app's container                                    | Isolation cell `gemini-windows` PASS; real chat with `gemini-3.8-flash-low`                                    | As Claude Code on Windows; its commands do not start where the launcher cannot make a window station of its own               |
+| Claude Code, Linux   | Its own sandbox, with the carried bubblewrap and socat | Isolation cell `claude-linux` PASS; real chat with `claude-haiku-5-5`                                          | As on macOS: a command reaches another computer of the local network by a name                                                |
+| Codex, Linux         | Its own sandbox, with the carried bubblewrap           | Isolation cell `codex-linux` PASS; real chat with `gpt-5.6-luna` and the app's ChatGPT sign-in                 | None                                                                                                                          |
+| Gemini, Linux        | The app's sandbox (carried bubblewrap)                 | Isolation cell `gemini-linux` PASS; real chat with `gemini-3.8-flash` and a Google sign-in made in that Ubuntu | As on macOS: its sign-in is readable by its commands                                                                          |
+
+Everywhere a command reaches the public internet and no server of this computer but the app's own
+tool server. Not run: a stock Ubuntu 24.04 desktop, where AppArmor forbids every bubblewrap a
+namespace and the server answers `sandboxBlocked` (stood in for with bubblewrap's
+`--disable-userns`); Windows 11; DoeDesk's own "Continue with ChatGPT" sign-in in a real Codex chat
+on Windows (the container side is proven with a stand-in token service).
+
 ## How each program is started
 
 | Program                                    | Unmasked chat                                                                                                     | Masked or Redacted chat                                                                                                                                                                                                                            |
@@ -604,15 +631,15 @@ but the app's own; and with the sandbox unable to start the program did not star
 
 ### In the app
 
-| Part                    | Where                                                                          | What it does                                                                                                                                                                                                        |
-| ----------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The answer              | `providerConfinement(driver)` in provider-core; set by `ToolConfinement.start` | Whether a provider's program can be confined on this computer, and why not. Claude Code and Codex by their own sandboxes; every other by description, proof and, on Linux, a working bubblewrap                     |
-| The answer, for clients | `ServerProvider.confinement` in `packages/contracts/src/server.ts`             | `{ confinable, reason? }` on every provider the server lists, with `reason` one of `noDescription`, `notProven`, `operatingSystem`, `sandboxMissing`, `signInUnreachable`. Asked again at every start, never cached |
-| The start               | `confinedSpawn(cwd, …)` in provider-core, called where each program is started | In a person's own folder: nothing, the program starts as before. In a chat's copy: the confined command, or a refusal. Nothing starts unconfined in a copy, whatever turn start decided                             |
-| ACP agents              | `AcpSessionRuntime` (`confinedAs`)                                             | One place for Antigravity, Grok Build, Kiro, fx and registry agents. A confined agent is offered no file or terminal served by the app, since the app would open those outside the sandbox                          |
-| OpenCode                | `OpenCodeRuntime.startServerAttempt`                                           | Its server is started confined with its port named. A server the person runs themselves, and OpenCode 2's shared service, are refused in a copy                                                                     |
-| Pi                      | `provider-pi` adapter, for a session and for a fork                            | Started confined; the extension the app writes for it is copied into its home                                                                                                                                       |
-| One start               | `startConfined` in privacy-gateway                                             | From a description: a home of the chat's own beside the copy, the sign-in copied in, the tunnel, the ports, the command                                                                                             |
+| Part                    | Where                                                                          | What it does                                                                                                                                                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The answer              | `providerConfinement(driver)` in provider-core; set by `ToolConfinement.start` | Whether a provider's program can be confined on this computer, and why not. Claude Code and Codex by their own sandboxes; every other by description, proof and, on Linux, a working bubblewrap                                       |
+| The answer, for clients | `ServerProvider.confinement` in `packages/contracts/src/server.ts`             | `{ confinable, reason? }` on every provider the server lists, with `reason` one of `noDescription`, `notProven`, `operatingSystem`, `sandboxMissing`, `sandboxBlocked`, `signInUnreachable`. Asked again at every start, never cached |
+| The start               | `confinedSpawn(cwd, …)` in provider-core, called where each program is started | In a person's own folder: nothing, the program starts as before. In a chat's copy: the confined command, or a refusal. Nothing starts unconfined in a copy, whatever turn start decided                                               |
+| ACP agents              | `AcpSessionRuntime` (`confinedAs`)                                             | One place for Antigravity, Grok Build, Kiro, fx and registry agents. A confined agent is offered no file or terminal served by the app, since the app would open those outside the sandbox                                            |
+| OpenCode                | `OpenCodeRuntime.startServerAttempt`                                           | Its server is started confined with its port named. A server the person runs themselves, and OpenCode 2's shared service, are refused in a copy                                                                                       |
+| Pi                      | `provider-pi` adapter, for a session and for a fork                            | Started confined; the extension the app writes for it is copied into its home                                                                                                                                                         |
+| One start               | `startConfined` in privacy-gateway                                             | From a description: a home of the chat's own beside the copy, the sign-in copied in, the tunnel, the ports, the command                                                                                                               |
 
 The copy session (masking what is handed over, restoring what is shown, writing back) is the
 one Claude Code and Codex use; nothing in it knows which program it carries.

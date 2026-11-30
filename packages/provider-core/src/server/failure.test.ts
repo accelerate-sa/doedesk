@@ -21,7 +21,9 @@ import {
   MAX_PROVIDER_FAILURE_MESSAGE_LENGTH,
   ContextHandoffBudgetError,
   ContextHandoffBackgroundWorkError,
+  CONFINEMENT_START_FAILURE,
 } from "./failure.ts";
+import { ConfinementRefusedError } from "./confinement.ts";
 import * as IdAllocator from "./IdAllocator.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
@@ -183,6 +185,34 @@ it("names how the provider process exited and the stage it failed in, without it
   assert.include(denied, "The provider process exited with code 1. It was denied access");
   assert.include(denied, "Files and Folders");
   assert.notInclude(denied, "/Users/private");
+});
+
+it("says once, in plain words, that a chat's sandbox did not start", () => {
+  const openFailure = (cause: unknown) => ({
+    _tag: "ProviderSessionOpenError",
+    cause: new ProviderAdapter.ProviderAdapterOpenSessionError({
+      driver: ProviderDriverKind.make("codex"),
+      providerSessionId: ProviderSessionId.make("provider-session:private-id"),
+      cause,
+    }),
+  });
+  const refused = new ConfinementRefusedError({
+    driver: "codex",
+    detail: "Codex is not signed in on this computer. Open Codex, sign in, and try again.",
+  });
+  assert.equal(
+    knownProviderFailureMessage(openFailure(refused)),
+    "Codex is not signed in on this computer. Open Codex, sign in, and try again.",
+  );
+  for (const stderr of [
+    "sandbox-exec: execvp() of '/usr/bin/sandbox-exec' failed: Operation not permitted",
+    '{"doedeskConfine":"refused","stage":"container","message":"Access is denied. (0x5)"}',
+  ]) {
+    assert.equal(
+      knownProviderFailureMessage(openFailure({ _tag: "AcpProcessExitedError", code: 71, stderr })),
+      CONFINEMENT_START_FAILURE,
+    );
+  }
 });
 
 it("tells the user to sign in only when an ACP agent answers auth_required", () => {

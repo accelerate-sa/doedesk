@@ -325,9 +325,16 @@ export function providerErrorPresentation(
       detail: serverSentence(item.failure.message, resolve),
     };
   }
-  // The chat's AI tool cannot be de-identified on that computer, or the chat is Unmasked beside
-  // sealed files: the message never left.
-  if (isNotConfinableFailure(item.failure.code) || isUnmaskedSealedRefusal(item.failure)) {
+  // Unmasked beside sealed files: the notice above the message box says why and offers the ways
+  // on, so the record stays short.
+  if (isUnmaskedSealedRefusal(item.failure)) {
+    return {
+      label: resolve(msg("DoeDesk did not send this message")),
+      detail: resolve(msg("Unmasked mode is unavailable in this folder")),
+    };
+  }
+  // The chat's AI tool cannot be de-identified on that computer: the message never left.
+  if (isNotConfinableFailure(item.failure.code)) {
     return {
       label: resolve(msg("DoeDesk did not send this message")),
       detail: serverSentence(item.failure.message, resolve),

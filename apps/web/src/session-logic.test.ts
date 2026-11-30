@@ -201,6 +201,21 @@ describe("V2 session presentation", () => {
       label: "DoeDesk did not send this request",
       detail: "The proxy this computer is set to use refused the connection (it answered 403).",
     });
+    // Unmasked refused beside sealed files: the notice above the message box says the rest.
+    expect(
+      providerErrorPresentation({
+        ...retryItem,
+        status: "failed",
+        failure: {
+          ...retryItem.failure,
+          code: "doedesk_unmasked_sealed",
+          message: "Unmasked mode is unavailable while this folder has sealed files.",
+        },
+      }),
+    ).toEqual({
+      label: "DoeDesk did not send this message",
+      detail: "Unmasked mode is unavailable in this folder",
+    });
     // The server's own reasons are said in the app's language; one it does not know stays as
     // the server wrote it.
     const inLanguage = ((message: unknown) =>

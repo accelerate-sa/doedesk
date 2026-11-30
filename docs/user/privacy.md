@@ -252,7 +252,8 @@ is left out. Faces, signatures and logos are not covered.
 - Stand-ins look the same as elsewhere, such as `DOE_PERSON_FBJD2`, and appear in file names
   too. You read your own names and values, and your own file names, in the chat.
 - Its commands can reach the public internet, with only the de-identified copy to send, but no
-  program on your computer. Claude's own tool for opening web pages is off; web search still
+  program on your computer (the differences between systems are in
+  [What DoeDesk does not protect](./limits.md#masked-and-redacted-chats-on-each-system)). Claude's own tool for opening web pages is off; web search still
   works.
 - A program installed only for your account, in your home folder, may not run for it: it can
   read system folders and its own working folder only.

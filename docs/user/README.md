@@ -79,7 +79,7 @@ them:
 
 - [Claude](./providers-claude.md) and [Codex](./providers-codex.md): the two for confidential
   files.
-- [Antigravity (Gemini)](./providers-antigravity.md): Masked and Redacted chats on a Mac; Unmasked only on Linux and Windows, for now.
+- [Antigravity (Gemini)](./providers-antigravity.md): Masked and Redacted chats on a Mac, on Windows and on Linux.
 - [Subagents and delegation](./subagents.md), [context when switching tools](./portable-handoffs.md),
   [text generation models](./text-generation.md).
 

@@ -1053,6 +1053,7 @@ export default function ChatView(props: ChatViewProps) {
     localDraftError,
     runtimeError: serverRuntime?.lastError ?? null,
     runtimeErrorSource: serverRuntime?.lastErrorSource ?? null,
+    runtimeErrorCode: serverRuntime?.lastErrorCode,
   });
   const threadErrorBannerKey =
     threadErrorSessionDismissal === null

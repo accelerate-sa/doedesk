@@ -170,7 +170,7 @@ const codexSignIn: WindowsContainerTool["signIn"] = ({
   const access = stored.tokens?.access_token;
   if (typeof access !== "string" || access === "") {
     throw new SandboxUnavailableError(
-      "Codex is not signed in on this computer. Sign in to Codex, and try again.",
+      "Codex is not signed in on this computer. Open Codex, sign in, and try again.",
     );
   }
   const expires = expiresAt(access);
@@ -561,7 +561,7 @@ export const startWindowsContainer = (input: {
   const tool = WINDOWS_CONTAINER_TOOLS[input.driver];
   if (tool === undefined) {
     throw new SandboxUnavailableError(
-      "This agent cannot be kept inside the de-identified copy on Windows.",
+      "This AI tool cannot be kept inside the de-identified copy on Windows.",
     );
   }
   const { place, program } = input;
@@ -573,7 +573,7 @@ export const startWindowsContainer = (input: {
   const helper = NodePath.win32.join(NodePath.win32.dirname(input.launcher), NAMES_HELPER);
   if (tool.names === true && !NodeFS.existsSync(helper)) {
     throw new SandboxUnavailableError(
-      "This DoeDesk install lacks a part of the program that keeps an agent inside its copy on Windows. Install DoeDesk again.",
+      "This DoeDesk install lacks a part of the program that keeps an AI tool inside its copy on Windows. Install DoeDesk again.",
     );
   }
   const chat = NodePath.win32.dirname(place.work);

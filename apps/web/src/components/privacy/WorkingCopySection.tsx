@@ -29,7 +29,7 @@ export function WorkingCopySection({
       <h3 className="font-medium text-sm">{gt("Your AI worked on a de-identified copy")}</h3>
       <p className="text-muted-foreground text-sm">
         {gt(
-          "It could read only the files you added to this chat, with personal details already replaced. Its commands had no internet access, programs installed in your home folder could not run for it, and your own MCP servers were off. Nothing was changed on the way to the AI company.",
+          "It could read only the files you added to this chat, with personal details already replaced. Its commands could reach the public internet but no program on your computer, programs installed in your home folder could not run for it, and your own MCP servers were off. Nothing was changed on the way to the AI company.",
         )}
       </p>
       <ul className="list-disc space-y-0.5 ps-5 text-muted-foreground text-sm">

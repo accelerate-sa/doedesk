@@ -256,6 +256,7 @@ import {
   makeProviderRetryTurnItem,
   PROVIDER_RETRY_BUDGET_MS,
   providerProcessExitGuidance,
+  CONFINEMENT_START_FAILURE,
 } from "@t3tools/provider-core/server/failure";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
@@ -918,7 +919,9 @@ export class ClaudeCodeStartupExitError extends Schema.TaggedError<ClaudeCodeSta
   },
 ) {
   override get message(): string {
-    return `${this.status} before it started. ${this.guidance}`;
+    return this.guidance === CONFINEMENT_START_FAILURE
+      ? this.guidance
+      : `${this.status} before it started. ${this.guidance}`;
   }
 }
 
@@ -1880,7 +1883,7 @@ export const layerQueryRunner: Layer.Layer<
                   : undefined,
             }).pipe(
               Effect.provideService(Scope.Scope, containerScope),
-              Effect.mapError((cause) => queryRunnerError(cause.message, "confine")),
+              Effect.mapError((cause) => queryRunnerError(cause, "confine")),
             );
       if (copy !== undefined && platform === "win32" && container === undefined) {
         return yield* queryRunnerError(

@@ -73,11 +73,21 @@ const PROVIDER_FAILURE_CATEGORIES: Partial<
 // macOS privacy protection (TCC) refuses a CLI the project folder with EPERM.
 const PERMISSION_DENIED_OUTPUT = /\bEPERM\b|Operation not permitted/u;
 
+/** A chat's sandbox did not start, so its program did not run: said for every system alike. */
+export const CONFINEMENT_START_FAILURE =
+  "DoeDesk could not start the sandbox that keeps your AI to the copy of your files, so your message was not sent. Send it again; if this keeps happening, install DoeDesk again.";
+
+// macOS `sandbox-exec` that may not apply its profile, and the Windows launcher's refusal line.
+const SANDBOX_START_OUTPUT = /^sandbox-exec: |"doedeskConfine":"refused"/mu;
+
 /**
  * What to do after a provider CLI exits on its own. Only recognises the
  * output; the output itself stays out of the message.
  */
 export function providerProcessExitGuidance(output: unknown): string {
+  if (typeof output === "string" && SANDBOX_START_OUTPUT.test(output)) {
+    return CONFINEMENT_START_FAILURE;
+  }
   return typeof output === "string" && PERMISSION_DENIED_OUTPUT.test(output)
     ? "It was denied access to a file or folder (EPERM). On macOS, allow DoeDesk under System Settings > Privacy & Security > Files and Folders, or move the project out of Desktop, Documents, or Downloads, then retry the turn."
     : "Check the server logs for the provider's output, then retry the turn.";
@@ -151,6 +161,7 @@ function curatedCauseMessages(cause: unknown): {
         case "ProviderSetupError":
         case "ProviderAdapterThreadInUseError":
         case "ProviderCompactionUnsupportedError":
+        case "ConfinementRefusedError":
           return { known: stringField(cause, "message"), category: categoryMessage() };
         case "CodexAppServerRequestError": {
           // Only Codex's fixed-shape goal validation and managed-requirements
@@ -196,7 +207,7 @@ function curatedCauseMessages(cause: unknown): {
           const stage = category === undefined ? `The ${exit}` : `${category.summary}: the ${exit}`;
           const guidance = providerProcessExitGuidance((cause as Record<string, unknown>).stderr);
           return {
-            known: `${stage}. ${guidance}`,
+            known: guidance === CONFINEMENT_START_FAILURE ? guidance : `${stage}. ${guidance}`,
             category: categoryMessage(),
           };
         }

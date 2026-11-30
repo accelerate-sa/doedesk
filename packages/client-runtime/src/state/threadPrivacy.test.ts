@@ -14,6 +14,7 @@ import {
   folderHasSealed,
   isUnmaskedSealedRefusal,
   markedRunIds,
+  refusedForSealedFiles,
   sendHeldByConfinement,
   sendHeldBySealing,
   threadRunPrivacy,
@@ -277,6 +278,22 @@ describe("a folder with sealed files", () => {
     expect(isUnmaskedSealedRefusal({ code: PROVIDER_FAILURE_UNMASKED_SEALED_CODE })).toBe(true);
     expect(isUnmaskedSealedRefusal({ message: UNMASKED_SEALED_REFUSAL })).toBe(true);
     expect(isUnmaskedSealedRefusal({ code: "doedesk_not_sent", message: "other" })).toBe(false);
+  });
+
+  it("knows a refused change to Unmasked by the sentence under whatever wrapped it", () => {
+    expect(refusedForSealedFiles(new Error(UNMASKED_SEALED_REFUSAL))).toBe(true);
+    expect(
+      refusedForSealedFiles({
+        _tag: "DispatchError",
+        message: "x",
+        cause: UNMASKED_SEALED_REFUSAL,
+      }),
+    ).toBe(true);
+    expect(refusedForSealedFiles({ message: "x", cause: new Error(UNMASKED_SEALED_REFUSAL) })).toBe(
+      true,
+    );
+    expect(refusedForSealedFiles(new Error("Thread busy"))).toBe(false);
+    expect(refusedForSealedFiles(undefined)).toBe(false);
   });
 });
 

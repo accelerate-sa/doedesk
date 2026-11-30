@@ -77,6 +77,22 @@ describe("sentences the server writes in English", () => {
     ).toBe("<t> Ask your administrator.");
   });
 
+  it("hands over why a chat's sandbox did not start, with the AI tool's name", () => {
+    for (const sentence of [
+      "Codex is not signed in on this computer. Open Codex, sign in, and try again.",
+      "Claude Code is not signed in on this computer. Open Claude Code, sign in, and try again.",
+      "Codex's sign-in has to be renewed before a Masked chat can use it. Open Codex once, then try again.",
+      "DoeDesk could not start the sandbox that keeps your AI to the copy of your files, so your message was not sent. Send it again; if this keeps happening, install DoeDesk again.",
+    ]) {
+      expect(serverSentence(sentence, translated)).toBe("<t>");
+      expect(serverSentence(sentence)).toBe(sentence);
+    }
+    const program =
+      "A Masked chat on Windows needs Antigravity's own program file (.exe). Install Antigravity in DoeDesk's settings and try again.";
+    expect(serverSentence(program, translated)).toBe("<t> <t>");
+    expect(serverSentence(program)).toBe(program);
+  });
+
   it("hands over a folder's demand for review, with its count and its files' names", () => {
     const required = (count: number, sample: string) =>
       `${count} file${count === 1 ? "" : "s"} in this folder ${count === 1 ? "has" : "have"} not been reviewed yet (${sample}). Open Review files in the header to review them, or choose another answer than "Always require my review" there.`;

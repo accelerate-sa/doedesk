@@ -3,7 +3,12 @@ import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
-import { type OrchestrationV2ProviderTurn, type RunAttemptId } from "@t3tools/contracts";
+import {
+  type OrchestrationV2ProviderTurn,
+  PROVIDER_FAILURE_UNMASKED_SEALED_CODE,
+  type RunAttemptId,
+} from "@t3tools/contracts";
+import { isNotConfinableFailure } from "@t3tools/client-runtime/state/chat-copy";
 import {
   deriveLatestThreadRun,
   deriveThreadRuntime,
@@ -1268,6 +1273,7 @@ export function resolveThreadErrorBanner(input: {
   readonly localDraftError: string | null;
   readonly runtimeError: string | null;
   readonly runtimeErrorSource: string | null;
+  readonly runtimeErrorCode?: string | null | undefined;
 }): {
   readonly threadError: string | null;
   readonly sessionDismissal: {
@@ -1275,15 +1281,23 @@ export function resolveThreadErrorBanner(input: {
     readonly source: string | null;
   } | null;
 } {
+  // A turn the server would not send for the chat's privacy: the notice above the message box
+  // says why where the person can act, and the timeline keeps the record.
+  const noticeSaysIt =
+    input.runtimeErrorCode === PROVIDER_FAILURE_UNMASKED_SEALED_CODE ||
+    isNotConfinableFailure(input.runtimeErrorCode);
+  const runtimeError = noticeSaysIt ? null : input.runtimeError;
+  const localServerError =
+    noticeSaysIt && input.localServerError === input.runtimeError ? null : input.localServerError;
   const threadError = input.isServerThread
-    ? (input.localServerError ?? input.runtimeError ?? null)
+    ? (localServerError ?? runtimeError ?? null)
     : input.localDraftError;
   if (
     threadError === null ||
     !threadErrorIsServerRuntime({
       isServerThread: input.isServerThread,
-      localServerError: input.localServerError,
-      runtimeError: input.runtimeError,
+      localServerError,
+      runtimeError,
     })
   ) {
     return { threadError, sessionDismissal: null };

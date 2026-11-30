@@ -1,6 +1,6 @@
 # Codex
 
-> **Confidential files:** Codex can be used in Masked and Redacted chats on a Mac and on Linux. On Windows it can be used in Unmasked chats only. See [Which AI tools work on confidential files](./ai-tools.md).
+> **Confidential files:** Codex can be used in Masked and Redacted chats on a Mac, on Linux and on Windows. See [Which AI tools work on confidential files](./ai-tools.md).
 
 Use your ChatGPT plan or an existing Codex CLI login to run Codex in DoeDesk.
 

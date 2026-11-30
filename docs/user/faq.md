@@ -49,9 +49,10 @@ What is not hidden, and what is sent as written, is in
 
 ## Does it work on Windows, Mac, and Linux?
 
-Yes: Macs with Apple Silicon, 64-bit Windows, and Linux. On Windows, only Claude can be used
-on confidential files today, and a few things are less closed than on a Mac: read
-[DoeDesk on Windows](./windows.md). See [Install DoeDesk](./install.md).
+Yes: Macs with Apple Silicon, 64-bit Windows, and Linux. Claude, Codex and Gemini can be used
+on confidential files on all three. The few differences between systems are in
+[What DoeDesk does not protect](./limits.md#masked-and-redacted-chats-on-each-system). See
+[Install DoeDesk](./install.md) and [DoeDesk on Windows](./windows.md).
 
 ## Does DoeDesk work without the internet, or with a local model?
 

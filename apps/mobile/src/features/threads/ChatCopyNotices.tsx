@@ -6,12 +6,15 @@ import {
   toolConfinementOf,
   UNMASKED_CONSENT,
 } from "@t3tools/client-runtime/state/chat-copy";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
+  refusedForSealedFiles,
   sendHeldByConfinement,
   UNMASKED_SEALED_TEXT,
 } from "@t3tools/client-runtime/state/thread-privacy";
 import type { ChatPrivacyMode, ScopedThreadRef, ServerProvider } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
+import { useState } from "react";
 import { Alert, Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -45,7 +48,10 @@ export function ChatCopyNotices(props: {
   const status = useChatCopyStatus(props.threadRef);
   const refusal = useThreadConfinementRefusal(props.threadRef);
   // Its computer refused it as Unmasked beside sealed files: only Masked or Redacted is sent there.
-  const sealedRefusal = useThreadSealedRefusal(props.threadRef) && props.mode === "unmasked";
+  const refusedTurn = useThreadSealedRefusal(props.threadRef);
+  const sealedRefusal = refusedTurn && props.mode === "unmasked";
+  // The phone keeps no sealed state: it learns Unmasked is refused here from that refusal.
+  const [refusedUnmasked, setRefusedUnmasked] = useState<string | null>(null);
   const setPrivacyMode = useAtomCommand(threadEnvironment.setPrivacyMode);
   const { threadRef } = props;
   if (threadRef === null) return null;
@@ -63,18 +69,25 @@ export function ChatCopyNotices(props: {
   const waiting = status?.held.length ?? 0;
   const given = files === null ? 0 : filesGivenCount(files);
 
+  const offersUnmasked = !refusedTurn && refusedUnmasked !== threadRef.threadId;
+  const unmask = async () => {
+    const result = await setPrivacyMode({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId, privacyMode: "unmasked" },
+    });
+    if (result._tag !== "Failure" || !refusedForSealedFiles(squashAtomCommandFailure(result))) {
+      return;
+    }
+    setRefusedUnmasked(threadRef.threadId);
+    Alert.alert(gt("Unmasked mode is unavailable in this folder"), m(UNMASKED_SEALED_TEXT), [
+      { text: gt("OK"), style: "cancel" },
+      { text: gt("Choose another AI tool"), onPress: props.onChooseTool },
+    ]);
+  };
   const sendUnmasked = () =>
     Alert.alert(gt("Send this chat unmasked?"), m(UNMASKED_CONSENT), [
       { text: gt("Keep it masked"), style: "cancel" },
-      {
-        text: gt("Switch to Unmasked"),
-        style: "destructive",
-        onPress: () =>
-          void setPrivacyMode({
-            environmentId: threadRef.environmentId,
-            input: { threadId: threadRef.threadId, privacyMode: "unmasked" },
-          }),
-      },
+      { text: gt("Switch to Unmasked"), style: "destructive", onPress: () => void unmask() },
     ]);
 
   const leaveUnmasked = (privacyMode: "masked" | "redacted") =>
@@ -120,7 +133,9 @@ export function ChatCopyNotices(props: {
             )}
           </AppText>
           <AppText textRole="footnote" className="text-foreground-muted">
-            {gt("Your message is not sent. Choose another AI tool, or send it Unmasked.")}
+            {offersUnmasked
+              ? gt("Your message is not sent. Choose another AI tool, or send it Unmasked.")
+              : gt("Your message is not sent. Choose another AI tool.")}
           </AppText>
           {props.canOperateThread ? (
             <View className="flex-row flex-wrap gap-2">
@@ -129,12 +144,14 @@ export function ChatCopyNotices(props: {
                 label={gt("Choose another AI tool")}
                 onPress={props.onChooseTool}
               />
-              <Button
-                size="compact"
-                tone="text"
-                label={gt("Send this chat Unmasked")}
-                onPress={sendUnmasked}
-              />
+              {offersUnmasked ? (
+                <Button
+                  size="compact"
+                  tone="text"
+                  label={gt("Send this chat Unmasked")}
+                  onPress={sendUnmasked}
+                />
+              ) : null}
             </View>
           ) : null}
         </View>

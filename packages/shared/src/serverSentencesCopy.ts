@@ -100,6 +100,12 @@ const FIXED: ReadonlyMap<string, string> = new Map([
     ),
   ],
   [
+    "This computer does not allow the sandbox that keeps an AI tool to a de-identified copy of your files, so your message was not sent. Choose an AI tool that can, or switch this chat to Unmasked.",
+    msg(
+      "This computer does not allow the sandbox that keeps an AI tool to a de-identified copy of your files, so your message was not sent. Choose an AI tool that can, or switch this chat to Unmasked.",
+    ),
+  ],
+  [
     "This AI tool keeps its sign-in where it could not reach it from a de-identified copy of your files, so your message was not sent. Sign in to it again in Settings, under AI accounts, then send again.",
     msg(
       "This AI tool keeps its sign-in where it could not reach it from a de-identified copy of your files, so your message was not sent. Sign in to it again in Settings, under AI accounts, then send again.",
@@ -109,6 +115,57 @@ const FIXED: ReadonlyMap<string, string> = new Map([
     "This AI tool cannot be kept to a de-identified copy of your files on this computer, so your message was not sent. Choose an AI tool that can, or switch this chat to Unmasked.",
     msg(
       "This AI tool cannot be kept to a de-identified copy of your files on this computer, so your message was not sent. Choose an AI tool that can, or switch this chat to Unmasked.",
+    ),
+  ],
+  // Why a chat's sandbox did not start (`SandboxUnavailableError`, `CONFINEMENT_START_FAILURE`).
+  [
+    "DoeDesk could not start the sandbox that keeps your AI to the copy of your files, so your message was not sent. Send it again; if this keeps happening, install DoeDesk again.",
+    msg(
+      "DoeDesk could not start the sandbox that keeps your AI to the copy of your files, so your message was not sent. Send it again; if this keeps happening, install DoeDesk again.",
+    ),
+  ],
+  [
+    "This AI tool cannot be kept inside the de-identified copy on this computer.",
+    msg("This AI tool cannot be kept inside the de-identified copy on this computer."),
+  ],
+  [
+    "This AI tool cannot be kept inside the de-identified copy on Windows.",
+    msg("This AI tool cannot be kept inside the de-identified copy on Windows."),
+  ],
+  [
+    "This DoeDesk install lacks the program that keeps an AI tool inside its copy on Windows. Install DoeDesk again.",
+    msg(
+      "This DoeDesk install lacks the program that keeps an AI tool inside its copy on Windows. Install DoeDesk again.",
+    ),
+  ],
+  [
+    "This DoeDesk install lacks a part of the program that keeps an AI tool inside its copy on Windows. Install DoeDesk again.",
+    msg(
+      "This DoeDesk install lacks a part of the program that keeps an AI tool inside its copy on Windows. Install DoeDesk again.",
+    ),
+  ],
+  [
+    "Install Claude Code with its Windows installer and try again.",
+    msg("Install Claude Code with its Windows installer and try again."),
+  ],
+  [
+    "Install Codex in DoeDesk's settings and try again.",
+    msg("Install Codex in DoeDesk's settings and try again."),
+  ],
+  [
+    "Install Antigravity in DoeDesk's settings and try again.",
+    msg("Install Antigravity in DoeDesk's settings and try again."),
+  ],
+  [
+    "This copy of DoeDesk lacks the program that keeps an AI tool inside its copy on Linux. Install DoeDesk again.",
+    msg(
+      "This copy of DoeDesk lacks the program that keeps an AI tool inside its copy on Linux. Install DoeDesk again.",
+    ),
+  ],
+  [
+    "This computer does not allow the sandbox that keeps an AI tool inside its copy. Ubuntu 24.04 forbids it unless an administrator allows it.",
+    msg(
+      "This computer does not allow the sandbox that keeps an AI tool inside its copy. Ubuntu 24.04 forbids it unless an administrator allows it.",
     ),
   ],
   // What to do about a file that could not be given: the second half of that refusal.
@@ -160,6 +217,13 @@ const FIXED: ReadonlyMap<string, string> = new Map([
 ]);
 
 const STATUS_NOT_CHECKED = /^(.+) provider status has not been checked in this session yet\.$/u;
+// The Windows container's refusals, which name the AI tool (`windowsContainer.ts`).
+const NOT_SIGNED_IN =
+  /^(.+) is not signed in on this computer\. Open \1, sign in, and try again\.$/u;
+const SIGN_IN_TO_RENEW =
+  /^(.+)'s sign-in has to be renewed before a Masked chat can use it\. Open \1 once, then try again\.$/u;
+const NEEDS_PROGRAM_FILE =
+  /^A Masked chat on Windows needs (.+)'s own program file \(\.exe\)\. ([\s\S]+)$/u;
 const WORKER_ANSWERED = /^The worker answered (\d{3}): ([\s\S]*)$/u;
 // `"lease.pdf", "notes.docx" could not be given …. <what to do>`: the names, then the next step.
 const FILE_NOT_GIVEN =
@@ -181,6 +245,33 @@ export function serverSentence(text: string, resolve: MFunctionType = mFallback)
         provider: notChecked[1]!,
       }),
     );
+  }
+  const notSignedIn = NOT_SIGNED_IN.exec(text.trim());
+  if (notSignedIn !== null) {
+    return resolve(
+      msg("{tool} is not signed in on this computer. Open {tool}, sign in, and try again.", {
+        tool: notSignedIn[1]!,
+      }),
+    );
+  }
+  const toRenew = SIGN_IN_TO_RENEW.exec(text.trim());
+  if (toRenew !== null) {
+    return resolve(
+      msg(
+        "{tool}'s sign-in has to be renewed before a Masked chat can use it. Open {tool} once, then try again.",
+        { tool: toRenew[1]! },
+      ),
+    );
+  }
+  const needsProgram = NEEDS_PROGRAM_FILE.exec(text.trim());
+  if (needsProgram !== null) {
+    const next = FIXED.get(needsProgram[2]!);
+    const opening = resolve(
+      msg("A Masked chat on Windows needs {tool}'s own program file (.exe).", {
+        tool: needsProgram[1]!,
+      }),
+    );
+    return `${opening} ${next === undefined ? needsProgram[2]! : resolve(next)}`;
   }
   const worker = WORKER_ANSWERED.exec(text.trim());
   if (worker !== null) {
