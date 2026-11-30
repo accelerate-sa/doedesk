@@ -661,7 +661,7 @@ const NOT_CONFINABLE_REASONS: Readonly<Record<string, (tool: string) => string>>
     ),
   sandboxBlocked: (tool) =>
     msg(
-      "{tool} cannot be used in a Masked or Redacted chat: the computer this chat runs on does not allow the sandbox that keeps it to the copy of your files. On Ubuntu, an administrator can allow it.",
+      "{tool} cannot be used in a Masked or Redacted chat: the computer this chat runs on does not allow the protection that keeps it inside the copy of your files. On Ubuntu, an administrator can allow it.",
       { tool },
     ),
   signInUnreachable: (tool) =>
@@ -973,7 +973,7 @@ export const hiddenValueCount = (items: ReadonlyArray<Pick<DeidentifyItem, "acti
 
 /** What sending a chat unmasked means, asked where the app cannot know it was read before. */
 export const UNMASKED_CONSENT = msg(
-  "This chat will be sent as written: names and other personal details in your messages and files reach the AI company, and your AI is not confined: it can reach your whole computer, DoeDesk's data folder included.",
+  "This chat will be sent as written: names and other personal details in your messages and files reach the AI company, and your AI can reach your whole computer, DoeDesk's data folder included.",
 );
 
 /** Where the permission mode is chosen: what it means in a chat that works on a copy. */

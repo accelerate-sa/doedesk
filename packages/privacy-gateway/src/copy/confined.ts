@@ -201,7 +201,7 @@ export const linuxSandbox = (
     return {
       reason: "sandboxBlocked",
       missing:
-        "This computer does not allow the sandbox that keeps an AI tool inside its copy. Ubuntu 24.04 forbids it unless an administrator allows it.",
+        "This computer does not allow the protection that keeps an AI tool inside its copy. Ubuntu 24.04 forbids it unless an administrator allows it.",
     };
   }
   const join = (...folders: ReadonlyArray<string | undefined>): string =>

@@ -26,8 +26,10 @@ allows it. Where it is forbidden, Masked and Redacted chats do not start and the
 computer does not allow the sandbox; Unmasked chats work. To allow it, the administrator adds an
 AppArmor rule that lets DoeDesk's sandbox program
 (`/opt/DoeDesk/resources/linux-sandbox/bwrap` for the `.deb`) create user namespaces, or turns
-the restriction off (`kernel.apparmor_restrict_unprivileged_userns=0`). Ubuntu in WSL on Windows
-has no such restriction.
+the restriction off (`kernel.apparmor_restrict_unprivileged_userns=0`). Running Linux DoeDesk
+directly inside Ubuntu on WSL does not hit this restriction (connecting the Windows app to a WSL
+distro in **Settings → Sharing & access** is untested; see [Windows Subsystem for
+Linux](#windows-subsystem-for-linux)).
 
 The Mac, Windows and Linux AppImage builds update themselves. See
 [Updating DoeDesk](./updating.md).
@@ -52,13 +54,14 @@ files and review what was found.
 You need one AI tool that is installed and signed in. Set it up on the welcome page or later in
 **Settings → AI accounts**.
 
-| AI tool             | How to set it up                                                                                            |
-| ------------------- | ----------------------------------------------------------------------------------------------------------- |
-| **Claude**          | **Install** or **Sign in** on the welcome page opens a terminal with the command ready to run.              |
-| **Codex (ChatGPT)** | **Continue with ChatGPT** signs you in with your ChatGPT account. **Use existing CLI** uses your own Codex. |
+| AI tool                  | How to set it up                                                                                            |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| **Claude**               | **Install** or **Sign in** on the welcome page opens a terminal with the command ready to run.              |
+| **Codex (ChatGPT)**      | **Continue with ChatGPT** signs you in with your ChatGPT account. **Use existing CLI** uses your own Codex. |
+| **Gemini (Antigravity)** | Install Antigravity and sign in with Google under **Settings → AI accounts**.                               |
 
-Which of them can be used on confidential files depends on your computer: see
-[Which AI tools work on confidential files](./ai-tools.md).
+All three work in Masked and Redacted chats on Mac, Windows and Linux; see
+[Which AI tools work on confidential files](./ai-tools.md) for what differs on each system.
 
 ## For developers
 
@@ -107,9 +110,9 @@ the chats run on.
 | --------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
 | **Codex**       | Connect with ChatGPT in Settings, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. | [Codex](./providers-codex.md)             |
 | **Claude**      | Install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`.                               | [Claude](./providers-claude.md)           |
-| **Antigravity** | Install the managed runtime and sign in with Google in Settings. Masked and Redacted chats on a Mac; Unmasked elsewhere. | [Antigravity](./providers-antigravity.md) |
+| **Antigravity** | Install the managed runtime and sign in with Google in Settings.                                                         | [Antigravity](./providers-antigravity.md) |
 
-Not every tool can be used on confidential files on every system: see
+All three tools work in Masked and Redacted chats on Mac, Windows and Linux; see
 [Which AI tools work on confidential files](./ai-tools.md).
 
 - **Binary path**: If a CLI isn't on the server's `PATH` (common with version managers), set **Binary path** in the provider's settings.

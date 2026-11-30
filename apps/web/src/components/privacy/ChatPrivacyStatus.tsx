@@ -116,9 +116,7 @@ const sentencesOf = (
           ...(sent
             ? [gt("Each message sends this chat's earlier messages again, as written.")]
             : []),
-          gt(
-            "Your AI is not confined in this chat: it can reach your whole computer, DoeDesk's data folder included.",
-          ),
+          gt("In this chat your AI can reach your whole computer, DoeDesk's data folder included."),
         ];
       }
       return [

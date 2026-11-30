@@ -269,7 +269,7 @@ describe("toolConfinementOf", () => {
       "OpenCode cannot be used in a Masked or Redacted chat on the operating system of the computer this chat runs on.",
     );
     expect(sentence("sandboxMissing")).toContain("is missing a program DoeDesk needs for it");
-    expect(sentence("sandboxBlocked")).toContain("does not allow the sandbox");
+    expect(sentence("sandboxBlocked")).toContain("does not allow the protection");
     // The server's refusal of a turn, and a reason a newer server adds, read the same.
     expect(sentence("refused")).toBe(
       "OpenCode cannot be used in a Masked or Redacted chat on the computer this chat runs on.",

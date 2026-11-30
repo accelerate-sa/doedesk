@@ -100,7 +100,7 @@ export const makeConfinementSource = (input: {
       if (input.platform === "win32") {
         if (input.windowsLauncher === undefined) {
           throw new SandboxUnavailableError(
-            "This DoeDesk install lacks the program that keeps an AI tool inside its copy on Windows. Install DoeDesk again.",
+            "This copy of DoeDesk lacks the program that keeps an AI tool inside its copy on Windows. Install DoeDesk again.",
           );
         }
         const started = startWindowsContainer({

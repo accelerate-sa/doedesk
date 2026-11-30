@@ -283,14 +283,15 @@ export class WorkingCopyError extends Schema.TaggedError<WorkingCopyError>()("Wo
         if (this.confinement === "signInUnreachable") {
           return "This AI tool keeps its sign-in where it could not reach it from a de-identified copy of your files, so your message was not sent. Sign in to it again in Settings, under AI accounts, then send again.";
         }
+        if (this.confinement === "sandboxBlocked") {
+          return "This computer does not allow the protection that keeps an AI tool inside a de-identified copy of your files, so your message was not sent. Ask an administrator to allow it (required on Ubuntu 24.04), or switch this chat to Unmasked.";
+        }
         const why =
           this.confinement === "operatingSystem"
             ? "DoeDesk cannot keep an AI tool to a de-identified copy of your files on this operating system yet"
             : this.confinement === "sandboxMissing"
               ? "The program that keeps an AI tool to a de-identified copy of your files is missing on this computer"
-              : this.confinement === "sandboxBlocked"
-                ? "This computer does not allow the sandbox that keeps an AI tool to a de-identified copy of your files"
-                : "This AI tool cannot be kept to a de-identified copy of your files on this computer";
+              : "This AI tool cannot be kept to a de-identified copy of your files on this computer";
         return `${why}, so your message was not sent. Choose an AI tool that can, or switch this chat to Unmasked.`;
       }
     }

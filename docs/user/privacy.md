@@ -60,8 +60,9 @@ sealed files cannot be released.
 ### Web search
 
 In a Masked or Redacted chat your AI can search the web through its AI company, which runs the
-search on what the model asks. It cannot fetch a page itself. What it asks for was written from
-de-identified content, so it holds stand-ins.
+search on what the model asks. Claude's own tool for opening web pages is off, though commands
+your AI runs can reach the public internet. What it asks for was written from de-identified
+content, so it holds stand-ins.
 
 ### The built-in browser
 

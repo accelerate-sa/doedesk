@@ -124,7 +124,7 @@ describe("whether a provider can be confined on this computer", () => {
     expect(refusals).toEqual(
       expect.arrayContaining([
         "This AI tool cannot be kept inside the de-identified copy on Windows.",
-        "A Masked chat on Windows needs Codex's own program file (.exe). Install Codex in DoeDesk's settings and try again.",
+        "A Masked or Redacted chat on Windows needs Codex's own program file (.exe). Install Codex in Settings, under AI accounts, and try again.",
         expect.stringContaining("Ubuntu 24.04 forbids it"),
       ]),
     );

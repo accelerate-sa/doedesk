@@ -61,7 +61,7 @@ describe("the sandbox on Linux", () => {
     const carried = folderWithBwrap();
     expect(linuxSandbox({ PATH: "" }, carried, () => false)).toEqual({
       reason: "sandboxBlocked",
-      missing: expect.stringContaining("does not allow the sandbox"),
+      missing: expect.stringContaining("does not allow the protection"),
     });
   });
 

@@ -111,7 +111,7 @@ const claudeSignIn: WindowsContainerTool["signIn"] = ({ home, inside, environmen
   }
   if (typeof expires === "number" && expires < now + 60_000) {
     throw new SandboxUnavailableError(
-      "Claude Code's sign-in has to be renewed before a Masked chat can use it. Open Claude Code once, then try again.",
+      "Claude Code's sign-in has to be renewed before a Masked or Redacted chat can use it. Open Claude Code once, then try again.",
     );
   }
   return { environment: { CLAUDE_CODE_OAUTH_TOKEN: token } };
@@ -176,7 +176,7 @@ const codexSignIn: WindowsContainerTool["signIn"] = ({
   const expires = expiresAt(access);
   if (expires !== undefined && expires < now + CODEX_RENEWAL_WINDOW) {
     throw new SandboxUnavailableError(
-      "Codex's sign-in has to be renewed before a Masked chat can use it. Open Codex once, then try again.",
+      "Codex's sign-in has to be renewed before a Masked or Redacted chat can use it. Open Codex once, then try again.",
     );
   }
   const copy = {
@@ -283,7 +283,7 @@ export const WINDOWS_CONTAINER_TOOLS: Readonly<Record<string, WindowsContainerTo
   },
   codex: {
     name: "Codex",
-    install: "Install Codex in DoeDesk's settings and try again.",
+    install: "Install Codex in Settings, under AI accounts, and try again.",
     inherits: [...CODEX_SIGN_IN, "RUST_LOG", "T3CODE_THREAD_ID"],
     environment: (home) => ({ CODEX_HOME: NodePath.win32.join(home, ".codex") }),
     programFiles: (program) => {
@@ -308,7 +308,7 @@ export const WINDOWS_CONTAINER_TOOLS: Readonly<Record<string, WindowsContainerTo
   },
   antigravity: {
     name: "Antigravity",
-    install: "Install Antigravity in DoeDesk's settings and try again.",
+    install: "Install Antigravity in Settings, under AI accounts, and try again.",
     inherits: ["AGY_*", "GEMINI_API_KEY", "GOOGLE_API_KEY", "SSH_CONNECTION", "PYTHONUNBUFFERED"],
     environment: (home) => ({ GEMINI_HOME: NodePath.win32.join(home, ".gemini") }),
     args: (args, home) =>
@@ -567,13 +567,13 @@ export const startWindowsContainer = (input: {
   const { place, program } = input;
   if (!program.command.toLowerCase().endsWith(".exe") || !NodeFS.existsSync(program.command)) {
     throw new SandboxUnavailableError(
-      `A Masked chat on Windows needs ${tool.name}'s own program file (.exe). ${tool.install}`,
+      `A Masked or Redacted chat on Windows needs ${tool.name}'s own program file (.exe). ${tool.install}`,
     );
   }
   const helper = NodePath.win32.join(NodePath.win32.dirname(input.launcher), NAMES_HELPER);
   if (tool.names === true && !NodeFS.existsSync(helper)) {
     throw new SandboxUnavailableError(
-      "This DoeDesk install lacks a part of the program that keeps an AI tool inside its copy on Windows. Install DoeDesk again.",
+      "This copy of DoeDesk lacks a part of the program that keeps an AI tool inside its copy on Windows. Install DoeDesk again.",
     );
   }
   const chat = NodePath.win32.dirname(place.work);

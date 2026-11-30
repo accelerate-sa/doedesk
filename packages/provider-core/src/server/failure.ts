@@ -75,7 +75,7 @@ const PERMISSION_DENIED_OUTPUT = /\bEPERM\b|Operation not permitted/u;
 
 /** A chat's sandbox did not start, so its program did not run: said for every system alike. */
 export const CONFINEMENT_START_FAILURE =
-  "DoeDesk could not start the sandbox that keeps your AI to the copy of your files, so your message was not sent. Send it again; if this keeps happening, install DoeDesk again.";
+  "DoeDesk could not start the protection that keeps your AI inside the copy of your files, so your message was not sent. Send it again; if this keeps happening, install DoeDesk again.";
 
 // macOS `sandbox-exec` that may not apply its profile, and the Windows launcher's refusal line.
 const SANDBOX_START_OUTPUT = /^sandbox-exec: |"doedeskConfine":"refused"/mu;

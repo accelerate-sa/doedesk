@@ -109,7 +109,7 @@ import {
 
 /** Why a turn that would run unconfined in a folder with sealed files was not started. */
 const SEALED_UNCONFINED_REFUSAL =
-  "De-identification is off for this chat, so your AI would not be confined, and this folder has sealed files it could then reach. Turn de-identification on in Settings, under Privacy, or unseal the files first.";
+  "De-identification is off in Settings, so your AI could reach your whole computer, including this folder's sealed files. Turn de-identification on in Settings, under Privacy, or unseal the files first.";
 
 export class ProviderTurnStartError extends Schema.TaggedError<ProviderTurnStartError>()(
   "ProviderTurnStartError",
