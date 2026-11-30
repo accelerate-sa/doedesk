@@ -481,7 +481,7 @@ export const confinedCommand = (
   if (host.platform === "linux") {
     if (host.bubblewrap === undefined || host.node === undefined) {
       throw new SandboxUnavailableError(
-        "Masked and Redacted chats with this agent need bubblewrap on Linux. Install the bubblewrap package and try again.",
+        "This copy of DoeDesk lacks the program that keeps an AI tool inside its copy on Linux. Install DoeDesk again.",
       );
     }
     return {

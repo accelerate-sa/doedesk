@@ -126,7 +126,7 @@ describe("the sandbox the app writes", () => {
         platform: "linux",
         home: "/home/person",
       }),
-    ).toThrow(/bubblewrap/u);
+    ).toThrow(/Install DoeDesk again/u);
   });
 
   it("binds on Linux only the copy, the home made for the program and its program files", () => {
