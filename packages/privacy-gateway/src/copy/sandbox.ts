@@ -217,10 +217,15 @@ const MAC_SYSTEM: ReadonlyArray<string> = [
   "/private/var/db/timezone",
   "/private/var/db/dyld",
   "/private/var/select",
+  // Where Apple's developer tools (`git`, `make`, `cc`) find the active Xcode or Command Line Tools.
+  "/private/var/db/xcode_select_link",
 ];
 
-/** Links to system folders that tools name, such as `/etc/ssl/cert.pem` for curl's certificates. */
-const MAC_SYSTEM_LINKS: ReadonlyArray<string> = ["/etc"];
+/**
+ * Links to system folders that tools name: `/etc/ssl/cert.pem` for curl's certificates, and
+ * `/var/select/developer_dir`, which Apple's `git` and other developer tools read to start.
+ */
+const MAC_SYSTEM_LINKS: ReadonlyArray<string> = ["/etc", "/var"];
 
 /** Inside the system folders, and no program: the data of services such as a database. */
 const MAC_SYSTEM_CLOSED: ReadonlyArray<string> = [
@@ -568,7 +573,12 @@ export const confinedCommand = (
     return {
       command: "/usr/bin/sandbox-exec",
       args: ["-p", seatbeltProfile(tool, confinement), program.command, ...program.args],
-      environment,
+      // Apple's developer tools (`git`) keep a cache in the user's own temp folder, which is
+      // closed; this one is the chat's.
+      environment: {
+        ...environment,
+        xcrun_db: NodePath.join(real(confinement.place.temp), "xcrun_db"),
+      },
       cwd,
     };
   }
