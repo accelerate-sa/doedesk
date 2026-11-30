@@ -500,6 +500,12 @@ describe("the status beside the message box", () => {
     await expect
       .element(screen.getByRole("button", { name: "Privacy of this chat: Held" }))
       .toHaveAttribute("data-chat-privacy-status", "notSending");
+    // Its popover gives the reason once, on the Unmasked option, not again under the options.
+    await press(screen.getByRole("button", { name: "Privacy of this chat: Held" }));
+    await expect
+      .element(screen.getByRole("radio", { name: /^Unmasked.*unavailable while this folder/ }))
+      .toBeInTheDocument();
+    expect(screen.getByText(sentence).elements()).toHaveLength(1);
 
     // The last sealed file is unsealed: Unmasked is offered there again.
     entities.useQuietThreadShell.mockReturnValue({ projectId });

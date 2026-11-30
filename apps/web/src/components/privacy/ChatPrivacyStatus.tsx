@@ -370,6 +370,13 @@ export function ChatPrivacyStatus({
   const exposed = state.kind === "notMasked";
   // The segments already name the mode: beside them the chip keeps its words only for a warning.
   const segments = offered !== null && !compact;
+  // The Unmasked option already carries this sentence as its description: not said twice.
+  const saidByOption =
+    offered !== null &&
+    refusedBySealing(offered, "unmasked") &&
+    !(locked && offered.mode !== "unmasked")
+      ? resolve(UNMASKED_SEALED_TEXT)
+      : null;
   return (
     <>
       <Popover>
@@ -414,11 +421,13 @@ export function ChatPrivacyStatus({
               ...(status !== null && state.kind === "masked" && state.sealed > 0
                 ? sealedReaderSentences(status, resolve)
                 : []),
-            ].map((sentence) => (
-              <p key={sentence} className="text-muted-foreground text-sm">
-                {sentence}
-              </p>
-            ))}
+            ]
+              .filter((sentence) => sentence !== saidByOption)
+              .map((sentence) => (
+                <p key={sentence} className="text-muted-foreground text-sm">
+                  {sentence}
+                </p>
+              ))}
             {state.kind === "masked" ? (
               <div className="-ms-2.5">
                 <PopoverClose render={<Button variant="link" size="sm" />} onClick={onOpenFiles}>
