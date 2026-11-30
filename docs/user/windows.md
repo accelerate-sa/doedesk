@@ -14,9 +14,9 @@ Claude, Codex (ChatGPT) and Gemini (Antigravity) can all be used in Masked and R
 This was tested on Windows 10. Every other tool can be used in an Unmasked chat only; see
 [If the chat says a tool cannot be used](./ai-tools.md#if-the-chat-says-a-tool-cannot-be-used).
 
-- **Codex** works with either sign-in. If you signed in with **Continue with ChatGPT** in
-  DoeDesk, there is nothing to do. If you use your own Codex sign-in and the chat says it has to
-  be renewed, open Codex once, then send again.
+- **Codex** works with either sign-in: **Continue with ChatGPT** in DoeDesk, or your own Codex
+  sign-in, which DoeDesk renews for you. If the chat ever says it has to be renewed, open Codex
+  once, then send again.
 - **Gemini** uses the sign-in you made under **Settings → AI accounts**.
 
 ## What your AI can reach in a Masked or Redacted chat
