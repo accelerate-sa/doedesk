@@ -146,21 +146,24 @@ describe("an AI tool's own folder, and its records of past chats", () => {
         },
       });
 
-    const mac = await start("darwin", "chat");
-    await mac.close();
-    const inside = at("chat/h/.claude");
-    expect(NodeFS.readlinkSync(NodePath.join(inside, "settings.json"))).toBe(
-      at("home/.claude/settings.json"),
-    );
-    expect(NodeFS.readlinkSync(NodePath.join(inside, "skills"))).toBe(at("home/.claude/skills"));
-    expect(NodeFS.existsSync(NodePath.join(inside, "projects"))).toBe(false);
-    // Unset: Claude Code then names its Keychain entry as the person's own Claude Code does.
-    expect(Object.keys(mac.environment)).not.toContain("CLAUDE_CONFIG_DIR");
-    // The Keychain files its entry under the account name, which Claude Code reads from USER.
-    expect(mac.environment.USER).toBe(NodeOS.userInfo().username);
-    expect(mac.inherited({ CLAUDE_CONFIG_DIR: inside, CLAUDE_CODE_TMPDIR: "t" })).toEqual({
-      CLAUDE_CODE_TMPDIR: "t",
-    });
+    // The macOS layout writes the Keychain search list with macOS's own `security`.
+    if (NodeFS.existsSync("/usr/bin/security")) {
+      const mac = await start("darwin", "chat");
+      await mac.close();
+      const inside = at("chat/h/.claude");
+      expect(NodeFS.readlinkSync(NodePath.join(inside, "settings.json"))).toBe(
+        at("home/.claude/settings.json"),
+      );
+      expect(NodeFS.readlinkSync(NodePath.join(inside, "skills"))).toBe(at("home/.claude/skills"));
+      expect(NodeFS.existsSync(NodePath.join(inside, "projects"))).toBe(false);
+      // Unset: Claude Code then names its Keychain entry as the person's own Claude Code does.
+      expect(Object.keys(mac.environment)).not.toContain("CLAUDE_CONFIG_DIR");
+      // The Keychain files its entry under the account name, which Claude Code reads from USER.
+      expect(mac.environment.USER).toBe(NodeOS.userInfo().username);
+      expect(mac.inherited({ CLAUDE_CONFIG_DIR: inside, CLAUDE_CODE_TMPDIR: "t" })).toEqual({
+        CLAUDE_CODE_TMPDIR: "t",
+      });
+    }
 
     NodeFS.mkdirSync(at("linux/work"), { recursive: true });
     NodeFS.mkdirSync(at("linux/t"), { recursive: true });
