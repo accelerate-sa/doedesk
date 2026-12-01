@@ -12,6 +12,8 @@ import {
   NOTICE_FILE,
   Pseudonymizer,
   REDACTED_LABEL,
+  trackCarriedConfig,
+  trackedCarriedConfig,
   Vault,
 } from "@t3tools/privacy-gateway";
 import { workingCopyAt } from "@t3tools/provider-core/server/workingCopy";
@@ -26,6 +28,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { carryInCopies } from "./copySessions.ts";
 import * as Deidentification from "./DeidentificationService.ts";
+import { carriedConfigOf } from "./ToolConfinement.ts";
 import * as WorkingCopies from "./WorkingCopies.ts";
 
 const NAME = "Marta Kowalczyk";
@@ -1557,4 +1560,273 @@ describe("a provider session that carries chats in copies", () => {
       { ready: false },
     ),
   );
+});
+
+describe("the agent program's own settings, skills and instructions", () => {
+  const ENTRIES = ["CLAUDE.md", "skills", "settings.json"];
+  /** The person's folder of the program, and the chat's copy of it as the start made it. */
+  const started = (real: string, work: string) => {
+    const host = NodePath.join(NodePath.dirname(real), "dot-claude");
+    const inside = NodePath.join(NodePath.dirname(work), "h", ".claude");
+    for (const root of [host, inside]) {
+      NodeFS.mkdirSync(NodePath.join(root, "skills", "old"), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(root, "CLAUDE.md"), "be brief\n");
+      NodeFS.writeFileSync(NodePath.join(root, "skills", "old", "SKILL.md"), "old\n");
+    }
+    // What the program is never given and never gives back.
+    NodeFS.mkdirSync(NodePath.join(inside, "projects"));
+    trackCarriedConfig(work, { hostRoot: host, insideRoot: inside, entries: ENTRIES });
+    return {
+      host,
+      inside,
+      write: (path: string, text: string) => {
+        NodeFS.mkdirSync(NodePath.dirname(NodePath.join(inside, path)), { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(inside, path), text);
+      },
+      theirs: (path: string) =>
+        NodeFS.existsSync(NodePath.join(host, path))
+          ? NodeFS.readFileSync(NodePath.join(host, path), "utf8")
+          : null,
+    };
+  };
+
+  it.effect("reach the person's folder by themselves in a chat that does not ask first", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real, vault }) {
+        put("notes.txt", `Client: ${NAME}\n`);
+        const copy = yield* place("masked", "claudeAgent", "full-access");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Read @notes.txt", attachments: [] });
+        const person = vault.entries().find((entry) => entry.kind === "PERSON")?.token ?? "";
+        const program = started(real, copy?.work ?? "");
+        program.write("CLAUDE.md", `Write to ${person}.\n`);
+        program.write("skills/new/SKILL.md", "new\n");
+        program.write("projects/chat.jsonl", "a past chat\n");
+        program.write(".credentials.json", "{}");
+        NodeFS.rmSync(NodePath.join(program.inside, "skills", "old", "SKILL.md"));
+
+        assert.deepStrictEqual(yield* copies.finishTurn(THREAD, "run-1"), {
+          files: 1,
+          carried: 3,
+          held: 0,
+        });
+        assert.strictEqual(program.theirs("CLAUDE.md"), `Write to ${NAME}.\n`);
+        assert.strictEqual(program.theirs("skills/new/SKILL.md"), "new\n");
+        assert.isNull(program.theirs("skills/old/SKILL.md"));
+        assert.isNull(program.theirs("projects/chat.jsonl"));
+        assert.isNull(program.theirs(".credentials.json"));
+        assert.deepStrictEqual((yield* copies.status(THREAD)).held, []);
+
+        // The next turn carries what that turn changed, and nothing twice.
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Again", attachments: [] });
+        program.write("skills/new/SKILL.md", "newer\n");
+        assert.strictEqual((yield* copies.finishTurn(THREAD, "run-2"))?.carried, 1);
+        assert.strictEqual(program.theirs("skills/new/SKILL.md"), "newer\n");
+
+        yield* copies.discard(THREAD);
+        assert.isUndefined(trackedCarriedConfig(copy?.work ?? ""));
+      }),
+    ),
+  );
+
+  it.effect("wait for the person in a chat that asks first, to approve or to drop", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real, vault, restarted }) {
+        put("notes.txt", `Client: ${NAME}\n`);
+        const copy = yield* place("masked", "claudeAgent", "approval-required");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Read @notes.txt", attachments: [] });
+        const person = vault.entries().find((entry) => entry.kind === "PERSON")?.token ?? "";
+        const program = started(real, copy?.work ?? "");
+        program.write("CLAUDE.md", `Write to ${person}.\n`);
+        program.write("skills/new/SKILL.md", "new\n");
+
+        assert.deepStrictEqual(yield* copies.finishTurn(THREAD, "run-1"), {
+          files: 1,
+          carried: 0,
+          held: 2,
+        });
+        assert.strictEqual(program.theirs("CLAUDE.md"), "be brief\n");
+        assert.isNull(program.theirs("skills/new/SKILL.md"));
+        const status = yield* copies.status(THREAD);
+        assert.deepStrictEqual(
+          status.held.map(({ id: _id, path, ...change }) => ({
+            ...change,
+            path: path?.slice(path.indexOf("dot-claude")),
+          })),
+          [
+            {
+              kind: "edited",
+              path: "dot-claude/CLAUDE.md",
+              from: null,
+              reason: "approval",
+              appliable: true,
+              savable: false,
+            },
+            {
+              kind: "created",
+              path: "dot-claude/skills/new/SKILL.md",
+              from: null,
+              reason: "approval",
+              appliable: true,
+              savable: false,
+            },
+          ],
+        );
+        const [edit, skill] = status.held;
+        assert.deepStrictEqual(
+          yield* copies.heldPreview({ threadId: THREAD, id: edit?.id ?? "" }),
+          { before: "be brief\n", after: `Write to ${NAME}.\n`, truncated: false },
+        );
+        // Another privacy mode is another copy: what waits would be lost with this one.
+        const refused = yield* place("redacted", "claudeAgent", "approval-required").pipe(
+          Effect.flip,
+        );
+        assert.strictEqual(refused.reason, "heldChanges");
+
+        // What waits is kept on this computer: a server started again still shows it.
+        const again = yield* restarted;
+        assert.strictEqual((yield* again.status(THREAD)).held.length, 2);
+
+        const dropped = yield* copies.update({
+          threadId: THREAD,
+          action: "resolve",
+          ids: [skill?.id ?? ""],
+          resolution: "discard",
+        });
+        assert.deepStrictEqual(
+          dropped.held.map((change) => change.id),
+          [edit?.id],
+        );
+        assert.isNull(program.theirs("skills/new/SKILL.md"));
+        const applied = yield* copies.update({
+          threadId: THREAD,
+          action: "resolve",
+          ids: [edit?.id ?? ""],
+          resolution: "apply",
+        });
+        assert.deepStrictEqual(applied.held, []);
+        assert.strictEqual(program.theirs("CLAUDE.md"), `Write to ${NAME}.\n`);
+        assert.deepStrictEqual(
+          applied.settled?.map((change) => change.resolution),
+          ["apply", "discard"],
+        );
+
+        // Neither comes back at the next turn: one was written, the other dropped for good.
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Again", attachments: [] });
+        assert.deepStrictEqual(yield* copies.finishTurn(THREAD, "run-2"), {
+          files: 1,
+          carried: 0,
+          held: 0,
+        });
+        assert.isNull(program.theirs("skills/new/SKILL.md"));
+        yield* copies.discard(THREAD);
+      }),
+    ),
+  );
+
+  it.effect("written by Codex in its own folder get the person's values put back", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, real, vault }) {
+        put("notes.txt", `Client: ${NAME}\n`);
+        const copy = yield* place("masked", "codex", "full-access");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Read @notes.txt", attachments: [] });
+        const person = vault.entries().find((entry) => entry.kind === "PERSON")?.token ?? "";
+        const home = NodePath.join(NodePath.dirname(real), "dot-codex");
+        NodeFS.mkdirSync(NodePath.join(home, "skills"), { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(home, "AGENTS.md"), "be brief\n");
+        NodeFS.writeFileSync(NodePath.join(home, "history.jsonl"), "");
+        trackCarriedConfig(copy?.work ?? "", {
+          hostRoot: home,
+          insideRoot: home,
+          entries: ["AGENTS.md", "skills", "prompts"],
+        });
+        NodeFS.writeFileSync(NodePath.join(home, "AGENTS.md"), `Write to ${person}.\n`);
+        NodeFS.writeFileSync(NodePath.join(home, "history.jsonl"), `${person}\n`);
+
+        yield* copies.finishTurn(THREAD, "run-1");
+        assert.strictEqual(
+          NodeFS.readFileSync(NodePath.join(home, "AGENTS.md"), "utf8"),
+          `Write to ${NAME}.\n`,
+        );
+        assert.strictEqual(
+          NodeFS.readFileSync(NodePath.join(home, "history.jsonl"), "utf8"),
+          `${person}\n`,
+        );
+        assert.deepStrictEqual((yield* copies.status(THREAD)).held, []);
+        yield* copies.discard(THREAD);
+      }),
+    ),
+  );
+
+  it("are found where each program's start put them, and a sign-in never is", () => {
+    const given = { env: {}, args: [] };
+    const none = { env: {}, args: [] };
+    assert.deepStrictEqual(
+      carriedConfigOf({
+        platform: "darwin",
+        driver: "claudeAgent",
+        home: "/Users/someone",
+        work: "/private/c/x/w",
+        given,
+        started: none,
+      }),
+      {
+        hostRoot: "/Users/someone/.claude",
+        insideRoot: "/private/c/x/h/.claude",
+        entries: [
+          "settings.json",
+          "CLAUDE.md",
+          "rules",
+          "skills",
+          "agents",
+          "commands",
+          "output-styles",
+          "hooks",
+          "plugins",
+        ],
+      },
+    );
+    assert.deepStrictEqual(
+      carriedConfigOf({
+        platform: "linux",
+        driver: "antigravity",
+        home: "/home/someone",
+        work: "/c/x/w",
+        given: { env: { GEMINI_HOME: "/home/someone/.doedesk/gemini" }, args: [] },
+        started: { env: { GEMINI_HOME: "/c/x/h/.carried/0-gemini" }, args: [] },
+      }),
+      {
+        hostRoot: "/home/someone/.doedesk/gemini",
+        insideRoot: "/c/x/h/.carried/0-gemini",
+        entries: ["GEMINI.md", "config/skills"],
+      },
+    );
+    assert.deepStrictEqual(
+      carriedConfigOf({
+        platform: "win32",
+        driver: "codex",
+        home: "C:\\Users\\someone",
+        work: "C:\\c\\x\\w",
+        given,
+        started: none,
+      }),
+      {
+        hostRoot: "C:\\Users\\someone\\.codex",
+        insideRoot: "C:\\c\\x\\h\\.codex",
+        entries: ["AGENTS.md", "skills", "prompts"],
+      },
+    );
+    // Codex on macOS and Linux keeps its own sandbox: its adapter opens what it may write.
+    for (const driver of ["codex", "pi", "opencode"]) {
+      assert.isUndefined(
+        carriedConfigOf({
+          platform: "darwin",
+          driver,
+          home: "/Users/someone",
+          work: "/private/c/x/w",
+          given,
+          started: none,
+        }),
+      );
+    }
+  });
 });
