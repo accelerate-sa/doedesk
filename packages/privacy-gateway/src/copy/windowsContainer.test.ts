@@ -11,6 +11,7 @@ import {
   inheritedByWindowsContainer,
   WINDOWS_CONTAINER_TOOLS,
   windowsContainerPolicy,
+  windowsToolFolders,
 } from "./windowsContainer.ts";
 
 const HOME = "C:\\Users\\Sara";
@@ -110,6 +111,81 @@ describe("what the launcher is told for a chat on Windows", () => {
     expect(
       inheritedByWindowsContainer("codex", { CODEX_API_KEY: "key", CODEX_HOME: `${HOME}\\.codex` }),
     ).toEqual({ CODEX_API_KEY: "key" });
+  });
+});
+
+describe("programs installed for the whole computer on Windows", () => {
+  const host = {
+    ...environment,
+    "ProgramFiles(x86)": "C:\\Program Files (x86)",
+    LOCALAPPDATA: `${HOME}\\AppData\\Local`,
+    PATH: [
+      `${HOME}\\AppData\\Local\\Programs\\Python\\Python310\\`,
+      "C:\\Program Files\\nodejs\\",
+      '"C:\\Program Files\\Git\\cmd"',
+      "C:\\Program Files\\Git\\mingw64\\bin",
+      "C:\\Program Files\\Git\\usr\\bin",
+      "C:\\Program Files\\Git\\bin",
+      "C:\\Program Files\\MSYS Tools\\bash",
+      "c:\\program files\\NODEJS",
+      "C:\\Program Files (x86)\\Pandoc",
+      "C:\\Program Files\\Removed Tool",
+      "C:\\Program Files",
+      "C:\\Program Files\\..\\Users\\Sara\\bin",
+      `${HOME}\\AppData\\Roaming\\npm`,
+      `${HOME}\\.bun\\bin`,
+      "C:\\ffmpeg\\bin",
+      "D:\\Clients\\Case 12\\tools",
+      "relative\\bin",
+      "",
+    ].join(";"),
+  };
+  const missing = new Set(["c:\\program files\\removed tool"]);
+  const exists = (path: string): boolean =>
+    !missing.has(path.toLowerCase()) &&
+    (!path.endsWith("msys-2.0.dll") || path.includes("MSYS Tools"));
+  const folders = windowsToolFolders({ environment: host, home: HOME, place }, exists);
+
+  it("takes from the person's path only folders under Program Files that exist", () => {
+    expect(folders).toEqual([
+      "C:\\Program Files\\nodejs",
+      "C:\\Program Files\\Git\\cmd",
+      "C:\\Program Files\\Git\\mingw64\\bin",
+      "C:\\Program Files (x86)\\Pandoc",
+    ]);
+  });
+
+  it("takes none when the person's own folder lies under Program Files", () => {
+    expect(
+      windowsToolFolders(
+        { environment: host, home: HOME, place: { real: "C:\\Program Files\\nodejs\\case" } },
+        exists,
+      ),
+    ).not.toContain("C:\\Program Files\\nodejs");
+  });
+
+  it("puts them on the path after Windows' own, and writes no grant for them", () => {
+    const policy = windowsContainerPolicy({
+      tool: claude,
+      place,
+      home: HOME,
+      environment: host,
+      toolFolders: folders,
+    });
+    expect(policy.environment.PATH).toBe(
+      [
+        "C:\\WINDOWS\\System32",
+        "C:\\WINDOWS",
+        "C:\\WINDOWS\\System32\\Wbem",
+        "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0",
+        ...folders,
+      ].join(";"),
+    );
+    expect(JSON.stringify(policy.environment)).not.toContain("Sara");
+    // The person's account cannot change Program Files' permissions: a grant there would fail,
+    // and the launcher starts nothing after a grant that fails.
+    expect(policy.read).toEqual(["C:\\DoeDesk-1a2b3c4d\\tools"]);
+    expect(policy.write).toEqual([place.work, place.temp, "C:\\DoeDesk-1a2b3c4d\\9f8e7d6c\\h"]);
   });
 });
 

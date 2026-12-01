@@ -423,6 +423,57 @@ const rootCertificates = (): string => {
   return `${[...certificates].join("\n")}\n`;
 };
 
+const PROGRAM_ROOTS = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"];
+
+/** Git Bash's runtime, which makes a shared name no container may: its folders stay off the path. */
+const MSYS_RUNTIME = "msys-2.0.dll";
+
+const insideWindows = (root: string, path: string): boolean =>
+  path.toLowerCase().startsWith(`${root.toLowerCase()}\\`);
+
+/**
+ * Folders of the person's `PATH` that hold programs installed for the whole computer, under
+ * Program Files. A folder of their home, of their app data or of the person's folder is never
+ * among them, wherever it claims to lie.
+ */
+export const windowsToolFolders = (
+  input: {
+    readonly environment: Environment;
+    readonly home: string;
+    readonly place: Pick<CopyPlace, "real">;
+  },
+  exists: (path: string) => boolean = NodeFS.existsSync,
+): ReadonlyArray<string> => {
+  const plain = (path: string): string =>
+    NodePath.win32.normalize(path.trim().replace(/^"|"$/gu, "")).replace(/\\+$/u, "");
+  const named = (names: ReadonlyArray<string>): ReadonlyArray<string> =>
+    names
+      .map((name) => valueOf(input.environment, name) ?? "")
+      .filter((value) => /^[A-Za-z]:[\\/]/u.test(value))
+      .map(plain);
+  const roots = named(PROGRAM_ROOTS);
+  const closed = [
+    ...named(["USERPROFILE", "APPDATA", "LOCALAPPDATA"]),
+    plain(input.home),
+    plain(input.place.real),
+  ];
+  const found = new Map<string, string>();
+  for (const entry of (valueOf(input.environment, "PATH") ?? "").split(";")) {
+    if (!/^"?[A-Za-z]:[\\/]/u.test(entry.trim())) continue;
+    const folder = plain(entry);
+    if (!roots.some((root) => insideWindows(root, folder))) continue;
+    const touches = (place: string): boolean =>
+      place.toLowerCase() === folder.toLowerCase() ||
+      insideWindows(place, folder) ||
+      insideWindows(folder, place);
+    if (closed.some(touches)) continue;
+    if (/\\(?:usr\\bin|git\\bin)$/iu.test(folder)) continue;
+    if (!exists(folder) || exists(NodePath.win32.join(folder, MSYS_RUNTIME))) continue;
+    if (!found.has(folder.toLowerCase())) found.set(folder.toLowerCase(), folder);
+  }
+  return [...found.values()];
+};
+
 export interface WindowsContainerPolicy {
   readonly container: string;
   readonly lessPrivileged: true;
@@ -470,6 +521,8 @@ export const windowsContainerPolicy = (input: {
   readonly token?:
     | { readonly pipe: string; readonly broker: string; readonly request: string }
     | undefined;
+  /** Folders of programs installed for the whole computer, put on the path (`windowsToolFolders`). */
+  readonly toolFolders?: ReadonlyArray<string> | undefined;
 }): WindowsContainerPolicy => {
   const { place } = input;
   const chat = NodePath.win32.dirname(place.work);
@@ -486,12 +539,16 @@ export const windowsContainerPolicy = (input: {
     SystemRoot: windows,
     windir: windows,
     ComSpec: NodePath.win32.join(system, "cmd.exe"),
-    // Windows' own programs only: nothing installed for the person is on the path.
+    // Windows' own programs, then those installed for the whole computer. Nothing installed in
+    // the person's home is on the path. No grant is written for Program Files: the person's
+    // account may not change its permissions, and the launcher starts nothing after a grant
+    // that fails. A container reads there what Windows itself opens to every container.
     PATH: [
       system,
       windows,
       NodePath.win32.join(system, "Wbem"),
       NodePath.win32.join(system, "WindowsPowerShell", "v1.0"),
+      ...(input.toolFolders ?? []),
     ].join(";"),
     TEMP: place.temp,
     TMP: place.temp,
@@ -630,6 +687,7 @@ export const startWindowsContainer = (input: {
       managed === undefined
         ? undefined
         : { pipe: tokenPipe, broker: managed.broker, request: managed.request },
+    toolFolders: windowsToolFolders({ environment: program.environment, home: input.home, place }),
   });
   // The launcher runs as the person: it needs Windows' own variables, and their home to close.
   const environment: Record<string, string> = {};

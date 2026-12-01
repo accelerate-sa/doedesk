@@ -282,13 +282,23 @@ const ancestorsOf = (paths: ReadonlyArray<string>): ReadonlyArray<string> => {
  * the home folder, `/Users`, `/Volumes`, the shared temp folders, the terminal the app was
  * started from, every service not listed, and every host and port but the tunnel's.
  */
-export const seatbeltProfile = (tool: ConfinedTool, confinement: Confinement): string => {
+export const seatbeltProfile = (
+  tool: ConfinedTool,
+  confinement: Confinement,
+  /** The person's own toolchains, read and never written (`toolchainsOf`). */
+  toolchainFolders: ReadonlyArray<string> = [],
+): string => {
   if (!("port" in confinement.tunnel)) {
     throw new SandboxUnavailableError("On macOS the tunnel listens on a port.");
   }
   const { place, home } = confinement;
   const written = [place.work, place.temp, home].map(real);
-  const read = [...MAC_SYSTEM, ...written, ...confinement.programFolders.map(real)];
+  const read = [
+    ...MAC_SYSTEM,
+    ...written,
+    ...confinement.programFolders.map(real),
+    ...toolchainFolders,
+  ];
   const files = (confinement.programFiles ?? []).flatMap((file) => [
     ...new Set([NodePath.resolve(file), real(file)]),
   ]);
@@ -438,6 +448,8 @@ export const bubblewrapArguments = (
   electronRunAsNode?: { readonly forProgram: string | null },
   /** The static `doedesk-forwarder` binary carried beside `bwrap`, preferred over Node.js. */
   staticForwarder?: string,
+  /** The person's own toolchains, read and never written (`toolchainsOf`). */
+  toolchainFolders: ReadonlyArray<string> = [],
 ): ReadonlyArray<string> => {
   if (!("socket" in confinement.tunnel)) {
     throw new SandboxUnavailableError("On Linux the tunnel listens on a socket.");
@@ -509,6 +521,7 @@ export const bubblewrapArguments = (
     "/tmp",
     "--tmpfs",
     "/run",
+    ...toolchainFolders.flatMap((folder) => ["--ro-bind", folder, folder]),
     ...programs.flatMap((folder) => ["--ro-bind", folder, folder]),
     ...files.flatMap(([file, inside]) => ["--ro-bind", file, inside]),
     ...(staticForwarder === undefined ? [] : ["--ro-bind", real(staticForwarder), LINUX_FORWARDER]),
@@ -566,13 +579,132 @@ const SYSTEM_PATH = [
   "/sbin",
 ];
 
-const assertPlaced = (confinement: Confinement, personHome: string): void => {
+/**
+ * Developer toolchains under the person's home: the folder opened, its folders of commands, and
+ * the variable its commands find it by. Nothing else of the home is opened. Cargo is its `bin`
+ * alone, since the keys of the person's registries lie beside it.
+ */
+const TOOLCHAINS: ReadonlyArray<{
+  readonly root: string;
+  readonly bins?: ReadonlyArray<string>;
+  readonly variable?: string;
+}> = [
+  { root: ".local/bin", bins: [""] },
+  { root: ".bun", bins: ["bin"] },
+  { root: ".deno", bins: ["bin"] },
+  { root: ".nvm" },
+  { root: ".fnm" },
+  { root: ".local/share/fnm" },
+  { root: ".volta", bins: ["bin"], variable: "VOLTA_HOME" },
+  { root: ".npm-global", bins: ["bin"] },
+  { root: ".local/share/pnpm", bins: [""] },
+  { root: ".cargo/bin", bins: [""] },
+  { root: ".rustup", variable: "RUSTUP_HOME" },
+  { root: "go/bin", bins: [""] },
+  { root: ".pyenv", bins: ["shims", "bin"], variable: "PYENV_ROOT" },
+  { root: ".local/share/uv" },
+  { root: ".local/share/pipx" },
+  { root: ".rbenv", bins: ["shims", "bin"], variable: "RBENV_ROOT" },
+  { root: ".asdf", bins: ["shims", "bin"], variable: "ASDF_DATA_DIR" },
+  { root: ".local/share/mise", bins: ["shims"], variable: "MISE_DATA_DIR" },
+  { root: ".sdkman" },
+];
+
+/** Nix keeps every program here and links to it from the home folder. It holds no home. */
+const NIX_STORE = "/nix/store";
+
+/** Folders already open to every confined program that may hold commands. */
+const COMMAND_ROOTS: Readonly<Record<string, ReadonlyArray<string>>> = {
+  darwin: ["/usr", "/bin", "/sbin", "/opt", "/Library", "/Applications"],
+  linux: ["/usr", "/bin", "/sbin", "/opt"],
+};
+
+export interface Toolchains {
+  /** Folders opened for reading, by their real path. None is ever written. */
+  readonly folders: ReadonlyArray<string>;
+  /** Folders of commands, in the order the person's own `PATH` has them. */
+  readonly path: ReadonlyArray<string>;
+  readonly environment: Readonly<Record<string, string>>;
+}
+
+/** A folder at this very path: a link, here or above, could lead into the person's files. */
+const isFolderInPlace = (path: string): boolean => {
+  try {
+    return NodeFS.lstatSync(path).isDirectory() && NodeFS.realpathSync(path) === path;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The toolchains the person installed that a confined program may run: the ones in `TOOLCHAINS`
+ * that exist, and every folder of the person's `PATH` that resolves inside one of them, as the
+ * active version of a version manager does, or inside a folder already open.
+ */
+export const toolchainsOf = (input: {
+  readonly personHome: string;
+  /** The `PATH` the app itself runs with. */
+  readonly hostPath: string;
+  readonly platform: string;
+  readonly confinement: Pick<Confinement, "place" | "home">;
+}): Toolchains => {
+  const home = real(input.personHome);
+  const { place } = input.confinement;
+  const kept = [place.real, place.work, place.temp, input.confinement.home].map(real);
+  const folders: Array<string> = [];
+  const environment: Record<string, string> = {};
+  const candidates = input.hostPath.split(":");
+  for (const toolchain of TOOLCHAINS) {
+    const folder = NodePath.join(home, toolchain.root);
+    if (!isFolderInPlace(folder)) continue;
+    // The person's folder is closed whole, wherever it lies.
+    if (kept.some((path) => isUnder(folder, path) || isUnder(path, folder))) continue;
+    folders.push(folder);
+    if (toolchain.variable !== undefined) environment[toolchain.variable] = folder;
+    candidates.push(...(toolchain.bins ?? []).map((bin) => NodePath.join(folder, bin)));
+  }
+  candidates.push(NodePath.join(home, ".nix-profile", "bin"));
+  const open = COMMAND_ROOTS[input.platform] ?? [];
+  const path = new Set<string>();
+  let nix = false;
+  for (const candidate of candidates) {
+    if (!NodePath.isAbsolute(candidate)) continue;
+    let resolved: string;
+    try {
+      resolved = NodeFS.realpathSync(candidate);
+      if (!NodeFS.statSync(resolved).isDirectory()) continue;
+    } catch {
+      continue;
+    }
+    const inStore = isUnder(NIX_STORE, resolved) && resolved !== NIX_STORE;
+    const reached =
+      inStore ||
+      folders.some((folder) => isUnder(folder, resolved)) ||
+      (open.some((root) => isUnder(root, resolved)) &&
+        !MAC_SYSTEM_CLOSED.some((closed) => isUnder(closed, resolved)));
+    if (!reached) continue;
+    nix ||= inStore;
+    // As it resolves: the link that led here may lie in a folder that stays closed.
+    path.add(resolved);
+  }
+  return { folders: nix ? [...folders, NIX_STORE] : folders, path: [...path], environment };
+};
+
+const assertPlaced = (
+  confinement: Confinement,
+  personHome: string,
+  toolchainFolders: ReadonlyArray<string>,
+): void => {
   const { place } = confinement;
   assertConfinable(place, personHome);
   const closed = [real(place.real), real(personHome)];
-  const opened = [...confinement.programFolders, confinement.home, place.work, place.temp].map(
-    real,
-  );
+  const opened = [
+    ...confinement.programFolders,
+    confinement.home,
+    place.work,
+    place.temp,
+    ...toolchainFolders,
+  ].map(real);
   // Opening a folder opens everything in it: none may hold the person's folder or home folder.
   if (opened.some((folder) => closed.some((path) => isUnder(folder, path)))) {
     throw new CopyPlaceError(
@@ -597,6 +729,8 @@ export const confinedCommand = (
   host: {
     readonly platform: string;
     readonly home?: string;
+    /** The `PATH` the person's toolchains are found on: by default, the app's own. */
+    readonly path?: string;
     /** Linux: the bubblewrap program, plus either the static forwarder or a Node.js for the JS one. */
     readonly bubblewrap?: string;
     readonly forwarder?: string;
@@ -605,7 +739,14 @@ export const confinedCommand = (
     readonly nodeIsElectron?: boolean;
   },
 ): ConfinedCommand => {
-  assertPlaced(confinement, host.home ?? NodeOS.homedir());
+  const personHome = host.home ?? NodeOS.homedir();
+  const toolchains = toolchainsOf({
+    personHome,
+    hostPath: host.path ?? process.env.PATH ?? "",
+    platform: host.platform,
+    confinement,
+  });
+  assertPlaced(confinement, personHome, toolchains.folders);
   const proxy = `http://127.0.0.1:${
     "port" in confinement.tunnel ? confinement.tunnel.port : LINUX_TUNNEL_PORT
   }`;
@@ -618,6 +759,7 @@ export const confinedCommand = (
       ...new Set([
         ...confinement.programFolders,
         ...confinement.programFolders.map((folder) => NodePath.join(folder, "bin")),
+        ...toolchains.path,
         ...SYSTEM_PATH,
       ]),
     ].join(":"),
@@ -634,6 +776,7 @@ export const confinedCommand = (
     // The app's own server is called directly, never through the tunnel, which refuses it.
     NO_PROXY: "127.0.0.1,localhost,::1",
     no_proxy: "127.0.0.1,localhost,::1",
+    ...toolchains.environment,
     ...confinement.environment,
     ...tool.environment?.(home),
   };
@@ -648,7 +791,12 @@ export const confinedCommand = (
   if (host.platform === "darwin") {
     return {
       command: "/usr/bin/sandbox-exec",
-      args: ["-p", seatbeltProfile(tool, confinement), program.command, ...program.args],
+      args: [
+        "-p",
+        seatbeltProfile(tool, confinement, toolchains.folders),
+        program.command,
+        ...program.args,
+      ],
       // Apple's developer tools (`git`) keep a cache in the user's own temp folder, which is
       // closed; this one is the chat's.
       environment: {
@@ -680,6 +828,7 @@ export const confinedCommand = (
               }
             : undefined,
           host.forwarder,
+          toolchains.folders,
         ),
         linuxCommandOf(confinement, program.command),
         ...program.args,
