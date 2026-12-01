@@ -354,7 +354,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-paper-rule: #d4d4d4;
   --color-paper-faint: #737373;
   --color-paper-struck: #b91c1c;
-  --color-paper-focus: #2563eb;
+  --color-paper-focus: #96531f;
   --animate-skeleton: skeleton 2.4s infinite;
   /* Duty-cycled indicator animations: long holds with stepped ramps, so the
      compositor updates discrete frames instead of every vsync. */
@@ -1521,8 +1521,8 @@ html[dir="rtl"] .pe-safe {
   }
 }
 
-/* Modified files get a muted blue so added and deleted files lead. Built from the info token,
-   which themes do not override, so it stays blue in every theme. */
+/* Modified files get a muted info colour so added and deleted files lead. Built from the info
+   token: blue in every theme but DoeDesk's, where info is its accent. */
 :root {
   --diff-modified-icon: color-mix(in srgb, var(--info-foreground) 50%, var(--muted-foreground));
 
@@ -1630,6 +1630,22 @@ html[data-theme-id]:not([data-theme-id=""]) {
   --terminal-foreground: var(--app-theme-terminal-foreground);
   --terminal-cursor: var(--app-theme-terminal-cursor);
   --terminal-selection-background: var(--app-theme-terminal-selection-background);
+}
+
+/* DoeDesk has one accent: under its own theme, what other themes draw in blue takes it. Same
+   specificity as the block above, so it also outranks the generated root dark variant. */
+html[data-theme-id="doedesk"]:not([data-theme-id=""]) {
+  --info: var(--app-theme-accent);
+  --info-foreground: var(--app-theme-accent);
+
+  & ::selection {
+    background-color: color-mix(in srgb, var(--app-theme-accent) 28%, transparent);
+  }
+}
+
+/* Native checkboxes, radios and ranges take the theme's action colour, not the browser's blue. */
+:root {
+  accent-color: var(--primary);
 }
 
 /* Theme-token dependency probes are restored synchronously, before paint. Keep
