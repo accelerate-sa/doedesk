@@ -249,7 +249,7 @@ const boxToolkitLayer = (thread: BoxThread) => {
       if ((yield* Ref.get(thread.launched)) !== threadId) return null;
       const linkOrigin = yield* Ref.get(thread.linkOrigin);
       return {
-        ...liveThreadShell(threadId, { runtimeMode: "full-access" }),
+        ...liveThreadShell(threadId, { runtimeMode: "full-access", privacyMode: "unmasked" }),
         projectId: boxProject,
         ...(linkOrigin === null ? {} : { linkOrigin }),
       };
@@ -811,6 +811,7 @@ const seedParent = (
       modelSelection: parentModelSelection,
       runtimeMode: "full-access",
       interactionMode: "default",
+      privacyMode: "unmasked",
       branch: null,
       worktreePath: null,
     });

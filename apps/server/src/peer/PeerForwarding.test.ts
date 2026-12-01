@@ -83,11 +83,17 @@ const usersThread = ThreadId.make("thread:box-users-own");
  * Every send and wait is recorded.
  */
 const boxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) => {
-  const base = { ...liveThreadShell(boxThread, { runtimeMode: "auto" }), projectId: boxProject };
+  const base = {
+    ...liveThreadShell(boxThread, { runtimeMode: "auto", privacyMode: "unmasked" }),
+    projectId: boxProject,
+  };
   const linked = Ref.get(linkSession).pipe(
     Effect.map((sessionId) => ({ ...base, linkOrigin: { sessionId, label: "DoeDesk · Laptop" } })),
   );
-  const users = { ...liveThreadShell(usersThread, { runtimeMode: "auto" }), projectId: boxProject };
+  const users = {
+    ...liveThreadShell(usersThread, { runtimeMode: "auto", privacyMode: "unmasked" }),
+    projectId: boxProject,
+  };
   const run = (status: OrchestrationV2Run["status"]) =>
     ({
       id: boxRun,
@@ -322,20 +328,30 @@ const makeLaptop = Effect.gen(function* () {
           Effect.succeed(
             threadId === ThreadId.make("thread:laptop-from-desk")
               ? {
-                  ...liveThreadShell(threadId, { runtimeMode: "full-access" }),
+                  ...liveThreadShell(threadId, {
+                    runtimeMode: "full-access",
+                    privacyMode: "unmasked",
+                  }),
                   // Work another environment's link started on this laptop.
                   linkOrigin: { sessionId: "session:desk", label: "DoeDesk · Desk" },
                 }
               : liveThreadShell(
                   threadId,
                   threadId === ThreadId.make("thread:laptop-plan")
-                    ? { runtimeMode: "full-access", interactionMode: "plan" }
-                    : { runtimeMode: "full-access" },
+                    ? {
+                        runtimeMode: "full-access",
+                        interactionMode: "plan",
+                        privacyMode: "unmasked",
+                      }
+                    : { runtimeMode: "full-access", privacyMode: "unmasked" },
                 ),
           ),
         getProjectThreadRecords: ({ threadId }) =>
           Effect.succeed({
-            thread: liveThreadShell(threadId, { runtimeMode: "full-access" }),
+            thread: liveThreadShell(threadId, {
+              runtimeMode: "full-access",
+              privacyMode: "unmasked",
+            }),
           } as never),
       }),
     ),
