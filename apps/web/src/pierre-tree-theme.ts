@@ -8,6 +8,8 @@ export const PIERRE_TREE_UNSAFE_CSS = `
     --trees-border-color-override: color-mix(in srgb, currentColor 14%, transparent);
     --trees-font-family-override: var(--font-sans);
     --trees-font-size-override: 0.75rem;
+    --trees-focus-ring-color-override: var(--ring);
+    --trees-selected-focused-border-color-override: var(--ring);
   }
   /* A name and its file type are two boxes, ordered by the name's own direction: see
      markRightToLeftTreeNames. Left to the page's direction, a Latin name shows its type first. */

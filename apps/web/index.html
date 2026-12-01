@@ -12,8 +12,9 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <script>
       (() => {
-        const LIGHT_BACKGROUND = "#ffffff";
-        const DARK_BACKGROUND = "#000000";
+        // DoeDesk's own theme stands in until a stored theme resolves.
+        const LIGHT_BACKGROUND = "#f5f3ee";
+        const DARK_BACKGROUND = "#121311";
         const CUSTOM_THEMES_STORAGE_KEY = "t3code:themes:v1";
         const ENVIRONMENT_THEMES_STORAGE_KEY = "t3code:environment-themes:v1";
         const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "t3code:theme-follow-system";
@@ -21,14 +22,14 @@
         const THEME_HALVES_STORAGE_KEY = "t3code:theme-halves:v1";
         const SPLASH_COLORS = {
           light: {
-            background: "#ffffff",
-            foreground: "#262626",
-            accent: "#4f46e5",
+            background: "#f5f3ee",
+            foreground: "#171815",
+            accent: "#96531f",
           },
           dark: {
-            background: "#000000",
-            foreground: "#f5f5f5",
-            accent: "#818cf8",
+            background: "#121311",
+            foreground: "#eceae3",
+            accent: "#e2a674",
           },
         };
         // These are the runtime defaults used to complete a custom palette
@@ -246,25 +247,24 @@
             "t3-iris": "iris",
           };
           const isLegacyT3ChatDark = storedTheme === "t3-chat-dark";
-          const themeId =
-            storedTheme === null ? "" : (LEGACY_THEME_IDS[storedTheme] ?? storedTheme);
+          const requestedThemeId = LEGACY_THEME_IDS[storedTheme] ?? storedTheme;
           const legacyMode = isLegacyT3ChatDark ? "dark" : null;
-          const builtInModes = BUILT_IN_THEME_MODES[themeId] ?? null;
-          const customTheme = builtInModes ? null : findCustomTheme(themeId);
-          const themeModes =
-            builtInModes ??
-            (customTheme
-              ? ["light", "dark"].filter(
-                  (mode) => mode === customTheme.appearance || customTheme.variants?.[mode],
-                )
-              : null);
+          const requestedBuiltInModes = BUILT_IN_THEME_MODES[requestedThemeId] ?? null;
+          const customTheme = requestedBuiltInModes ? null : findCustomTheme(requestedThemeId);
           const isKnownTheme =
             storedTheme === "light" ||
             storedTheme === "dark" ||
             storedTheme === "system" ||
-            themeModes !== null;
-          const theme = isKnownTheme && storedTheme ? storedTheme : "system";
-          const isThemed = isKnownTheme && themeModes !== null;
+            requestedBuiltInModes !== null ||
+            customTheme !== null;
+          // The appearance keywords, and an id not loaded yet, paint DoeDesk's own theme.
+          const themeId = requestedBuiltInModes || customTheme ? requestedThemeId : "doedesk";
+          const themeModes = customTheme
+            ? ["light", "dark"].filter(
+                (mode) => mode === customTheme.appearance || customTheme.variants?.[mode],
+              )
+            : BUILT_IN_THEME_MODES[themeId];
+          const theme = isKnownTheme ? storedTheme : "system";
           const baseAppearance = customTheme ? customTheme.appearance : "light";
           const systemMode = prefersDark ? "dark" : "light";
           const storedAppearanceMode = window.localStorage.getItem(
@@ -310,44 +310,24 @@
               }
             }
           } catch {}
-          const themeMode = !isThemed
-            ? null
-            : appearanceMode === "system"
-              ? themeModes.includes(systemMode)
-                ? systemMode
-                : baseAppearance
-              : themeModes.includes(appearanceMode)
-                ? appearanceMode
-                : baseAppearance;
-          const isDark =
-            halfThemeId !== null
-              ? wantedMode === "dark"
-              : isThemed
-                ? themeMode === "dark"
-                : appearanceMode === "system"
-                  ? prefersDark
-                  : appearanceMode === "dark";
-          const effectiveIsThemed = halfThemeId !== null || isThemed;
+          const themeMode = themeModes.includes(wantedMode) ? wantedMode : baseAppearance;
+          const isDark = halfThemeId !== null ? wantedMode === "dark" : themeMode === "dark";
           const effectiveThemeId = halfThemeId ?? themeId;
           const effectiveCustomTheme = halfThemeId !== null ? halfCustomTheme : customTheme;
           const effectiveThemeMode = halfThemeId !== null ? wantedMode : themeMode;
-          const customColors =
-            effectiveIsThemed && effectiveCustomTheme
-              ? effectiveThemeMode === effectiveCustomTheme.appearance
-                ? effectiveCustomTheme.colors
-                : (effectiveCustomTheme.variants?.[effectiveThemeMode] ??
-                  effectiveCustomTheme.colors)
-              : null;
-          const customDefaults =
-            effectiveCustomTheme && effectiveThemeMode
-              ? DEFAULT_THEME_PALETTES[effectiveThemeMode]
-              : null;
+          const customColors = effectiveCustomTheme
+            ? effectiveThemeMode === effectiveCustomTheme.appearance
+              ? effectiveCustomTheme.colors
+              : (effectiveCustomTheme.variants?.[effectiveThemeMode] ?? effectiveCustomTheme.colors)
+            : null;
+          const customDefaults = effectiveCustomTheme
+            ? DEFAULT_THEME_PALETTES[effectiveThemeMode]
+            : null;
           // The runtime tolerates individual malformed colors, so fall back
           // per role rather than dropping the theme.
-          const builtInSplash =
-            effectiveIsThemed && !effectiveCustomTheme && effectiveThemeMode
-              ? (BUILT_IN_THEME_PALETTES[effectiveThemeId]?.[effectiveThemeMode] ?? null)
-              : null;
+          const builtInSplash = effectiveCustomTheme
+            ? null
+            : (BUILT_IN_THEME_PALETTES[effectiveThemeId]?.[effectiveThemeMode] ?? null);
           const fallbackSplash = isDark ? SPLASH_COLORS.dark : SPLASH_COLORS.light;
           const customSplash = customColors
             ? {
@@ -362,13 +342,9 @@
                   : (customDefaults?.accent ?? fallbackSplash.accent),
               }
             : null;
-          if (effectiveIsThemed) {
-            document.documentElement.dataset.themeId = effectiveCustomTheme
-              ? effectiveCustomTheme.id
-              : effectiveThemeId;
-          } else {
-            delete document.documentElement.dataset.themeId;
-          }
+          document.documentElement.dataset.themeId = effectiveCustomTheme
+            ? effectiveCustomTheme.id
+            : effectiveThemeId;
           // A resolved half is a selection even when the base theme is gone
           // (deleting the base leaves the mix pointing at a real theme).
           const hasSelection = halfThemeId !== null || (isKnownTheme && storedTheme !== null);
@@ -400,7 +376,7 @@
           try {
             prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
           } catch {}
-          delete document.documentElement.dataset.themeId;
+          document.documentElement.dataset.themeId = "doedesk";
           delete document.documentElement.dataset.themeSelected;
           document.documentElement.classList.toggle("dark", prefersDark);
           const fallbackColor = prefersDark ? DARK_BACKGROUND : LIGHT_BACKGROUND;
@@ -512,16 +488,16 @@
          stylesheet loads, and follow a theme change; --boot-foreground is set once at start. */
       @layer boot {
         body {
-          background: #ffffff;
-          color: #262626;
+          background: #f5f3ee;
+          color: #171815;
           font-family:
             "Noto Naskh Arabic", -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI",
             system-ui, sans-serif;
         }
 
         html.dark body {
-          background: #000000;
-          color: #f5f5f5;
+          background: #121311;
+          color: #eceae3;
         }
 
         html[data-theme-selected="true"] body {

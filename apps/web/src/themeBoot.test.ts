@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import indexHtml from "../index.html?raw";
 import {
   CUSTOM_THEMES_STORAGE_KEY,
+  DOEDESK_THEME,
   ENVIRONMENT_THEMES_STORAGE_KEY,
   getDefaultThemeColors,
   getThemeColorsForMode,
@@ -310,7 +311,14 @@ describe("index.html boot script", () => {
   });
 
   it("keeps every built-in boot splash in sync with the real palettes", () => {
-    for (const theme of [T3_CHAT_THEME, GROVE_THEME, OCEAN_THEME, EMBER_THEME, IRIS_THEME]) {
+    for (const theme of [
+      DOEDESK_THEME,
+      T3_CHAT_THEME,
+      GROVE_THEME,
+      OCEAN_THEME,
+      EMBER_THEME,
+      IRIS_THEME,
+    ]) {
       expect(theme.appearance).toBe("light");
       for (const mode of ["light", "dark"] as const) {
         const colors = getThemeColorsForMode(theme, mode);
@@ -332,6 +340,24 @@ describe("index.html boot script", () => {
       }
     }
   });
+
+  it.each([
+    { stored: "system", prefersDark: true, mode: "dark" },
+    { stored: "system", prefersDark: false, mode: "light" },
+    { stored: "light", prefersDark: true, mode: "light" },
+    { stored: "dark", prefersDark: false, mode: "dark" },
+    { stored: "not-streamed-yet", prefersDark: true, mode: "dark" },
+  ] as const)(
+    "paints DoeDesk's theme, not the standard one, for a stored $stored",
+    ({ stored, prefersDark, mode }) => {
+      const colors = getThemeColorsForMode(DOEDESK_THEME, mode)!;
+      const boot = runBootScript({ storage: { [THEME_STORAGE_KEY]: stored }, prefersDark });
+      expect(boot.themeId).toBe(DOEDESK_THEME.id);
+      expect(boot.isDark).toBe(mode === "dark");
+      expect(boot.backgroundColor).toBe(colors.chrome);
+      expect(boot.metaContent).toBe(colors.chrome);
+    },
+  );
 
   it("applies the matching half of an automatic mix to the splash", () => {
     const storage = {
@@ -400,7 +426,8 @@ describe("index.html boot script", () => {
   it("follows the OS appearance when storage is unavailable", () => {
     const light = runBootScript({ storageThrows: true, prefersDark: false });
     expect(light.isDark).toBe(false);
-    expect(light.themeId).toBeUndefined();
+    expect(light.themeId).toBe(DOEDESK_THEME.id);
+    expect(light.backgroundColor).toBe(DOEDESK_THEME.colors.canvas);
 
     const dark = runBootScript({ storageThrows: true, prefersDark: true });
     expect(dark.isDark).toBe(true);

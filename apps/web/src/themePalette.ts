@@ -9,6 +9,7 @@ import "culori/css";
 import { converter, parse } from "culori/fn";
 import {
   BUILT_IN_THEMES,
+  DOEDESK_THEME,
   EMBER_THEME,
   GROVE_THEME,
   IRIS_THEME,
@@ -36,7 +37,15 @@ import { applyThemeBackground } from "./themeBackground";
 import { applyThemeCss } from "./themeCss";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
 
-export { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME, T3_CHAT_THEME, THEME_COLOR_ROLES };
+export {
+  DOEDESK_THEME,
+  EMBER_THEME,
+  GROVE_THEME,
+  IRIS_THEME,
+  OCEAN_THEME,
+  T3_CHAT_THEME,
+  THEME_COLOR_ROLES,
+};
 export type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeVariants };
 
 const T3_CHAT_THEME_ID = "t3-chat" as const;
@@ -440,17 +449,6 @@ export function getStandardThemeColors(appearance: ThemeAppearance): ThemeColors
     }));
   }
   return (standardLightThemeColors ??= decodeThemeColors(T3_CODE_LIGHT_THEME_COLORS));
-}
-
-// index.css paints the light bubble a step darker than the shared palette mobile uses.
-const STANDARD_WEB_PAINTED_COLORS: Record<ThemeAppearance, Partial<ThemeColors>> = {
-  light: { messageSurface: "#ebebed" },
-  dark: { canvas: "#000000", messageSurface: "#1e1e1e" },
-};
-
-/** The standard theme as index.css paints it, for solves that measure the page. */
-export function getStandardPaintedThemeColors(appearance: ThemeAppearance): ThemeColors {
-  return { ...getStandardThemeColors(appearance), ...STANDARD_WEB_PAINTED_COLORS[appearance] };
 }
 
 type ThemeRgbColor = {
@@ -1228,7 +1226,9 @@ export function updateThemeColorFamily(
 
 const BUILT_IN_THEME_DEFINITIONS: ReadonlyArray<ThemeDefinition> = BUILT_IN_THEMES;
 
+/** In DoeDesk the standard theme is DoeDesk's own: the appearance keywords resolve to it. */
 export function getThemeDefinition(theme: ThemePreference): ThemeDefinition | null {
+  if (theme === "system" || theme === "light" || theme === "dark") return DOEDESK_THEME;
   const themeId = themeIdFromPreference(theme);
   return (
     BUILT_IN_THEME_DEFINITIONS.find((definition) => definition.id === themeId) ??
@@ -1747,26 +1747,22 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
   if (!root?.style) return;
 
   setThemePreviewAppearance(null);
-  const palette = getThemeDefinition(theme);
-  applyThemeCss(palette?.css);
-  applyThemeBackground(palette?.id);
+  const palette = getPaintedThemeDefinition(theme);
+  applyThemeCss(palette.css);
+  applyThemeBackground(palette.id);
 
-  if (palette) {
-    root.dataset.themeId = palette.id;
-    const mode = appearance ?? legacyThemeMode(theme) ?? palette.appearance;
-    const colors = getThemeColorsForMode(palette, mode) ?? palette.colors;
-    for (const [role, value] of Object.entries(colors) as Array<[ThemeColorRole, string]>) {
-      root.style.setProperty(APP_THEME_VARIABLES[role], value);
-    }
-    applyContextChipVariables(root, colors);
-    return;
+  root.dataset.themeId = palette.id;
+  const mode = appearance ?? legacyThemeMode(theme) ?? palette.appearance;
+  const colors = getThemeColorsForMode(palette, mode) ?? palette.colors;
+  for (const [role, value] of Object.entries(colors) as Array<[ThemeColorRole, string]>) {
+    root.style.setProperty(APP_THEME_VARIABLES[role], value);
   }
+  applyContextChipVariables(root, colors);
+}
 
-  delete root.dataset.themeId;
-  for (const variable of Object.values(APP_THEME_VARIABLES)) {
-    root.style.removeProperty(variable);
-  }
-  applyContextChipVariables(root, getStandardPaintedThemeColors(appearance ?? "light"));
+/** An id not loaded yet (a published theme before the server streams it) paints DoeDesk's theme. */
+export function getPaintedThemeDefinition(theme: ThemePreference): ThemeDefinition {
+  return getThemeDefinition(theme) ?? DOEDESK_THEME;
 }
 
 export function resolveThemeAppearance(
@@ -1847,6 +1843,15 @@ export function parseThemeHalves(raw: string | null): ThemeHalves | null {
   } catch {
     return null;
   }
+}
+
+/** The theme painted for an appearance: its mix half, else the base theme. Marks the active tile. */
+export function activeThemeIdFor(
+  theme: ThemePreference,
+  halves: ThemeHalves | null,
+  appearance: ThemeAppearance,
+): string {
+  return halves?.[appearance] ?? getPaintedThemeDefinition(theme).id;
 }
 
 export function resolveThemeHalf(
