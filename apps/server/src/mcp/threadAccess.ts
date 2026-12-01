@@ -3,6 +3,7 @@ import type {
   ProjectionRecordFilter,
 } from "../orchestration-v2/ProjectionStore.ts";
 import {
+  type ChatPrivacyMode,
   CommandId,
   type EnvironmentId,
   isRuntimeModeAbove,
@@ -23,7 +24,9 @@ import {
 import { hasPendingBackgroundSubagent } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
+import * as WorkingCopies from "../privacy/WorkingCopies.ts";
 import type { OrchestratorV2Error } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
@@ -173,6 +176,76 @@ export const loadCaller = Effect.fn("mcp.loadCaller")(function* () {
   } satisfies Caller;
 });
 
+const PRIVACY_RANK = { unmasked: 0, masked: 1, redacted: 2 } satisfies Record<
+  ChatPrivacyMode,
+  number
+>;
+
+const PRIVACY_LABEL = {
+  unmasked: "Unmasked",
+  masked: "Masked",
+  redacted: "Redacted",
+} satisfies Record<ChatPrivacyMode, string>;
+
+interface PrivacyHolder {
+  readonly id: ThreadId;
+  readonly privacyMode?: ChatPrivacyMode | undefined;
+}
+
+/**
+ * Which threads a caller's tools may reach. A Masked or Redacted chat reaches only chats at least
+ * as private as itself, so DoeDesk's own tools cannot carry it past its copy; outside clients and
+ * Unmasked chats reach every thread. An unset mode reads as masked, and a chat working in a copy
+ * is at least as private as that copy, so a mode change not yet applied never loosens it.
+ */
+export const privacyReach = Effect.fn("mcp.privacyReach")(function* (
+  caller: PrivacyHolder | undefined,
+) {
+  const copies = Option.getOrUndefined(yield* Effect.serviceOption(WorkingCopies.WorkingCopies));
+  const modeOf = (thread: PrivacyHolder): ChatPrivacyMode => {
+    const mode = thread.privacyMode ?? "masked";
+    const copyMode = copies?.ofThread(thread.id)?.mode;
+    return copyMode !== undefined && PRIVACY_RANK[copyMode] > PRIVACY_RANK[mode] ? copyMode : mode;
+  };
+  const mode = caller === undefined ? "unmasked" : modeOf(caller);
+  const allows = (targetMode: ChatPrivacyMode) => PRIVACY_RANK[targetMode] >= PRIVACY_RANK[mode];
+  return {
+    mode,
+    /** Whether work may go into a chat that runs in `targetMode`. */
+    allows,
+    reaches: (target: PrivacyHolder) =>
+      mode === "unmasked" || target.id === caller?.id || allows(modeOf(target)),
+  };
+});
+
+export type PrivacyReach = Effect.Success<ReturnType<typeof privacyReach>>;
+
+const privacyReachDenied = (mode: ChatPrivacyMode, threadId: ThreadId) =>
+  new OrchestratorMcpFailure({
+    code: "capability_denied",
+    message: `This ${PRIVACY_LABEL[mode]} chat cannot reach thread "${threadId}", which is less private than it. Ask the user to act in that thread directly.`,
+  });
+
+export const assertPrivacyReach = Effect.fn("mcp.assertPrivacyReach")(function* (
+  caller: PrivacyHolder | undefined,
+  target: PrivacyHolder,
+) {
+  const reach = yield* privacyReach(caller);
+  if (!reach.reaches(target)) return yield* privacyReachDenied(reach.mode, target.id);
+});
+
+/** A linked environment's threads have no mode this side can check, so a private chat never reaches one. */
+export const assertMayReachLinkedEnvironment = Effect.fn("mcp.assertMayReachLinkedEnvironment")(
+  function* (caller: PrivacyHolder | undefined) {
+    const { mode } = yield* privacyReach(caller);
+    if (mode === "unmasked") return;
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: `This ${PRIVACY_LABEL[mode]} chat cannot reach a linked environment: what runs there is not kept to this chat's mode.`,
+    });
+  },
+);
+
 export const assertTargetWithinLimits = (
   limits: CallerLimits,
   target: Pick<OrchestrationV2ThreadShell, "id" | "runtimeMode" | "interactionMode">,
@@ -276,6 +349,7 @@ export const readThread = Effect.fn("mcp.readThread")(function* <
       "The thread was not found.",
     );
   }
+  yield* assertPrivacyReach(context.caller, shell);
   const projection = yield* context.threads
     .getProjectThreadRecords({ projectId: shell.projectId, threadId: targetId }, fields, {
       turnItemTypes: ["user_input_request"],

@@ -37,6 +37,7 @@ import { IssuesToolkit } from "./tools.ts";
 
 const PROJECT_ID = ProjectId.make("project-1");
 const THREAD_ID = ThreadId.make("thread-1");
+const UNMASKED_THREAD_ID = ThreadId.make("thread-unmasked");
 const GITHUB = IssueTrackerKind.make("github");
 
 const invocation = (
@@ -153,7 +154,14 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (
   const layerDependencies = Layer.mergeAll(
     projectLayer,
     Layer.mock(Orchestrator.OrchestratorV2)({
-      getThreadShell: (id) => Effect.succeed(id === THREAD_ID ? makeThread(issues) : null),
+      getThreadShell: (id) =>
+        Effect.succeed(
+          id === THREAD_ID
+            ? makeThread(issues)
+            : id === UNMASKED_THREAD_ID
+              ? { ...makeThread(issues), id, privacyMode: "unmasked" as const }
+              : null,
+        ),
     }),
     issueLayer ??
       Layer.mock(IssueService.IssueService)({
@@ -369,6 +377,16 @@ describe("issue toolkit handlers", () => {
           .call("read_issue", { projectId: PROJECT_ID, url: detail.url }, ["pull-requests"])
           .pipe(Effect.flip),
       ).toMatchObject(refused);
+    }),
+  );
+
+  it.effect("a Masked chat cannot list an Unmasked chat's issues", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const error = yield* harness
+        .call("list_thread_issues", { threadId: UNMASKED_THREAD_ID })
+        .pipe(Effect.flip);
+      expect(error).toMatchObject({ _tag: "OrchestratorMcpFailure", code: "capability_denied" });
     }),
   );
 

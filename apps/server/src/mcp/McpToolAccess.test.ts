@@ -26,6 +26,7 @@ import * as McpToolAccess from "./McpToolAccess.ts";
 import { liveThreadShell } from "./McpToolAccess.testkit.ts";
 
 const supervisedThreadId = ThreadId.make("thread:supervised");
+const maskedLinkedThreadId = ThreadId.make("thread:masked-linked");
 const planThreadId = ThreadId.make("thread:plan");
 const fullAccessThreadId = ThreadId.make("thread:full-access");
 const endedThreadId = ThreadId.make("thread:ended");
@@ -33,6 +34,8 @@ const backgroundThreadId = ThreadId.make("thread:background");
 const oldProviderThreadId = ThreadId.make("thread:old-provider-background");
 const archivedThreadId = ThreadId.make("thread:archived-background");
 const unknownOwnerThreadId = ThreadId.make("thread:unknown-background-owner");
+const unmaskedThreadId = ThreadId.make("thread:unmasked");
+const redactedThreadId = ThreadId.make("thread:redacted");
 
 const backgroundShell = (threadId: ThreadId, providerInstanceId: ProviderInstanceId) => ({
   ...liveThreadShell(threadId, { activeRunId: null }),
@@ -65,7 +68,19 @@ const shells = new Map([
       pendingBackgroundTasks: [{ taskId: "task:unknown", kind: "subagent" as const }],
     },
   ],
+  [unmaskedThreadId, liveThreadShell(unmaskedThreadId, { privacyMode: "unmasked" })],
+  [maskedLinkedThreadId, liveThreadShell(maskedLinkedThreadId, { privacyMode: "masked" })],
+  [redactedThreadId, liveThreadShell(redactedThreadId, { privacyMode: "redacted" })],
 ]);
+// The linked cases check what reaches the other environment, so their callers are Unmasked.
+const linkedShells = new Map(
+  [...shells].map(([id, shell]) => [
+    id,
+    id === redactedThreadId || id === maskedLinkedThreadId
+      ? shell
+      : { ...shell, privacyMode: "unmasked" as const },
+  ]),
+);
 
 const threadCaller = (threadId: ThreadId): McpInvocationContext.McpInvocationScope => ({
   environmentId: EnvironmentId.make("environment"),
@@ -262,6 +277,9 @@ const atCeilingClient: McpInvocationContext.McpInvocationScope = {
   },
 };
 const previewOnly = { ...fullAccess, capabilities: new Set(["preview"] as const) };
+const unmasked = threadCaller(unmaskedThreadId);
+const redacted = threadCaller(redactedThreadId);
+const maskedLinked = threadCaller(maskedLinkedThreadId);
 
 it.effect.each([
   ["reads", ended, {}, "ran"],
@@ -345,6 +363,16 @@ it.effect.each([
   ["writes_owner_work", fullAccessLinkedClient, {}, "ran"],
   ["writes_owner_work", atCeilingClient, {}, "ran"],
   ["writes_environment", atCeilingClient, {}, "capability_denied"],
+
+  // A chat with no mode is masked; a private chat reaches only chats at least as private.
+  ["writes_threads", fullAccess, { threadId: unmaskedThreadId }, "capability_denied"],
+  ["writes_threads", fullAccess, { threadId: redactedThreadId }, "ran"],
+  ["writes_threads", redacted, { threadId: fullAccessThreadId }, "capability_denied"],
+  ["writes_threads", redacted, { threadId: unmaskedThreadId }, "capability_denied"],
+  ["writes_threads", redacted, {}, "ran"],
+  ["writes_threads", unmasked, { threadId: fullAccessThreadId }, "ran"],
+  ["writes_threads", unmasked, { threadId: redactedThreadId }, "ran"],
+  ["writes_threads", fullAccessClient, { threadId: unmaskedThreadId }, "ran"],
 ] as const)("%s from %o with %o: %s", ([tool, scope, args, expected]) =>
   call(tool, scope, args).pipe(
     Effect.map((outcome) => expect(outcome).toBe(expected)),
@@ -425,7 +453,7 @@ const linkedProbeServer = McpHttpServer.toolkitRegistration(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provideMerge(
     Layer.mock(ThreadManagement.ThreadManagementService)({
-      getThreadShell: (threadId) => Effect.succeed(shells.get(threadId) ?? null),
+      getThreadShell: (threadId) => Effect.succeed(linkedShells.get(threadId) ?? null),
     }),
   ),
   // Stands in for the linked environment, answering with where the call went.
@@ -476,6 +504,14 @@ it.effect.each([
     { environmentId: here, threadId: fullAccessThreadId },
     "runtime_mode_escalation_denied",
   ],
+
+  // A private chat never reaches a linked environment, whose threads keep no mode it can check.
+  ["reads", maskedLinked, { environmentId: box }, "capability_denied"],
+  ["reads", redacted, { environmentId: box }, "capability_denied"],
+  ["writes", maskedLinked, { environmentId: box }, "capability_denied"],
+  ["starts_threads", maskedLinked, { environmentId: box }, "capability_denied"],
+  ["reads", maskedLinked, { environmentId: here }, "here"],
+  ["reads", supervisedClient, { environmentId: box }, "reads in environment-box"],
 ] as const)("a linked %s from %o with %o: %s", ([tool, scope, args, expected]) =>
   call(tool, scope, args).pipe(
     Effect.map((outcome) => expect(outcome).toBe(expected)),

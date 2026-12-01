@@ -97,6 +97,99 @@ describe("HtmlRender", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("a confined page inlines only images inside its folders, links followed", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const htmlRender = yield* HtmlRender.HtmlRender;
+      const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-confined-" });
+      const work = path.join(directory, "copy", "work");
+      const outside = path.join(directory, "person");
+      yield* fileSystem.makeDirectory(work, { recursive: true });
+      yield* fileSystem.makeDirectory(outside, { recursive: true });
+      const inside = path.join(work, "chart.png");
+      const secret = path.join(outside, "passport.png");
+      const climbing = [work, "..", "..", "person", "passport.png"].join(path.sep);
+      yield* fileSystem.writeFile(inside, PNG_BYTES);
+      yield* fileSystem.writeFile(secret, PNG_BYTES);
+      const threadId = ThreadId.make("thread-html-confined");
+      const pngUri = `data:image/png;base64,${Base64.encode(PNG_BYTES)}`;
+
+      const refused = yield* htmlRender
+        .publish({
+          threadId,
+          html: `<img src="${inside}"><img src="${secret}"><img src="${climbing}">`,
+          title: "Confined",
+          height: 300,
+          imagesWithin: [work],
+        })
+        .pipe(Effect.flip);
+      expect(refused).toBeInstanceOf(HtmlRender.HtmlRenderImagesNotFoundError);
+      expect(refused).toMatchObject({ paths: [secret, climbing] });
+
+      const published = yield* htmlRender.publish({
+        threadId,
+        html: `<img src="${inside}">`,
+        title: "Confined",
+        height: 300,
+        imagesWithin: [work],
+      });
+      const config = yield* ServerConfig.ServerConfig;
+      const stored = resolveAttachmentPathById({
+        attachmentsDir: config.attachmentsDir,
+        attachmentId: published.attachmentId,
+      });
+      expect(yield* fileSystem.readFileString(stored ?? "")).toContain(`<img src="${pngUri}">`);
+
+      const none = yield* htmlRender
+        .publish({
+          threadId,
+          html: `<img src="${inside}">`,
+          title: "Confined",
+          height: 300,
+          imagesWithin: [],
+        })
+        .pipe(Effect.flip);
+      expect(none).toMatchObject({ paths: [inside] });
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "a confined page does not follow a link out of its folders",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const htmlRender = yield* HtmlRender.HtmlRender;
+        const directory = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-html-confined-link-",
+        });
+        const work = path.join(directory, "work");
+        yield* fileSystem.makeDirectory(work);
+        const secret = path.join(directory, "passport.png");
+        yield* fileSystem.writeFile(secret, PNG_BYTES);
+        const linked = path.join(work, "linked.png");
+        yield* fileSystem.symlink(secret, linked);
+        const linkedFolder = path.join(work, "folder");
+        yield* fileSystem.symlink(directory, linkedFolder);
+        const throughFolder = path.join(linkedFolder, "passport.png");
+
+        const refused = yield* htmlRender
+          .publish({
+            threadId: ThreadId.make("thread-html-confined-link"),
+            html: `<img src="${linked}"><img src="${throughFolder}">`,
+            title: "Confined",
+            height: 300,
+            imagesWithin: [work],
+          })
+          .pipe(Effect.flip);
+        expect(refused).toMatchObject({ paths: [linked, throughFolder] });
+        // Unconfined, as for an Unmasked chat, the same link is read as before.
+        const unconfined = yield* htmlRender.prepare(`<img src="${linked}">`);
+        expect(unconfined).toContain("data:image/png;base64,");
+      }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("rejects viewport height units, which make the fitted frame grow without end", () =>
     Effect.gen(function* () {
       const htmlRender = yield* HtmlRender.HtmlRender;

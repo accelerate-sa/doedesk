@@ -35,6 +35,8 @@ import {
   assertBroadestAccess,
   assertFullAccess,
   assertLiveCaller,
+  assertMayReachLinkedEnvironment,
+  assertPrivacyReach,
   assertTargetWithinLimits,
   type Caller,
   loadCaller,
@@ -236,6 +238,7 @@ export const writesThreads = <P, A, E, R>(
           if (target !== null && target.deletedAt === null) {
             yield* assertTargetWithinLimits(caller.limits, target);
             yield* assertSameLink(caller, target);
+            yield* assertPrivacyReach(caller.caller, target);
           }
         }
         // Modes can rise after this check; the orchestrator rechecks under lock and records refusal before handlers wrap errors.
@@ -480,6 +483,7 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         const target = PeerForwarding.remoteTarget(scope, environmentId);
         if (target === undefined) return yield* here(params);
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
+        yield* assertMayReachLinkedEnvironment((yield* loadCaller()).caller);
         yield* (remote as RemoteCheck<typeof params>)(params);
         if (Option.isNone(forwarding)) return yield* linksUnavailable;
         const result = yield* forwarding.value.call(scope, tool, target, {

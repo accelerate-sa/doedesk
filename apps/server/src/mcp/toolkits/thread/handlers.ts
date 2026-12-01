@@ -16,6 +16,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
   dispatchFailure,
   newCommandId,
+  privacyReach,
   readCaller,
   readThread,
   unavailable,
@@ -146,12 +147,25 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   ),
   t3_thread_search: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
-      const { caller } = yield* readCaller();
+      const { caller, threads } = yield* readCaller();
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const threadSearch = yield* ThreadSearch.ThreadSearch;
-      const { matches } = yield* threadSearch
+      const { matches: found } = yield* threadSearch
         .searchThreads({ ...input, projectId: input.projectId ?? caller?.projectId })
         .pipe(Effect.mapError(unavailable));
+      const reach = yield* privacyReach(caller);
+      const matches =
+        reach.mode === "unmasked"
+          ? found
+          : yield* Effect.filter(
+              found,
+              (match) =>
+                threads.getThreadShell(match.threadId).pipe(
+                  Effect.map((shell) => shell !== null && reach.reaches(shell)),
+                  Effect.mapError(unavailable),
+                ),
+              { concurrency: 8 },
+            );
       return {
         currentThreadId: scope.thread?.threadId ?? null,
         matches: matches.map((match) => ({

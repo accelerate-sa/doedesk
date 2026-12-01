@@ -1,10 +1,12 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import * as HtmlRender from "../../../htmlRender/HtmlRender.ts";
+import * as WorkingCopies from "../../../privacy/WorkingCopies.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { loadCaller } from "../../threadAccess.ts";
+import { loadCaller, privacyReach } from "../../threadAccess.ts";
 import { HtmlPreviewToolkit, HtmlRenderToolkit, type HtmlToolkit } from "./tools.ts";
 
 const INVALID_PAGE_ERRORS = new Set([
@@ -16,35 +18,59 @@ const INVALID_PAGE_ERRORS = new Set([
   "HtmlRenderViewportHeightError",
 ]);
 
-const toFailure = (error: { readonly _tag: string; readonly message: string }) =>
-  new OrchestratorMcpFailure({
-    code: INVALID_PAGE_ERRORS.has(error._tag) ? "invalid_request" : "orchestration_error",
-    message: error.message,
-  });
+const CONFINED_IMAGES_NOTE = " In this chat only images inside its working folder can be shown.";
 
-// The server reads the file for the caller, so only a thread that reads files without asking may
-// pass a path; a supervised thread passes the HTML its provider already let it read.
-const pageSource = Effect.fn("HtmlToolkit.pageSource")(function* (input: {
+const toFailure =
+  (confined: boolean) => (error: { readonly _tag: string; readonly message: string }) =>
+    new OrchestratorMcpFailure({
+      code: INVALID_PAGE_ERRORS.has(error._tag) ? "invalid_request" : "orchestration_error",
+      message:
+        confined && error._tag === "HtmlRenderImagesNotFoundError"
+          ? `${error.message}${CONFINED_IMAGES_NOTE}`
+          : error.message,
+    });
+
+/**
+ * The server reads the file for the caller, so only a thread that reads files without asking may
+ * pass a path; a supervised thread passes the HTML its provider already let it read. A Masked or
+ * Redacted chat works in a copy: it passes HTML, and its local images come from that copy only.
+ */
+const pageSource = Effect.fn("HtmlToolkit.pageSource")(function* ({
+  html,
+  path,
+}: {
   readonly html?: string | undefined;
   readonly path?: string | undefined;
 }) {
-  if (input.html !== undefined && input.path === undefined) {
-    return { html: input.html } satisfies HtmlRender.HtmlRenderSource;
-  }
-  if (input.path === undefined || input.html !== undefined) {
+  if ((html === undefined) === (path === undefined)) {
     return yield* new OrchestratorMcpFailure({
       code: "invalid_request",
       message: "Pass exactly one of html or path.",
     });
   }
-  const { limits } = yield* loadCaller();
-  if (limits.runtimeMode !== "full-access") {
+  const { caller, limits, scope } = yield* loadCaller();
+  const copies = Option.getOrUndefined(yield* Effect.serviceOption(WorkingCopies.WorkingCopies));
+  const copy = scope.thread === undefined ? undefined : copies?.ofThread(scope.thread.threadId);
+  const { mode } = yield* privacyReach(caller);
+  const imagesWithin =
+    copy !== undefined ? [copy.work, copy.temp] : mode === "unmasked" ? undefined : [];
+  if (html !== undefined) {
+    return { source: { html } satisfies HtmlRender.HtmlRenderSource, imagesWithin };
+  }
+  if (imagesWithin !== undefined) {
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message:
+        "Pass html instead of path: in a Masked or Redacted chat the server does not read files for the agent.",
+    });
+  }
+  if (limits.runtimeMode !== "full-access" || path === undefined) {
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
       message: "Pass html instead of path: only full-access threads may pass a path.",
     });
   }
-  return { path: input.path } satisfies HtmlRender.HtmlRenderSource;
+  return { source: { path } satisfies HtmlRender.HtmlRenderSource, imagesWithin };
 });
 
 const handlers = {
@@ -52,10 +78,10 @@ const handlers = {
   html_preview: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const htmlRender = yield* HtmlRender.HtmlRender;
-      const source = yield* pageSource(input);
+      const { source, imagesWithin } = yield* pageSource(input);
       const { png, ...preview } = yield* htmlRender
-        .preview({ ...source, width: input.width, appearance: input.appearance })
-        .pipe(Effect.mapError(toFailure));
+        .preview({ ...source, imagesWithin, width: input.width, appearance: input.appearance })
+        .pipe(Effect.mapError(toFailure(imagesWithin !== undefined)));
       return {
         ...preview,
         screenshot: {
@@ -72,10 +98,16 @@ const handlers = {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const { thread } = yield* McpInvocationContext.requireThreadScope(scope, "html_render");
       const htmlRender = yield* HtmlRender.HtmlRender;
-      const source = yield* pageSource(input);
+      const { source, imagesWithin } = yield* pageSource(input);
       const reference = yield* htmlRender
-        .publish({ ...source, threadId: thread.threadId, title: input.title, height: input.height })
-        .pipe(Effect.mapError(toFailure));
+        .publish({
+          ...source,
+          imagesWithin,
+          threadId: thread.threadId,
+          title: input.title,
+          height: input.height,
+        })
+        .pipe(Effect.mapError(toFailure(imagesWithin !== undefined)));
       return {
         htmlRender: reference,
         message:

@@ -412,6 +412,8 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
                 providerInstanceId: ProviderInstanceId.make("codex"),
                 runtimeMode: id === fullAccessThreadId ? "full-access" : "approval-required",
                 interactionMode: "default",
+                // A Masked or Redacted chat never passes a path; see html/handlers.test.ts.
+                privacyMode: "unmasked",
               } as OrchestrationV2ThreadShell),
           }),
         ),

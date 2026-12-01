@@ -1,4 +1,5 @@
 import {
+  type ChatPrivacyMode,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   ProjectId,
@@ -24,6 +25,7 @@ export const liveThreadShell = (
     readonly runtimeMode?: RuntimeMode;
     readonly interactionMode?: ProviderInteractionMode;
     readonly activeRunId?: RunId | null;
+    readonly privacyMode?: ChatPrivacyMode;
   } = {},
 ): OrchestrationV2ThreadShell => {
   const providerInstanceId = ProviderInstanceId.make("codex");
@@ -58,6 +60,7 @@ export const liveThreadShell = (
     settledAt: null,
     lastVisitedAt: null,
     deletedAt: null,
+    ...(modes.privacyMode === undefined ? {} : { privacyMode: modes.privacyMode }),
   };
 };
 
