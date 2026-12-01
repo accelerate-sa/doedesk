@@ -50,8 +50,8 @@
       --color-danger: #fbebe8;
       --color-danger-border: rgba(195, 38, 27, 0.32);
       --color-danger-foreground: #a11c12;
-      --color-update: #e6eff8;
-      --color-update-foreground: #1f5a99;
+      --color-update: #f4e9df;
+      --color-update-foreground: #7f4519;
       --color-input: #ffffff;
       --color-input-border: #8f8a7d;
       --color-sidebar-search: #e4e0d7;
@@ -213,8 +213,8 @@
       --color-danger: #341512;
       --color-danger-border: rgba(240, 104, 92, 0.32);
       --color-danger-foreground: #ff8b80;
-      --color-update: #11243a;
-      --color-update-foreground: #8cc0f2;
+      --color-update: #2e2219;
+      --color-update-foreground: #ebb98f;
       --color-input: #1a1c19;
       --color-input-border: #6e7267;
       --color-sidebar-search: #161815;
