@@ -30,9 +30,31 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
       DISABLE_AUTOUPDATER: "1",
     }),
     keeps: ["ANTHROPIC_*", "CLAUDE_*", "DISABLE_*", "MAX_*", "MCP_*", "T3CODE_THREAD_ID"],
-    // Its settings folder in place, so it signs in and renews as it does outside; its records of
-    // past chats closed, its own going to the home made for it.
-    ownFolder: { variable: "CLAUDE_CONFIG_DIR", inside: ".claude", folder: CLAUDE_FOLDER },
+    // Linux: its sign-in in place, renewed under its own lock as outside. Its settings, skills,
+    // and records of past chats are covered; the chat's own go to the home made for it.
+    ownFolder: {
+      variable: "CLAUDE_CONFIG_DIR",
+      inside: ".claude",
+      folder: CLAUDE_FOLDER,
+      signIn: [
+        ".credentials.json",
+        ".oauth_refresh.lock",
+        ".oauth_refresh.lock.owner",
+        ".device-keys.json",
+        ".device-keys.lock",
+      ],
+      loaded: [
+        "settings.json",
+        "CLAUDE.md",
+        "rules",
+        "skills",
+        "agents",
+        "commands",
+        "output-styles",
+        "hooks",
+        "plugins",
+      ],
+    },
     // On macOS its sign-in is the login Keychain's "Claude Code-credentials", named so only when
     // `CLAUDE_CONFIG_DIR` is unset: there it finds its folder by the home made for it.
     keychain: true,
@@ -77,9 +99,16 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
       "PYTHONUNBUFFERED",
       "ELECTRON_RUN_AS_NODE",
     ],
-    // The profile the app keeps for it, sign-in included, outside the person's own `~/.gemini`.
+    // The profile the app keeps for it, outside the person's own `~/.gemini`: its sign-in and
+    // settings alone. The profile also keeps every past chat (`brain`, `conversations`).
     carries: ["GEMINI_HOME"],
     folderOptions: ["--gemini-dir"],
+    carriedFiles: [
+      "antigravity-acp/antigravity-oauth-token",
+      "antigravity-acp/settings.json",
+      "config/config.json",
+      "GEMINI.md",
+    ],
     // A real chat signed in with a Google account kept in the profile's file: Gemini 4 Neon on
     // macOS, Gemini 3.8 Flash on Linux (Ubuntu 24.04, WSL2) with the bubblewrap the app carries.
     ranOn: ["darwin", "linux"],

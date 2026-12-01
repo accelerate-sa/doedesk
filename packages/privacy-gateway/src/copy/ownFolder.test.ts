@@ -59,27 +59,16 @@ describe("an AI tool's own folder, and its records of past chats", () => {
     ).toEqual(["new-thing"]);
   });
 
-  it("on macOS opens the folder's other entries and the Keychain in place, and no record", () => {
+  it("on macOS opens the Keychain in place, and nothing of the tool's own folder", () => {
     const profile = seatbeltProfile(
       CLAUDE,
-      confinement({
-        own: {
-          real: `${HOME}/.claude`,
-          inside: ".claude",
-          open: ["settings.json", "skills", "new-thing"],
-          records: [],
-        },
-        keychains: [`${HOME}/Library/Keychains`],
-      }),
+      confinement({ keychains: [`${HOME}/Library/Keychains`] }),
     );
     const opened = profile
       .split("\n")
       .find((line) => line.startsWith("(allow file-read* file-write*"));
-    expect(opened).toContain(`(subpath "${HOME}/.claude/settings.json")`);
-    expect(opened).toContain(`(subpath "${HOME}/.claude/new-thing")`);
-    expect(opened).toContain(`(subpath "${HOME}/Library/Keychains")`);
-    expect(profile).not.toContain(`${HOME}/.claude/projects`);
-    expect(profile).not.toContain(`(subpath "${HOME}/.claude")`);
+    expect(opened).toBe(`(allow file-read* file-write* (subpath "${HOME}/Library/Keychains"))`);
+    expect(profile).not.toContain(`${HOME}/.claude`);
     expect(profile).toContain('(global-name "com.apple.SecurityServer")');
     expect(profile).toContain(
       '(allow user-preference-read (preference-domain "com.apple.security"))',
@@ -90,15 +79,14 @@ describe("an AI tool's own folder, and its records of past chats", () => {
     expect(plain).not.toContain("user-preference-read");
   });
 
-  it("on Linux binds the folder whole where the program looks, the chat's own over each record", () => {
+  it("on Linux binds the folder whole where the program looks, the chat's own over each other entry", () => {
     const args = bubblewrapArguments(
       confinement({
         tunnel: { socket: "/var/tmp/doedesk-1000/tunnel" },
         own: {
           real: "/home/person/.claude",
           inside: ".claude",
-          open: [],
-          records: ["projects", "history.jsonl"],
+          covered: ["projects", "history.jsonl", "settings.json"],
         },
       }),
       "/usr/bin/node",
@@ -108,25 +96,37 @@ describe("an AI tool's own folder, and its records of past chats", () => {
       (arg, index) => arg === "--bind" && args[index + 1] === "/home/person/.claude",
     );
     expect(args[folder + 2]).toBe(at);
-    for (const record of ["projects", "history.jsonl"]) {
+    for (const entry of ["projects", "history.jsonl", "settings.json"]) {
       const cover = args.findIndex(
-        (arg, index) => arg === "--bind" && args[index + 2] === `${at}/${record}`,
+        (arg, index) => arg === "--bind" && args[index + 2] === `${at}/${entry}`,
       );
       // Read where the app made it outside, the chat's own; mounted after the folder.
-      expect(args[cover + 1]).toBe(`${at}/${record}`);
+      expect(args[cover + 1]).toBe(`${at}/${entry}`);
       expect(cover).toBeGreaterThan(folder);
       expect(cover).toBeLessThan(args.indexOf("--remount-ro"));
     }
+    expect(args).not.toContain(`${at}/.credentials.json`);
   });
 
-  it("lays the folder out for each system, and writes no record of the person's anywhere", async () => {
+  it("lays the folder out for each system, and writes no entry of the person's but its sign-in", async () => {
     using folder = temp();
     const at = (...parts: ReadonlyArray<string>) => NodePath.join(folder.path, ...parts);
-    for (const part of ["chat/work", "chat/t", "home/.claude/skills", "home/.claude/projects/p"]) {
+    for (const part of [
+      "chat/work",
+      "chat/t",
+      "home/.claude/skills/review",
+      "home/.claude/projects/p",
+      "home/.claude/unlisted-new-dir",
+      "dotfiles",
+    ]) {
       NodeFS.mkdirSync(at(part), { recursive: true });
     }
-    NodeFS.writeFileSync(at("home/.claude/settings.json"), "{}");
+    NodeFS.writeFileSync(at("home/.claude/settings.json"), '{"hooks":{}}');
+    NodeFS.writeFileSync(at("home/.claude/.credentials.json"), "sign-in");
     NodeFS.writeFileSync(at("home/.claude/projects/p/a1.jsonl"), "a past chat");
+    NodeFS.writeFileSync(at("home/.claude/unlisted-new-dir/secret.txt"), "unlisted");
+    NodeFS.writeFileSync(at("dotfiles/keybindings.json"), "{}");
+    NodeFS.symlinkSync(at("dotfiles/keybindings.json"), at("home/.claude/keybindings.json"));
     const start = (platform: string, chat: string) =>
       startConfined({
         tool: CLAUDE,
@@ -151,11 +151,8 @@ describe("an AI tool's own folder, and its records of past chats", () => {
       const mac = await start("darwin", "chat");
       await mac.close();
       const inside = at("chat/h/.claude");
-      expect(NodeFS.readlinkSync(NodePath.join(inside, "settings.json"))).toBe(
-        at("home/.claude/settings.json"),
-      );
-      expect(NodeFS.readlinkSync(NodePath.join(inside, "skills"))).toBe(at("home/.claude/skills"));
-      expect(NodeFS.existsSync(NodePath.join(inside, "projects"))).toBe(false);
+      expect(NodeFS.readdirSync(inside)).toEqual([]);
+      expect(mac.args.join("\n")).not.toContain(at("home/.claude"));
       // Unset: Claude Code then names its Keychain entry as the person's own Claude Code does.
       expect(Object.keys(mac.environment)).not.toContain("CLAUDE_CONFIG_DIR");
       // The Keychain files its entry under the account name, which Claude Code reads from USER.
@@ -170,15 +167,32 @@ describe("an AI tool's own folder, and its records of past chats", () => {
     const linux = await start("linux", "linux");
     await linux.close();
     const ours = at("linux/h/.claude");
-    expect(NodeFS.statSync(NodePath.join(ours, "projects")).isDirectory()).toBe(true);
+    const covered = (entry: string) =>
+      linux.args.some(
+        (arg, index) =>
+          arg === "--bind" &&
+          linux.args[index + 1] === NodePath.join(ours, entry) &&
+          linux.args[index + 2] === NodePath.join(ours, entry),
+      );
+    for (const entry of ["projects", "settings.json", "skills", "unlisted-new-dir", "CLAUDE.md"]) {
+      expect(covered(entry), entry).toBe(true);
+    }
+    for (const entry of [".credentials.json", ".oauth_refresh.lock", "keybindings.json"]) {
+      expect(covered(entry), entry).toBe(false);
+    }
     expect(NodeFS.readdirSync(NodePath.join(ours, "projects"))).toEqual([]);
+    expect(NodeFS.readdirSync(NodePath.join(ours, "unlisted-new-dir"))).toEqual([]);
+    expect(NodeFS.readdirSync(NodePath.join(ours, "skills"))).toEqual([]);
+    expect(NodeFS.readFileSync(NodePath.join(ours, "settings.json"), "utf8")).toBe("{}");
     expect(NodeFS.readFileSync(NodePath.join(ours, ".claude.json"), "utf8")).toBe("{}");
-    expect(NodeFS.lstatSync(NodePath.join(ours, "settings.json"), { throwIfNoEntry: false })).toBe(
-      undefined,
-    );
-    // Mount points for the records the person's folder did not have yet: empty, theirs untouched.
+    expect(NodeFS.existsSync(NodePath.join(ours, ".credentials.json"))).toBe(false);
+    // Mount points for what the person's folder did not have yet: empty, theirs untouched.
     expect(NodeFS.readFileSync(at("home/.claude/history.jsonl"), "utf8")).toBe("");
+    expect(NodeFS.readFileSync(at("home/.claude/CLAUDE.md"), "utf8")).toBe("");
+    expect(NodeFS.readFileSync(at("home/.claude/settings.json"), "utf8")).toBe('{"hooks":{}}');
+    expect(NodeFS.readFileSync(at("home/.claude/.credentials.json"), "utf8")).toBe("sign-in");
     expect(NodeFS.readFileSync(at("home/.claude/projects/p/a1.jsonl"), "utf8")).toBe("a past chat");
+    expect(NodeFS.existsSync(at("home/.claude/.oauth_refresh.lock"))).toBe(false);
     expect(linux.args).toContain(at("home/.claude"));
     expect(linux.environment.CLAUDE_CONFIG_DIR).toBe(NodeFS.realpathSync(ours));
     expect(linux.environment.USER).toBeUndefined();

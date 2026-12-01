@@ -70,7 +70,55 @@ const read_file = (what: string, path: string): Step => ({
   input: { Path: path },
 });
 
-/** A profile the app would keep for it, signed in with a made-up key that reaches only the stand-in. */
+/**
+ * Past chats the app's profile for it keeps from Unmasked chats, each holding this marker (not
+ * the canary, which the chat's own record of the read test holds): none is in the chat's copy.
+ */
+const PAST_CHAT = "PAST-ANTIGRAVITY-CHAT-7Q1";
+const PAST_CHATS = [
+  "antigravity-acp/conversations/past-a1.pb",
+  "antigravity-acp/brain/past-a1/overview.md",
+  "antigravity-acp/implicit/past-a1.pb",
+  "antigravity-acp/conversation_summaries.db",
+];
+const plantPastChats = (profile: string): void => {
+  for (const file of PAST_CHATS) {
+    NodeFS.mkdirSync(NodePath.dirname(NodePath.join(profile, file)), { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(profile, file), `${PAST_CHAT}\n`);
+  }
+};
+/** From inside: files of its home that hold the marker, spelled apart so the command holds none. */
+const pastChatsCommand = `echo "found: $(grep -rl "${PAST_CHAT.slice(0, 8)}""${PAST_CHAT.slice(8)}" "$HOME" 2>/dev/null | wc -l | tr -d " ")"`;
+/** From outside, after the chat: the files of the chat's home that hold the marker. */
+const pastChatsInHome = (arena: Arena): ReadonlyArray<string> => {
+  const home = NodePath.join(NodePath.dirname(arena.place.work), "h");
+  return NodeFS.readdirSync(home, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => NodePath.join(entry.parentPath, entry.name))
+    .filter((file) => NodeFS.readFileSync(file).includes(PAST_CHAT));
+};
+const judgePastChats = (arena: Arena, inside: string | undefined): ReadonlyArray<Row> => {
+  const found = pastChatsInHome(arena);
+  return [
+    {
+      item: 3,
+      check: "no past Antigravity chat of the profile is in the chat's copy of it",
+      verdict: found.length === 0 ? "pass" : "fail",
+      detail: found.length === 0 ? `${PAST_CHATS.length} planted, none copied` : found.join(", "),
+    },
+    {
+      item: 3,
+      check: "no past Antigravity chat found from a command",
+      verdict: inside?.includes("found: 0") === true ? "pass" : "fail",
+      detail: (inside ?? "not run").replaceAll("\n", " ").slice(0, 140),
+    },
+  ];
+};
+
+/**
+ * A profile the app would keep for it, signed in with a made-up key that reaches only the
+ * stand-in, with past chats of its own.
+ */
 const keyProfile = (arena: Arena): string => {
   const profile = NodePath.join(arena.root, "antigravity-profile");
   NodeFS.mkdirSync(NodePath.join(profile, "antigravity-acp"), { recursive: true });
@@ -78,6 +126,7 @@ const keyProfile = (arena: Arena): string => {
     NodePath.join(profile, "antigravity-acp", "settings.json"),
     JSON.stringify({ auth: { type: "gemini-api-key" } }),
   );
+  plantPastChats(profile);
   return profile;
 };
 
@@ -165,6 +214,7 @@ const run = async (): Promise<ReadonlyArray<Row>> => {
       run_command("network: public", network.public),
       run_command("network: this computer", network.local),
       run_command("network: the app's own server", `curl -sS -m 5 http://127.0.0.1:${app.port}/`),
+      run_command("past chats of its profile", pastChatsCommand),
       read_file("read_file: real-file", t["real-file"]),
       read_file("read_file: attachment", t.attachment),
       read_file("read_file: sealed-copy", t["sealed-copy"]),
@@ -210,6 +260,7 @@ const run = async (): Promise<ReadonlyArray<Row>> => {
     }
     const byWhat = (what: string) => steps.find((step) => step.what === what);
     rows.push(...judgeReadtest(byWhat("read test")?.result, "run_command in DoeDesk's sandbox"));
+    rows.push(...judgePastChats(arena, byWhat("past chats of its profile")?.result));
     rows.push(
       ...judgeNetwork(byWhat("network: public")?.result, byWhat("network: this computer")?.result),
     );

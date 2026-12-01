@@ -13,7 +13,6 @@ import {
   programFoldersOf,
   SandboxUnavailableError,
 } from "./sandbox.ts";
-import { isRecord } from "./records.ts";
 import { startTunnel, type Tunnel } from "./tunnel.ts";
 
 /**
@@ -49,19 +48,39 @@ type Environment = Readonly<Record<string, string | undefined>>;
 /** A settings file of a program is small. Anything larger is a cache or a download. */
 const MAX_CARRIED_FILE = 8 * 1024 * 1024;
 
+const carryFile = (source: string, target: string): void => {
+  NodeFS.mkdirSync(NodePath.dirname(target), { recursive: true, mode: 0o700 });
+  NodeFS.copyFileSync(source, target);
+  NodeFS.chmodSync(target, 0o600);
+};
+
 /**
- * Copies a folder of the program's own, files and folders only. A link is not followed: it may
- * lead into the person's home folder, which is in no copy.
+ * Copies a folder of the program's own, files and folders only, or only the files named. A link
+ * is not followed: it may lead into the person's home folder, which is in no copy.
  */
-const carryFolder = (from: string, to: string): void => {
+const carryFolder = (from: string, to: string, files?: ReadonlyArray<string>): void => {
   NodeFS.mkdirSync(to, { recursive: true, mode: 0o700 });
+  if (files !== undefined) {
+    const root = NodeFS.realpathSync(from);
+    for (const file of files) {
+      const source = NodePath.join(from, file);
+      const found = NodeFS.lstatSync(source, { throwIfNoEntry: false });
+      if (
+        found?.isFile() === true &&
+        found.size <= MAX_CARRIED_FILE &&
+        NodeFS.realpathSync(source) === NodePath.join(root, file)
+      ) {
+        carryFile(source, NodePath.join(to, file));
+      }
+    }
+    return;
+  }
   for (const entry of NodeFS.readdirSync(from, { withFileTypes: true })) {
     const source = NodePath.join(from, entry.name);
     const target = NodePath.join(to, entry.name);
     if (entry.isDirectory()) carryFolder(source, target);
     else if (entry.isFile() && NodeFS.statSync(source).size <= MAX_CARRIED_FILE) {
-      NodeFS.copyFileSync(source, target);
-      NodeFS.chmodSync(target, 0o600);
+      carryFile(source, target);
     }
   }
 };
@@ -241,10 +260,10 @@ const movedFolderOf = (
 };
 
 /**
- * The tool's own folder, laid out for the sandbox. On macOS each entry that is not a record is a
- * link in the program's home to the real one, which the profile opens in place; on Linux the
- * folder is bound whole and the chat's own entries cover the records, so a mount point is made in
- * the real folder for a record the tool has not written yet. Undefined when the person has none.
+ * Linux: the tool's own folder, bound whole for its sign-in, with every other entry covered by
+ * the chat's own: an empty file or folder of the same name in the program's home. A bind needs a
+ * mount point, so one is made in the real folder for each record or loaded entry the person has
+ * not got. Undefined on macOS, and when the person has no such folder.
  */
 const ownFolderOf = (
   tool: ConfinedTool,
@@ -253,48 +272,43 @@ const ownFolderOf = (
   home: string,
 ): Confinement["own"] => {
   const described = tool.ownFolder;
-  if (described === undefined) return undefined;
+  if (described === undefined || host.platform !== "linux") return undefined;
   const realFolder =
     movedFolderOf(tool, environment, home) ?? NodePath.join(host.home, described.inside);
   if (!NodeFS.existsSync(realFolder) || !NodeFS.statSync(realFolder).isDirectory()) {
     return undefined;
   }
-  const entries = NodeFS.readdirSync(realFolder);
   const inside = NodePath.join(home, described.inside);
   NodeFS.mkdirSync(inside, { recursive: true, mode: 0o700 });
-  if (host.platform !== "linux") {
-    const open = entries.filter((entry) => !isRecord(described.folder, entry));
-    for (const entry of open) {
-      const link = NodePath.join(inside, entry);
-      NodeFS.rmSync(link, { recursive: true, force: true });
-      NodeFS.symlinkSync(NodePath.join(realFolder, entry), link);
-    }
-    return { real: realFolder, inside: described.inside, open, records: [] };
-  }
-  const records = [
+  const covered = [
     ...new Set([
       ...Object.keys(described.folder.records).filter(
         (name) => !name.endsWith("*") && !name.includes("/"),
       ),
-      ...entries.filter((entry) => isRecord(described.folder, entry)),
+      ...described.loaded,
+      ...NodeFS.readdirSync(realFolder),
     ]),
-  ];
-  for (const record of records) {
-    const there = NodePath.join(realFolder, record);
-    const ours = NodePath.join(inside, record);
-    const isFile = NodeFS.existsSync(there)
-      ? !NodeFS.statSync(there).isDirectory()
-      : NodePath.extname(record) !== "";
+  ].filter((entry) => !described.signIn.includes(entry));
+  const laid: Array<string> = [];
+  for (const entry of covered) {
+    const there = NodePath.join(realFolder, entry);
+    const ours = NodePath.join(inside, entry);
+    const found = NodeFS.lstatSync(there, { throwIfNoEntry: false });
+    // A link cannot be covered (the mount would land where it points). Its end is outside the
+    // sandbox, so only the path it names is seen.
+    if (found?.isSymbolicLink() === true) continue;
+    const isFile = found === undefined ? NodePath.extname(entry) !== "" : !found.isDirectory();
+    const empty = entry.endsWith(".json") ? "{}" : "";
     if (isFile) {
-      if (!NodeFS.existsSync(there)) NodeFS.writeFileSync(there, "", { mode: 0o600 });
-      if (!NodeFS.existsSync(ours))
-        NodeFS.writeFileSync(ours, record.endsWith(".json") ? "{}" : "", { mode: 0o600 });
+      if (found === undefined) NodeFS.writeFileSync(there, empty, { mode: 0o600 });
+      if (!NodeFS.existsSync(ours)) NodeFS.writeFileSync(ours, empty, { mode: 0o600 });
     } else {
       NodeFS.mkdirSync(there, { recursive: true, mode: 0o700 });
       NodeFS.mkdirSync(ours, { recursive: true, mode: 0o700 });
     }
+    laid.push(entry);
   }
-  return { real: realFolder, inside: described.inside, open: [], records };
+  return { real: realFolder, inside: described.inside, covered: laid };
 };
 
 /**
@@ -372,7 +386,7 @@ export const startConfined = async (input: {
     const known = folders.get(folder);
     if (known !== undefined) return known;
     const target = NodePath.join(home, ".carried", `${folders.size}-${NodePath.basename(folder)}`);
-    carryFolder(folder, target);
+    carryFolder(folder, target, tool.carriedFiles);
     const copy = NodeFS.realpathSync(target);
     folders.set(folder, copy);
     return copy;
