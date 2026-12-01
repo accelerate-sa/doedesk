@@ -1,6 +1,15 @@
 # Trademark and Branding Policy
 
-The [MIT License](./LICENSE) in this repository applies **only to the source code**. It does not grant any rights to T3 Tools, Inc.'s trademarks, service marks, trade names, trade dress, or branding.
+> **About this file.** DoeDesk is an unofficial fork of T3 Code. It is not affiliated with, endorsed
+> by, or maintained by T3 Tools, Inc. Below is T3 Tools, Inc.'s policy for its own marks, kept as it
+> came with the fork; DoeDesk follows it by using its own name, logo and icons and by mentioning
+> T3 Code only to say where its code comes from. In this repository the MIT licence the policy
+> refers to is [LICENSE.T3-Code-MIT](./LICENSE.T3-Code-MIT), which covers the code that comes from
+> T3 Code; DoeDesk as a whole is under the AGPL in [LICENSE](./LICENSE). The brand assets in
+> [`assets/`](./assets/) here are DoeDesk's, not T3's. The name DoeDesk and the DoeDesk logo belong
+> to Accelerate Technology Establishment and are covered by point 6 of [NOTICE](./NOTICE).
+
+The [MIT License](./LICENSE.T3-Code-MIT) in this repository applies **only to the source code**. It does not grant any rights to T3 Tools, Inc.'s trademarks, service marks, trade names, trade dress, or branding.
 
 ## Protected marks and brand assets
 
@@ -12,7 +21,7 @@ T3 Tools, Inc. owns the following marks and brand assets, whether registered or 
 
 ## Forks and derivative projects
 
-You are welcome to fork, modify, self-host, and redistribute the MIT-licensed source code under the terms of the [MIT License](./LICENSE). However, if you publish or distribute a fork, custom build, website, package, app store listing, or derivative project:
+You are welcome to fork, modify, self-host, and redistribute the MIT-licensed source code under the terms of the [MIT License](./LICENSE.T3-Code-MIT). However, if you publish or distribute a fork, custom build, website, package, app store listing, or derivative project:
 
 - **Use your own branding.** Remove and replace the T3 Code name, wordmark, logos, application icons, and other T3 branding with your own.
 - **Make it unmistakably clear that your project is unofficial.** You may not use the T3 Code name, wordmark, logo, or other branding in your own projects without being explicitly and prominently clear that your project is unofficial and is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.

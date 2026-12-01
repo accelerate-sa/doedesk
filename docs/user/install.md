@@ -69,14 +69,14 @@ The rest of this page is for people who turned on **Developer mode** in **Settin
 
 ### Command line
 
-The desktop app includes the `t3` command and sets it up on first launch. Manage it under
-**Settings → About → t3 command**; use **Add to PATH** if needed, then open a new terminal. See
+The desktop app includes the `doedesk` command and sets it up on first launch. Manage it under
+**Settings → About → doedesk command**; use **Add to PATH** if needed, then open a new terminal. See
 the [CLI reference](./cli.md).
 
-- **Open a folder in the running desktop app**: Run `t3 app` (or `t3 app ../my-project`) from a
+- **Open a folder in the running desktop app**: Run `doedesk app` (or `doedesk app ../my-project`) from a
   terminal, or drag folders from your file manager onto the desktop sidebar.
-- If `t3` reports a server is already running, connect with `t3 pair` or pass a separate
-  `--base-dir`. Run `t3 --help` for all commands.
+- If `doedesk` reports a server is already running, connect with `doedesk pair` or pass a separate
+  `--base-dir`. Run `doedesk --help` for all commands.
 
 ### Build from source
 
@@ -124,7 +124,7 @@ All three tools work in Masked and Redacted chats on Mac, Windows and Linux; see
 If a working CLI times out during DoeDesk's readiness check, increase its probe deadline (in milliseconds) in the server's environment (or systemd override / `service.env`) and restart:
 
 ```bash
-T3CODE_CODEX_PROBE_TIMEOUT_MS=60000 T3CODE_CLAUDE_PROBE_TIMEOUT_MS=60000 t3 serve
+T3CODE_CODEX_PROBE_TIMEOUT_MS=60000 T3CODE_CLAUDE_PROBE_TIMEOUT_MS=60000 doedesk serve
 ```
 
 | Provider    | Environment variable                  |

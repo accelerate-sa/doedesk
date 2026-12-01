@@ -197,7 +197,7 @@ export function WelcomePage({
   )?.label;
   const agents = useWelcomeAgents(environmentId);
   const agentReady = agents.readyCount > 0;
-  // The phone and `t3` on PATH belong to the primary computer, so only it offers them.
+  // The phone and `doedesk` on PATH belong to the primary computer, so only it offers them.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
   // The same access Settings → Sharing & access checks.
   const canReadRelay = useEnvironmentScope(environmentId, AuthRelayReadScope);
@@ -2382,7 +2382,7 @@ function ImportRowMeta({
   );
 }
 
-/** The desktop app links `t3` on a fresh install; this puts its folder on PATH when it is not. */
+/** The desktop app links `doedesk` on a fresh install; this puts its folder on PATH when it is not. */
 function CliPathSetup() {
   const gt = useGT();
   const { state, busy, run } = useDesktopCliCommand();
@@ -2402,7 +2402,7 @@ function CliPathSetup() {
             </bdi>
             . Open a new terminal to use{" "}
             <code className="font-mono" dir="ltr">
-              t3
+              doedesk
             </code>
             .
           </T>
@@ -2410,7 +2410,7 @@ function CliPathSetup() {
           <T>
             Use{" "}
             <code className="font-mono" dir="ltr">
-              t3
+              doedesk
             </code>{" "}
             from any terminal by adding one line to{" "}
             <bdi>
