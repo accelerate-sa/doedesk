@@ -14,8 +14,8 @@ import {
   THEME_COLOR_ROLES,
   THEME_FILE_VERSION,
   createVividThemeColors,
+  DOEDESK_THEME,
   getCustomThemes,
-  getStandardThemeColors,
   getThemeColorsForMode,
   getThemeModes,
   installCustomTheme,
@@ -262,7 +262,7 @@ type ThemeEditorColors = ThemeColors;
 type ThemeEditorColorsByAppearance = Record<ThemeAppearance, ThemeEditorColors>;
 
 function getThemeEditorDefaults(appearance: ThemeAppearance): ThemeEditorColors {
-  return { ...getStandardThemeColors(appearance) };
+  return { ...(getThemeColorsForMode(DOEDESK_THEME, appearance) ?? DOEDESK_THEME.colors) };
 }
 
 function getThemeEditorColorsByAppearance(): ThemeEditorColorsByAppearance {
@@ -280,7 +280,7 @@ function getManagedEditorColors(
   appearance: ThemeAppearance,
   colors: ThemeEditorColors,
 ): ThemeEditorColors {
-  const defaults = getStandardThemeColors(appearance);
+  const defaults = getThemeEditorDefaults(appearance);
   return createVividThemeColors(
     appearance,
     isThemeEditorColor(colors.canvas) ? colors.canvas : defaults.canvas,

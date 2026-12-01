@@ -1,7 +1,8 @@
 import { create } from "zustand";
 
 import {
-  getThemeDefinition,
+  activeThemeIdFor,
+  getPaintedThemeDefinition,
   type ThemeAppearance,
   type ThemeHalves,
   type ThemePreference,
@@ -43,9 +44,8 @@ export function toggleThemeEditorForTheme(input: {
     return;
   }
 
-  const baseThemeId = getThemeDefinition(input.theme)?.id ?? null;
-  const activeThemeId = input.themeHalves?.[input.initialAppearance] ?? baseThemeId;
-  const seedThemeId = activeThemeId ? (getThemeDefinition(activeThemeId)?.id ?? null) : null;
+  const activeThemeId = activeThemeIdFor(input.theme, input.themeHalves, input.initialAppearance);
+  const seedThemeId = getPaintedThemeDefinition(activeThemeId).id;
   store.openThemeEditor({
     editingThemeId: null,
     seedThemeId,

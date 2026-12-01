@@ -3,9 +3,9 @@ import { useSyncExternalStore } from "react";
 
 import { appearanceFontStack } from "../appearanceFonts";
 import {
-  getStandardThemeColors,
+  DOEDESK_THEME,
+  getPaintedThemeDefinition,
   getThemeColorsForMode,
-  getThemeDefinition,
   resolveThemeHalf,
   subscribeToCustomThemes,
   themeColorToHex,
@@ -21,10 +21,8 @@ function resolveActiveThemeColors(
   halves: ThemeHalves | null,
   appearance: ThemeAppearance,
 ) {
-  const definition = getThemeDefinition(resolveThemeHalf(theme, halves, appearance));
-  return definition === null
-    ? getStandardThemeColors(appearance)
-    : (getThemeColorsForMode(definition, appearance) ?? definition.colors);
+  const definition = getPaintedThemeDefinition(resolveThemeHalf(theme, halves, appearance));
+  return getThemeColorsForMode(definition, appearance) ?? definition.colors;
 }
 
 export function useHtmlRenderTheme() {
@@ -33,7 +31,7 @@ export function useHtmlRenderTheme() {
   const colors = useSyncExternalStore(
     subscribeToCustomThemes,
     () => resolveActiveThemeColors(theme, themeHalves, resolvedTheme),
-    () => getStandardThemeColors(resolvedTheme),
+    () => getThemeColorsForMode(DOEDESK_THEME, resolvedTheme) ?? DOEDESK_THEME.colors,
   );
   const sans = useClientSettings((settings) => settings.fontFamilySans);
   const mono = useClientSettings((settings) => settings.fontFamilyCode);

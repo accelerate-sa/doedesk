@@ -6,9 +6,12 @@ import { CONTEXT_CHIP_ACCENTS, contextChipColorVariable } from "./lib/contextChi
 import { appAtomRegistry } from "./rpc/atomRegistry";
 
 import {
+  activeThemeIdFor,
   applyThemePalette,
   canonicalThemePreference,
   contextChipVariables,
+  DOEDESK_THEME,
+  getThemeColorVariable,
   getThemeDefinition,
   getThemeColorsForMode,
   getThemeModes,
@@ -653,42 +656,6 @@ describe("context chip colors", () => {
     }
   });
 
-  it("reads at 5:1 on the standard surfaces as index.css paints them", () => {
-    const painted = {
-      light: ["#fcfcfc", "#ffffff", "#ebebed"],
-      dark: ["#000000", "#0a0a0a", "#111111", "#141414", "#1e1e1e"],
-    } as const;
-    const properties = new Map<string, string>();
-    vi.stubGlobal("window", { localStorage: { getItem: () => null } });
-    vi.stubGlobal("document", {
-      documentElement: {
-        dataset: {},
-        style: {
-          setProperty: (name: string, value: string) => properties.set(name, value),
-          removeProperty: (name: string) => properties.delete(name),
-        },
-      },
-    });
-    invalidateCustomThemes();
-    try {
-      for (const appearance of ["light", "dark"] as const) {
-        applyThemePalette("system", appearance);
-        for (const kind of Object.keys(CONTEXT_CHIP_ACCENTS) as Array<
-          keyof typeof CONTEXT_CHIP_ACCENTS
-        >) {
-          for (const surface of painted[appearance]) {
-            expect(
-              contrastRatio(properties.get(contextChipColorVariable(kind))!, surface),
-            ).toBeGreaterThanOrEqual(5);
-          }
-        }
-      }
-    } finally {
-      vi.unstubAllGlobals();
-      invalidateCustomThemes();
-    }
-  });
-
   it("solves the invalid state's error color to 5:1 on every chip surface", () => {
     for (const colors of palettes) {
       const invalid = contextChipVariables(colors)["--context-chip-invalid"];
@@ -724,6 +691,46 @@ describe("context chip colors", () => {
 });
 
 describe("stored theme preferences", () => {
+  it("paints DoeDesk's theme for the appearance keywords and an id not loaded yet", () => {
+    const properties = new Map<string, string>();
+    const dataset: Record<string, string | undefined> = {};
+    vi.stubGlobal("window", { localStorage: { getItem: () => null } });
+    vi.stubGlobal("document", {
+      documentElement: {
+        dataset,
+        style: {
+          setProperty: (name: string, value: string) => properties.set(name, value),
+          removeProperty: (name: string) => properties.delete(name),
+        },
+      },
+    });
+    invalidateCustomThemes();
+    try {
+      for (const [theme, appearance] of [
+        ["system", "dark"],
+        ["system", "light"],
+        ["light", "light"],
+        ["dark", "dark"],
+        ["not-streamed-yet", "dark"],
+      ] as const) {
+        applyThemePalette(theme, appearance);
+        expect(dataset.themeId, theme).toBe(DOEDESK_THEME.id);
+        expect(properties.get(getThemeColorVariable("messageAction")), theme).toBe(
+          getThemeColorsForMode(DOEDESK_THEME, appearance)!.messageAction,
+        );
+        expect(activeThemeIdFor(theme, null, appearance)).toBe(DOEDESK_THEME.id);
+      }
+      // Unresolved ids stay unknown, so the stored preference and its halves are kept.
+      expect(getThemeDefinition("not-streamed-yet")).toBeNull();
+      expect(activeThemeIdFor("system", { dark: GROVE_THEME.id }, "dark")).toBe(GROVE_THEME.id);
+      expect(resolveDesktopTheme("system", true)).toBe("system");
+      expect(resolveThemeAppearance("light", true, false, "light")).toBe("light");
+    } finally {
+      vi.unstubAllGlobals();
+      invalidateCustomThemes();
+    }
+  });
+
   it("lets built-in and published halves unlock an appearance the base theme lacks", () => {
     const lightOnly = parseThemeFile({
       version: THEME_FILE_VERSION,
