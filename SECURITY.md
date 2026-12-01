@@ -21,6 +21,17 @@ and `orchestration:operate` can start a full-access agent. Security here is
 about who can obtain a session, what each session type can reach, and whether
 revocation and ceilings hold, not what a full-scope session can do once issued.
 
+DoeDesk adds a second boundary inside that model. This file's boundary is
+between principals and the environment; DoeDesk's is between a Masked or
+Redacted chat and the AI provider: the agent must not be able to send a real
+client file, its name, or a real personal value. There an agent is confined to
+a de-identified copy whatever its runtime mode, so "a full-access agent can do
+whatever the user can" holds for Unmasked chats only. What that boundary covers,
+and which threats stay with the vendor's harness, is in
+[privacy and isolation](docs/internals/privacy-isolation.md); read it before
+triaging a report about a Masked or Redacted chat, the de-identified copy, or
+the sandbox.
+
 ## Principals
 
 | Principal                                                                                        | How it gets in                                                           | What it may do                                                                                                                                                                             |
