@@ -12,7 +12,12 @@ import {
   isRecord,
   unclassifiedEntries,
 } from "./records.ts";
-import { bubblewrapArguments, type Confinement, seatbeltProfile } from "./sandbox.ts";
+import {
+  bubblewrapArguments,
+  type Confinement,
+  SandboxUnavailableError,
+  seatbeltProfile,
+} from "./sandbox.ts";
 import { CONFINED_TOOLS } from "./tools.ts";
 
 const temp = (): { readonly path: string } & Disposable => {
@@ -174,5 +179,40 @@ describe("an AI tool's own folder, and its records of past chats", () => {
     expect(linux.args).toContain(at("home/.claude"));
     expect(linux.environment.CLAUDE_CONFIG_DIR).toBe(NodeFS.realpathSync(ours));
     expect(linux.environment.USER).toBeUndefined();
+  });
+
+  it("on macOS refuses an account kept in a moved folder, whose Keychain entry it would not find", async () => {
+    using folder = temp();
+    const at = (...parts: ReadonlyArray<string>) => NodePath.join(folder.path, ...parts);
+    for (const part of ["chat/work", "chat/t", "home/.claude", "second/skills"]) {
+      NodeFS.mkdirSync(at(part), { recursive: true });
+    }
+    const start = (platform: string) =>
+      startConfined({
+        tool: CLAUDE,
+        place: { work: at("chat/work"), temp: at("chat/t"), real: "/Users/person/case" },
+        program: {
+          command: "/bin/sh",
+          args: [],
+          environment: { CLAUDE_CONFIG_DIR: at("second") },
+        },
+        host: {
+          platform,
+          home: at("home"),
+          keychains: [],
+          bubblewrap: "/usr/bin/bwrap",
+          node: process.execPath,
+        },
+      });
+
+    await expect(start("darwin")).rejects.toThrow(SandboxUnavailableError);
+    await expect(start("darwin")).rejects.toThrow(/kept in another folder, so nothing was sent/);
+    // Nothing of the chat was laid out, and the moved folder was not linked anywhere.
+    expect(NodeFS.existsSync(at("chat/h"))).toBe(false);
+
+    // On Linux the sign-in is a file in the folder, reached in place: the moved folder is bound.
+    const linux = await start("linux");
+    await linux.close();
+    expect(linux.args).toContain(at("second"));
   });
 });

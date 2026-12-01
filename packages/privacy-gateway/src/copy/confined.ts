@@ -226,6 +226,21 @@ export const linuxSandbox = (
 };
 
 /**
+ * The folder the person keeps this account in when it is not the usual one in their home. The
+ * variable as the app gives it may already name the program's home here: then the usual one.
+ */
+const movedFolderOf = (
+  tool: ConfinedTool,
+  environment: Environment,
+  home: string,
+): string | undefined => {
+  const named = tool.ownFolder === undefined ? undefined : environment[tool.ownFolder.variable];
+  return named === undefined || named === "" || named.startsWith(`${home}${NodePath.sep}`)
+    ? undefined
+    : named;
+};
+
+/**
  * The tool's own folder, laid out for the sandbox. On macOS each entry that is not a record is a
  * link in the program's home to the real one, which the profile opens in place; on Linux the
  * folder is bound whole and the chat's own entries cover the records, so a mount point is made in
@@ -239,12 +254,8 @@ const ownFolderOf = (
 ): Confinement["own"] => {
   const described = tool.ownFolder;
   if (described === undefined) return undefined;
-  // The variable as the app gives it may already name the program's home here: then the default.
-  const named = environment[described.variable];
   const realFolder =
-    named === undefined || named === "" || named.startsWith(`${home}${NodePath.sep}`)
-      ? NodePath.join(host.home, described.inside)
-      : named;
+    movedFolderOf(tool, environment, home) ?? NodePath.join(host.home, described.inside);
   if (!NodeFS.existsSync(realFolder) || !NodeFS.statSync(realFolder).isDirectory()) {
     return undefined;
   }
@@ -339,6 +350,18 @@ export const startConfined = async (input: {
   const chat = NodePath.dirname(place.work);
   const home = NodePath.join(chat, "h");
   const sockets = NodePath.join(chat, "s");
+  // The Keychain files a moved folder's sign-in under a name made from the folder's path, which
+  // the program finds only while the variable names that folder. Here it names none, so the
+  // program would sign in as the usual folder's account, or as nobody.
+  if (
+    tool.keychain === true &&
+    host.platform === "darwin" &&
+    movedFolderOf(tool, program.environment, home) !== undefined
+  ) {
+    throw new SandboxUnavailableError(
+      "On a Mac, a Masked or Redacted chat can use only the account this AI tool keeps in its usual folder. This account is kept in another folder, so nothing was sent.",
+    );
+  }
   NodeFS.mkdirSync(home, { recursive: true, mode: 0o700 });
   NodeFS.rmSync(sockets, { recursive: true, force: true });
   NodeFS.mkdirSync(sockets, { mode: 0o700 });
