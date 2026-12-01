@@ -1190,6 +1190,15 @@ describe("the values a client marks", () => {
         values: [spellings(person), spellings(sealedAmount, true)],
         turns: [{ runId: "run-1", tokens: firstTurn }],
       });
+      // A stand-in noted for a chat while its turn ran is the turn's once the turn is taken:
+      // how a value read from a PDF, which no text of the copy holds, comes to be marked.
+      controller.noteCopyTurn("chat-1", { replaced: [phone.token] });
+      controller.noteCopyTurn("chat-1", { replaced: [phone.token, person.token] });
+      expect(controller.takeTurn("run-3", "chat-1")?.replaced).toEqual([phone.token, person.token]);
+      expect(controller.knownValues(["run-3"])).toEqual({
+        values: [spellings(person), spellings(phone)],
+        turns: [{ runId: "run-3", tokens: [phone.token, person.token] }],
+      });
       // In a file, what `Vault.findKnown` looks for: no sealed value. The gateway adds this
       // computer's own names to the vault when it starts, so the list holds more than these.
       const searched = controller.knownValues();

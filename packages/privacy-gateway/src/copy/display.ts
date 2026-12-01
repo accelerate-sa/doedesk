@@ -13,7 +13,7 @@ export interface CopyDisplay {
   readonly text: (written: string) => string;
   /** Every string of a value, in place of the value's own. Keys are left as they are. */
   readonly deep: <T>(value: T) => T;
-  /** The stand-ins a text holds that the vault can turn back, each once. */
+  /** The stand-ins a text holds that `text` turns back, each once. None in a redacted chat. */
   readonly standIns: (written: string) => ReadonlyArray<string>;
 }
 
@@ -133,7 +133,7 @@ export const makeCopyDisplay = (input: {
     text,
     deep,
     standIns: (written) =>
-      mayHoldPlaceholder(written)
+      input.restoreStandIns && mayHoldPlaceholder(written)
         ? [...new Set(written.match(placeholderPattern()) ?? [])].filter(
             (token) => vault.resolve(token) !== undefined && input.redacted?.(token) !== true,
           )

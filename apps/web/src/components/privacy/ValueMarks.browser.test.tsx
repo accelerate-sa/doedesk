@@ -261,6 +261,73 @@ describe("marks in the chat", () => {
     expect(server.knownValues).toHaveBeenLastCalledWith({ scope: "turns", runIds: ["run-2"] });
   });
 
+  it("marks a reply about a PDF, whose values the person never typed, and names the stand-in on a tap", async () => {
+    setup();
+    // The turn's stand-ins are the ones its reply was written with: the message held no value.
+    recorded("run-1");
+    await using screen = await render(
+      <Timeline>
+        <Row id="u1" runId="run-1" role="user">
+          <p>Who is the contract in contract.pdf with?</p>
+        </Row>
+        <Row id="a1" runId="run-1" role="assistant">
+          <p>
+            The contract is with <strong>Khalid Al-Otaibi</strong>, reached on{" "}
+            <code>0551234567</code>.
+          </p>
+          <ul>
+            <li>
+              Signed by <em>Khalid</em>
+            </li>
+          </ul>
+          <table>
+            <tbody>
+              <tr>
+                <td>Party</td>
+                <td>Khalid Al-Otaibi</td>
+              </tr>
+            </tbody>
+          </table>
+          <p>One label on the page could not be read: DOE_PERSON_ZZZZZ.</p>
+        </Row>
+      </Timeline>,
+    );
+    const timeline = screen.getByTestId("timeline").element();
+    await vi.waitFor(() =>
+      expect(marked(CHAT_VALUE_MARK)).toEqual([
+        "Khalid Al-Otaibi",
+        "0551234567",
+        "Khalid",
+        "Khalid Al-Otaibi",
+      ]),
+    );
+    expect(server.knownValues).toHaveBeenCalledWith({ scope: "turns", runIds: ["run-1"] });
+
+    const tapOn = (range: Range) => {
+      const rect = range.getClientRects()[0]!;
+      timeline.dispatchEvent(
+        new MouseEvent("click", {
+          bubbles: true,
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2,
+        }),
+      );
+    };
+    // A tap shows it at once, with no rest: in bold, and in inline code.
+    tapOn(rangeFor(CHAT_VALUE_MARK, "Khalid Al-Otaibi"));
+    await expect.element(page.getByText(PERSON)).toBeVisible();
+    await expect.element(page.getByText("People")).toBeVisible();
+    tapOn(rangeFor(CHAT_VALUE_MARK, "0551234567"));
+    await expect.element(page.getByText(PHONE)).toBeVisible();
+    await expect.element(page.getByText(PERSON)).not.toBeInTheDocument();
+    // A tap beside a mark closes it.
+    const beside = timeline.querySelector("td")!.getBoundingClientRect();
+    timeline.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, clientX: beside.left + 2, clientY: beside.top + 2 }),
+    );
+    await expect.element(page.getByText(PHONE)).not.toBeInTheDocument();
+  });
+
   it("sits on Arabic text, leaves an attached letter outside, and knows Arabic-Indic digits", async () => {
     setup();
     recorded("run-1");
