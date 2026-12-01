@@ -3,14 +3,25 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { assert, describe, it } from "@effect/vitest";
-import { makeMaskingCore, patternDetector, Pseudonymizer, Vault } from "@t3tools/privacy-gateway";
+import {
+  codexCopyConfig,
+  CopyPlaceError,
+  makeMaskingCore,
+  patternDetector,
+  Pseudonymizer,
+  Vault,
+} from "@t3tools/privacy-gateway";
 import { setWorkingCopyLookup, type WorkingCopy } from "@t3tools/provider-core/server/workingCopy";
 import * as Effect from "effect/Effect";
 
 import { confineClaudeQuery, withCopyConfinement } from "./claudeCopyQuery.ts";
 import { claudeRuntimeQueryPolicyForRuntimePolicy } from "./ClaudeAdapterV2.ts";
-import { buildCodexTurnStartParams } from "./CodexAdapterV2.ts";
-import { codexContainedThreadConfig, codexWindowsProgram } from "./codexCopyThread.ts";
+import { buildCodexTurnStartParams, codexMcpServerNames } from "./CodexAdapterV2.ts";
+import {
+  codexContainedThreadConfig,
+  codexCopyThreadConfig,
+  codexWindowsProgram,
+} from "./codexCopyThread.ts";
 
 const copy: WorkingCopy = {
   work: "/Users/Shared/DoeDesk/1a2b3c4d/work",
@@ -77,21 +88,62 @@ describe("a Claude Code query in a de-identified copy", () => {
 });
 
 describe("a Codex conversation in a de-identified copy", () => {
+  const personMcpServers = codexMcpServerNames({
+    github: { command: "github-mcp", args: [], enabled: true },
+    "mcp.notion.com": { url: "https://mcp.notion.com/mcp" },
+    "t3-code": { url: "http://127.0.0.1:1/mcp" },
+  }).all;
+  const off = {
+    "features.apps": false,
+    "features.connectors": false,
+    "features.plugins": false,
+    "features.memories": false,
+  } as const;
+  // One table: Codex splits an override key on every dot, so `mcp_servers.mcp.notion.com.enabled`
+  // would name another server. Each keeps its transport, which a server given at launch needs.
+  const personsOff = {
+    github: { command: "github-mcp", enabled: false },
+    "mcp.notion.com": { url: "https://mcp.notion.com/mcp", enabled: false },
+  };
+
+  it("runs in Codex's sandbox with the person's servers, apps, plugins and memories off", () => {
+    const config: Readonly<Record<string, unknown>> = codexCopyThreadConfig({
+      copy,
+      programFolders: ["/opt/homebrew/bin"],
+      personMcpServers,
+      ownMcpServers: new Set(["t3-code"]),
+    });
+    assert.deepInclude(config, { ...off, mcp_servers: personsOff });
+    assert.strictEqual(config.default_permissions, "doedesk_copy");
+    assert.isFalse(Object.keys(config).some((key) => key.startsWith("mcp_servers.")));
+  });
+
   it("runs whole in the app's sandbox or container with its own sandbox off and nothing of the person's", () => {
     assert.deepStrictEqual(
-      codexContainedThreadConfig({
-        personMcpServers: ["github", "t3-code"],
-        ownMcpServers: new Set(["t3-code"]),
-      }),
+      codexContainedThreadConfig({ personMcpServers, ownMcpServers: new Set(["t3-code"]) }),
       {
         sandbox_mode: "danger-full-access",
         approval_policy: "never",
-        "features.apps": false,
-        "features.connectors": false,
-        "features.plugins": false,
-        "mcp_servers.github.enabled": false,
+        ...off,
+        mcp_servers: personsOff,
       },
     );
+  });
+
+  it("is refused when Codex lies in a folder of the home folder that holds a person's files", () => {
+    const home = NodeOS.homedir();
+    for (const folder of [
+      "/opt/homebrew/bin",
+      NodePath.join(home, ".nvm", "versions", "node", "v24.0.0", "bin"),
+      NodePath.join(home, ".local", "bin"),
+      NodePath.join(home, "Library", "pnpm"),
+      NodePath.join(home, "Applications", "Codex.app", "Contents", "Resources"),
+    ]) {
+      assert.doesNotThrow(() => codexCopyConfig(copy, [folder]), folder);
+    }
+    for (const folder of [home, NodePath.join(home, "Downloads"), NodePath.join(home, "Library")]) {
+      assert.throws(() => codexCopyConfig(copy, [folder]), CopyPlaceError, undefined, folder);
+    }
   });
 
   it("is started on Windows from its own program file, never a script", () => {

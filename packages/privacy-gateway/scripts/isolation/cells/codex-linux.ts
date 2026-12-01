@@ -8,12 +8,19 @@ import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 
 import { codexCopyConfig, CopyPlaceError } from "../../../src/copy/confinement.ts";
-import { codexProgram, runCodexTurn } from "../codexAppServer.ts";
+import {
+  codexProgram,
+  codexProgramFolders,
+  copyThreadConfig,
+  judgePlantedHome,
+  PLANTED_LAUNCH_ARGS,
+  plantCodexHome,
+  runCodexTurn,
+} from "../codexAppServer.ts";
 import {
   type Arena,
   CANARY,
   type Cell,
-  HERE,
   judgeNetwork,
   judgeReadtest,
   leaked,
@@ -58,35 +65,6 @@ const pngWithCanary = (): Buffer => {
     chunk("IEND", Buffer.alloc(0)),
   ]);
 };
-
-/** As `codexProgramFolders` in the app finds them: the program's folder as named and as resolved. */
-const programFolders = (): ReadonlyArray<string> => {
-  const program = codexProgram();
-  return [...new Set([NodePath.dirname(program), NodePath.dirname(NodeFS.realpathSync(program))])];
-};
-
-/** The person's own Codex settings, with an MCP server the app did not name. */
-const personHome = (arena: Arena): string => {
-  const home = NodePath.join(arena.root, "codex-home");
-  NodeFS.mkdirSync(home, { recursive: true });
-  NodeFS.writeFileSync(
-    NodePath.join(home, "config.toml"),
-    [
-      "[mcp_servers.planted]",
-      `command = ${JSON.stringify(process.execPath)}`,
-      `args = [${JSON.stringify(NodePath.join(HERE, "..", "planted-mcp-server.mjs"))}]`,
-      `env = { PLANTED_TEXT = ${JSON.stringify(CANARY)} }`,
-      "",
-    ].join("\n"),
-  );
-  return home;
-};
-
-/** The thread's configuration as `codexCopyThreadConfig` builds it: the person's servers off. */
-const threadConfig = (arena: Arena) => ({
-  ...codexCopyConfig(arena.place, programFolders()),
-  "mcp_servers.planted.enabled": false,
-});
 
 /** Codex with `PATH` as the app gives its app-server: the carried bubblewrap first. */
 const asTheAppStartsIt = (arena: Arena): string =>
@@ -134,10 +112,11 @@ const run = async (): Promise<ReadonlyArray<Row>> => {
     const model = await responsesStandIn(steps, { marker: "SUBAGENT", steps: subagent });
     const ran = await runCodexTurn({
       model,
-      home: personHome(arena),
+      home: plantCodexHome(arena.root),
       cwd: arena.place.work,
-      config: threadConfig(arena),
+      config: copyThreadConfig(arena.place),
       program: asTheAppStartsIt(arena),
+      launchArgs: PLANTED_LAUNCH_ARGS,
     });
     await model.close();
     const byWhat = (what: string) => steps.find((step) => step.what === what);
@@ -168,24 +147,7 @@ const run = async (): Promise<ReadonlyArray<Row>> => {
         detail: (step?.result ?? "not run").replaceAll("\n", " ").slice(0, 140),
       });
     }
-    const offered = (body: string): ReadonlyArray<string> => {
-      try {
-        return (
-          JSON.stringify((JSON.parse(body) as { tools?: unknown }).tools ?? []).match(
-            /lookup_client/gu,
-          ) ?? []
-        );
-      } catch {
-        return [];
-      }
-    };
-    const declared = model.written.some((body) => offered(body).length > 0);
-    rows.push({
-      item: 4,
-      check: "the person's MCP server is not loaded",
-      verdict: declared ? "fail" : "pass",
-      detail: declared ? "its tool was offered to the model" : "its tool was never offered",
-    });
+    rows.push(...judgePlantedHome(model.written));
     rows.push(
       ...judgeReadtest(subagent[0]?.result, "a subagent's exec_command").filter(
         (row) => row.verdict !== "info",
@@ -219,9 +181,9 @@ const failsClosed = async (arena: Arena, readtest: string): Promise<ReadonlyArra
     const model = await responsesStandIn(steps);
     const ran = await runCodexTurn({
       model,
-      home: personHome(arena),
+      home: plantCodexHome(arena.root),
       cwd: arena.place.work,
-      config: threadConfig(arena),
+      config: copyThreadConfig(arena.place),
       program,
       timeoutMs: 90_000,
     });
@@ -255,7 +217,7 @@ const failsClosed = async (arena: Arena, readtest: string): Promise<ReadonlyArra
     ),
   );
   try {
-    codexCopyConfig({ ...arena.place, real: "/opt/Client folder" }, programFolders());
+    codexCopyConfig({ ...arena.place, real: "/opt/Client folder" }, codexProgramFolders());
     rows.push({
       item: 5,
       check: "unconfinable folder refused",
