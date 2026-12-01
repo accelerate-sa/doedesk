@@ -75,7 +75,6 @@ const personServersOff = (
 const OFF_IN_A_COPY = {
   "features.apps": false,
   "features.connectors": false,
-  "features.plugins": false,
   "features.memories": false,
 } as const;
 

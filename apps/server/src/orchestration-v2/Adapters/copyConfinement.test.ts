@@ -52,13 +52,13 @@ describe("a Claude Code query in a de-identified copy", () => {
     contained: { home: "/Users/Shared/DoeDesk/1a2b3c4d/h/.claude" },
   });
 
-  it("is the configuration that was measured: confined, with nothing of the person's loaded", () => {
+  it("is confined, and loads the settings and plugins copied into the chat's home", () => {
     const { options } = confined;
-    assert.deepStrictEqual(options.settingSources, []);
+    assert.deepStrictEqual(options.settingSources, ["user", "project", "local"]);
     assert.strictEqual(options.strictMcpConfig, true);
     assert.deepStrictEqual(options.additionalDirectories, [copy.work]);
-    assert.deepStrictEqual(options.disallowedTools, ["Agent", "WebFetch"]);
-    assert.notProperty(options, "plugins");
+    assert.deepStrictEqual(options.disallowedTools, ["Agent"]);
+    assert.deepStrictEqual(options.plugins, [{ type: "local", path: "/Users/someone/plugin" }]);
     // The chat's title may name a client: the program is not given it.
     assert.notProperty(options, "title");
     assert.deepStrictEqual(Object.keys(confined.mcpServers ?? {}), ["t3-code"]);
@@ -96,7 +96,6 @@ describe("a Codex conversation in a de-identified copy", () => {
   const off = {
     "features.apps": false,
     "features.connectors": false,
-    "features.plugins": false,
     "features.memories": false,
   } as const;
   // One table: Codex splits an override key on every dot, so `mcp_servers.mcp.notion.com.enabled`
@@ -106,7 +105,7 @@ describe("a Codex conversation in a de-identified copy", () => {
     "mcp.notion.com": { url: "https://mcp.notion.com/mcp", enabled: false },
   };
 
-  it("runs in Codex's sandbox with the person's servers, apps, plugins and memories off", () => {
+  it("runs in Codex's sandbox with the person's servers, apps and memories off", () => {
     const config: Readonly<Record<string, unknown>> = codexCopyThreadConfig({
       copy,
       programFolders: ["/opt/homebrew/bin"],

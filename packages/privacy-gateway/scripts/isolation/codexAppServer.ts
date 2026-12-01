@@ -187,7 +187,6 @@ export const copyThreadConfig = (place: CopyPlace) => ({
   ...codexCopyConfig(place, codexProgramFolders()),
   "features.apps": false,
   "features.connectors": false,
-  "features.plugins": false,
   "features.memories": false,
   mcp_servers: Object.fromEntries(
     ["planted", "planted.server", "launched"].map((name) => [

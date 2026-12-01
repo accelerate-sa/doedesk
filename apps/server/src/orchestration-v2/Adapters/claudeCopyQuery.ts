@@ -9,7 +9,7 @@ interface ConfinableQuery {
   readonly hooks?: Readonly<Record<string, ReadonlyArray<unknown> | undefined>> | undefined;
   readonly disallowedTools?: ReadonlyArray<string> | undefined;
   readonly additionalDirectories?: ReadonlyArray<string> | undefined;
-  readonly plugins?: unknown;
+  readonly settingSources?: ReadonlyArray<"user" | "project" | "local"> | undefined;
   readonly title?: unknown;
 }
 
@@ -36,10 +36,9 @@ export const withCopyConfinement = <Flags extends object>(
   }) as Flags;
 
 /**
- * A Claude Code query as it is started in a chat's de-identified copy. The program runs whole in
- * the app's sandbox, and its own settings and a check before each tool hold its file tools a
- * second time; it loads no settings file, skill or plugin of the person's, and no MCP server but
- * the app's own. The program itself is not changed, and nothing it sends is.
+ * A Claude Code query as it is started in a chat's de-identified copy, whole in the app's
+ * sandbox. The settings, skills and plugins it loads are the copies in the chat's own home and
+ * what is in the copy; the only MCP server is the app's own.
  */
 export const confineClaudeQuery = <Query extends ConfinableQuery, Servers extends object>(input: {
   readonly options: Query;
@@ -60,7 +59,7 @@ export const confineClaudeQuery = <Query extends ConfinableQuery, Servers extend
   const { options } = input;
   // The chat's title is the person's wording and may name a client: the program names its own
   // conversation, from what it sees in the copy.
-  const { plugins: _plugins, title: _title, ...kept } = options;
+  const { title: _title, ...kept } = options;
   const hooks = options.hooks ?? {};
   const own = Object.entries(input.mcpServers ?? {}).filter(
     ([name]) => name === input.ownMcpServer,
@@ -76,7 +75,8 @@ export const confineClaudeQuery = <Query extends ConfinableQuery, Servers extend
         typeof options.settings === "object" && options.settings !== null ? options.settings : {},
         session.settings,
       ),
-      settingSources: [],
+      // "user" is the chat's own home, where the person's reusable settings were copied.
+      settingSources: options.settingSources ?? (["user", "project", "local"] as const),
       strictMcpConfig: true,
       additionalDirectories: [session.cwd],
       disallowedTools: [

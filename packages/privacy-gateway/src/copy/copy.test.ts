@@ -601,7 +601,7 @@ describe("confinement", () => {
     for (const platform of ["darwin", "linux"]) {
       const claude = claudeCopySession(core, place, { platform, contained: { home } });
       expect(claude.settings).toEqual({ sandbox: { enabled: false } });
-      expect(claude.disallowedTools).toEqual(["WebFetch"]);
+      expect(claude.disallowedTools).toEqual([]);
       expect(claude.environment).toMatchObject({
         CLAUDE_CONFIG_DIR: home,
         CLAUDE_CODE_TMPDIR: place.temp,
@@ -693,7 +693,7 @@ describe("a Claude Code session in a Windows container", () => {
       (await decide("Read", { file_path: NodePath.join(w.real, "x") }))?.permissionDecision,
     ).toBe("deny");
     // Claude Code takes PowerShell away with Bash: neither is named here.
-    expect(session.disallowedTools).toEqual(["WebFetch"]);
+    expect(session.disallowedTools).toEqual([]);
     expect(session.settings.sandbox.enabled).toBe(false);
     expect(session.environment).toMatchObject({ CLAUDE_CONFIG_DIR: home });
     // Only on Windows does Claude Code's own read block stay: there it was proven with PowerShell.

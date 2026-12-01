@@ -1,3 +1,4 @@
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -166,6 +167,8 @@ describe("an AI tool's own folder, and its records of past chats", () => {
       expect(Object.keys(mac.environment)).not.toContain("CLAUDE_CONFIG_DIR");
       // The Keychain files its entry under the account name, which Claude Code reads from USER.
       expect(mac.environment.USER).toBe(NodeOS.userInfo().username);
+      expect(mac.environment).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
+      expect(mac.args.join("\n")).toContain('(global-name "com.apple.SecurityServer")');
       expect(mac.inherited({ CLAUDE_CONFIG_DIR: inside, CLAUDE_CODE_TMPDIR: "t" })).toEqual({
         CLAUDE_CODE_TMPDIR: "t",
       });
@@ -211,38 +214,79 @@ describe("an AI tool's own folder, and its records of past chats", () => {
     expect(linux.environment.USER).toBeUndefined();
   });
 
-  it("on macOS refuses an account kept in a moved folder, whose Keychain entry it would not find", async () => {
+  it("on macOS hands an account kept in a moved folder its token, and opens no Keychain", async () => {
     using folder = temp();
     const at = (...parts: ReadonlyArray<string>) => NodePath.join(folder.path, ...parts);
-    for (const part of ["chat/work", "chat/t", "home/.claude", "second/skills"]) {
+    for (const part of ["chat/work", "chat/t", "home/.claude/skills/usual", "second/skills/own"]) {
       NodeFS.mkdirSync(at(part), { recursive: true });
     }
-    const start = (platform: string) =>
+    NodeFS.writeFileSync(at("second/skills/own/SKILL.md"), "second account's skill");
+    NodeFS.writeFileSync(at("second/history.jsonl"), "a past chat");
+    const asked: Array<string> = [];
+    const start = (
+      platform: string,
+      entry: string | undefined,
+      environment: Readonly<Record<string, string>> = {},
+    ) =>
       startConfined({
         tool: CLAUDE,
         place: { work: at("chat/work"), temp: at("chat/t"), real: "/Users/person/case" },
         program: {
           command: "/bin/sh",
           args: [],
-          environment: { CLAUDE_CONFIG_DIR: at("second") },
+          environment: { CLAUDE_CONFIG_DIR: at("second"), ...environment },
         },
         host: {
           platform,
           home: at("home"),
           keychains: [],
+          keychainEntry: (service) => {
+            asked.push(service);
+            return entry;
+          },
           bubblewrap: "/usr/bin/bwrap",
           node: process.execPath,
         },
       });
+    const signedIn = (expiresAt: number) =>
+      JSON.stringify({ claudeAiOauth: { accessToken: "access-1", refreshToken: "r", expiresAt } });
 
-    await expect(start("darwin")).rejects.toThrow(SandboxUnavailableError);
-    await expect(start("darwin")).rejects.toThrow(/kept in another folder, so nothing was sent/);
-    // Nothing of the chat was laid out, and the moved folder was not linked anywhere.
+    // Not signed in, or a sign-in that has run out: refused, with nothing of the chat laid out.
+    await expect(start("darwin", undefined)).rejects.toThrow(SandboxUnavailableError);
+    await expect(start("darwin", "{}")).rejects.toThrow(/not signed in on this computer/);
+    await expect(start("darwin", signedIn(1))).rejects.toThrow(/has to be renewed/);
     expect(NodeFS.existsSync(at("chat/h"))).toBe(false);
 
+    const mac = await start("darwin", signedIn(Number.MAX_SAFE_INTEGER));
+    await mac.close();
+    // The name Claude Code files that folder's sign-in under.
+    const digest = NodeCrypto.createHash("sha256").update(at("second")).digest("hex");
+    expect(new Set(asked)).toEqual(new Set([`Claude Code-credentials-${digest.slice(0, 8)}`]));
+    expect(mac.environment.CLAUDE_CODE_OAUTH_TOKEN).toBe("access-1");
+    expect(mac.environment).not.toHaveProperty("CLAUDE_CONFIG_DIR");
+    expect(mac.environment).not.toHaveProperty("USER");
+    const profile = mac.args.join("\n");
+    expect(profile).not.toContain("SecurityServer");
+    expect(profile).not.toContain("user-preference-read");
+    expect(profile).not.toContain("(allow file-read* file-write* (subpath");
+    expect(profile).not.toContain(at("second"));
+    // The moved folder's reusable entries are the chat's, not the usual folder's; no past chat.
+    expect(NodeFS.readdirSync(at("chat/h/.claude"))).toEqual(["skills"]);
+    expect(NodeFS.readdirSync(at("chat/h/.claude/skills"))).toEqual(["own"]);
+
+    // A key the person signs in with is used as it is: the Keychain is not asked.
+    asked.length = 0;
+    const keyed = await start("darwin", undefined, { ANTHROPIC_API_KEY: "key-1" });
+    await keyed.close();
+    expect(asked).toEqual([]);
+    expect(keyed.environment.ANTHROPIC_API_KEY).toBe("key-1");
+    expect(keyed.environment).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
+    expect(keyed.args.join("\n")).not.toContain("SecurityServer");
+
     // On Linux the sign-in is a file in the folder, reached in place: the moved folder is bound.
-    const linux = await start("linux");
+    const linux = await start("linux", undefined);
     await linux.close();
     expect(linux.args).toContain(at("second"));
+    expect(asked).toEqual([]);
   });
 });

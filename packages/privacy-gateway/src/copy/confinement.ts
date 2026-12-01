@@ -319,8 +319,8 @@ export const claudeCopySession = (
       // Its own sandbox cannot start inside the app's, and is not needed there.
       sandbox: { enabled: false },
     },
-    /** WebFetch sends the page to a model in a request of its own, which nothing here sees. */
-    disallowedTools: ["WebFetch"],
+    // None: WebFetch reaches public pages as a command does, through the same tunnel.
+    disallowedTools: [] as ReadonlyArray<string>,
     environment: {
       // Claude Code's own temp folder is shared by all of a user's sessions, with other chats'
       // command output in it. This session gets one of its own.

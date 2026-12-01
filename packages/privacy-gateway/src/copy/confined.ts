@@ -1,6 +1,8 @@
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { copyEntry, copyNamedEntries, MAX_CARRIED_FILE } from "./carry.ts";
@@ -43,6 +45,8 @@ export interface ConfinedHost {
   readonly nodeIsElectron?: boolean;
   /** macOS: the person's keychain files, in search order. Given by a test. */
   readonly keychains?: ReadonlyArray<string>;
+  /** macOS: what the login Keychain holds under a service name, if anything. Given by a test. */
+  readonly keychainEntry?: (service: string) => string | undefined;
 }
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -365,6 +369,66 @@ const keychainsOf = (host: ConfinedHost, home: string): ReadonlyArray<string> =>
   return [...new Set(own.map((file) => NodePath.dirname(file)))];
 };
 
+const CLAUDE_SIGN_IN = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"];
+
+const loginKeychainEntry =
+  (host: ConfinedHost) =>
+  (service: string): string | undefined => {
+    try {
+      return NodeChildProcess.execFileSync(
+        "/usr/bin/security",
+        ["find-generic-password", "-a", NodeOS.userInfo().username, "-s", service, "-w"],
+        {
+          encoding: "utf8",
+          env: { HOME: host.home, PATH: "/usr/bin:/bin" },
+          stdio: ["ignore", "pipe", "ignore"],
+          timeout: 10_000,
+        },
+      ).trim();
+    } catch {
+      return undefined;
+    }
+  };
+
+/**
+ * macOS: a moved Claude folder's sign-in, read outside the sandbox and handed in as a token, as
+ * on Windows. Claude Code 2.1.333 files it in the Keychain under "Claude Code-credentials-" and
+ * the first 8 hex digits of the SHA-256 of the folder's path, which it cannot name inside.
+ */
+const movedClaudeSignIn = (
+  folder: string,
+  environment: Environment,
+  host: ConfinedHost,
+): Readonly<Record<string, string>> => {
+  if (CLAUDE_SIGN_IN.some((name) => (environment[name] ?? "") !== "")) return {};
+  const digest = NodeCrypto.createHash("sha256").update(folder.normalize("NFC")).digest("hex");
+  const entry = (host.keychainEntry ?? loginKeychainEntry(host))(
+    `Claude Code-credentials-${digest.slice(0, 8)}`,
+  );
+  let token: unknown;
+  let expires: unknown;
+  try {
+    const stored = JSON.parse(entry ?? "") as {
+      readonly claudeAiOauth?: { readonly accessToken?: unknown; readonly expiresAt?: unknown };
+    };
+    token = stored.claudeAiOauth?.accessToken;
+    expires = stored.claudeAiOauth?.expiresAt;
+  } catch {
+    token = undefined;
+  }
+  if (typeof token !== "string" || token === "") {
+    throw new SandboxUnavailableError(
+      "This Claude account is not signed in on this computer. Open Claude Code with this account, sign in, and try again.",
+    );
+  }
+  if (typeof expires === "number" && expires < Date.now() + 60_000) {
+    throw new SandboxUnavailableError(
+      "This Claude account's sign-in has to be renewed before a Masked or Redacted chat can use it. Open Claude Code with this account once, then try again.",
+    );
+  }
+  return { CLAUDE_CODE_OAUTH_TOKEN: token };
+};
+
 export const startConfined = async (input: {
   readonly tool: ConfinedTool;
   readonly place: CopyPlace;
@@ -391,18 +455,11 @@ export const startConfined = async (input: {
   const chat = NodePath.dirname(place.work);
   const home = NodePath.join(chat, "h");
   const sockets = NodePath.join(chat, "s");
-  // The Keychain files a moved folder's sign-in under a name made from the folder's path, which
-  // the program finds only while the variable names that folder. Here it names none, so the
-  // program would sign in as the usual folder's account, or as nobody.
-  if (
-    tool.keychain === true &&
-    host.platform === "darwin" &&
-    movedFolderOf(tool, program.environment, home) !== undefined
-  ) {
-    throw new SandboxUnavailableError(
-      "On a Mac, a Masked or Redacted chat can use only the account this AI tool keeps in its usual folder. This account is kept in another folder, so nothing was sent.",
-    );
-  }
+  const inKeychain = tool.keychain === true && host.platform === "darwin";
+  const moved = inKeychain ? movedFolderOf(tool, program.environment, home) : undefined;
+  // Before anything is laid out: an account that is not signed in starts nothing.
+  const movedSignIn =
+    moved === undefined ? undefined : movedClaudeSignIn(moved, program.environment, host);
   NodeFS.mkdirSync(home, { recursive: true, mode: 0o700 });
   NodeFS.rmSync(sockets, { recursive: true, force: true });
   NodeFS.mkdirSync(sockets, { mode: 0o700 });
@@ -442,8 +499,9 @@ export const startConfined = async (input: {
   const onLinux = host.platform === "linux";
   copyOwnFolderLoaded(tool, host, program.environment, home);
   const own = ownFolderOf(tool, host, program.environment, home);
-  const keychains =
-    tool.keychain === true && host.platform === "darwin" ? keychainsOf(host, home) : [];
+  // A moved account is handed its token, so its sandbox opens no Keychain.
+  const keychains = inKeychain && movedSignIn === undefined ? keychainsOf(host, home) : [];
+  const confinedTool = movedSignIn === undefined ? tool : { ...tool, keychain: false };
 
   // A file the app hands the program by an option lies in the app's own folders.
   const options = tool.fileOptions ?? [];
@@ -492,7 +550,7 @@ export const startConfined = async (input: {
       programFolders,
       ...(standalone ? { programFiles: [executable] } : {}),
       tunnel: tunnel.socket === undefined ? { port: tunnel.port } : { socket: tunnel.socket },
-      environment: { ...variables, ...carried },
+      environment: { ...variables, ...carried, ...movedSignIn },
       ...(input.localPorts === undefined ? {} : { localPorts: input.localPorts }),
       ...(input.listenPorts === undefined ? {} : { listenPorts: input.listenPorts }),
       ...(own === undefined ? {} : { own }),
@@ -500,7 +558,7 @@ export const startConfined = async (input: {
     };
     // By its real path: macOS refuses to start a program through a link it does not open.
     const command = confinedCommand(
-      tool,
+      confinedTool,
       confinement,
       { command: standalone ? NodeFS.realpathSync(executable) : executable, args },
       host,
