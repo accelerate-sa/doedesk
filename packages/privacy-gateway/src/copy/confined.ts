@@ -34,8 +34,9 @@ export interface ConfinedHost {
   readonly platform: string;
   /** The person's home folder: closed to the program, and where its sign-in is copied from. */
   readonly home: string;
-  /** Linux: the bubblewrap program and a Node.js for the forwarder. */
+  /** Linux: the bubblewrap program, plus either the static forwarder or a Node.js for the JS one. */
   readonly bubblewrap?: string;
+  readonly forwarder?: string;
   readonly node?: string;
   /** True when that Node.js is the app's own Electron program, as in an installed app. */
   readonly nodeIsElectron?: boolean;
@@ -180,6 +181,8 @@ export const carryPorts = async (confinement: Confinement): Promise<() => void> 
 
 export interface LinuxSandbox {
   readonly bubblewrap: string;
+  /** The static `doedesk-forwarder` carried beside `bwrap`, when present. */
+  readonly forwarder?: string;
   /**
    * `PATH` for Codex outside a copy, whose own sandbox looks bubblewrap up there: the folder the
    * app carries it in, ahead of the system's when the carried one is the one that works here,
@@ -231,10 +234,15 @@ export const linuxSandbox = (
         "This computer does not allow the protection that keeps an AI tool inside its copy. Ubuntu 24.04 forbids it unless an administrator allows it.",
     };
   }
+  const forwarder =
+    carried === undefined
+      ? undefined
+      : executableOf(NodePath.join(carried, "doedesk-forwarder"), {});
   const join = (...folders: ReadonlyArray<string | undefined>): string =>
     folders.filter((folder) => folder !== undefined && folder !== "").join(NodePath.delimiter);
   return {
     bubblewrap,
+    ...(forwarder === undefined ? {} : { forwarder }),
     path: (path) =>
       carried === undefined
         ? (path ?? "")

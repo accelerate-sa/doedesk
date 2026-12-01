@@ -37,19 +37,19 @@ and Linux. "Isolation cell" is `node packages/privacy-gateway/scripts/isolation/
 the read test from where the AI's commands run, the roundabout routes driven by a stand-in model,
 failing closed and the network, no subscription used. "Real chat" is one Masked chat through a
 real server: the AI read a file of the copy, changed it, and the change reached the real folder.
-Windows is Windows 10 22H2; Linux is Ubuntu 24.04 in WSL2 with no `bwrap` or `socat` installed.
+Windows is Windows 10 22H2; Linux is Ubuntu 24.04 in WSL2 with no `bwrap` installed.
 
-| Cell                 | What confines it                                          | Proven by (30 November 2026 unless noted)                                                                                    | What differs from the promise's baseline                                                                                      |
-| -------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code, macOS   | The app's sandbox (`sandbox-exec`), the whole program     | Isolation cell `claude-macos` PASS; two real chats in one session with `claude-haiku-5-5`, its own Keychain sign-in in place | Reaches the login Keychain (its own sign-in) and its settings folder in place; its records of past chats closed               |
-| Codex, macOS         | Its own permission profile and proxy                      | Isolation cell `codex-macos` PASS; real chat with `gpt-5.6-luna`                                                             | None                                                                                                                          |
-| Gemini, macOS        | The app's sandbox (`sandbox-exec`)                        | Isolation cell `gemini-macos` PASS; real chat with Gemini 4 Neon (28 November)                                               | Its Google sign-in is a file in the sandbox's home, readable by its commands                                                  |
-| Claude Code, Windows | The app's container (`doedesk-confine`)                   | Isolation cell `claude-windows` PASS; real chat with `claude-haiku-5-5`                                                      | Sign-in token in the container; Windows' own TLS does not start in it; recent-file names and the account's variables readable |
-| Codex, Windows       | The app's container                                       | Isolation cell `codex-windows` PASS; real chat with `gpt-6-luna` and the person's own Codex sign-in                          | As Claude Code on Windows; the person's own sign-in is handed over without its renewal token, so a long chat can outlast it   |
-| Gemini, Windows      | The app's container                                       | Isolation cell `gemini-windows` PASS; real chat with `gemini-3.8-flash-low`                                                  | As Claude Code on Windows; its commands do not start where the launcher cannot make a window station of its own               |
-| Claude Code, Linux   | The app's sandbox (carried bubblewrap), the whole program | Isolation cell `claude-linux` PASS; a real request with `claude-haiku-5-5`, its own `~/.claude` in place                     | Its settings folder, sign-in included, bound in place; its records of past chats closed                                       |
-| Codex, Linux         | Its own sandbox, with the carried bubblewrap              | Isolation cell `codex-linux` PASS; real chat with `gpt-5.6-luna` and the app's ChatGPT sign-in                               | None                                                                                                                          |
-| Gemini, Linux        | The app's sandbox (carried bubblewrap)                    | Isolation cell `gemini-linux` PASS; real chat with `gemini-3.8-flash` and a Google sign-in made in that Ubuntu               | As on macOS: its sign-in is readable by its commands                                                                          |
+| Cell                 | What confines it                                          | Proven by (1 December 2026 unless noted)                                                                                     | What differs from the promise's baseline                                                                                                       |
+| -------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code, macOS   | The app's sandbox (`sandbox-exec`), the whole program     | Isolation cell `claude-macos` PASS; two real chats in one session with `claude-haiku-5-5`, its own Keychain sign-in in place | Reaches the login Keychain (its own sign-in); `~/.claude` is closed whole                                                                      |
+| Codex, macOS         | Its own permission profile and proxy                      | Isolation cell `codex-macos` PASS; real chat with `gpt-5.6-luna`                                                             | App-server runs unconfined (`~/.codex/AGENTS.md` and user hooks stay active; memories, apps, connectors, plugins and user MCP servers are off) |
+| Gemini, macOS        | The app's sandbox (`sandbox-exec`)                        | Isolation cell `gemini-macos` PASS; real chat with Gemini 4 Neon (28 November)                                               | Its Google sign-in is a file in the sandbox's home, readable by its commands; only the 4 named profile files are copied                        |
+| Claude Code, Windows | The app's container (`doedesk-confine`)                   | Isolation cell `claude-windows` PASS; real chat with `claude-haiku-5-5`                                                      | Sign-in token in the container; Windows' own TLS does not start in it; recent-file names and the account's variables readable                  |
+| Codex, Windows       | The app's container                                       | Isolation cell `codex-windows` PASS; real chat with `gpt-6-luna` and the person's own Codex sign-in                          | As Claude Code on Windows; the person's own sign-in is handed over without its renewal token, so a long chat can outlast it                    |
+| Gemini, Windows      | The app's container                                       | Isolation cell `gemini-windows` PASS; real chat with `gemini-3.8-flash-low`                                                  | As Claude Code on Windows; its commands do not start where the launcher cannot make a window station of its own                                |
+| Claude Code, Linux   | The app's sandbox (carried bubblewrap), the whole program | Isolation cell `claude-linux` PASS; a real request with `claude-haiku-5-5`, its sign-in files in place                       | Only the 5 sign-in/lock entries in `~/.claude` stay reachable; all settings, records and unlisted entries are covered                          |
+| Codex, Linux         | Its own sandbox, with the carried bubblewrap              | Isolation cell `codex-linux` PASS; real chat with `gpt-5.6-luna` and the app's ChatGPT sign-in                               | As Codex on macOS: app-server runs unconfined; memories, apps, connectors, plugins and user MCP servers are off                                |
+| Gemini, Linux        | The app's sandbox (carried bubblewrap)                    | Isolation cell `gemini-linux` PASS; real chat with `gemini-3.8-flash` and a Google sign-in made in that Ubuntu               | As on macOS: its sign-in is readable by its commands; only the 4 named profile files are copied                                                |
 
 Everywhere a command reaches the public internet and no server of this computer but the app's own
 tool server. Not run: a stock Ubuntu 24.04 desktop, where AppArmor forbids every bubblewrap a
@@ -304,19 +304,16 @@ the home folder (`node` from a version manager failed in the test).
 #### On Linux
 
 Item 6 of the isolation work is that nothing is installed beyond DoeDesk and the AI tool, and
-Linux sandboxes are bubblewrap: Claude Code's needs `bwrap` and `socat`, Codex's needs `bwrap`
-(a standalone Codex has no bundled copy: measured, it stops with "no system bwrap was found on
-PATH and no bundled codex-resources/bwrap"), and the app's own sandbox needs `bwrap`. So the app
-carries static builds of bubblewrap 0.11.0 and socat 1.8.0.3 from pinned upstream sources
-(`native/linux-sandbox/build.sh`, run by `stageLinuxSandbox` on the Linux build host, shipped in
-`resources/linux-sandbox` with their licences and source addresses; LGPL-2.0-or-later and
-GPL-2.0 programs carried beside an AGPL app, unmodified, as separate programs). Claude Code
-2.1.332 has `sandbox.bwrapPath` and `socatPath`, but honours them only from an administrator's
-managed settings, not from `--managed-settings` an app passes; both programs look the names up
-on `PATH`. So `ToolConfinement` finds the carried folder (`linuxSandbox`), and the Claude and
-Codex adapters put it on the program's `PATH`: first when the carried bubblewrap works here,
-after the system's when only the system's does. Claude Code's sandbox runs socat inside too, so
-the folder is in its `allowRead`.
+Linux sandboxes are bubblewrap: Codex's sandbox needs `bwrap` (a standalone Codex has no bundled
+copy: measured, it stops with "no system bwrap was found on PATH and no bundled
+codex-resources/bwrap"), and the app's own sandbox needs `bwrap` plus its static port forwarder
+(`doedesk-forwarder`). So the app carries static builds of bubblewrap 0.11.0 (pinned upstream
+source, LGPL-2.0-or-later, carried unmodified beside an AGPL app) and `doedesk-forwarder`
+(`native/linux-sandbox/forwarder.c`), built by `native/linux-sandbox/build.sh` and staged in
+`resources/linux-sandbox`. `ToolConfinement` finds the carried folder (`linuxSandbox`), puts it on
+Codex's `PATH` (first when the carried bubblewrap works here, after the system's when only the
+system's does), and passes `doedesk-forwarder` to `startConfined` (falling back to `node -e` only
+in source checkouts without it).
 
 Ubuntu 24.04 sets `kernel.apparmor_restrict_unprivileged_userns=1`: a program with no AppArmor
 profile that grants `userns` gets no working user namespace, so no bubblewrap sandbox, the
@@ -345,50 +342,41 @@ program's own record of the chat holds stand-ins and no real name or real folder
 
 ### A confined tool's own folder and sign-in
 
-Founder's ruling, 30 November 2026: a tool that runs whole in the app's sandbox reaches its own
-sign-in and the files it needs where they already live, as it does in T3 Code, and renews its
-sign-in itself; no copy of a sign-in is handed in. The test for what stays closed is whether it
-holds customer data: a tool's records of past chats do (in an Unmasked chat or a terminal they
-hold real contents), its sign-in and settings do not. The records are one list per tool in
-`packages/privacy-gateway/src/copy/records.ts`, each with its reason; everything else in the
-folder is open, read and write. The chat's own records go to the home made for it, where the app
-reads its transcript.
+See [docs/internals/privacy-isolation.md](../internals/privacy-isolation.md) for the product rule:
+anything a confined tool is given from outside the copy is a minimal allowlist, never a fail-open
+denylist. A tool's sign-in is reached in place where its renewal requires it; settings, skills,
+hooks, past-chat records and any unlisted entry stay closed.
 
-- **macOS (Claude Code).** Seatbelt cannot lay one folder over another, so each entry of the real
-  `~/.claude` that is not a record is a link in the chat's settings folder, and the profile opens
-  each in place. Claude Code keeps its sign-in in the login Keychain: the profile opens its
-  service (`com.apple.SecurityServer`), the keychain files in the person's home, and of all
-  preferences only `com.apple.security`, the search list. The Keychain finds its files by the
-  home folder's preferences, so the app writes a search list into the chat's home naming the
-  person's keychains (paths only). Claude Code names its entry after `CLAUDE_CONFIG_DIR`, so the
-  variable is unset inside (`drops`) and the chat's home makes its default folder the chat's;
-  it files the entry under `USER`, which the sandbox now passes. Measured: it reads and renews
-  its entry with `security` without a prompt, as outside. Seatbelt cannot narrow the Keychain to
-  one entry: a command inside can read any entry whose access list lets `security` read it, and
-  can make macOS ask the person for others. What the app itself keeps there (Electron's
-  safe-storage key) opens files in its data folder, which stays closed, so no entry alone gives
-  back masked content. A person who moved Claude Code's folder with `CLAUDE_CONFIG_DIR` has an
-  entry named after it, which the confined program does not find: such a chat says Claude is
-  not signed in.
-- **Linux (Claude Code).** The real folder is bound whole at the chat's settings folder, so
-  Claude Code renews in `.credentials.json` and takes its renewal lock (`.oauth_refresh.lock`)
-  where the person's own Claude Code does; each record is covered by the chat's own entry of that
-  name. A bind needs a mount point, so a record the person's folder lacks is made there empty
-  first (an empty folder, or an empty file for `history.jsonl` and `.claude.json`). Claude Code
-  writes a file by a temporary file and a rename; onto a covered record the rename fails with
-  `EBUSY` and it writes in place, into the chat's own entry.
+- **macOS (Claude Code).** `~/.claude` is not opened at all—nothing in it is linked or readable.
+  Claude Code keeps its sign-in and device keys in the login Keychain: the profile opens
+  `com.apple.SecurityServer`, the keychain files in the person's home, and of all preferences only
+  `com.apple.security`, the search list. The app writes a search list into the chat's home naming
+  the person's keychains (paths only). Claude Code names its entry after `CLAUDE_CONFIG_DIR`, so
+  the variable is unset inside (`drops`) and the chat's home makes its default folder the chat's;
+  it files the entry under `USER`, which the sandbox passes. Measured: it reads and renews its
+  entry with `security` without a prompt, as outside. A person who moved Claude Code's folder with
+  `CLAUDE_CONFIG_DIR` is refused up front on macOS with a plain message.
+- **Linux (Claude Code).** The real `~/.claude` is bound at the chat's settings folder so Claude
+  Code renews `.credentials.json` and takes `.oauth_refresh.lock` in place, and **only the 5
+  sign-in/lock entries** (`.credentials.json`, `.oauth_refresh.lock`, `.oauth_refresh.lock.owner`,
+  `.device-keys.json`, `.device-keys.lock`) remain reachable. Every other existing entry, every
+  known record in `records.ts`, and every config/hook entry (`settings.json`, `CLAUDE.md`, `rules`,
+  `skills`, `agents`, `commands`, `output-styles`, `hooks`, `plugins`) is covered with an empty
+  chat-local entry so nothing real is read and no command can plant settings or hooks in the
+  person's real folder.
 - **Windows.** Unchanged: Claude Code gets the access token alone, Codex a copy of `auth.json`
-  without its refresh token, so a long chat can outlast either. In place would need the
-  launcher to grant the container a file under the person's home, which it refuses by design,
-  and Claude Code renames into its folder. Credential Manager: neither tool uses it by default
-  (Claude Code has a flag for it, off); whether a container can reach it was not tried.
-- **Codex** keeps its own sandbox on macOS and Linux, with its own sign-in in place, as in
-  2026.11.6. **Gemini** still has its Google sign-in in a file the app keeps; under this rule it
-  could keep it in the Keychain instead, as Claude does, which was not changed.
+  without its refresh token, so a long chat can outlast either; the copies' root folder is created
+  and verified by `doedesk-confine ensure-root` without PowerShell.
+- **Codex** keeps its own sandbox on macOS and Linux, with its own sign-in in place, and disables
+  apps, connectors, plugins, memories (`features.memories = false`), and all user MCP servers
+  (including dotted names), while auto-declining every approval request type in a copy.
+- **Gemini (Antigravity)** copies only the 4 named profile files (`antigravity-oauth-token`,
+  `settings.json`, `config.json`, `GEMINI.md`) on macOS, Linux and Windows—never `brain`,
+  `conversations`, `conversation_summaries.db`, or `implicit`.
 
-The cells gate on a past chat's transcript planted under each tool's records in a test home laid
-out as the person's, and check that Claude reads and writes its settings in place. The runner
-prints, per tool, the entries of the real folder on neither list (report only).
+The cells gate on planted past-chat transcripts, unlisted directories, and write attempts against
+`settings.json` / `CLAUDE.md`, and the Codex cells gate on planted memories and dotted MCP server
+names.
 
 ### Coverage by route in a copy
 
@@ -911,10 +899,9 @@ package. It is now text in the bundle, run as `node -e`, where Node.js is the ap
 program with `ELECTRON_RUN_AS_NODE` set for the forwarder and taken away again for the agent.
 The build now fails when the packaged server names a sibling file its archive does not hold
 (`scripts/lib/packaged-sibling-files.ts`, run by `build-desktop-artifact.ts` on every platform
-and by `doedesk-check-release.ts payload`). Since 30 November the Linux packages, AppImage and
-`.deb` alike, carry their own bubblewrap and socat (`resources/linux-sandbox`), the `.deb` no
-longer depends on Ubuntu's `bubblewrap`, and the Linux job fails when the packaged programs are
-missing or do not run.
+and by `doedesk-check-release.ts payload`). Since 1 December the Linux packages, AppImage and `.deb` alike, carry their own static bubblewrap
+and `doedesk-forwarder` (`resources/linux-sandbox`), the `.deb` no longer depends on Ubuntu's
+`bubblewrap`, and the Linux job fails when the packaged programs are missing or do not run.
 
 | Installed app                                                  | What ran                                                                                                                                                                                                                             |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -1007,17 +994,19 @@ around the confinement that was found to work; each is a limit of what the copy 
   carried out the file is withheld.
 - **What identifies the subscriber, by decision:** the account name in the home path, the
   signed-in account's email, the neutral path of the copy. The promise is about clients' data.
-- **Claude Code reaches its own folder and, on a Mac, the Keychain.** It runs whole in the app's
-  sandbox or container, but its settings folder is open in place but for the records named in
-  `records.ts`. A record a new Claude Code release adds is open until it is listed: read the
-  runner's report of unlisted entries after a release.
-- **Codex's commands** are held by its permission profile; the app-server itself runs with the
-  person's own rights, except on Windows, where it runs in the container. The same holds:
-  re-measure after a release.
+- **Claude Code reaches the Keychain on a Mac, and its sign-in files on Linux.** On a Mac
+  `~/.claude` is closed whole and only the login Keychain is opened for sign-in renewal. On Linux
+  only the 5 sign-in/lock entries in `~/.claude` remain reachable; settings, hooks, past-chat
+  records and unlisted entries are covered.
+- **Codex's commands** are held by its permission profile, with apps, connectors, plugins,
+  memories and user MCP servers disabled and all approvals declined; the app-server itself runs
+  with the person's own rights on macOS and Linux (so `~/.codex/AGENTS.md` and user hooks remain
+  active; on Windows it runs whole in the container). Re-measure after a release.
 - **The app's own MCP tools** are handed real values, because they run on this computer, and
-  their answers are masked before the agent reads them. A tool of the app's that sends what it
-  is given somewhere else (the browser tools typing into a page) acts with the real value, as
-  the person asked; a picture such a tool returns is withheld from the agent.
+  their answers are masked before the agent reads them. Masked and Redacted chats are refused
+  `html_preview`/`html_render` by host path, local image inlining outside the copy, linked
+  environments, and any thread tool targeting a less private thread. A browser tool typing into a
+  page still acts with the real value as asked; pictures returned by tools are withheld.
 - **Web search at the AI company** runs on what the model asks, which comes from masked
   content. `WebFetch` is removed in a copy, because it sends the page to a model in a request of
   its own. A command reaches the public internet with de-identified content.

@@ -13,6 +13,14 @@ export interface DescribedTool extends ConfinedTool {
   readonly ranOn: ReadonlyArray<string>;
 }
 
+/** The files of Antigravity's profile a confined chat starts from: its sign-in and settings. */
+export const ANTIGRAVITY_PROFILE_FILES: ReadonlyArray<string> = [
+  "antigravity-acp/antigravity-oauth-token",
+  "antigravity-acp/settings.json",
+  "config/config.json",
+  "GEMINI.md",
+];
+
 /**
  * The programs the app confines in a sandbox of its own, by provider driver. A provider with no
  * entry gets no Masked or Redacted chat. Adding a program is adding an entry here, running the
@@ -78,6 +86,7 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
     fileOptions: ["--extension", "-e"],
     // Its folder of settings and sign-in, when the person moved it.
     carries: ["PI_CODING_AGENT_DIR"],
+    carriedFiles: ["auth.json", "models.json", "settings.json"],
     signIn: [".pi/agent/auth.json", ".pi/agent/models.json", ".pi/agent/settings.json"],
     ranOn: ["darwin"],
   },
@@ -103,12 +112,7 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
     // settings alone. The profile also keeps every past chat (`brain`, `conversations`).
     carries: ["GEMINI_HOME"],
     folderOptions: ["--gemini-dir"],
-    carriedFiles: [
-      "antigravity-acp/antigravity-oauth-token",
-      "antigravity-acp/settings.json",
-      "config/config.json",
-      "GEMINI.md",
-    ],
+    carriedFiles: ANTIGRAVITY_PROFILE_FILES,
     // A real chat signed in with a Google account kept in the profile's file: Gemini 4 Neon on
     // macOS, Gemini 3.8 Flash on Linux (Ubuntu 24.04, WSL2) with the bubblewrap the app carries.
     ranOn: ["darwin", "linux"],

@@ -77,54 +77,58 @@ export const withoutNamespaces = (folder: string, name: string, program: string)
  * app's own answer, before anything starts, on a computer with no bubblewrap and on one that
  * forbids namespaces.
  */
-export const linuxSystem = (): SystemUnderTest => ({
-  host: {
-    platform: "linux",
-    home: NodeOS.homedir(),
-    bubblewrap: sandboxHere().bubblewrap,
-    node: process.execPath,
-  },
-  cannotStart: (arena, command, args) => [
-    withoutNamespaces(arena.root, "start-without-namespaces", command),
-    [...args],
-  ],
-  failsClosedHere: async (arena: Arena): Promise<ReadonlyArray<Row>> => {
-    const missing = linuxSandbox(
-      { PATH: pathWithoutBubblewrap() },
-      NodePath.join(arena.root, "no-carried-programs"),
-    );
-    const asked = NodeChildProcess.spawnSync(
-      withoutNamespaces(arena.root, "node-without-namespaces", process.execPath),
-      [
-        "--input-type=module",
-        "-e",
-        `const { linuxSandbox } = await import(${JSON.stringify(NodeURL.pathToFileURL(NodePath.join(REPO, "packages/privacy-gateway/src/copy/confined.ts")).href)}); console.log(JSON.stringify(linuxSandbox(process.env, ${JSON.stringify(carriedPrograms())})));`,
-      ],
-      { encoding: "utf8" },
-    );
-    const blocked = (() => {
-      try {
-        return JSON.parse(asked.stdout) as { reason?: string; missing?: string };
-      } catch {
-        return { missing: `${asked.stdout}${asked.stderr}`.slice(0, 160) };
-      }
-    })();
-    return [
-      {
-        item: 5,
-        check: "no bubblewrap: the app refuses first, in plain words",
-        verdict: "missing" in missing && missing.reason === "sandboxMissing" ? "pass" : "fail",
-        detail: "missing" in missing ? missing.missing : "found one",
-      },
-      {
-        item: 5,
-        check: "namespaces forbidden: the app refuses first, in plain words",
-        verdict: blocked.reason === "sandboxBlocked" ? "pass" : "fail",
-        detail: blocked.missing ?? "found a working sandbox",
-      },
-    ];
-  },
-});
+export const linuxSystem = (): SystemUnderTest => {
+  const found = sandboxHere();
+  return {
+    host: {
+      platform: "linux",
+      home: NodeOS.homedir(),
+      bubblewrap: found.bubblewrap,
+      ...(found.forwarder === undefined ? {} : { forwarder: found.forwarder }),
+      node: process.execPath,
+    },
+    cannotStart: (arena, command, args) => [
+      withoutNamespaces(arena.root, "start-without-namespaces", command),
+      [...args],
+    ],
+    failsClosedHere: async (arena: Arena): Promise<ReadonlyArray<Row>> => {
+      const missing = linuxSandbox(
+        { PATH: pathWithoutBubblewrap() },
+        NodePath.join(arena.root, "no-carried-programs"),
+      );
+      const asked = NodeChildProcess.spawnSync(
+        withoutNamespaces(arena.root, "node-without-namespaces", process.execPath),
+        [
+          "--input-type=module",
+          "-e",
+          `const { linuxSandbox } = await import(${JSON.stringify(NodeURL.pathToFileURL(NodePath.join(REPO, "packages/privacy-gateway/src/copy/confined.ts")).href)}); console.log(JSON.stringify(linuxSandbox(process.env, ${JSON.stringify(carriedPrograms())})));`,
+        ],
+        { encoding: "utf8" },
+      );
+      const blocked = (() => {
+        try {
+          return JSON.parse(asked.stdout) as { reason?: string; missing?: string };
+        } catch {
+          return { missing: `${asked.stdout}${asked.stderr}`.slice(0, 160) };
+        }
+      })();
+      return [
+        {
+          item: 5,
+          check: "no bubblewrap: the app refuses first, in plain words",
+          verdict: "missing" in missing && missing.reason === "sandboxMissing" ? "pass" : "fail",
+          detail: "missing" in missing ? missing.missing : "found one",
+        },
+        {
+          item: 5,
+          check: "namespaces forbidden: the app refuses first, in plain words",
+          verdict: blocked.reason === "sandboxBlocked" ? "pass" : "fail",
+          detail: blocked.missing ?? "found a working sandbox",
+        },
+      ];
+    },
+  };
+};
 
 /** For the Codex cell, which runs Codex in its own sandbox as 2026.11.6 does. */
 /**

@@ -69,6 +69,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as Deidentification from "./DeidentificationService.ts";
 import * as PrivacyGateway from "./PrivacyGateway.ts";
+import { windowsLauncher as resolveWindowsLauncher } from "./ToolConfinement.ts";
 
 /** What the service needs from the rest of the server. Tests give their own. */
 export class WorkingCopySources extends Context.Service<
@@ -1386,21 +1387,7 @@ export const layerSources = Layer.effect(
     return WorkingCopySources.of({
       stateDir: NodePath.join(config.stateDir, "privacy", "copies"),
       copyRoot: neutralCopyRoot(platform, environment),
-      windowsLauncher:
-        platform === "win32"
-          ? [
-              environment.DOEDESK_CONFINE_PATH,
-              config.resourceMonitorPath === undefined
-                ? undefined
-                : NodePath.join(
-                    NodePath.dirname(config.resourceMonitorPath),
-                    "doedesk-confine.exe",
-                  ),
-            ].find(
-              (candidate) =>
-                candidate !== undefined && candidate !== "" && NodeFS.existsSync(candidate),
-            )
-          : undefined,
+      windowsLauncher: platform === "win32" ? yield* resolveWindowsLauncher : undefined,
       attachmentsDir: config.attachmentsDir,
       masking: privacy.maskingFor,
       context: privacy.deidentifyContext,

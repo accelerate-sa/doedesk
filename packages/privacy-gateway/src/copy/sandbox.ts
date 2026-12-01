@@ -349,6 +349,7 @@ const linuxProgramPath = (file: string, at: number): string =>
 /** Where the tunnel is heard inside the Linux sandbox, which has a network of its own. */
 const LINUX_TUNNEL_PORT = 3128;
 const LINUX_SOCKETS = "/run/doedesk";
+const LINUX_FORWARDER = "/run/doedesk-forwarder";
 
 /** The socket a port of this computer is carried over, in the folder the tunnel's socket lies in. */
 export const portSocket = (
@@ -373,12 +374,15 @@ const LINUX_SYSTEM: ReadonlyArray<string> = [
   "/opt",
 ];
 
-/** The system's folders, and the program's and the forwarder's own, as a Linux sandbox holds them read-only. */
-const linuxReadOnlyFolders = (node: string, programFolders: ReadonlyArray<string>) => {
+/** The system's folders, and the program's and optional Node forwarder's own, as a Linux sandbox holds them read-only. */
+const linuxReadOnlyFolders = (node: string | undefined, programFolders: ReadonlyArray<string>) => {
   const system = LINUX_SYSTEM.filter((path) => NodeFS.existsSync(path));
-  const programs = [...new Set([...programFolders.map(real), ...programFoldersOf(node)])].filter(
-    (folder) => !system.some((root) => isUnder(root, folder)),
-  );
+  const programs = [
+    ...new Set([
+      ...programFolders.map(real),
+      ...(node === undefined ? [] : programFoldersOf(node)),
+    ]),
+  ].filter((folder) => !system.some((root) => isUnder(root, folder)));
   return { system, programs };
 };
 
@@ -419,47 +423,78 @@ export const forwarderStartsInSandbox = (
 
 /**
  * Arguments for bubblewrap: a file system that holds only what is bound here, and a network that
- * is its own loopback. `SANDBOX_FORWARDER` carries the tunnel, the app's servers (`localPorts`)
- * and the program's own (`listenPorts`) over sockets in one folder shared with the app.
+ * is its own loopback. The static `doedesk-forwarder` (or `SANDBOX_FORWARDER` on Node.js when no
+ * static forwarder is carried) carries the tunnel, the app's servers (`localPorts`) and the
+ * program's own (`listenPorts`) over sockets in one folder shared with the app.
  */
 export const bubblewrapArguments = (
   confinement: Confinement,
-  /** A Node.js to run the forwarder with, readable inside. */
-  node: string,
+  /** A Node.js to run the JS forwarder with when `staticForwarder` is not carried. */
+  node?: string,
   /**
    * Set when that Node.js is the app's own Electron program, which is Node.js only while
    * `ELECTRON_RUN_AS_NODE` is set: the value the confined program is to have, or null for none.
    */
   electronRunAsNode?: { readonly forProgram: string | null },
+  /** The static `doedesk-forwarder` binary carried beside `bwrap`, preferred over Node.js. */
+  staticForwarder?: string,
 ): ReadonlyArray<string> => {
   if (!("socket" in confinement.tunnel)) {
     throw new SandboxUnavailableError("On Linux the tunnel listens on a socket.");
   }
+  if (staticForwarder === undefined && node === undefined) {
+    throw new SandboxUnavailableError(
+      "This copy of DoeDesk lacks the program that keeps an AI tool inside its copy on Linux. Install DoeDesk again.",
+    );
+  }
   const { place, home } = confinement;
-  const { system, programs } = linuxReadOnlyFolders(node, confinement.programFolders);
+  const { system, programs } = linuxReadOnlyFolders(
+    staticForwarder === undefined ? node : undefined,
+    confinement.programFolders,
+  );
   // At a path of their own, not their real one: a program the app installed under the home
   // folder would otherwise show the names of the folders on the way to it.
   const files = (confinement.programFiles ?? []).map(
     (file, at) => [real(file), linuxProgramPath(file, at)] as const,
   );
   const sockets = NodePath.dirname(confinement.tunnel.socket);
-  const carried = {
-    tunnel: {
-      socket: NodePath.join(LINUX_SOCKETS, NodePath.basename(confinement.tunnel.socket)),
-      port: LINUX_TUNNEL_PORT,
-    },
-    in: (confinement.localPorts ?? []).map((port) => ({
-      port,
-      socket: NodePath.join(LINUX_SOCKETS, `in-${port}`),
-    })),
-    out: (confinement.listenPorts ?? []).map((port) => ({
-      port,
-      socket: NodePath.join(LINUX_SOCKETS, `out-${port}`),
-    })),
-    ...(electronRunAsNode === undefined
-      ? {}
-      : { environment: { ELECTRON_RUN_AS_NODE: electronRunAsNode.forProgram } }),
-  };
+  const tunnelSocket = NodePath.join(LINUX_SOCKETS, NodePath.basename(confinement.tunnel.socket));
+  const inPorts = (confinement.localPorts ?? []).map((port) => ({
+    port,
+    socket: NodePath.join(LINUX_SOCKETS, `in-${port}`),
+  }));
+  const outPorts = (confinement.listenPorts ?? []).map((port) => ({
+    port,
+    socket: NodePath.join(LINUX_SOCKETS, `out-${port}`),
+  }));
+  const forwarderCommand =
+    staticForwarder !== undefined
+      ? [
+          "--",
+          LINUX_FORWARDER,
+          "--in",
+          `${LINUX_TUNNEL_PORT}:${tunnelSocket}`,
+          ...inPorts.flatMap(({ port, socket }) => ["--in", `${port}:${socket}`]),
+          ...outPorts.flatMap(({ port, socket }) => ["--out", `${socket}:${port}`]),
+          "--",
+        ]
+      : [
+          ...(electronRunAsNode === undefined ? [] : ["--setenv", "ELECTRON_RUN_AS_NODE", "1"]),
+          "--",
+          node!,
+          "-e",
+          SANDBOX_FORWARDER,
+          // Ends Node.js's own options: the program's arguments are the program's.
+          "--",
+          JSON.stringify({
+            tunnel: { socket: tunnelSocket, port: LINUX_TUNNEL_PORT },
+            in: inPorts,
+            out: outPorts,
+            ...(electronRunAsNode === undefined
+              ? {}
+              : { environment: { ELECTRON_RUN_AS_NODE: electronRunAsNode.forProgram } }),
+          }),
+        ];
   return [
     "--unshare-all",
     "--die-with-parent",
@@ -476,6 +511,7 @@ export const bubblewrapArguments = (
     "/run",
     ...programs.flatMap((folder) => ["--ro-bind", folder, folder]),
     ...files.flatMap(([file, inside]) => ["--ro-bind", file, inside]),
+    ...(staticForwarder === undefined ? [] : ["--ro-bind", real(staticForwarder), LINUX_FORWARDER]),
     ...[place.work, place.temp, home].flatMap((folder) => ["--bind", real(folder), real(folder)]),
     ...ownFolderBinds(confinement),
     "--bind",
@@ -487,14 +523,7 @@ export const bubblewrapArguments = (
     "/",
     "--chdir",
     real(place.work),
-    ...(electronRunAsNode === undefined ? [] : ["--setenv", "ELECTRON_RUN_AS_NODE", "1"]),
-    "--",
-    node,
-    "-e",
-    SANDBOX_FORWARDER,
-    // Ends Node.js's own options: the program's arguments are the program's.
-    "--",
-    JSON.stringify(carried),
+    ...forwarderCommand,
   ];
 };
 
@@ -568,8 +597,9 @@ export const confinedCommand = (
   host: {
     readonly platform: string;
     readonly home?: string;
-    /** Linux: the bubblewrap program and a Node.js for the forwarder. */
+    /** Linux: the bubblewrap program, plus either the static forwarder or a Node.js for the JS one. */
     readonly bubblewrap?: string;
+    readonly forwarder?: string;
     readonly node?: string;
     /** True when that Node.js is the app's own Electron program, as in an installed app. */
     readonly nodeIsElectron?: boolean;
@@ -629,7 +659,10 @@ export const confinedCommand = (
     };
   }
   if (host.platform === "linux") {
-    if (host.bubblewrap === undefined || host.node === undefined) {
+    if (
+      host.bubblewrap === undefined ||
+      (host.forwarder === undefined && host.node === undefined)
+    ) {
       throw new SandboxUnavailableError(
         "This copy of DoeDesk lacks the program that keeps an AI tool inside its copy on Linux. Install DoeDesk again.",
       );
@@ -646,6 +679,7 @@ export const confinedCommand = (
                   (environment as Readonly<Record<string, string>>).ELECTRON_RUN_AS_NODE ?? null,
               }
             : undefined,
+          host.forwarder,
         ),
         linuxCommandOf(confinement, program.command),
         ...program.args,

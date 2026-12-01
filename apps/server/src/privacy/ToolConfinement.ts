@@ -133,9 +133,9 @@ export const makeConfinementSource = (input: {
       }
       const host = input.platform === "linux" ? sandbox() : undefined;
       if (host !== undefined && "missing" in host) throw new SandboxUnavailableError(host.missing);
-      // Checked until it once works: a forwarder that cannot start would fail every chat with
-      // an exit code. This error is told to the person as the plain sandbox-start failure.
-      if (host !== undefined && !forwarderStarted) {
+      // Checked until it once works: a JS forwarder that cannot start would fail every chat with
+      // an exit code. A carried static forwarder needs no dynamic libraries.
+      if (host !== undefined && host.forwarder === undefined && !forwarderStarted) {
         forwarderStarted = (input.forwarderStarts ?? forwarderStartsInSandbox)(
           host.bubblewrap,
           input.node,
@@ -161,6 +161,7 @@ export const makeConfinementSource = (input: {
           node: input.node,
           ...(input.nodeIsElectron === true ? { nodeIsElectron: true } : {}),
           ...(host === undefined ? {} : { bubblewrap: host.bubblewrap }),
+          ...(host?.forwarder === undefined ? {} : { forwarder: host.forwarder }),
         },
       });
       return {
@@ -181,7 +182,7 @@ const LAUNCHER = "doedesk-confine.exe";
  * The launcher as this install carries it: named by a variable, beside the resource monitor in a
  * packaged app (`stageConfineLauncher`), or as `cargo` built it in a checkout.
  */
-const windowsLauncher = Effect.gen(function* () {
+export const windowsLauncher = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;

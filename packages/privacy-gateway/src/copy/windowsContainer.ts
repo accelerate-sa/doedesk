@@ -6,6 +6,7 @@ import * as NodeTls from "node:tls";
 
 import type { CopyPlace } from "./confinement.ts";
 import { SandboxUnavailableError } from "./sandbox.ts";
+import { ANTIGRAVITY_PROFILE_FILES } from "./tools.ts";
 
 /**
  * The start of a program in a Windows AppContainer of the chat's own, by `native/confine`: the
@@ -187,14 +188,6 @@ const codexSignIn: WindowsContainerTool["signIn"] = ({
   };
   return { files: { ".codex/auth.json": JSON.stringify(copy) } };
 };
-
-/** The files of Antigravity's profile a contained chat starts from: its sign-in and settings. */
-const ANTIGRAVITY_PROFILE_FILES = [
-  "antigravity-acp/antigravity-oauth-token",
-  "antigravity-acp/settings.json",
-  "config/config.json",
-  "GEMINI.md",
-];
 
 /**
  * Antigravity's profile is a folder of the app's own data, inside the person's home. The

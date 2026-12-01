@@ -20,9 +20,15 @@ afterEach(() => {
 describe("the sandbox on Linux", () => {
   it("uses the bubblewrap the app carries, ahead of the system's, so nothing is installed", () => {
     const carried = folderWithBwrap();
+    NodeFS.writeFileSync(NodePath.join(carried, "doedesk-forwarder"), "#!/bin/sh\n", {
+      mode: 0o755,
+    });
     const system = folderWithBwrap();
     const found = linuxSandbox({ PATH: system }, carried, () => true);
-    expect(found).toMatchObject({ bubblewrap: NodePath.join(carried, "bwrap") });
+    expect(found).toMatchObject({
+      bubblewrap: NodePath.join(carried, "bwrap"),
+      forwarder: NodePath.join(carried, "doedesk-forwarder"),
+    });
     if ("missing" in found) throw new Error(found.missing);
     // Claude Code and Codex look bubblewrap up on PATH: the carried folder comes first.
     expect(found.path("/usr/bin:/bin")).toBe(`${carried}:/usr/bin:/bin`);

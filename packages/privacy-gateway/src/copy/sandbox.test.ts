@@ -211,6 +211,25 @@ describe("the sandbox the app writes", () => {
     expect(ran.stdout.trim()).toBe("unset|yes|--mode|-e");
     expect(ran.status).toBe(7);
   });
+
+  it("uses the static forwarder when carried, binding neither Node nor Electron", () => {
+    const args = bubblewrapArguments(
+      confinement({
+        tunnel: { socket: "/tmp/s/tunnel" },
+        localPorts: [3773],
+        listenPorts: [4096],
+      }),
+      "/opt/DoeDesk/doedesk",
+      { forProgram: null },
+      "/opt/DoeDesk/resources/linux-sandbox/doedesk-forwarder",
+    );
+    expect(args).toContain("/run/doedesk-forwarder");
+    expect(args).toContain("3128:/run/doedesk/tunnel");
+    expect(args).toContain("3773:/run/doedesk/in-3773");
+    expect(args).toContain("/run/doedesk/out-4096:4096");
+    expect(args).not.toContain("ELECTRON_RUN_AS_NODE");
+    expect(args).not.toContain("/opt/DoeDesk/doedesk");
+  });
 });
 
 describe("the programs the app confines", () => {
