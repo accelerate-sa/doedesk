@@ -23,12 +23,14 @@ function ChoiceCard({
   title,
   detail,
   lang,
+  dir,
   onSelect,
 }: {
   readonly selected: boolean;
   readonly title: string;
   readonly detail?: string;
   readonly lang?: string;
+  readonly dir?: "ltr" | "rtl";
   readonly onSelect: () => void;
 }) {
   return (
@@ -37,6 +39,7 @@ function ChoiceCard({
       role="radio"
       aria-checked={selected}
       lang={lang}
+      dir={dir}
       onClick={onSelect}
       className={cn(
         "flex w-full items-start gap-3 rounded-lg border px-4 py-3 text-start transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
@@ -76,9 +79,12 @@ export function LanguageStep({
       <p className="text-sm text-muted-foreground">
         {gt("Choose your language. You can change it later in Settings.")}
       </p>
+      {/* Choosing a language turns the page around. The two cards keep their places and each its
+          own direction, so the one just pressed does not move from under the pointer. */}
       <div
         role="radiogroup"
         aria-label={gt("App language")}
+        dir="ltr"
         className="grid grid-cols-1 gap-2 sm:grid-cols-2"
       >
         <ChoiceCard
@@ -86,6 +92,7 @@ export function LanguageStep({
           // oxlint-disable-next-line t3code/no-untranslated-copy -- each language is named in itself
           title="English"
           lang="en"
+          dir="ltr"
           onSelect={() => onLocale("en")}
         />
         <ChoiceCard
@@ -93,6 +100,7 @@ export function LanguageStep({
           // oxlint-disable-next-line t3code/no-untranslated-copy -- each language is named in itself
           title="العربية"
           lang="ar"
+          dir="rtl"
           onSelect={() => onLocale("ar")}
         />
       </div>

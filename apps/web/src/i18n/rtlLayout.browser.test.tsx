@@ -5,6 +5,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "../index.css";
 import { LanguageStep } from "../components/onboarding/SetupPrivacySteps";
 import { Dialog, DialogPopup, DialogTitle } from "../components/ui/dialog";
+import { Input } from "../components/ui/input";
 import { Sidebar, SidebarInset, SidebarProvider } from "../components/ui/sidebar";
 import { render } from "../../test/render";
 import { I18nProvider } from "./I18nProvider";
@@ -163,9 +164,19 @@ describe("RTL layout and i18n direction", () => {
       await expect.element(screen.getByText(/Choose your language\./)).toBeVisible();
       expect(document.documentElement.dir).toBe("ltr");
 
+      const places = () =>
+        (["English", "العربية"] as const).map((name) => {
+          const card = screen.getByRole("radio", { name }).element();
+          return [card.getBoundingClientRect().left, getComputedStyle(card).direction] as const;
+        });
+      const before = places();
+
       await userEvent.click(screen.getByRole("radio", { name: "العربية" }));
       await expect.element(screen.getByText(/اختر لغة DoeDesk/)).toBeVisible();
       expect(document.documentElement.dir).toBe("rtl");
+      // The card just pressed stays under the pointer: neither card moves or turns around.
+      expect(places()).toEqual(before);
+      expect(before.map(([, direction]) => direction)).toEqual(["ltr", "rtl"]);
       expect(document.documentElement.lang).toBe("ar");
       expect(getClientSettings().language).toBe("ar");
 
@@ -179,5 +190,25 @@ describe("RTL layout and i18n direction", () => {
       document.documentElement.dir = previousDir;
       document.documentElement.lang = previousLang;
     }
+  });
+
+  it("starts a left-to-right field at the form's own start side", async () => {
+    await using screen = await render(
+      <div>
+        <div dir="rtl">
+          <Input dir="ltr" aria-label="number in an Arabic form" />
+          <Input aria-label="words in an Arabic form" />
+        </div>
+        <div dir="ltr">
+          <Input dir="ltr" aria-label="number in an English form" />
+        </div>
+      </div>,
+      { router: false },
+    );
+    const align = (name: string) =>
+      getComputedStyle(screen.getByRole("textbox", { name }).element()).textAlign;
+    expect(align("number in an Arabic form")).toBe("right");
+    expect(align("words in an Arabic form")).not.toBe("left");
+    expect(align("number in an English form")).not.toBe("right");
   });
 });
