@@ -8,8 +8,9 @@ use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_SUCCESS, GENERIC_READ, GENERIC_WRITE, HANDLE, HANDLE_FLAG_INHERIT,
-    INVALID_HANDLE_VALUE, LocalFree, SetHandleInformation, WAIT_OBJECT_0,
+    CloseHandle, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GENERIC_READ, GENERIC_WRITE, GetLastError,
+    HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, LocalFree, SetHandleInformation,
+    WAIT_OBJECT_0,
 };
 use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
@@ -24,17 +25,18 @@ use windows_sys::Win32::Security::Isolation::{
 use windows_sys::Win32::Security::{
     ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_SIZE_INFORMATION, AclSizeInformation,
     CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, DeriveCapabilitySidsFromName, EqualSid,
-    GetAce, GetAclInformation, GetTokenInformation, INHERIT_ONLY_ACE, NO_INHERITANCE,
-    OBJECT_INHERIT_ACE, PSID, SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES, SID_AND_ATTRIBUTES,
+    GetAce, GetAclInformation, GetSecurityDescriptorControl, GetTokenInformation, INHERIT_ONLY_ACE,
+    NO_INHERITANCE, OBJECT_INHERIT_ACE, OWNER_SECURITY_INFORMATION, PSID, SE_DACL_PROTECTED,
+    SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES, SID_AND_ATTRIBUTES,
     SUB_CONTAINERS_AND_OBJECTS_INHERIT, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    BY_HANDLE_FILE_INFORMATION, CreateFileW, DELETE, FILE_ATTRIBUTE_DIRECTORY,
+    BY_HANDLE_FILE_INFORMATION, CreateDirectoryW, CreateFileW, DELETE, FILE_ATTRIBUTE_DIRECTORY,
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_DELETE_CHILD, FILE_FLAG_BACKUP_SEMANTICS,
     FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
     FILE_NAME_NORMALIZED, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
     FILE_SHARE_WRITE, FILE_TRAVERSE, GetFileInformationByHandle, GetFinalPathNameByHandleW,
-    OPEN_EXISTING, SYNCHRONIZE, VOLUME_NAME_DOS,
+    OPEN_EXISTING, READ_CONTROL, SYNCHRONIZE, VOLUME_NAME_DOS,
 };
 use windows_sys::Win32::System::Console::{
     GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
@@ -61,7 +63,10 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use crate::cmdline::command_line;
-use crate::policy::{DrivePath, Policy, broker_pipe, check_grant, parse_endpoint};
+use crate::policy::{
+    DrivePath, Entry, Policy, Refusal, broker_pipe, check_grant, check_private_root,
+    parse_endpoint, root_path,
+};
 use crate::{inject, mcp, null_device, pipe};
 
 // From WinBase.h: the crate does not carry the composed attribute numbers.
@@ -521,6 +526,195 @@ fn account_sid() -> Result<String, Failure> {
         }
         let user = &*buffer.as_ptr().cast::<TOKEN_USER>();
         Ok(sid_text(user.User.Sid))
+    }
+}
+
+/// Every entry of a folder's permissions; `None` for no list at all, which opens it to everyone.
+unsafe fn entries(dacl: *const ACL) -> Option<Vec<Entry>> {
+    if dacl.is_null() {
+        return None;
+    }
+    // SAFETY: the caller hands a valid ACL; each ACE is read within its own size.
+    unsafe {
+        let mut size: ACL_SIZE_INFORMATION = zeroed();
+        if GetAclInformation(
+            dacl,
+            (&raw mut size).cast(),
+            size_of::<ACL_SIZE_INFORMATION>() as u32,
+            AclSizeInformation,
+        ) == 0
+        {
+            return None;
+        }
+        let mut all = Vec::new();
+        for index in 0..size.AceCount {
+            let mut ace: *mut c_void = null_mut();
+            if GetAce(dacl, index, &mut ace) == 0 {
+                return None;
+            }
+            let header = &*ace.cast::<ACE_HEADER>();
+            // ACCESS_ALLOWED_ACE_TYPE
+            if header.AceType != 0 {
+                all.push(Entry {
+                    allowed: false,
+                    sid: String::new(),
+                    mask: 0,
+                    flags: header.AceFlags,
+                });
+                continue;
+            }
+            let allowed = &*ace.cast::<ACCESS_ALLOWED_ACE>();
+            all.push(Entry {
+                allowed: true,
+                sid: sid_text((&raw const allowed.SidStart).cast_mut().cast()),
+                mask: allowed.Mask,
+                flags: header.AceFlags,
+            });
+        }
+        Some(all)
+    }
+}
+
+/// `doedesk-confine ensure-root <folder>`: makes the folder copies are made in, open to this
+/// account alone from the moment it exists, or checks that the one already there is. A later
+/// change of permissions would leave it open between the two steps.
+pub fn ensure_root(path: &str) -> Result<(), Failure> {
+    let as_root = |refusal: Refusal| Failure {
+        stage: "root",
+        message: refusal.0,
+    };
+    let requested = root_path(path).map_err(as_root)?;
+    let user = account_sid().map_err(|failure| Failure {
+        stage: "root",
+        ..failure
+    })?;
+    let programs = sid_text(capability_sid(PROGRAMS_CAPABILITY)?);
+    let text = format!("O:{user}D:P(A;OICI;FA;;;{user})");
+    // SAFETY: Win32 calls on locals and on a handle closed before returning; what they allocate
+    // is freed before returning.
+    unsafe {
+        let mut private: *mut c_void = null_mut();
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            wide(&text).as_ptr(),
+            SDDL_REVISION_1,
+            &mut private,
+            null_mut(),
+        ) == 0
+        {
+            return fail("root", last_error());
+        }
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: private,
+            bInheritHandle: 0,
+        };
+        // Each missing folder on the way is made as private as the last, as .NET's own does.
+        let parts: Vec<&str> = path[3..]
+            .split(['\\', '/'])
+            .filter(|part| !part.is_empty())
+            .collect();
+        for depth in 1..=parts.len() {
+            let folder = format!("{}\\{}", &path[..2], parts[..depth].join("\\"));
+            if CreateDirectoryW(wide(&folder).as_ptr(), &attributes) == 0
+                && GetLastError() != ERROR_ALREADY_EXISTS
+            {
+                let error = last_error();
+                LocalFree(private);
+                return fail("root", format!("{folder}: {error}"));
+            }
+        }
+        LocalFree(private);
+
+        let handle = CreateFileW(
+            wide(path).as_ptr(),
+            READ_CONTROL | FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            null(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            null_mut(),
+        );
+        if handle == INVALID_HANDLE_VALUE {
+            return fail("root", format!("{path}: {}", last_error()));
+        }
+        let checked = check_root_handle(handle, &requested, &user, &programs);
+        CloseHandle(handle);
+        checked.map_err(|message| Failure {
+            stage: "root",
+            message: format!("{path}: {message}"),
+        })
+    }
+}
+
+/// The checks of `ensure_root`, all on one open handle: what they look at cannot be swapped
+/// between them.
+unsafe fn check_root_handle(
+    handle: HANDLE,
+    requested: &DrivePath,
+    user: &str,
+    programs: &str,
+) -> Result<(), String> {
+    // SAFETY: `handle` is open for the call; what Windows allocates is freed before returning.
+    unsafe {
+        let mut information: BY_HANDLE_FILE_INFORMATION = zeroed();
+        if GetFileInformationByHandle(handle, &mut information) == 0 {
+            return Err(last_error());
+        }
+        if information.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err("it is a link".into());
+        }
+        if information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY == 0 {
+            return Err("it is not a folder".into());
+        }
+        let mut buffer = vec![0u16; 32_768];
+        let length = GetFinalPathNameByHandleW(
+            handle,
+            buffer.as_mut_ptr(),
+            buffer.len() as u32,
+            FILE_NAME_NORMALIZED | VOLUME_NAME_DOS,
+        ) as usize;
+        if length == 0 || length >= buffer.len() {
+            return Err(last_error());
+        }
+        let full = String::from_utf16_lossy(&buffer[..length]);
+        let plain = full.strip_prefix("\\\\?\\").unwrap_or(&full);
+        // A link above the folder, or a short name, leads somewhere the spelling does not show.
+        if DrivePath::parse(plain).as_ref() != Ok(requested) {
+            return Err(format!("it is reached as {plain}"));
+        }
+        let mut owner: PSID = null_mut();
+        let mut dacl: *mut ACL = null_mut();
+        let mut descriptor: *mut c_void = null_mut();
+        let read = GetSecurityInfo(
+            handle,
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            &mut owner,
+            null_mut(),
+            &mut dacl,
+            null_mut(),
+            &mut descriptor,
+        );
+        if read != ERROR_SUCCESS {
+            return Err(format!("its permissions could not be read ({read})"));
+        }
+        let mut control = 0;
+        let mut revision = 0;
+        let controlled = GetSecurityDescriptorControl(descriptor, &mut control, &mut revision);
+        let owner = sid_text(owner);
+        let found = entries(dacl);
+        LocalFree(descriptor);
+        if controlled == 0 {
+            return Err("its permissions could not be read".into());
+        }
+        check_private_root(
+            &owner,
+            control & SE_DACL_PROTECTED != 0,
+            found.as_deref(),
+            user,
+            programs,
+        )
+        .map_err(|refusal| refusal.0)
     }
 }
 

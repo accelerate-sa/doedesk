@@ -174,6 +174,80 @@ pub fn check_grant(path: &str, closed: &[DrivePath]) -> Result<DrivePath, Refusa
     Ok(parsed)
 }
 
+/// The folder the app makes copies in, as `ensure-root` takes it: never a whole drive.
+pub fn root_path(path: &str) -> Result<DrivePath, Refusal> {
+    let parsed = DrivePath::parse(path)?;
+    if parsed.is_root() {
+        return refuse(format!(
+            "a whole drive cannot be the copies' folder: {path}"
+        ));
+    }
+    Ok(parsed)
+}
+
+/// `FILE_ALL_ACCESS`: what the person's account holds on the copies' folder.
+pub const FULL_CONTROL: u32 = 0x001F_01FF;
+/// `FILE_READ_ATTRIBUTES | FILE_TRAVERSE | SYNCHRONIZE`: what `visible` gives containers.
+pub const SEE_ONLY: u32 = 0x0010_00A0;
+/// `OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE`, and nothing else.
+pub const INHERITED_BY_ALL: u8 = 0x1 | 0x2;
+
+/// One entry of a folder's permissions, as Windows stored it.
+#[derive(Debug, Clone)]
+pub struct Entry {
+    /// `ACCESS_ALLOWED_ACE_TYPE`. Any other kind of entry is refused.
+    pub allowed: bool,
+    pub sid: String,
+    pub mask: u32,
+    pub flags: u8,
+}
+
+/// The copies' folder is the person's alone: theirs, inheriting nothing from above, and open to
+/// nobody else. The one other entry that may stand is the launcher's own `visible` grant to the
+/// identity every container holds (`programs`): that the folder exists, not what is in it.
+pub fn check_private_root(
+    owner: &str,
+    protected: bool,
+    entries: Option<&[Entry]>,
+    user: &str,
+    programs: &str,
+) -> Result<(), Refusal> {
+    if owner != user {
+        return refuse(format!(
+            "the copies' folder belongs to {owner}, not this account"
+        ));
+    }
+    if !protected {
+        return refuse("the copies' folder takes permissions from the folder above it");
+    }
+    let Some(entries) = entries else {
+        return refuse("the copies' folder is open to everyone");
+    };
+    let mut own = 0;
+    for entry in entries {
+        let mine = entry.allowed
+            && entry.sid == user
+            && entry.mask == FULL_CONTROL
+            && entry.flags == INHERITED_BY_ALL;
+        let seen = entry.allowed
+            && entry.sid == programs
+            && entry.flags == 0
+            && entry.mask & !SEE_ONLY == 0;
+        if mine {
+            own += 1;
+        } else if !seen {
+            return refuse(format!(
+                "the copies' folder has another entry: {} 0x{:08x}",
+                entry.sid, entry.mask
+            ));
+        }
+    }
+    if own != 1 {
+        return refuse("the copies' folder does not give this account full control once");
+    }
+    Ok(())
+}
+
 /// The MCP server's address: on this computer only, so the launcher cannot be turned into a way
 /// to another one.
 pub fn parse_endpoint(endpoint: &str) -> Result<(u16, String), Refusal> {
@@ -586,6 +660,98 @@ mod tests {
         assert!(
             refused(|value| value["inherits"] = serde_json::json!(["*"])).contains("malformed")
         );
+    }
+
+    const USER: &str = "S-1-5-21-1-2-3-1001";
+    const PROGRAMS: &str = "S-1-15-3-1024-1474810816-748114335-1676641767-1582053891-1437249110-589087620-354373040-2775703579";
+
+    fn entry(sid: &str, mask: u32, flags: u8) -> Entry {
+        Entry {
+            allowed: true,
+            sid: sid.into(),
+            mask,
+            flags,
+        }
+    }
+
+    fn private(owner: &str, protected: bool, entries: Option<&[Entry]>) -> Result<(), Refusal> {
+        check_private_root(owner, protected, entries, USER, PROGRAMS)
+    }
+
+    #[test]
+    fn takes_the_copies_folder_only_below_a_drive() {
+        assert!(root_path("C:\\DoeDesk-0a1b2c3d").is_ok());
+        for path in [
+            "C:\\",
+            "C:/",
+            "C:",
+            "C:DoeDesk",
+            "DoeDesk",
+            "\\\\server\\share\\DoeDesk",
+            "\\\\?\\C:\\DoeDesk",
+            "\\\\.\\C:\\DoeDesk",
+            "C:\\DoeDesk\\..\\Users\\Sara",
+            "C:\\DoeDesk.",
+            "C:\\DoeDesk:stream",
+        ] {
+            assert!(root_path(path).is_err(), "{path}");
+        }
+    }
+
+    #[test]
+    fn accepts_a_copies_folder_only_the_account_holds() {
+        let mine = entry(USER, FULL_CONTROL, INHERITED_BY_ALL);
+        assert_eq!(
+            private(USER, true, Some(std::slice::from_ref(&mine))),
+            Ok(())
+        );
+        let seen = entry(PROGRAMS, SEE_ONLY, 0);
+        assert_eq!(
+            private(USER, true, Some(&[mine.clone(), seen.clone()])),
+            Ok(())
+        );
+        let less = entry(PROGRAMS, 0x0000_0020, 0);
+        assert_eq!(private(USER, true, Some(&[less, mine])), Ok(()));
+    }
+
+    #[test]
+    fn refuses_a_copies_folder_another_can_reach() {
+        let mine = entry(USER, FULL_CONTROL, INHERITED_BY_ALL);
+        assert!(private("S-1-5-32-544", true, Some(std::slice::from_ref(&mine))).is_err());
+        assert!(private(USER, false, Some(std::slice::from_ref(&mine))).is_err());
+        assert!(private(USER, true, None).is_err());
+        assert!(private(USER, true, Some(&[])).is_err());
+        assert!(private(USER, true, Some(&[mine.clone(), mine.clone()])).is_err());
+        for other in [
+            entry("S-1-1-0", 0x0012_00A9, INHERITED_BY_ALL),
+            entry("S-1-5-32-545", FULL_CONTROL, INHERITED_BY_ALL),
+            entry(PROGRAMS, SEE_ONLY | 0x1, 0),
+            entry(PROGRAMS, SEE_ONLY, INHERITED_BY_ALL),
+            entry(PROGRAMS, SEE_ONLY, 0x2),
+            entry("S-1-15-2-1", SEE_ONLY, 0),
+            Entry {
+                allowed: false,
+                sid: USER.into(),
+                mask: FULL_CONTROL,
+                flags: INHERITED_BY_ALL,
+            },
+        ] {
+            assert!(
+                private(USER, true, Some(&[mine.clone(), other.clone()])).is_err(),
+                "{other:?}"
+            );
+        }
+        for changed in [
+            entry(USER, 0x0012_019F, INHERITED_BY_ALL),
+            entry(USER, FULL_CONTROL, 0x1),
+            entry(USER, FULL_CONTROL, INHERITED_BY_ALL | 0x8),
+            entry(USER, FULL_CONTROL, INHERITED_BY_ALL | 0x10),
+        ] {
+            assert!(
+                private(USER, true, Some(std::slice::from_ref(&changed))).is_err(),
+                "{changed:?}"
+            );
+        }
     }
 
     #[test]

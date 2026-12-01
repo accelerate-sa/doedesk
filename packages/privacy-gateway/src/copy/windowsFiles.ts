@@ -26,6 +26,7 @@ export const windowsCopyName = (name: string): string =>
 export const WINDOWS_CONTAINERS_SID =
   "S-1-15-3-1024-1474810816-748114335-1676641767-1582053891-1437249110-589087620-354373040-2775703579";
 
+// The same check as `doedesk-confine ensure-root`, for a checkout that has not built the launcher.
 // Create with the private DACL in the same operation as mkdir: a later chmod or ACL
 // replacement would leave a public directory between the two operations.
 const PRIVATE_DIRECTORY = String.raw`
@@ -63,15 +64,27 @@ if ($rules.Count -ne 1 -or
     $rules[0].AccessControlType -ne $rule.AccessControlType) { exit 1 }
 `;
 
-export const ensurePrivateWindowsCopyRoot = (root: string): void => {
-  const powershell = NodePath.win32.join(
-    process.env.SystemRoot ?? "C:\\Windows",
-    "System32",
-    "WindowsPowerShell",
-    "v1.0",
-    "powershell.exe",
-  );
+/**
+ * Makes `root`, open to this Windows account alone, or checks that it already is. `launcher`:
+ * `doedesk-confine.exe`, which every install carries; without one, PowerShell does it.
+ */
+export const ensurePrivateWindowsCopyRoot = (root: string, launcher?: string): void => {
   try {
+    if (launcher !== undefined) {
+      NodeChildProcess.execFileSync(launcher, ["ensure-root", root], {
+        stdio: "ignore",
+        timeout: 10_000,
+        windowsHide: true,
+      });
+      return;
+    }
+    const powershell = NodePath.win32.join(
+      process.env.SystemRoot ?? "C:\\Windows",
+      "System32",
+      "WindowsPowerShell",
+      "v1.0",
+      "powershell.exe",
+    );
     NodeChildProcess.execFileSync(
       powershell,
       [

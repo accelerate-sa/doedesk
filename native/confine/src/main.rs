@@ -2,6 +2,7 @@
 //!
 //! `doedesk-confine run --policy <file | env:NAME> -- <program.exe> [arguments]`
 //! `doedesk-confine remove <container>`
+//! `doedesk-confine ensure-root <folder>` (the folder copies are made in, open to this account alone)
 //! `doedesk-confine mcp <pipe>` (inside the container: relays MCP to the launcher's pipe)
 //! `doedesk-confine token <pipe>` (inside the container: prints an access token the launcher got)
 //!
@@ -120,6 +121,25 @@ fn remove(_container: &str) -> ExitCode {
     )
 }
 
+#[cfg(windows)]
+fn ensure_root(path: &str) -> ExitCode {
+    match win::ensure_root(path) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(failure) => refused(failure.stage, &failure.message),
+    }
+}
+
+#[cfg(not(windows))]
+fn ensure_root(path: &str) -> ExitCode {
+    match policy::root_path(path) {
+        Ok(_) => refused(
+            "platform",
+            "this launcher confines programs on Windows only",
+        ),
+        Err(refusal) => refused("arguments", &refusal.0),
+    }
+}
+
 /// Inside the container: the program's MCP messages, passed to the launcher's pipe and back.
 /// It knows no address and holds no key.
 #[cfg(windows)]
@@ -198,6 +218,9 @@ fn relay(_name: &str) -> ExitCode {
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     if let [command, container] = arguments.as_slice() {
+        if command == "ensure-root" {
+            return ensure_root(container);
+        }
         if command == "mcp" {
             return match policy::container_name(container) {
                 Ok(()) => relay(container),
