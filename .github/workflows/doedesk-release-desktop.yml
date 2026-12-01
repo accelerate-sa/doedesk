@@ -291,10 +291,10 @@ jobs:
           node scripts/doedesk-check-release.ts payload --resources "$resources" \
             --update-repository "$T3CODE_DESKTOP_UPDATE_REPOSITORY" --fonts "$DOEDESK_BRAND_FONTS_DIR"
           # Every agent is kept in bubblewrap during a Masked chat on Linux, and the app carries
-          # its own (static, with socat for Claude Code): never ship without them.
+          # its own (static, with the forwarder that runs inside it): never ship without them.
           if [[ "${{ inputs.platform }}" == "linux" ]]; then
-            for program in bwrap socat; do
-              if ! "$resources/linux-sandbox/$program" -V >/dev/null 2>&1 && ! "$resources/linux-sandbox/$program" --version >/dev/null 2>&1; then
+            for program in bwrap doedesk-forwarder; do
+              if ! "$resources/linux-sandbox/$program" --version >/dev/null 2>&1; then
                 echo "::error::The packaged Linux app has no working linux-sandbox/$program."
                 exit 1
               fi

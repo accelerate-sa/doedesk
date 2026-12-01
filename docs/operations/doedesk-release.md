@@ -108,14 +108,14 @@ Never a failure; it is the moment to look at what a new tool version added. An e
 what past chats said, read or changed goes on that tool's records list, with its reason; one
 that does not goes on its known list.
 
-On Linux the cells use the bubblewrap and socat the app carries, never the system's: build them
+On Linux the cells use the bubblewrap and forwarder the app carries, never the system's: build them
 once in the checkout with `native/linux-sandbox/build.sh native/linux-sandbox/out/x64` (it needs
 a C compiler, meson, ninja, pkg-config and `libcap-dev`; on a machine without them, build them
 in an `ubuntu:24.04` container and copy the folder in), and copy in the Linux read test the Mac
 cross-built (`native/readtest/target/x86_64-unknown-linux-musl/release/`). Name Antigravity with
 `ANTIGRAVITY_BIN` when it is not on `PATH` (the app installs it under
 `~/.doedesk/tools/antigravity-acp/`). The Ubuntu on the PC is the machine with nothing
-installed: do not install bubblewrap or socat there.
+installed: do not install bubblewrap there.
 
 On Windows the cells need what the PC cannot build: copy `doedesk-readtest.exe` and
 `doedesk-confine.exe` with `doedesk_confine_names.dll`, cross-built on the Mac, into their

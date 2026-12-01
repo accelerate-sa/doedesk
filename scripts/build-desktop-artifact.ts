@@ -538,7 +538,7 @@ export class LinuxSandboxHostError extends Schema.TaggedError<LinuxSandboxHostEr
   { hostArch: Schema.String, arch: Schema.String },
 ) {
   override get message(): string {
-    return `The Linux sandbox programs (bubblewrap, socat) are built on the host: build the ${this.arch} package on a ${this.arch} Linux host, not on '${this.hostArch}'.`;
+    return `The Linux sandbox programs (bubblewrap, doedesk-forwarder) are built on the host: build the ${this.arch} package on a ${this.arch} Linux host, not on '${this.hostArch}'.`;
   }
 }
 
@@ -1178,7 +1178,7 @@ export const LINUX_CAPTURE_EXTRA_RESOURCES = [
     filter: gnomeCaptureBundle.files,
   },
 ] as const;
-/** The static bubblewrap and socat a Masked chat is confined with, so nothing is installed. */
+/** The static bubblewrap and forwarder a Masked chat is confined with, so nothing is installed. */
 export const LINUX_SANDBOX_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/linux-sandbox", to: "linux-sandbox" },
 ] as const;
@@ -2596,10 +2596,10 @@ export const stageConfineLauncher = Effect.fn("stageConfineLauncher")(function* 
 });
 
 /**
- * Linux: the static bubblewrap and socat every agent is confined with in a Masked chat (Claude
- * Code and Codex find them on PATH, the app's own sandbox runs them), built from pinned upstream
- * sources by `native/linux-sandbox/build.sh`, with their licences and source addresses beside
- * them. Built on the host, so only for the host's own architecture.
+ * Linux: the static bubblewrap every agent is confined with in a Masked chat (Codex finds it on
+ * PATH, the app's own sandbox runs it) and the forwarder that runs inside that sandbox, built by
+ * `native/linux-sandbox/build.sh` (bubblewrap from its pinned upstream source, with its licence
+ * and source address beside it). Built on the host, so only for the host's own architecture.
  */
 export const stageLinuxSandbox = Effect.fn("stageLinuxSandbox")(function* (input: {
   readonly repoRoot: string;
@@ -2616,7 +2616,10 @@ export const stageLinuxSandbox = Effect.fn("stageLinuxSandbox")(function* (input
   const reuse = yield* Config.Boolean("T3CODE_DESKTOP_REUSE_LINUX_SANDBOX").pipe(
     Config.withDefault(false),
   );
-  if (!reuse || !(yield* fs.exists(path.join(built, "bwrap")))) {
+  const complete =
+    (yield* fs.exists(path.join(built, "bwrap"))) &&
+    (yield* fs.exists(path.join(built, "doedesk-forwarder")));
+  if (!reuse || !complete) {
     const hostPlatform = yield* HostProcess.Platform;
     if (hostPlatform !== "linux" || hostArch !== input.arch) {
       return yield* new LinuxSandboxHostError({
