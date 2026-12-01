@@ -113,8 +113,7 @@ export function UsageDataChoice({ status }: { readonly status: UsageDataStatus }
           )}
         </label>
         {ask ? null : (
-          // The switch slides the same way in both languages.
-          <span dir="ltr" className="flex h-[1lh] shrink-0 items-center">
+          <span className="flex h-[1lh] shrink-0 items-center">
             <Switch
               id={controlId}
               checked={on}

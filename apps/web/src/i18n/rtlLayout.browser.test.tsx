@@ -7,6 +7,7 @@ import { LanguageStep } from "../components/onboarding/SetupPrivacySteps";
 import { Dialog, DialogPopup, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Sidebar, SidebarInset, SidebarProvider } from "../components/ui/sidebar";
+import { Switch } from "../components/ui/switch";
 import { render } from "../../test/render";
 import { I18nProvider } from "./I18nProvider";
 import { startI18n } from "./runtime";
@@ -190,6 +191,33 @@ describe("RTL layout and i18n direction", () => {
       document.documentElement.dir = previousDir;
       document.documentElement.lang = previousLang;
     }
+  });
+
+  it("keeps a switch's thumb inside its track, whichever way it and the page around it read", async () => {
+    await using screen = await render(
+      <div dir="rtl">
+        <Switch checked aria-label="on, in Arabic" />
+        <Switch checked={false} aria-label="off, in Arabic" />
+        <span dir="ltr">
+          <Switch checked aria-label="on, left to right inside Arabic" />
+          <Switch checked={false} aria-label="off, left to right inside Arabic" />
+        </span>
+      </div>,
+      { router: false },
+    );
+    const thumb = (name: string) => {
+      const track = screen.getByRole("switch", { name }).element();
+      const box = track.getBoundingClientRect();
+      const knob = track.querySelector("[data-slot=switch-thumb]")!.getBoundingClientRect();
+      expect(knob.left).toBeGreaterThanOrEqual(box.left);
+      expect(knob.right).toBeLessThanOrEqual(box.right);
+      return knob.left + knob.width / 2 < box.left + box.width / 2 ? "left" : "right";
+    };
+    // On is at the reading end: the left in Arabic, the right in a left-to-right island.
+    expect(thumb("on, in Arabic")).toBe("left");
+    expect(thumb("off, in Arabic")).toBe("right");
+    expect(thumb("on, left to right inside Arabic")).toBe("right");
+    expect(thumb("off, left to right inside Arabic")).toBe("left");
   });
 
   it("starts a left-to-right field at the form's own start side", async () => {
