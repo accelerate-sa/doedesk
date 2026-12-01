@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import {
@@ -18,16 +19,22 @@ import {
   type WorkingCopyUpdateRequest,
 } from "@t3tools/contracts";
 import {
+  advanceSnapshot,
+  applyConfigChanges,
   assertConfinable,
   type AppliedChange,
   type AttachedFile,
   attachedKey,
+  type CarriedSnapshot,
+  changedFile,
+  type ConfigChange,
   type CopyDisplay,
   type CopyManifest,
   CopyMissingError,
   CopyPlaceError,
   CopyUnavailableError,
   type DeidentifyContext,
+  diffCarriedEntries,
   heldChanges,
   makeCopyDisplay,
   makeMaskingCore,
@@ -44,8 +51,13 @@ import {
   removeCopy,
   resolveHeld,
   removeUnusedCopyRoot,
+  restoredBytes,
+  restoreInPlace,
+  sweepCarriedConfig,
   sweepCopyPlaces,
   syncCopy,
+  trackedCarriedConfig,
+  untrackCarriedConfig,
   writeBack,
 } from "@t3tools/privacy-gateway";
 import type { WorkingCopy } from "@t3tools/provider-core/server/workingCopy";
@@ -270,6 +282,24 @@ interface CopyState {
   readonly draftAt?: number;
 }
 
+/**
+ * The agent program's reusable settings, skills and instructions in a chat: where the person
+ * keeps them, the chat's copy of them, and what they held when last carried or settled.
+ */
+interface ConfigState {
+  readonly hostRoot: string;
+  /** The same as `hostRoot` for a program that writes them in the person's folder itself. */
+  readonly insideRoot: string;
+  readonly entries: ReadonlyArray<string>;
+  readonly snapshot: CarriedSnapshot;
+  /** Changes to them that wait for the person, as found when the last turn ended. */
+  readonly pending: ReadonlyArray<{
+    readonly id: string;
+    readonly path: string;
+    readonly kind: ConfigChange["kind"];
+  }>;
+}
+
 /** A held change the person settled, kept for the other devices that show the chat. */
 type Settled = WorkingCopySettledChange;
 
@@ -286,6 +316,27 @@ const MAX_WITHHELD_LISTED = 50;
 const MAX_FINISHED_RUNS = 256;
 const MAX_CONVERSATIONS = 64;
 const SETTLED_FILE = "settled.json";
+const CONFIG_FILE = "config.json";
+/** Starts the id of a held change to the agent program's own settings, which is no copy's file. */
+const CONFIG_ID = "config:";
+const MAX_CONFIG_PREVIEW = 200_000;
+
+const configId = (path: string): string =>
+  `${CONFIG_ID}${NodeCrypto.createHash("sha256").update(path).digest("hex").slice(0, 32)}`;
+
+/** A settings file as the person is shown it: by its place in their home folder. */
+const shownConfigPath = (hostRoot: string, path: string): string => {
+  const file = NodePath.join(hostRoot, ...path.split("/"));
+  const within = NodePath.relative(NodeOS.homedir(), file);
+  return within.startsWith("..") || NodePath.isAbsolute(within)
+    ? posix(file)
+    : `~/${posix(within)}`;
+};
+
+const textOrNull = (bytes: Buffer | undefined): string | null => {
+  if (bytes === undefined || bytes.includes(0)) return null;
+  return bytes.toString("utf8");
+};
 const MAX_SETTLED = 50;
 /** A chat never sent keeps what was chosen for it this long, and no longer. */
 const DRAFT_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
@@ -504,8 +555,173 @@ const make = Effect.gen(function* () {
       ...(cause === undefined ? {} : { cause }),
     });
 
+  const configs = new Map<string, ConfigState | null>();
+  const storedConfig = (threadId: string): ConfigState | undefined => {
+    const known = configs.get(threadId);
+    if (known !== undefined) return known ?? undefined;
+    let stored: ConfigState | null = null;
+    try {
+      stored = JSON.parse(
+        NodeFS.readFileSync(NodePath.join(folderOf(threadId), CONFIG_FILE), "utf8"),
+      ) as ConfigState;
+    } catch {
+      // Nothing kept for this chat's program yet.
+    }
+    configs.set(threadId, stored);
+    return stored ?? undefined;
+  };
+  const keepConfig = (threadId: string, config: ConfigState): void => {
+    configs.set(threadId, config);
+    NodeFS.mkdirSync(folderOf(threadId), { recursive: true, mode: 0o700 });
+    const file = NodePath.join(folderOf(threadId), CONFIG_FILE);
+    NodeFS.writeFileSync(`${file}.tmp`, JSON.stringify(config), { mode: 0o600 });
+    NodeFS.renameSync(`${file}.tmp`, file);
+  };
+  /**
+   * What is kept goes on while the program is started from the same two folders: a start in
+   * between took its own snapshot, which would count a change still waiting as already there.
+   */
+  const configOf = (state: CopyState): ConfigState | undefined => {
+    const kept = storedConfig(state.threadId);
+    const started = state.work === null ? undefined : trackedCarriedConfig(state.work);
+    if (started === undefined) return kept;
+    return kept !== undefined &&
+      kept.hostRoot === started.hostRoot &&
+      kept.insideRoot === started.insideRoot
+      ? { ...kept, entries: started.entries }
+      : { ...started, pending: [] };
+  };
+  const heldConfig = (threadId: string): ReadonlyArray<WorkingCopyHeldChange> => {
+    const config = storedConfig(threadId);
+    return (config?.pending ?? []).map((change) => ({
+      id: change.id,
+      kind: change.kind === "added" ? "created" : change.kind === "modified" ? "edited" : "deleted",
+      path: shownConfigPath(config?.hostRoot ?? "", change.path),
+      from: null,
+      reason: "approval",
+      appliable: true,
+      savable: false,
+    }));
+  };
+  /** A masked chat's stand-ins become the person's values in their own folder, as in write-back. */
+  const restorerOf = (copy: WorkingCopy, context: DeidentifyContext) => {
+    if (copy.mode !== "masked") return (text: string): string => text;
+    const core = makeMaskingCore({ pseudonymizer: context.pseudonymizer });
+    return (text: string): string => core.restore(text);
+  };
+  /**
+   * After a turn: what the program changed of its own reusable settings, skills and instructions.
+   * A chat that does not ask first carries it to the person's folder, as the program does by
+   * itself outside DoeDesk. A chat that asks first holds each change beside the copy's.
+   */
+  const carryConfig = (
+    state: CopyState,
+    copy: WorkingCopy,
+    context: DeidentifyContext,
+  ): { readonly carried: number; readonly held: number } => {
+    const config = configOf(state);
+    if (config === undefined) return { carried: 0, held: 0 };
+    const restore = restorerOf(copy, context);
+    if (config.hostRoot === config.insideRoot) {
+      const done = restoreInPlace({ root: config.hostRoot, ...config, restore });
+      keepConfig(state.threadId, { ...config, snapshot: done.snapshot, pending: [] });
+      return { carried: 0, held: 0 };
+    }
+    const found = diffCarriedEntries(config.snapshot, config.insideRoot, config.entries);
+    if (state.approval === true) {
+      keepConfig(state.threadId, {
+        ...config,
+        pending: found.map((change) => ({
+          id: configId(change.path),
+          path: change.path,
+          kind: change.kind,
+        })),
+      });
+      return { carried: 0, held: found.length };
+    }
+    const applied = applyConfigChanges({ hostRoot: config.hostRoot, changes: found, restore });
+    keepConfig(state.threadId, {
+      ...config,
+      snapshot: advanceSnapshot(config.snapshot, applied),
+      pending: [],
+    });
+    return { carried: applied.length, held: 0 };
+  };
+  /**
+   * Settles held changes to the program's settings: written to the person's folder, or dropped.
+   * A dropped change stays in the chat's own home and is not offered again.
+   */
+  const settleConfig = (
+    state: CopyState,
+    copy: WorkingCopy,
+    context: DeidentifyContext,
+    ids: ReadonlyArray<string>,
+    apply: boolean,
+  ): void => {
+    const config = storedConfig(state.threadId);
+    if (config === undefined) return;
+    const wanted = new Set(
+      config.pending.filter((change) => ids.includes(change.id)).map((change) => change.path),
+    );
+    if (wanted.size === 0) return;
+    const found = diffCarriedEntries(config.snapshot, config.insideRoot, config.entries).filter(
+      (change) => wanted.has(change.path),
+    );
+    const settled = apply
+      ? applyConfigChanges({
+          hostRoot: config.hostRoot,
+          changes: found,
+          restore: restorerOf(copy, context),
+        })
+      : found;
+    // What could not be written keeps waiting; what is no longer a change has nothing to wait for.
+    const failed = new Set(found.filter((change) => !settled.includes(change)).map((c) => c.path));
+    keepConfig(state.threadId, {
+      ...config,
+      snapshot: advanceSnapshot(config.snapshot, settled),
+      pending: config.pending.filter(
+        (change) => !wanted.has(change.path) || failed.has(change.path),
+      ),
+    });
+  };
+  const configPreview = (
+    state: CopyState,
+    copy: WorkingCopy,
+    context: DeidentifyContext,
+    id: string,
+  ): WorkingCopyHeldPreview | undefined => {
+    const config = storedConfig(state.threadId);
+    const pending = config?.pending.find((change) => change.id === id);
+    if (config === undefined || pending === undefined) return undefined;
+    const change = diffCarriedEntries(config.snapshot, config.insideRoot, config.entries).find(
+      (found) => found.path === pending.path,
+    );
+    let theirs: Buffer | undefined;
+    try {
+      theirs = NodeFS.readFileSync(NodePath.join(config.hostRoot, ...pending.path.split("/")));
+    } catch {
+      // The person has no such file: the change makes it.
+    }
+    const agents = change === undefined ? undefined : changedFile(change)?.bytes;
+    let truncated = false;
+    const cut = (text: string | null): string | null => {
+      if (text === null || text.length <= MAX_CONFIG_PREVIEW) return text;
+      truncated = true;
+      return text.slice(0, MAX_CONFIG_PREVIEW);
+    };
+    const before = cut(textOrNull(theirs));
+    const after = cut(
+      textOrNull(
+        agents === undefined ? undefined : restoredBytes(agents, restorerOf(copy, context)),
+      ),
+    );
+    return { before, after, truncated };
+  };
+
   const removePlace = (state: CopyState): void => {
     if (state.work === null || state.temp === null) return;
+    untrackCarriedConfig(state.work);
+    configs.delete(state.threadId);
     removeCopy({
       work: state.work,
       temp: state.temp,
@@ -513,7 +729,7 @@ const make = Effect.gen(function* () {
     });
     // What is kept about a copy goes with it: its manifest, the Office files as they were
     // handed over, and the record of a write-back that was stopped.
-    for (const name of ["manifest.json", "base", "journal.jsonl"]) {
+    for (const name of ["manifest.json", "base", "journal.jsonl", CONFIG_FILE]) {
       NodeFS.rmSync(NodePath.join(folderOf(state.threadId), name), {
         recursive: true,
         force: true,
@@ -610,7 +826,7 @@ const make = Effect.gen(function* () {
             (before.mode !== wanted || before.real !== real) &&
             before.work !== null &&
             NodeFS.existsSync(before.work) &&
-            heldChanges(folderOf(input.threadId)).length > 0
+            heldChanges(folderOf(input.threadId)).length + heldConfig(input.threadId).length > 0
           ) {
             return yield* fail(
               input.threadId,
@@ -1011,14 +1227,28 @@ const make = Effect.gen(function* () {
               }).pipe(Effect.as(undefined)),
             ),
           );
-          if (report === undefined) return done(undefined);
+          const config = yield* Effect.try({
+            try: () => carryConfig(state, copy, context),
+            catch: (cause) => fail(threadId, "failed", cause),
+          }).pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("The agent program's settings were not carried to its folder", {
+                threadId,
+                cause,
+              }).pipe(Effect.as({ carried: 0, held: 0 })),
+            ),
+          );
+          if (report === undefined) {
+            if (config.held > 0) changed(threadId);
+            return done(undefined);
+          }
           const { running: _running, ...settled } = absorb(state, report.applied);
           if (state.running === true) keep(settled);
           changed(threadId);
           return done({
             files: turnFiles.get(threadId) ?? 0,
-            carried: report.applied.length,
-            held: report.held.length,
+            carried: report.applied.length + config.carried,
+            held: report.held.length + config.held,
           });
         }),
       );
@@ -1089,18 +1319,21 @@ const make = Effect.gen(function* () {
             : [{ path: entry.real, reason: entry.withheld }],
         )
         .slice(0, MAX_WITHHELD_LISTED),
-      held: (state === undefined ? [] : heldChanges(folderOf(threadId))).map(
-        (change): WorkingCopyHeldChange => ({
-          id: change.id,
-          kind: change.kind,
-          path: change.real ?? byCopy.get(change.copy) ?? null,
-          from: change.from ?? null,
-          reason: change.reason,
-          appliable: change.appliable,
-          savable: change.savable,
-          ...(change.where === undefined ? {} : { where: change.where }),
-        }),
-      ),
+      held: [
+        ...(state === undefined ? [] : heldChanges(folderOf(threadId))).map(
+          (change): WorkingCopyHeldChange => ({
+            id: change.id,
+            kind: change.kind,
+            path: change.real ?? byCopy.get(change.copy) ?? null,
+            from: change.from ?? null,
+            reason: change.reason,
+            appliable: change.appliable,
+            savable: change.savable,
+            ...(change.where === undefined ? {} : { where: change.where }),
+          }),
+        ),
+        ...(copy === undefined ? [] : heldConfig(threadId)),
+      ],
       approval: copy !== undefined && state?.approval === true,
       progress: progress.get(threadId) ?? null,
       settled: state === undefined ? [] : settledOf(threadId),
@@ -1124,8 +1357,19 @@ const make = Effect.gen(function* () {
             const waiting = statusOf(input.threadId).held.filter((change) =>
               input.ids.includes(change.id),
             );
+            // A change to the program's own settings is no file of the copy: it is written to
+            // the program's folder or dropped, and there is no saving it beside anything.
+            const configIds = input.ids.filter((id) => id.startsWith(CONFIG_ID));
+            if (configIds.length > 0 && input.resolution !== "saveAsNew") {
+              yield* Effect.try({
+                try: () =>
+                  settleConfig(before, copy, context, configIds, input.resolution === "apply"),
+                catch: (cause) => fail(input.threadId, "failed", cause),
+              });
+            }
+            const copyIds = input.ids.filter((id) => !id.startsWith(CONFIG_ID));
             const report = yield* Effect.tryPromise({
-              try: () => resolveHeld(writeBackOptions(copy, context), input.ids, input.resolution),
+              try: () => resolveHeld(writeBackOptions(copy, context), copyIds, input.resolution),
               catch: (cause) => fail(input.threadId, "failed", cause),
             });
             const state = absorb(before, report.applied);
@@ -1134,7 +1378,10 @@ const make = Effect.gen(function* () {
             if (input.resolution !== "apply") yield* sync(state);
             if (report.applied.length > 0) Queue.offerUnsafe(carriedLater, input.threadId);
             // What was settled, for a device that only sees the change stop waiting.
-            const still = new Set(heldChanges(folderOf(input.threadId)).map((change) => change.id));
+            const still = new Set([
+              ...heldChanges(folderOf(input.threadId)).map((change) => change.id),
+              ...heldConfig(input.threadId).map((change) => change.id),
+            ]);
             const gone = waiting.filter((change) => !still.has(change.id));
             if (gone.length > 0) {
               const at = DateTime.formatIso(yield* DateTime.now);
@@ -1213,10 +1460,20 @@ const make = Effect.gen(function* () {
     return yield* locks.withLock(
       input.threadId,
       Effect.gen(function* () {
-        const copy = copyOf(states.get(input.threadId));
-        if (copy === undefined) return yield* fail(input.threadId, "inactive");
+        const state = states.get(input.threadId);
+        const copy = copyOf(state);
+        if (state === undefined || copy === undefined) {
+          return yield* fail(input.threadId, "inactive");
+        }
         const context = yield* rememberContext;
         if (context === undefined) return yield* fail(input.threadId, "notReady");
+        if (input.id.startsWith(CONFIG_ID)) {
+          const shown = yield* Effect.try({
+            try: () => configPreview(state, copy, context, input.id),
+            catch: (cause) => fail(input.threadId, "failed", cause),
+          });
+          return shown ?? (yield* fail(input.threadId, "settled"));
+        }
         const preview = yield* Effect.tryPromise({
           try: () => previewHeld(writeBackOptions(copy, context), input.id),
           catch: (cause) => fail(input.threadId, "failed", cause),
@@ -1244,6 +1501,7 @@ const make = Effect.gen(function* () {
       // when the server stopped in between.
       const inUse = new Set([...states.values()].flatMap((state) => state.work ?? []));
       yield* Effect.sync(() => {
+        sweepCarriedConfig(inUse);
         sweepCopyPlaces(sources.copyRoot, owner, inUse);
         removeUnusedCopyRoot(sources.copyRoot);
       });
@@ -1261,6 +1519,7 @@ const make = Effect.gen(function* () {
             if (state !== undefined) removePlace(state);
             if (state?.work != null) byWork.delete(state.work);
             states.delete(threadId);
+            configs.delete(threadId);
             redactedByChat.delete(threadId);
             NodeFS.rmSync(folderOf(threadId), { recursive: true, force: true });
             removeUnusedCopyRoot(sources.copyRoot);

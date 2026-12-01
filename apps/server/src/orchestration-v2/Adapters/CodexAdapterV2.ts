@@ -146,8 +146,20 @@ import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEve
 import { codexAppServerArgs, resolveCodexLaunchArgs } from "../../provider/codexLaunchArgs.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { confinedSpawn } from "@t3tools/provider-core/server/confinement";
-import { workingCopyAt, workingCopyOfThread } from "@t3tools/provider-core/server/workingCopy";
-import { copyNote } from "@t3tools/privacy-gateway";
+import {
+  type WorkingCopy,
+  workingCopyAt,
+  workingCopyOfThread,
+} from "@t3tools/provider-core/server/workingCopy";
+import {
+  CODEX_CUSTOMIZATION_ENTRIES,
+  codexMacLinuxWritableCustomizations,
+  copyNote,
+  ensureCodexCustomizations,
+  trackCarriedConfig,
+  trackedCarriedConfig,
+  untrackCarriedConfig,
+} from "@t3tools/privacy-gateway";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
@@ -1794,8 +1806,55 @@ const containedCopies = new Map<
   { readonly mcpServer?: { readonly command: string; readonly args: ReadonlyArray<string> } }
 >();
 
+/**
+ * What a conversation in a copy may write of Codex's own folder on macOS and Linux. A chat that
+ * asks first is given none, so nothing reaches that folder unasked; one taken up again without
+ * its mode keeps what it was started with. Codex writes stand-ins there: the copy is noted.
+ */
+export const codexCopyCustomizations = (
+  copy: WorkingCopy,
+  codexHome: string | undefined,
+  runtimeMode: RuntimeMode | undefined,
+): Readonly<Record<string, "write">> => {
+  if (codexHome === undefined) return {};
+  const noted = trackedCarriedConfig(copy.work)?.hostRoot === codexHome;
+  if (runtimeMode === "approval-required") {
+    if (noted) untrackCarriedConfig(copy.work);
+    return {};
+  }
+  if (runtimeMode === undefined && !noted) return {};
+  ensureCodexCustomizations(codexHome);
+  if (!noted) {
+    trackCarriedConfig(copy.work, {
+      hostRoot: codexHome,
+      insideRoot: codexHome,
+      entries: CODEX_CUSTOMIZATION_ENTRIES,
+    });
+  }
+  return codexMacLinuxWritableCustomizations(codexHome);
+};
+
+const COPY_PROFILE = "permissions.doedesk_copy";
+
+const isTable = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The copy's permission profile with more of its `filesystem` table open for writing. */
+export const withCodexWritable = <Config extends Readonly<Record<string, unknown>>>(
+  config: Config,
+  writable: Readonly<Record<string, "write">>,
+): Config => {
+  const profile = config[COPY_PROFILE];
+  if (Object.keys(writable).length === 0 || !isTable(profile)) return config;
+  const { filesystem } = profile;
+  if (!isTable(filesystem)) return config;
+  return { ...config, [COPY_PROFILE]: { ...profile, filesystem: { ...filesystem, ...writable } } };
+};
+
 function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
+  /** Codex's own folder, for a conversation in a copy. */
+  readonly codexHome?: string | undefined;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly stdioMcpServers?: CodexMcpServerNames;
   readonly modelSelection?: { readonly model: string };
@@ -1849,12 +1908,15 @@ function codexThreadRuntimeParams(input: {
       ? undefined
       : contained !== undefined
         ? codexContainedThreadConfig({ personMcpServers, ownMcpServers: CODEX_T3_MCP_SERVERS })
-        : codexCopyThreadConfig({
-            copy,
-            programFolders: [...startedCodexProgramFolders],
-            personMcpServers,
-            ownMcpServers: CODEX_T3_MCP_SERVERS,
-          });
+        : withCodexWritable(
+            codexCopyThreadConfig({
+              copy,
+              programFolders: [...startedCodexProgramFolders],
+              personMcpServers,
+              ownMcpServers: CODEX_T3_MCP_SERVERS,
+            }),
+            codexCopyCustomizations(copy, input.codexHome, input.runtimePolicy?.runtimeMode),
+          );
   // A `mcp_servers` table takes the place of every key under it, launch arguments' too
   // (measured on Codex 0.172.0): a copy's servers, the app's own among them, are that one table.
   const mcpServers =
@@ -2365,7 +2427,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   headers: { Authorization: appMcp.authorizationHeader },
                 },
         });
-        const codexZone = codexTimeZone(resolvedRuntime?.environment ?? adapterOptions.environment);
+        const sessionEnvironment = resolvedRuntime?.environment ?? adapterOptions.environment;
+        const codexHome =
+          (resolvedRuntime?.config ?? adapterOptions.settings).homePath ||
+          sessionEnvironment.CODEX_HOME ||
+          `${yield* HostProcess.HomeDirectory}/.codex`;
+        const codexZone = codexTimeZone(sessionEnvironment);
         const additionalContextByThread = yield* Ref.make(
           new Map<string, NonNullable<CodexTurnStartParams["additionalContext"]>>(),
         );
@@ -8560,6 +8627,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   resumeNativeThread(threadId, {
                     excludeTurns: true,
                     ...codexThreadRuntimeParams({
+                      codexHome,
                       threadId: providerThread.appThreadId,
                       mcpSession,
                       stdioMcpServers,
@@ -8741,6 +8809,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               Effect.flatMap(([mcpSession, stdioMcpServers]) =>
                 client.request("thread/start", {
                   ...codexThreadRuntimeParams({
+                    codexHome,
                     threadId: threadInput.threadId,
                     mcpSession,
                     stdioMcpServers,
@@ -8786,6 +8855,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               const resume = resumeNativeThread(nativeThreadId, {
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
+                  codexHome,
                   threadId: appThreadId,
                   mcpSession: yield* readMcpSession(appThreadId),
                   stdioMcpServers: yield* readStdioMcpServers(threadInput.runtimePolicy?.cwd),
@@ -9798,6 +9868,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 yield* resumeNativeThread(threadId, {
                   excludeTurns: true,
                   ...codexThreadRuntimeParams({
+                    codexHome,
                     threadId: threadInput.providerThread.appThreadId,
                     mcpSession: yield* readMcpSession(threadInput.providerThread.appThreadId),
                     stdioMcpServers: yield* readStdioMcpServers(undefined),
@@ -9846,6 +9917,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 excludeTurns: true,
                 ...(boundary.lastTurnId === undefined ? {} : { lastTurnId: boundary.lastTurnId }),
                 ...codexThreadRuntimeParams({
+                  codexHome,
                   threadId: threadInput.targetThreadId,
                   mcpSession: yield* mcpSessions.read(threadInput.targetThreadId),
                   stdioMcpServers: yield* readStdioMcpServers(threadInput.runtimePolicy?.cwd),

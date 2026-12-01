@@ -1,4 +1,10 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodePath from "node:path";
+
 import {
+  ANTIGRAVITY_SYNCED_ENTRIES,
+  CLAUDE_CUSTOMIZATION_ENTRIES,
+  CODEX_CUSTOMIZATION_ENTRIES,
   confinableTool,
   forwarderStartsInSandbox,
   inheritedByWindowsContainer,
@@ -6,6 +12,7 @@ import {
   SandboxUnavailableError,
   startConfined,
   startWindowsContainer,
+  trackCarriedConfig,
   WINDOWS_CONTAINER_TOOLS,
 } from "@t3tools/privacy-gateway";
 import {
@@ -21,6 +28,80 @@ import * as ServerConfig from "../config.ts";
 
 /** Providers whose programs have a sandbox of their own that the copy sets (Codex's profile). */
 const OWN_SANDBOX: ReadonlySet<string> = new Set(["codex"]);
+
+/** The value an option is given, in a program's arguments. */
+const optionValue = (args: ReadonlyArray<string>, option: string): string | undefined => {
+  const at = args.indexOf(option);
+  return at === -1 ? undefined : args[at + 1];
+};
+
+/**
+ * The reusable settings, skills and instructions a program was started with: the folder of the
+ * person's they were copied from, their copy in the chat's home, and the entries by name. Where
+ * each lies follows `startConfined` and `startWindowsContainer`. Undefined for a program that
+ * was given none, and for a sign-in, which is never among them.
+ */
+export const carriedConfigOf = (input: {
+  readonly platform: string;
+  readonly driver: string;
+  /** The person's home folder. */
+  readonly home: string;
+  /** The chat's copy folder: its home lies beside it. */
+  readonly work: string;
+  /** The program's environment and arguments as the app gave them, and as it was started. */
+  readonly given: { readonly env: NodeJS.ProcessEnv; readonly args: ReadonlyArray<string> };
+  readonly started: {
+    readonly env: Readonly<Record<string, string | undefined>>;
+    readonly args: ReadonlyArray<string>;
+  };
+}):
+  | {
+      readonly hostRoot: string;
+      readonly insideRoot: string;
+      readonly entries: ReadonlyArray<string>;
+    }
+  | undefined => {
+  const windows = input.platform === "win32";
+  const path = windows ? NodePath.win32 : NodePath;
+  const chatHome = path.join(path.dirname(input.work), "h");
+  const insideChat = (folder: string): boolean =>
+    windows
+      ? folder.toLowerCase().startsWith(chatHome.toLowerCase())
+      : folder.startsWith(`${chatHome}${path.sep}`);
+  const named = (name: string): string | undefined => {
+    const value = input.given.env[name];
+    return value === undefined || value === "" || insideChat(value) ? undefined : value;
+  };
+  switch (input.driver) {
+    case "claudeAgent":
+      return {
+        hostRoot: named("CLAUDE_CONFIG_DIR") ?? path.join(input.home, ".claude"),
+        insideRoot: path.join(chatHome, ".claude"),
+        entries: CLAUDE_CUSTOMIZATION_ENTRIES,
+      };
+    case "codex":
+      // On macOS and Linux Codex is not started by the app's sandbox: its adapter decides.
+      return windows
+        ? {
+            hostRoot: named("CODEX_HOME") ?? path.join(input.home, ".codex"),
+            insideRoot: path.join(chatHome, ".codex"),
+            entries: CODEX_CUSTOMIZATION_ENTRIES,
+          }
+        : undefined;
+    case "antigravity": {
+      const hostRoot = named("GEMINI_HOME") ?? optionValue(input.given.args, "--gemini-dir");
+      const insideRoot = windows
+        ? path.join(chatHome, ".gemini")
+        : (input.started.env.GEMINI_HOME ?? optionValue(input.started.args, "--gemini-dir"));
+      // The copy is named as it resolves, so it is told from the person's by not being theirs.
+      return hostRoot === undefined || insideRoot === undefined || insideRoot === hostRoot
+        ? undefined
+        : { hostRoot, insideRoot, entries: ANTIGRAVITY_SYNCED_ENTRIES };
+    }
+    default:
+      return undefined;
+  }
+};
 
 /**
  * Whether a provider's program can be kept inside a chat's copy here, and its start. Codex keeps
@@ -49,6 +130,29 @@ export const makeConfinementSource = (input: {
   let linux: ReturnType<typeof linuxSandbox> | undefined = input.linuxSandbox;
   const sandbox = () => (linux ??= linuxSandbox(input.environment, input.linuxSandboxPrograms));
   let forwarderStarted = false;
+  // What the program holds of the person's reusable settings now, to compare with after a turn.
+  const track = (
+    work: string,
+    spawn: {
+      readonly driver: string;
+      readonly args: ReadonlyArray<string>;
+      readonly env: NodeJS.ProcessEnv | undefined;
+    },
+    started: {
+      readonly env: Readonly<Record<string, string | undefined>>;
+      readonly args: ReadonlyArray<string>;
+    },
+  ): void => {
+    const config = carriedConfigOf({
+      platform: input.platform,
+      driver: spawn.driver,
+      home: input.home,
+      work,
+      given: { env: spawn.env ?? input.environment, args: spawn.args },
+      started,
+    });
+    if (config !== undefined) trackCarriedConfig(work, config);
+  };
   const of = (driver: string): ProviderConfinement => {
     if (input.platform === "win32") {
       if (WINDOWS_CONTAINER_TOOLS[driver] === undefined) {
@@ -114,6 +218,7 @@ export const makeConfinementSource = (input: {
           home: input.home,
           mcp: spawn.mcp,
         });
+        track(copy.work, spawn, { env: started.environment, args: started.args });
         return {
           command: started.command,
           args: started.args,
@@ -164,6 +269,7 @@ export const makeConfinementSource = (input: {
           ...(host?.forwarder === undefined ? {} : { forwarder: host.forwarder }),
         },
       });
+      track(copy.work, spawn, { env: started.environment, args: started.args });
       return {
         command: started.command,
         args: started.args,

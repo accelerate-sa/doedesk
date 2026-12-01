@@ -87,6 +87,24 @@ export {
 export type { ConfinedCommand, ConfinedTool, Confinement } from "./copy/sandbox.ts";
 export { confinableTool, CONFINED_TOOLS } from "./copy/tools.ts";
 export type { DescribedTool } from "./copy/tools.ts";
+export { CLAUDE_CUSTOMIZATION_ENTRIES, CODEX_CUSTOMIZATION_ENTRIES } from "./copy/tools.ts";
+export {
+  advanceSnapshot,
+  ANTIGRAVITY_SYNCED_ENTRIES,
+  applyConfigChanges,
+  changedFile,
+  codexMacLinuxWritableCustomizations,
+  diffCarriedEntries,
+  ensureCodexCustomizations,
+  restoredBytes,
+  restoreInPlace,
+  snapshotCarriedEntries,
+  sweepCarriedConfig,
+  trackCarriedConfig,
+  trackedCarriedConfig,
+  untrackCarriedConfig,
+} from "./copy/configSync.ts";
+export type { CarriedSnapshot, ConfigChange, TrackedConfig } from "./copy/configSync.ts";
 export { linuxSandbox, startConfined } from "./copy/confined.ts";
 export {
   claudeHomeInContainer,
