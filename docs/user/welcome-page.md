@@ -17,8 +17,8 @@ To see the page again, go to **Settings → About → Welcome page** and select
 **Open**. Direct links, such as Settings, open normally before setup is done.
 
 The hosted app at app.t3.codes does not open the page. With no computer connected,
-it asks you to sign in to T3 Connect, then to install T3 Code and run
-`t3 connect` on your computer. From home, it adds compatible computers linked to your account and
+it asks you to sign in to T3 Connect, then to install DoeDesk and run
+`doedesk connect` on your computer. From home, it adds compatible computers linked to your account and
 opens the app. To add more computers later, use **Settings → Computers**.
 
 If DoeDesk cannot confirm the workspace during startup, it shows
@@ -48,7 +48,7 @@ is found, it reads **Set up an AI** and opens by itself:
 - Other agents, and agents that could not load, open their page in
   **Settings → AI accounts**.
 
-In Developer mode on the desktop app, when the folder of the `t3` command is not
+In Developer mode on the desktop app, when the folder of the `doedesk` command is not
 on your `PATH`, **Add to PATH** adds one line to your shell's startup file.
 
 ### Finding AI programs

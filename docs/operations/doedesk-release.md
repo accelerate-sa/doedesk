@@ -155,7 +155,7 @@ SIGNING` in `doedesk-release-desktop.yml`.
 
 The Windows app has no WSL backend: T3 Code embeds its Linux CLI archive for it, and that archive
 cannot be built for DoeDesk (a Node single executable cannot load `sharp`, which the privacy
-gateway uses). For the same reason the releases carry no `t3` CLI archives.
+gateway uses). For the same reason the releases carry no `doedesk` CLI archives.
 
 ## Brand fonts
 

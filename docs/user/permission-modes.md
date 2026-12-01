@@ -20,7 +20,7 @@ If you want to look at every change before it touches your files, choose **Ask f
 
 ## Developer mode
 
-With **Developer mode** on, two more modes are offered, and the rest of this page uses T3 Code's names for all four: **Supervised** is **Ask first**, and **Full access** is **Don't ask**.
+With **Developer mode** on, two more modes are offered, and the rest of this page uses DoeDesk's names for all four: **Supervised** is **Ask first**, and **Full access** is **Don't ask**.
 
 | Mode                  | Behavior                                                                                  |
 | --------------------- | ----------------------------------------------------------------------------------------- |

@@ -102,7 +102,7 @@ them:
 - [Mobile notifications](./mobile-notifications.md), [guest links](./guest-links.md),
   [outside agents](./outside-agents.md).
 - [Running in the background](./background-service.md),
-  [maintenance and diagnostics](./diagnostics.md), [CLI reference (`t3`)](./cli.md).
+  [maintenance and diagnostics](./diagnostics.md), [CLI reference (`doedesk`)](./cli.md).
 - [Secrets](./secrets.md), [1Password service account](./secrets-1password-service-account.md),
   [1Password Connect](./secrets-1password-connect.md).
 - [Triage an issue](./triage.md), [threads from older versions](./thread-migration.md).

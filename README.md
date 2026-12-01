@@ -22,6 +22,8 @@
 
 DoeDesk lets your AI work on confidential files without seeing who they are about. You choose the files, DoeDesk replaces the names, IDs and account numbers in a copy, you review what it found in **De-identification Studio**, and your AI works on that copy. Its answers and its edits come back with the real values, in your own files. DoeDesk changes nothing that the AI company's own program sends.
 
+DoeDesk is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code), rebuilt for private knowledge work: lawyers, HR, compliance, finance, healthcare and founders whose client files must not reach an AI provider in the clear. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc. See [DoeDesk and T3 Code](#doedesk-and-t3-code) for what the fork changes.
+
 ## Three ways to protect sensitive files
 
 | Mode                      | How it works                                                                                                                                                                                              | Best for                                                                                             |
@@ -98,9 +100,23 @@ vp run dev
 
 This repository does not take public issues or pull requests. Write to [hello@doedesk.com](mailto:hello@doedesk.com).
 
-## Credit
+## DoeDesk and T3 Code
 
-DoeDesk is built on [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools Inc. The agent runtime, core interface, and foundation are theirs; DoeDesk adds de-identification, the De-identification Studio, decoupled enterprise provider layer, and Saudi/bilingual confidentiality workflows.
+[T3 Code](https://github.com/pingdotgg/t3code), by T3 Tools Inc., is an open-source app for running coding agents such as Claude Code and Codex with your own subscription. The agent runtime, the interface foundation, remote access and the phone app in DoeDesk come from it. DoeDesk merges in new T3 Code versions, and every DoeDesk release names the T3 Code version it is based on.
+
+What DoeDesk changes:
+
+- **De-identification.** `packages/privacy-gateway` finds names, IDs and account numbers, replaces them in a copy, keeps the mapping in a vault on your computer, and restores the real values in answers and edited files. Chats are Masked by default; Redacted and Unmasked are the other two modes.
+- **Agents kept to the files you give them.** In a Masked or Redacted chat the AI tool runs under an operating-system sandbox on macOS, Linux and Windows, so it reads the de-identified copy and not your real folder. [Which tool is supported on which system](#which-ai-tools-work-on-confidential-files) differs.
+- **Sealed documents.** A sealed file is never given to your AI provider. A worker on your own server, or one DoeDesk Cloud hosts, reads it and returns short answers.
+- **Three AI tools.** DoeDesk offers Claude, Codex and Gemini (Antigravity). T3 Code's other providers stay in the source tree, hidden, so that new T3 Code versions merge cleanly.
+- **Arabic first.** The interface is translated and laid out right-to-left, with serif typography: Redaction for English and Noto Naskh Arabic in this repository, and Thmanyah Serif in official builds (its licence does not allow redistribution, so its files are not in the repository).
+- **Its own names.** The apps, the installers and the command line are DoeDesk's: the command is `doedesk`, and data lives in `~/.doedesk`. Some internal names keep the `t3` prefix (package names such as `@t3tools/*`, `T3CODE_*` environment variables, `t3.json`, the `t3_*` tools agents call) so the fork stays close to T3 Code.
+- **Its own releases.** DoeDesk uses calendar versions (`2026.12.0`) and is built and signed on the maintainer's own machines, not on hosted CI runners. See [docs/operations/doedesk-release.md](./docs/operations/doedesk-release.md).
+
+**DoeDesk Cloud** is the hosted service behind the default setup: entity detection, OCR and the hosted sealed-file worker. Detection and OCR run in a confidential VM in Jeddah, Saudi Arabia, store no document content, and their server code is published at [accelerate-sa/doedesk-server](https://github.com/accelerate-sa/doedesk-server). It is optional: every part of it can be replaced with your own provider or a self-hosted service in **Settings → Privacy**. DoeDesk Cloud and the features for organizations are separate products and are not part of this repository.
+
+**Names and trademarks.** "T3 Code", "T3 Connect", "T3 Tools" and the T3 logos belong to T3 Tools, Inc.; [TRADEMARK.md](./TRADEMARK.md) is their policy, and DoeDesk uses those names only to say where its code comes from. The name DoeDesk and its logo belong to Accelerate Technology Establishment ([NOTICE](./NOTICE)).
 
 ## Licence
 

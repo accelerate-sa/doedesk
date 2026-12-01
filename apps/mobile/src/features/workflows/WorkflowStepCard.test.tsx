@@ -56,11 +56,11 @@ it("shows who answered a question and when", () => {
   try {
     card({
       choice: "No",
-      answeredBy: "t3 workflow signal",
+      answeredBy: "doedesk workflow signal",
       answeredAt: "2026-11-24T10:00:00.000Z",
     });
     expect(container.textContent).toContain("Answered No");
-    expect(container.textContent).toContain("by t3 workflow signal, 2026-11-24T10:00:00.000Z");
+    expect(container.textContent).toContain("by doedesk workflow signal, 2026-11-24T10:00:00.000Z");
     // This phone's own answer is yours; another phone the server names the same is not.
     const fromPhone = {
       choice: "No",

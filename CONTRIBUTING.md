@@ -1,5 +1,15 @@
 # Contributing
 
+## DoeDesk
+
+DoeDesk does not take public issues or pull requests. To report a problem or ask for something, write to [hello@doedesk.com](mailto:hello@doedesk.com). Security reports follow [SECURITY.md](./SECURITY.md).
+
+DoeDesk is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code). A fix for something DoeDesk shares with T3 Code (the agent runtime, remote access, the developer tools) belongs upstream, in T3 Code's repository and under its rules, and reaches DoeDesk when the next T3 Code version is merged. Do not open DoeDesk-specific issues or pull requests there.
+
+The rest of this page is T3 Code's contribution policy, kept as it came with the fork. It describes T3 Code's repository, not this one; "we" below is the T3 Code team. The working standards it sets (one problem per change, proof that a fix works, plain commit titles) are the ones DoeDesk's maintainers and agents follow too.
+
+## T3 Code's policy
+
 T3 Code is a project built by and for the community of agentic devs pushing the absolute limits of
 modern AI tools.
 

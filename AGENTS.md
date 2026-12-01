@@ -1,36 +1,69 @@
-# T3 Code
+# DoeDesk
 
-T3 Code is a minimal GUI for coding agents. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code, fx) and serves web, desktop, and mobile clients.
+DoeDesk lets people use Claude, Codex and Gemini on confidential files without handing over client identities. It is for private knowledge work (lawyers, HR, compliance, finance, healthcare, founders): files are de-identified before an AI provider sees them, the agent is kept to the copy it was given, and answers and edits come back with the real values.
 
-You can think of T3 Code as an open source "bring-your-own-subscription" alternative to apps like Claude Desktop, Codex App, Cursor Glass and Conductor.
+## DoeDesk is a fork of T3 Code
 
-## What makes T3 Code special?
+DoeDesk is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools Inc. (Theo, Julius and their team), a minimal GUI for coding agents: a Node WebSocket server wraps provider CLIs and agents and serves web, desktop, and mobile clients. That architecture, and most of this file's engineering guidance, is theirs. `upstream` is pingdotgg/t3code, `origin` is accelerate-sa/doedesk, and work happens on the `doedesk` branch. DoeDesk is not affiliated with or endorsed by T3 Tools, Inc.
 
-We have over 500,000 users who love T3 Code. It's important we maintain the things they love as we continue to iterate on the product. Here's a brief list of the things we can never compromise on.
+What DoeDesk adds or changes:
 
-### 1. Open at the core
+- **De-identification.** `packages/privacy-gateway` detects identifiers, masks or redacts them in a copy, keeps the mapping in a local vault, and restores real values in replies and written files. Read [privacy-isolation.md](docs/internals/privacy-isolation.md) before touching it.
+- **Agent isolation.** Masked and Redacted chats run the provider under an operating-system sandbox on macOS, Linux and Windows, so it reads the copy and not the real folder.
+- **Sealed documents.** A sealed file is read only by a worker on the user's own server or one DoeDesk Cloud hosts; the AI provider gets short answers, never the file.
+- **Three offered providers.** Claude, Codex and Gemini (Antigravity). The other drivers stay in the tree, hidden; see [03_providers.md](docs/internals/03_providers.md).
+- **Arabic and right-to-left first**, with serif typography (Redaction, Noto Naskh Arabic, and Thmanyah Serif in official builds only).
+- **DoeDesk names.** The product is DoeDesk, the command is `doedesk`, the home directory is `~/.doedesk`.
+- **Local releases.** Calendar versions, built on the maintainer's machines; see [doedesk-release.md](docs/operations/doedesk-release.md).
 
-T3 Code is truly open. We share our roadmap, we share how we think about things, and of course we share all our code. A large number of our users run forks (our MIT license covers source code only, not T3 Code's trademarks or branding; see [TRADEMARK.md](TRADEMARK.md)). We work in the open, and should strive to stay that way.
+**DoeDesk Cloud** is the hosted detection, OCR and sealed-worker service (Saudi-hosted, no document content stored, self-hostable). Its server and the features for organizations live in other repositories; never add their code here.
 
-### 2. Performance without compromise
+**Licence.** DoeDesk is AGPL-3.0-or-later ([LICENSE](LICENSE), [NOTICE](NOTICE)), with a commercial licence available ([COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)). The code that comes from T3 Code is MIT ([LICENSE.T3-Code-MIT](LICENSE.T3-Code-MIT)). Releases up to `v2026.11.1` were MIT. T3 Tools, Inc. owns the T3 names and logos ([TRADEMARK.md](TRADEMARK.md)); Accelerate Technology Establishment owns the DoeDesk name and logo. Use "T3 Code" in user-facing text only to say where the code comes from.
 
-Lots of apps have gotten bogged down with bad tech decisions and "slop". We have not, and we're proud of the performance of T3 Code. We regularly audit for performance regressions, often caused by sending too much data over websockets, css animations causing gpu spikes, lists being hard to render, and more. Make sure all changes are considerate of performance impact.
+### What keeps the `t3` name
 
-### 3. Remote ready
+Renaming these would break compatibility or make every upstream merge conflict, so they stay:
 
-The architecture of T3 Code's websocket layer (`t3`) enables a lot of awesome remote features. These have become core to the product. Whether users are connecting directly over their local network, using Tailscale, or leaning in fully with T3 Connect (our tunnel solution, also in this repo), we need to make sure new features are properly supported.
+- Workspace package names (`@t3tools/*`, and the server package `t3`, as in `vp run --filter t3`).
+- Environment variables (`T3CODE_*`), MCP tool names (`t3_*`), RPC method strings, and `t3.json`.
+- Git refs and branch prefixes DoeDesk writes in a user's repository (`refs/t3`, `t3/…`).
+- File and symbol names inherited from T3 Code, the `t3code/*` lint rules, and the `test-t3-*` skills.
+- **T3 Connect** and **T3 Chat**, which are T3 Tools' services and keep their names where the app talks to them.
+- The dev home in a worktree (`.t3/`).
 
-### 4. Multi-surface
+Everything a user reads or types is DoeDesk: write "DoeDesk" and `doedesk <command>` in new copy, CLI help, errors and docs.
 
-T3 Code has 3 key app surfaces: **web**, **desktop**, and **mobile**.
+## What we can never compromise on
 
-**Web** is kind of two surfaces, as we have the public facing "app.t3.codes" as well as locally hosting the web app through the `t3` command. Both need to be supported by all new features where reasonable.
+### 1. Confidential data stays confidential
 
-**Desktop** is the main surface most users install first. It's a full Electron app that bundles the server runner as well. The desktop app can also be used as the host server, allowing remote connections from app.t3.codes or the mobile app.
+A message or file that cannot be checked is never given to the AI provider, and a tool that cannot be kept to a chat's files is never used silently. Fail closed. No change may weaken this, and no convenience outranks it.
 
-**Mobile** is a React Native app for both iOS and Android, available on the App Store and Google Play. The mobile app allows for connecting to any T3 Code server to control work remotely.
+### 2. Open at the core
 
-## A note from Theo
+DoeDesk's source is public under the AGPL, and the running app links to the source of its own version. Keep it that way.
+
+### 3. Performance without compromise
+
+T3 Code is fast and DoeDesk must stay fast. Regressions usually come from sending too much data over websockets, CSS animations causing GPU spikes, and lists that are hard to render. Make sure all changes are considerate of performance impact.
+
+### 4. Remote ready
+
+The websocket layer enables remote use: over the local network, Tailscale, or T3 Connect (the tunnel solution, also in this repo). New features need to work there too.
+
+### 5. Multi-surface
+
+DoeDesk has 3 key app surfaces: **web**, **desktop**, and **mobile**.
+
+**Web** is the React app, served locally through the `doedesk` command and shown inside the desktop app.
+
+**Desktop** is the main surface most users install first. It's a full Electron app that bundles the server runner as well. The desktop app can also be used as the host server, allowing remote connections from the mobile app or another computer.
+
+**Mobile** is a React Native app for both iOS and Android. It connects to a DoeDesk server to control work remotely.
+
+## A note from Theo (T3 Code)
+
+This guidance comes with the fork and DoeDesk keeps it.
 
 I like ambitious ideas, simple systems, and software that feels obvious. Do not preserve complexity just because it already exists. Do not introduce machinery because it looks architecturally impressive. Understand the real constraint, then fight for the smallest model that makes the correct behavior unsurprising.
 
@@ -38,17 +71,17 @@ Channel both "measure twice, cut once" and "yagni". Fight scope creep. Try to ho
 
 The rest of this document is meant to help you navigate the codebase and make changes effectively. Think of these instructions less as "hard rules", more as "good defaults". The developer's preferences should be able to override anything here.
 
-Of note: Most T3 Code contributions will come from T3 Code itself, often controlled remotely. This means you should be careful about accessing data, killing dev servers, and other things that may damage the T3 Code instance that the contributor is using.
+Of note: Most DoeDesk contributions come from a coding agent running inside DoeDesk or T3 Code, often controlled remotely. This means you should be careful about accessing data, killing dev servers, and other things that may damage the instance that the contributor is using.
 
 ## Terminology
 
-- **you** = the agent reading this file. **we / us / maintainers** = Theo, Julius, and the people building T3 Code. **user** = person driving coding agents in T3 Code. **agent** = coding agent running inside T3 Code.
+- **you** = the agent reading this file. **we / us / maintainers** = the people building DoeDesk. **user** = person working with AI tools in DoeDesk. **agent** = coding agent running inside DoeDesk.
 - Domain terms (environment, project, thread, turn, provider, checkpoint, etc.): [00_glossary.md](docs/internals/00_glossary.md).
 
 ## The three ways to hurt yourself
 
 1. **Killing by pattern.** Never `pkill -f`, `pgrep | kill`, or `kill` a PID you found by matching a name, path, or worktree string. Your own agent process has this worktree's path in its argv, and this machine runs several other dev servers at once. Kill only a PID you captured at spawn, or the owner of your port from `ss -H -ltnp` after confirming `/proc/<pid>/cwd` is your worktree.
-2. **Writing to the live install.** `~/.t3/userdata` is the developer's real T3 Code database, in use while you work. Reading or copying from it is fine. Never start a server against it, never open it read-write, never clean it up.
+2. **Writing to the live install.** `~/.doedesk/userdata` is the developer's real DoeDesk database, and `~/.t3/userdata` is the real T3 Code one when T3 Code is installed. Either may be in use while you work. Reading or copying from them is fine. Never start a server against them, never open them read-write, never clean them up.
 3. **Baking in origins.** Never set `VITE_HTTP_URL` or `VITE_WS_URL` for dev. Dev is single-origin and Vite proxies `/api`, `/ws`, `/oauth`, and `/.well-known`. Setting them bakes localhost into the bundle and silently breaks every remote browser.
 
 ## Hit every surface
@@ -85,7 +118,7 @@ See [00_development.md](docs/operations/00_development.md) for setup, ports, see
 
 ## Evals
 
-`evals/` checks how real models behave with T3 Code's model-facing text: agent instructions, MCP tool descriptions and schemas, and generated titles. Before changing that text, read [evals/README.md](evals/README.md) and run the evals it names. When fixing a model behavior bug, add a case that fails before the fix.
+`evals/` checks how real models behave with DoeDesk's model-facing text: agent instructions, MCP tool descriptions and schemas, and generated titles. Before changing that text, read [evals/README.md](evals/README.md) and run the evals it names. When fixing a model behavior bug, add a case that fails before the fix.
 
 ## Pull requests
 

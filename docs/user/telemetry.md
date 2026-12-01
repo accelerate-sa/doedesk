@@ -41,11 +41,11 @@ T3 Connect sends connection timings, request paths, environment/thread IDs, and 
 
 Optional tool for agents to report DoeDesk bugs or missing capabilities. Reports go to DoeDesk Cloud, and only while usage data is on. Configure in **Settings → Labs → Agent feedback**:
 
-- **Off** (default): Feedback tools and `t3 feedback` are disabled.
+- **Off** (default): Feedback tools and `doedesk feedback` are disabled.
 - **When I ask**: Agents submit a report only when you ask, shown as an interactive approval card before anything leaves your machine.
-- **Automatic**: Also sends minimal automated reports (problem kind + tool/command name only—no text or conversation) when an agent hits a DoeDesk tool failure; enables `t3 feedback` CLI reporting (up to 10/hour).
+- **Automatic**: Also sends minimal automated reports (problem kind + tool/command name only—no text or conversation) when an agent hits a DoeDesk tool failure; enables `doedesk feedback` CLI reporting (up to 10/hour).
 
-Approval cards show exact payloads (expected/actual/workaround, turn outline with no text, and optional **Include the conversation** up to 16 KB). File paths, usernames, hostnames, git remotes, and secret-like strings are scrubbed before saving, and reports use one-off random IDs. Inspect local reports with `t3 feedback list [--json]`.
+Approval cards show exact payloads (expected/actual/workaround, turn outline with no text, and optional **Include the conversation** up to 16 KB). File paths, usernames, hostnames, git remotes, and secret-like strings are scrubbed before saving, and reports use one-off random IDs. Inspect local reports with `doedesk feedback list [--json]`.
 
 ## Agent activity for mobile notifications
 
