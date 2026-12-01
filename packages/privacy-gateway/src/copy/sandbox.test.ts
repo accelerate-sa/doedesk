@@ -555,6 +555,56 @@ describe("what a program is started with", () => {
     expect(Object.keys(started.environment)).not.toContain("APP_SECRET");
     expect(Object.keys(started.environment)).not.toContain("AWS_SECRET_ACCESS_KEY");
   });
+
+  it("copies Antigravity's sign-in and settings from its profile, and no past chat", async () => {
+    using folder = temp();
+    const at = (...parts: ReadonlyArray<string>) => NodePath.join(folder.path, ...parts);
+    const profile = at("profile");
+    const kept = {
+      "antigravity-acp/antigravity-oauth-token": "token",
+      "antigravity-acp/settings.json": "{}",
+      "config/config.json": "{}",
+      "GEMINI.md": "rules",
+    };
+    const past = [
+      "antigravity-acp/conversations/a1.pb",
+      "antigravity-acp/brain/a1/overview.md",
+      "antigravity-acp/implicit/a1.pb",
+      "antigravity-acp/conversation_summaries.db",
+      "antigravity-acp/new-kind-of-record",
+      "conversations/a1.pb",
+      "config/mcp_config.json",
+    ];
+    for (const [file, text] of [...Object.entries(kept), ...past.map((file) => [file, "past"])]) {
+      NodeFS.mkdirSync(NodePath.dirname(NodePath.join(profile, file ?? "")), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(profile, file ?? ""), text ?? "");
+    }
+    for (const part of ["chat/work", "chat/t", "home"]) {
+      NodeFS.mkdirSync(at(part), { recursive: true });
+    }
+    const started = await startConfined({
+      tool: CONFINED_TOOLS.antigravity!,
+      place: { work: at("chat/work"), temp: at("chat/t"), real: "/Users/person/case" },
+      program: {
+        command: "/bin/sh",
+        args: ["acp", "--gemini-dir", profile, "--app-data-dir", "antigravity-acp"],
+        environment: { GEMINI_HOME: profile },
+      },
+      host: { platform: "darwin", home: at("home") },
+    });
+    await started.close();
+    const copy = started.environment.GEMINI_HOME ?? "";
+    expect(copy.startsWith(NodeFS.realpathSync(at("chat/h")))).toBe(true);
+    expect(started.args).toContain(copy);
+    const files = NodeFS.readdirSync(copy, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => NodePath.relative(copy, NodePath.join(entry.parentPath, entry.name)))
+      .toSorted();
+    expect(files).toEqual(Object.keys(kept).toSorted());
+    for (const [file, text] of Object.entries(kept)) {
+      expect(NodeFS.readFileSync(NodePath.join(copy, file), "utf8")).toBe(text);
+    }
+  });
 });
 
 const host = sandboxHost();

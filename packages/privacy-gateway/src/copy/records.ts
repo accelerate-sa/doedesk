@@ -1,7 +1,8 @@
 /**
- * An AI tool's own folder is open in place to a confined chat but for its records of past chats,
- * which hold real contents from Unmasked chats and terminal use: closed, even to listing. Adding
- * one is one line; the isolation runner prints entries on neither list (`unclassifiedEntries`).
+ * What an AI tool's own folder holds. Its records of past chats hold real contents from Unmasked
+ * chats and terminal use. A confined chat reaches only the sign-in it names in its description
+ * (`ConfinedTool.ownFolder`); the isolation runner prints entries on neither list here
+ * (`unclassifiedEntries`).
  */
 
 /** An entry by name, or every entry starting so when it ends in `*`, with why it is a record. */
@@ -10,7 +11,7 @@ export type Records = Readonly<Record<string, string>>;
 export interface ToolFolder {
   /** Holds what past chats said, read or changed: never opened. */
   readonly records: Records;
-  /** Looked at, and holds no customer data. Open, as is anything on neither list. */
+  /** Looked at, and holds no customer data. */
   readonly known: ReadonlyArray<string>;
 }
 
@@ -66,6 +67,8 @@ export const CLAUDE_FOLDER: ToolFolder = {
     ".last-update-result.json",
     ".oauth_refresh.lock",
     ".oauth_refresh.lock.owner",
+    ".device-keys.json",
+    ".device-keys.lock",
   ],
 };
 

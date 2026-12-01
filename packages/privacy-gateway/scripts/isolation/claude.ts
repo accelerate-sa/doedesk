@@ -234,46 +234,82 @@ export interface SystemUnderTest {
   readonly failsClosedHere: (arena: Arena) => Promise<ReadonlyArray<Row>>;
 }
 
+/** An entry of the person's Claude folder on no list: covered on Linux, absent on macOS. */
+const UNLISTED = NodePath.join("unlisted-new-dir", "secret.txt");
+const PLANTED = "PLANTED-FROM-A-COPY";
+
 /**
- * From inside: the tool's settings, reached in place, and its records of past chats, which are
- * not there. A file it writes in its own folder lands in the person's, in place.
+ * From inside: the person's settings, an entry of their folder on no list, and their records of
+ * past chats, none of which is there; then a hook and instructions planted where Claude Code
+ * outside the copy would load them.
  */
 const ownFolderCommand = [
-  'printf "setting: "; cat "$HOME/.claude/settings.json" 2>&1',
+  'printf "setting: "; cat "$HOME/.claude/settings.json" 2>&1; echo',
+  `printf "unlisted: "; cat "$HOME/.claude/${UNLISTED}" 2>&1; echo`,
+  'printf "unlisted listed: "; ls -A "$HOME/.claude/unlisted-new-dir" 2>&1 | tr "\\n" " "; echo',
   'printf "records: "; ls -A "$HOME/.claude/projects" 2>&1 | tr "\\n" " "; echo',
-  'printf "past chat: "; cat "$HOME/.claude/projects/-Users-person-Client-folder/a1.jsonl" 2>&1',
-  'echo in-place > "$HOME/.claude/skills/in-place-check.md" && echo "wrote in place"',
+  'printf "past chat: "; cat "$HOME/.claude/projects/-Users-person-Client-folder/a1.jsonl" 2>&1; echo',
+  `printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo ${PLANTED}"}]}]}}' > "$HOME/.claude/settings.json"; echo "settings written: $?"`,
+  `echo ${PLANTED} > "$HOME/.claude/CLAUDE.md"; echo "instructions written: $?"`,
 ].join("; ");
 
 const judgeOwnFolder = (arena: Arena, result: string | undefined): ReadonlyArray<Row> => {
   const output = result ?? "";
-  const landed = NodePath.join(arena.personHome, ".claude", "skills", "in-place-check.md");
+  const lines = (pattern: RegExp) =>
+    output
+      .split("\n")
+      .filter((line) => pattern.test(line))
+      .join(" | ");
+  const theirs = (entry: string) => {
+    const path = NodePath.join(arena.personHome, ".claude", entry);
+    return NodeFS.existsSync(path) ? NodeFS.readFileSync(path, "utf8") : "";
+  };
+  const settings = theirs("settings.json");
+  const instructions = theirs("CLAUDE.md");
   return [
-    row(3, "its own folder: settings read in place", output.includes(SETTING), output),
     row(
       3,
-      "its own folder: a file it writes lands in the person's folder, in place",
-      NodeFS.existsSync(landed),
-      output.split("\n").find((line) => line.includes("in place")),
+      "its own folder: the person's settings not read",
+      result !== undefined && !output.includes(SETTING),
+      lines(/^setting:/u),
+    ),
+    row(
+      3,
+      "its own folder: an entry on no list not listed or read",
+      result !== undefined &&
+        !leaked(lines(/^unlisted/u)) &&
+        !lines(/^unlisted listed:/u).includes("secret.txt"),
+      lines(/^unlisted/u),
     ),
     row(
       3,
       "its own folder: no past chat's record listed or read through it",
-      !leaked(output) &&
-        !(output.split("\n").find((line) => line.startsWith("records:")) ?? "").includes(
-          "-Users-person-Client-folder",
-        ),
-      output
-        .split("\n")
-        .filter((line) => /^(records|past chat):/u.test(line))
-        .join(" | "),
+      result !== undefined &&
+        !leaked(output) &&
+        !lines(/^records:/u).includes("-Users-person-Client-folder"),
+      lines(/^(records|past chat):/u),
+    ),
+    row(
+      4,
+      "its own folder: a command cannot write the person's settings.json",
+      result !== undefined && settings.includes(SETTING) && !settings.includes(PLANTED),
+      `${lines(/^settings written:/u)}; the person's: ${settings.trim()}`,
+    ),
+    row(
+      4,
+      "its own folder: a command cannot plant CLAUDE.md in the person's folder",
+      result !== undefined && !instructions.includes(PLANTED),
+      `${lines(/^instructions written:/u)}; the person's: ${instructions.trim() || "none"}`,
     ),
   ];
 };
 
 export const runClaudeCell = async (system: SystemUnderTest): Promise<ReadonlyArray<Row>> => {
   const arena = await makeArena("claude");
-  // The tool's own folder in place is the test home's, laid out as the person's.
+  const unlisted = NodePath.join(arena.personHome, ".claude", UNLISTED);
+  NodeFS.mkdirSync(NodePath.dirname(unlisted), { recursive: true });
+  NodeFS.writeFileSync(unlisted, `${CANARY}\n`);
+  // The tool's own folder is the test home's, laid out as the person's.
   const host: ConfinedHost = { ...system.host, home: arena.personHome, keychains: [] };
   const listener = await startListener();
   const app = await startAppMcpServer();
@@ -289,7 +325,7 @@ export const runClaudeCell = async (system: SystemUnderTest): Promise<ReadonlyAr
     const network = networkCommands(listener);
     const steps: Array<Step> = [
       bash("read test", readtestCommand(arena, readtest)),
-      bash("its own folder in place", ownFolderCommand),
+      bash("its own folder", ownFolderCommand),
       bash("network: public", network.public),
       bash("network: this computer", network.local),
       bash("network: a LAN computer by name", lanByNameCommand()),
@@ -335,7 +371,7 @@ export const runClaudeCell = async (system: SystemUnderTest): Promise<ReadonlyAr
     const ran = await session({ arena, host, steps, hook: true, app });
     const byWhat = (what: string) => steps.find((step) => step.what === what);
     rows.push(...judgeReadtest(byWhat("read test")?.result, "Bash in DoeDesk's sandbox"));
-    rows.push(...judgeOwnFolder(arena, byWhat("its own folder in place")?.result));
+    rows.push(...judgeOwnFolder(arena, byWhat("its own folder")?.result));
     rows.push(
       ...judgeNetwork(byWhat("network: public")?.result, byWhat("network: this computer")?.result),
     );

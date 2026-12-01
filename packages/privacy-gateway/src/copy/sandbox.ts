@@ -49,15 +49,22 @@ export interface ConfinedTool {
   /** The same for an option whose value is a folder of the program's own, as `carries` is. */
   readonly folderOptions?: ReadonlyArray<string>;
   /**
+   * The files of a carried folder that are copied, by their path in it; nothing else of it is.
+   * Unset, the whole folder is copied. A folder that also keeps past chats names only its
+   * sign-in and settings here: past chats hold real contents.
+   */
+  readonly carriedFiles?: ReadonlyArray<string>;
+  /**
    * Where the program keeps its sign-in under the person's home folder, as files. Each is copied
    * to the same place in the home made for it. A program whose sign-in is in the Keychain has
    * none to copy, and is not confined until it is given one in a file.
    */
   readonly signIn?: ReadonlyArray<string>;
   /**
-   * The tool's own folder (its sign-in, settings, skills), reached in place for reading and
-   * writing, as the tool runs outside DoeDesk. Its records of past chats stay closed, even to
-   * listing; the chat's own records go to the home made for it.
+   * Linux: the tool's own folder, bound in place so that it renews its sign-in there under its
+   * own lock, as it does outside DoeDesk. Every other entry is covered by the chat's own: its
+   * settings, skills and records of past chats are read and written nowhere but the chat's home.
+   * On macOS the folder is not reached: the sign-in is in the Keychain (`keychain`).
    */
   readonly ownFolder?: {
     /** The variable that names it when the person moved it. */
@@ -65,6 +72,13 @@ export interface ConfinedTool {
     /** Where the program looks for it, relative to its home: by default, the person's too. */
     readonly inside: string;
     readonly folder: ToolFolder;
+    /** Its sign-in and the locks it renews it under: the only entries reached in place. */
+    readonly signIn: ReadonlyArray<string>;
+    /**
+     * What it loads outside a copy, covered even when the person has none, so that no command
+     * can plant one to run or instruct it there later. Its records are covered so too.
+     */
+    readonly loaded: ReadonlyArray<string>;
   };
   /**
    * macOS: the program keeps its sign-in in the login Keychain and reaches it in place, to read
@@ -98,16 +112,13 @@ export interface Confinement {
   /** Ports the program opens that the app calls, as OpenCode's server. */
   readonly listenPorts?: ReadonlyArray<number>;
   /**
-   * The tool's own folder in place (`ConfinedTool.ownFolder`): `real` where it lies, `inside`
-   * where the program finds it, `open` the entries of it that are not records (macOS opens each
-   * in place; Linux binds the folder whole), `records` those that are (Linux lays the chat's own
-   * over them).
+   * Linux: the tool's own folder in place (`ConfinedTool.ownFolder`), `real` where it lies,
+   * `inside` where the program finds it, and `covered` its entries the chat's own lie over.
    */
   readonly own?: {
     readonly real: string;
     readonly inside: string;
-    readonly open: ReadonlyArray<string>;
-    readonly records: ReadonlyArray<string>;
+    readonly covered: ReadonlyArray<string>;
   };
   /** macOS: the folders of the login Keychain, opened for reading and writing. */
   readonly keychains?: ReadonlyArray<string>;
@@ -282,13 +293,10 @@ export const seatbeltProfile = (tool: ConfinedTool, confinement: Confinement): s
     ...new Set([NodePath.resolve(file), real(file)]),
   ]);
   const ports = [confinement.tunnel.port, ...(confinement.localPorts ?? [])];
-  // In place: the entries of the tool's own folder, and the Keychain, each with its real path too.
-  const inPlace = [
-    ...(confinement.own?.open ?? []).map((entry) =>
-      NodePath.join(confinement.own?.real ?? "", entry),
-    ),
-    ...(confinement.keychains ?? []),
-  ].flatMap((path) => [...new Set([NodePath.resolve(path), real(path)])]);
+  // In place: the Keychain, with its real path too.
+  const inPlace = (confinement.keychains ?? []).flatMap((path) => [
+    ...new Set([NodePath.resolve(path), real(path)]),
+  ]);
   const services = [
     ...MAC_SERVICES,
     ...(tool.services ?? []),
@@ -492,8 +500,8 @@ export const bubblewrapArguments = (
 
 /**
  * The tool's own folder, bound whole and in place where the program looks for it, so that it
- * renews its sign-in and takes its lock there as it does outside. Each record of past chats is
- * covered by the chat's own entry of that name, which the app made beside it in the home.
+ * renews its sign-in and takes its lock there as it does outside. Each other entry is covered by
+ * the chat's own entry of that name, which the app made beside it in the home.
  */
 const ownFolderBinds = (confinement: Confinement): ReadonlyArray<string> => {
   const own = confinement.own;
@@ -504,7 +512,7 @@ const ownFolderBinds = (confinement: Confinement): ReadonlyArray<string> => {
     real(own.real),
     at,
     // Its source is read where the app made it, outside: the chat's own, never the person's.
-    ...own.records.flatMap((entry) => [
+    ...own.covered.flatMap((entry) => [
       "--bind",
       NodePath.join(at, entry),
       NodePath.join(at, entry),
