@@ -20,7 +20,15 @@ has without DoeDesk:
   provider connections).
 - Its commands reach the public internet. This computer and the local network are refused,
   since a server there can hand back the real files the copy keeps out.
-- Its own tools, subagents, modes and approvals work as they do outside DoeDesk.
+- **Any feature that does not usually touch personal or client data must work the same.** Skills,
+  slash commands, global instructions (`CLAUDE.md`, `GEMINI.md`, `AGENTS.md`), rules, subagents,
+  output styles, themes, extensions, settings, modes, and workspace-local tools work as they do
+  outside DoeDesk. Where a tool keeps them in a folder that also holds past chats, DoeDesk copies
+  those reusable entries into the chat's isolated home so they work identically without leaking
+  past chats or letting a chat write back to the person's real folder.
+- What stays off in Masked and Redacted chats is specifically what usually holds or reaches
+  personal or client data: past conversations and transcripts, cross-chat memories, personal
+  account connectors, arbitrary host files outside the copy, and Unmasked chats.
 
 The isolation is of files. Everything the program can read is de-identified, so whatever it
 sends, through its provider, a command's network or a web search, is drawn from de-identified

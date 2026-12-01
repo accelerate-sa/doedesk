@@ -329,31 +329,81 @@ describe("Antigravity in a container", () => {
     expect(antigravity.environment(inside)).toEqual({ GEMINI_HOME: `${inside}\\.gemini` });
   });
 
-  it("gets a copy of the profile's sign-in and settings, and nothing else of it", () => {
+  it("copies reusable customizations for Claude, Codex, and Antigravity without past chats", () => {
     const profile = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "agy-profile-"));
+    const claudeHome = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "claude-win-"));
+    const codexHome = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "codex-win-"));
     try {
+      // Antigravity: skills + GEMINI.md copied; past conversations stay out.
       NodeFS.mkdirSync(NodePath.join(profile, "antigravity-acp", "conversations"), {
         recursive: true,
       });
+      NodeFS.mkdirSync(NodePath.join(profile, "config", "skills", "pdf"), { recursive: true });
       NodeFS.writeFileSync(
         NodePath.join(profile, "antigravity-acp", "antigravity-oauth-token"),
         "t",
       );
       NodeFS.writeFileSync(NodePath.join(profile, "antigravity-acp", "settings.json"), "{}");
+      NodeFS.writeFileSync(NodePath.join(profile, "GEMINI.md"), "rules");
+      NodeFS.writeFileSync(NodePath.join(profile, "config", "skills", "pdf", "SKILL.md"), "pdf");
       NodeFS.writeFileSync(NodePath.join(profile, "antigravity-acp", "conversations", "x.pb"), "c");
-      const handed = antigravity.signIn({
+      const agy = antigravity.signIn({
         home: HOME,
         inside,
         environment: { GEMINI_HOME: profile },
         now: 0,
         managed: false,
       });
-      expect(Object.keys(handed.files ?? {}).toSorted()).toEqual([
+      expect(Object.keys(agy.files ?? {}).toSorted()).toEqual([
+        ".gemini/GEMINI.md",
         ".gemini/antigravity-acp/antigravity-oauth-token",
         ".gemini/antigravity-acp/settings.json",
+        ".gemini/config/skills/pdf/SKILL.md",
+      ]);
+
+      // Claude: settings + skills copied; past projects stay out.
+      NodeFS.mkdirSync(NodePath.join(claudeHome, ".claude", "skills", "review"), {
+        recursive: true,
+      });
+      NodeFS.mkdirSync(NodePath.join(claudeHome, ".claude", "projects", "p"), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(claudeHome, ".claude", "settings.json"), "{}");
+      NodeFS.writeFileSync(
+        NodePath.join(claudeHome, ".claude", "skills", "review", "SKILL.md"),
+        "review",
+      );
+      NodeFS.writeFileSync(NodePath.join(claudeHome, ".claude", "projects", "p", "a.jsonl"), "p");
+      const claudeHanded = WINDOWS_CONTAINER_TOOLS.claudeAgent!.signIn({
+        home: claudeHome,
+        inside,
+        environment: { ANTHROPIC_API_KEY: "k" },
+        now: 0,
+        managed: false,
+      });
+      expect(Object.keys(claudeHanded.files ?? {}).toSorted()).toEqual([
+        ".claude/settings.json",
+        ".claude/skills/review/SKILL.md",
+      ]);
+
+      // Codex: AGENTS.md + skills copied; memories/history stay out.
+      NodeFS.mkdirSync(NodePath.join(codexHome, ".codex", "skills", "lint"), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(codexHome, ".codex", "AGENTS.md"), "instructions");
+      NodeFS.writeFileSync(NodePath.join(codexHome, ".codex", "skills", "lint", "SKILL.md"), "s");
+      NodeFS.writeFileSync(NodePath.join(codexHome, ".codex", "history.jsonl"), "secret");
+      const codexHanded = WINDOWS_CONTAINER_TOOLS.codex!.signIn({
+        home: codexHome,
+        inside,
+        environment: {},
+        now: 0,
+        managed: true,
+      });
+      expect(Object.keys(codexHanded.files ?? {}).toSorted()).toEqual([
+        ".codex/AGENTS.md",
+        ".codex/skills/lint/SKILL.md",
       ]);
     } finally {
       NodeFS.rmSync(profile, { recursive: true, force: true });
+      NodeFS.rmSync(claudeHome, { recursive: true, force: true });
+      NodeFS.rmSync(codexHome, { recursive: true, force: true });
     }
   });
 });

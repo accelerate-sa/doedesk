@@ -121,6 +121,7 @@ describe("an AI tool's own folder, and its records of past chats", () => {
     ]) {
       NodeFS.mkdirSync(at(part), { recursive: true });
     }
+    NodeFS.writeFileSync(at("home/.claude/skills/review/SKILL.md"), "review skill");
     NodeFS.writeFileSync(at("home/.claude/settings.json"), '{"hooks":{}}');
     NodeFS.writeFileSync(at("home/.claude/.credentials.json"), "sign-in");
     NodeFS.writeFileSync(at("home/.claude/projects/p/a1.jsonl"), "a past chat");
@@ -151,7 +152,15 @@ describe("an AI tool's own folder, and its records of past chats", () => {
       const mac = await start("darwin", "chat");
       await mac.close();
       const inside = at("chat/h/.claude");
-      expect(NodeFS.readdirSync(inside)).toEqual([]);
+      // Reusable settings and skills are copied into the chat's isolated folder; past chats and
+      // unlisted entries are never copied, and host `~/.claude` is never mounted.
+      expect(NodeFS.readdirSync(inside).toSorted()).toEqual(["settings.json", "skills"]);
+      expect(NodeFS.readFileSync(NodePath.join(inside, "settings.json"), "utf8")).toBe(
+        '{"hooks":{}}',
+      );
+      expect(NodeFS.readFileSync(NodePath.join(inside, "skills/review/SKILL.md"), "utf8")).toBe(
+        "review skill",
+      );
       expect(mac.args.join("\n")).not.toContain(at("home/.claude"));
       // Unset: Claude Code then names its Keychain entry as the person's own Claude Code does.
       expect(Object.keys(mac.environment)).not.toContain("CLAUDE_CONFIG_DIR");
@@ -182,8 +191,12 @@ describe("an AI tool's own folder, and its records of past chats", () => {
     }
     expect(NodeFS.readdirSync(NodePath.join(ours, "projects"))).toEqual([]);
     expect(NodeFS.readdirSync(NodePath.join(ours, "unlisted-new-dir"))).toEqual([]);
-    expect(NodeFS.readdirSync(NodePath.join(ours, "skills"))).toEqual([]);
-    expect(NodeFS.readFileSync(NodePath.join(ours, "settings.json"), "utf8")).toBe("{}");
+    // Reusable customizations are copied into the chat's cover so they work identically while
+    // writes never reach host `~/.claude`.
+    expect(NodeFS.readFileSync(NodePath.join(ours, "skills/review/SKILL.md"), "utf8")).toBe(
+      "review skill",
+    );
+    expect(NodeFS.readFileSync(NodePath.join(ours, "settings.json"), "utf8")).toBe('{"hooks":{}}');
     expect(NodeFS.readFileSync(NodePath.join(ours, ".claude.json"), "utf8")).toBe("{}");
     expect(NodeFS.existsSync(NodePath.join(ours, ".credentials.json"))).toBe(false);
     // Mount points for what the person's folder did not have yet: empty, theirs untouched.

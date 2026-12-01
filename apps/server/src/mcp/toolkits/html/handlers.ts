@@ -30,10 +30,43 @@ const toFailure =
           : error.message,
     });
 
+const normalizeAbsolute = (
+  raw: string,
+): { readonly win: boolean; readonly parts: ReadonlyArray<string> } | null => {
+  const win = /^[A-Za-z]:[\\/]/u.test(raw);
+  if (!win && !raw.startsWith("/")) return null;
+  const cleaned = win ? raw.toLowerCase().replaceAll("\\", "/") : raw;
+  const parts: Array<string> = [];
+  for (const segment of cleaned.split("/")) {
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") {
+      if (parts.length > (win ? 1 : 0)) parts.pop();
+    } else {
+      parts.push(segment);
+    }
+  }
+  return { win, parts };
+};
+
+const isPathWithinAny = (filePath: string, roots: ReadonlyArray<string>): boolean => {
+  const target = normalizeAbsolute(filePath);
+  if (target === null) return false;
+  return roots.some((root) => {
+    const base = normalizeAbsolute(root);
+    return (
+      base !== null &&
+      base.win === target.win &&
+      target.parts.length > base.parts.length &&
+      base.parts.every((part, index) => target.parts[index] === part)
+    );
+  });
+};
+
 /**
  * The server reads the file for the caller, so only a thread that reads files without asking may
  * pass a path; a supervised thread passes the HTML its provider already let it read. A Masked or
- * Redacted chat works in a copy: it passes HTML, and its local images come from that copy only.
+ * Redacted chat works in a copy: it may pass inline HTML or a path inside its working copy, and
+ * its local images come from that copy only.
  */
 const pageSource = Effect.fn("HtmlToolkit.pageSource")(function* ({
   html,
@@ -58,10 +91,15 @@ const pageSource = Effect.fn("HtmlToolkit.pageSource")(function* ({
     return { source: { html } satisfies HtmlRender.HtmlRenderSource, imagesWithin };
   }
   if (imagesWithin !== undefined) {
+    if (path !== undefined && isPathWithinAny(path, imagesWithin)) {
+      return { source: { path } satisfies HtmlRender.HtmlRenderSource, imagesWithin };
+    }
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
       message:
-        "Pass html instead of path: in a Masked or Redacted chat the server does not read files for the agent.",
+        imagesWithin.length === 0
+          ? "Pass html instead of path: this chat has no working folder to read from."
+          : "In a Masked or Redacted chat, path must be inside the chat's working folder (or pass html instead).",
     });
   }
   if (limits.runtimeMode !== "full-access" || path === undefined) {

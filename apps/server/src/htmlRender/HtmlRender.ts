@@ -315,6 +315,21 @@ const readOpenedFile = (filePath: string, limit: number) =>
     }),
   ).pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>()));
 
+const isPathWithin = (path: Path.Path, roots: ReadonlyArray<string>, real: string): boolean =>
+  roots.some((root) => {
+    const relative = path.relative(root, real);
+    return relative !== "" && !path.isAbsolute(relative) && relative.split(path.sep)[0] !== "..";
+  });
+
+const resolveWithinRoots = Effect.fn("HtmlRender.resolveWithinRoots")(function* (
+  within: ReadonlyArray<string>,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  return yield* Effect.forEach(within, (root) =>
+    fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root)),
+  );
+});
+
 const inlineLocalImages = Effect.fn("HtmlRender.inlineLocalImages")(function* (
   html: string,
   within: ReadonlyArray<string> | undefined,
@@ -322,24 +337,14 @@ const inlineLocalImages = Effect.fn("HtmlRender.inlineLocalImages")(function* (
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const references = findLocalImages(html);
-  const roots =
-    within === undefined
-      ? undefined
-      : yield* Effect.forEach(within, (root) =>
-          fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root)),
-        );
-  const isInside = (real: string) =>
-    roots?.some((root) => {
-      const relative = path.relative(root, real);
-      return relative !== "" && !path.isAbsolute(relative) && relative.split(path.sep)[0] !== "..";
-    }) ?? true;
+  const roots = within === undefined ? undefined : yield* resolveWithinRoots(within);
   // Confined images are read at their resolved path, opened without following links, so a link
   // swapped in after the check cannot reach a file outside.
   const located = (reference: string) =>
     roots === undefined
       ? Effect.succeed<string | undefined>(filePathFor(reference))
       : fileSystem.realPath(filePathFor(reference)).pipe(
-          Effect.map((real) => (isInside(real) ? real : undefined)),
+          Effect.map((real) => (isPathWithin(path, roots, real) ? real : undefined)),
           Effect.orElseSucceed(() => undefined),
         );
   const files = yield* Effect.forEach(
@@ -520,13 +525,20 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const readPageFile = Effect.fn("HtmlRender.readPageFile")(function* (filePath: string) {
+  const readPageFile = Effect.fn("HtmlRender.readPageFile")(function* (
+    filePath: string,
+    within?: ReadonlyArray<string>,
+  ) {
     const unreadable = new HtmlRenderFileError({ path: filePath });
     if (!path.isAbsolute(filePath) || isNetworkPath(filePath)) return yield* unreadable;
     // Check the resolved file, so a symlink named .html cannot reach another file.
     const realPath = yield* fileSystem
       .realPath(filePath)
       .pipe(Effect.mapError((cause) => new HtmlRenderFileError({ path: filePath, cause })));
+    if (within !== undefined) {
+      const roots = yield* resolveWithinRoots(within).pipe(Effect.provideContext(services));
+      if (!isPathWithin(path, roots, realPath)) return yield* unreadable;
+    }
     if (!HTML_FILE_EXTENSION.test(realPath) || (yield* isServerInternalPath(realPath))) {
       return yield* unreadable;
     }
@@ -564,8 +576,8 @@ const make = Effect.gen(function* () {
     return HTML_DOCUMENT_START.test(html) ? html : yield* unreadable;
   });
 
-  const readSource = (input: HtmlRenderSource) =>
-    "path" in input ? readPageFile(input.path) : Effect.succeed(input.html);
+  const readSource = (input: HtmlRenderSource & HtmlRenderImageScope) =>
+    "path" in input ? readPageFile(input.path, input.imagesWithin) : Effect.succeed(input.html);
 
   // The bootstrap goes in first so its head scan never runs over inlined image data.
   const inline = (html: string, within?: ReadonlyArray<string>) =>

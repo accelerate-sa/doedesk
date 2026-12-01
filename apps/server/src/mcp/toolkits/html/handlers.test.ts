@@ -126,9 +126,52 @@ it.effect.each([
   ["a chat with no mode", {}],
   ["a Redacted chat", { privacyMode: "redacted", copy: { ...copy, mode: "redacted" } }],
   ["an Unmasked chat still working in a copy", { privacyMode: "unmasked", copy }],
-] as const)("%s cannot have the server read a page by path", ([, chat]) =>
+] as const)("%s cannot have the server read a page outside its copy by path", ([, chat]) =>
   Effect.gen(function* () {
     const outcome = yield* run({ ...chat, page: { path: "/Users/person/Clients/notes.html" } });
+    expect(outcome).toEqual({
+      render: "capability_denied",
+      preview: "capability_denied",
+      rendered: [],
+    });
+  }),
+);
+
+it.effect.each([
+  [
+    "a Masked chat reads a page inside its working folder by path",
+    { privacyMode: "masked", copy },
+    `${copy.work}/report.html`,
+  ],
+  [
+    "a Masked approval-required chat reads a page inside its copy temp folder by path",
+    { privacyMode: "masked", runtimeMode: "approval-required", copy },
+    `${copy.temp}/draft.html`,
+  ],
+  [
+    "a Redacted chat reads a page inside its working folder by path",
+    { privacyMode: "redacted", copy: { ...copy, mode: "redacted" } },
+    `${copy.work}/sub/page.html`,
+  ],
+] as const)("%s", ([, chat, pagePath]) =>
+  Effect.gen(function* () {
+    const outcome = yield* run({ ...chat, page: { path: pagePath } });
+    expect(outcome.render).toBe("ok");
+    expect(outcome.preview).toBe("ok");
+    expect(outcome.rendered).toEqual([
+      expect.objectContaining({ path: pagePath, imagesWithin: [copy.work, copy.temp] }),
+      expect.objectContaining({ path: pagePath, imagesWithin: [copy.work, copy.temp] }),
+    ]);
+  }),
+);
+
+it.effect("a Masked chat cannot escape its copy with .. in path", () =>
+  Effect.gen(function* () {
+    const outcome = yield* run({
+      privacyMode: "masked",
+      copy,
+      page: { path: `${copy.work}/../../other/secret.html` },
+    });
     expect(outcome).toEqual({
       render: "capability_denied",
       preview: "capability_denied",

@@ -13,12 +13,45 @@ export interface DescribedTool extends ConfinedTool {
   readonly ranOn: ReadonlyArray<string>;
 }
 
-/** The files of Antigravity's profile a confined chat starts from: its sign-in and settings. */
+/** Reusable Claude Code customizations copied into a confined chat's isolated home. */
+export const CLAUDE_CUSTOMIZATION_ENTRIES: ReadonlyArray<string> = [
+  "settings.json",
+  "CLAUDE.md",
+  "rules",
+  "skills",
+  "agents",
+  "commands",
+  "output-styles",
+  "hooks",
+  "plugins",
+];
+
+/** Reusable Codex customizations copied into a confined chat's isolated home on Windows. */
+export const CODEX_CUSTOMIZATION_ENTRIES: ReadonlyArray<string> = [
+  "AGENTS.md",
+  "skills",
+  "prompts",
+];
+
+/** The entries of Antigravity's profile a confined chat starts from: sign-in, settings, and skills. */
 export const ANTIGRAVITY_PROFILE_FILES: ReadonlyArray<string> = [
   "antigravity-acp/antigravity-oauth-token",
   "antigravity-acp/settings.json",
   "config/config.json",
   "GEMINI.md",
+  "config/skills",
+];
+
+/** Reusable Pi files and folders copied from `PI_CODING_AGENT_DIR`; past `sessions/` stay out. */
+export const PI_CARRIED_ENTRIES: ReadonlyArray<string> = [
+  "auth.json",
+  "models.json",
+  "settings.json",
+  "AGENTS.md",
+  "skills",
+  "extensions",
+  "prompts",
+  "themes",
 ];
 
 /**
@@ -38,8 +71,9 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
       DISABLE_AUTOUPDATER: "1",
     }),
     keeps: ["ANTHROPIC_*", "CLAUDE_*", "DISABLE_*", "MAX_*", "MCP_*", "T3CODE_THREAD_ID"],
-    // Linux: its sign-in in place, renewed under its own lock as outside. Its settings, skills,
-    // and records of past chats are covered; the chat's own go to the home made for it.
+    // Sign-in stays in Keychain (macOS) or in place under its lock (Linux). Reusable settings,
+    // instructions, skills, and plugins are copied into the chat's isolated home; past chats and
+    // unknown files stay out, and writes never reach the person's real folder.
     ownFolder: {
       variable: "CLAUDE_CONFIG_DIR",
       inside: ".claude",
@@ -51,17 +85,7 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
         ".device-keys.json",
         ".device-keys.lock",
       ],
-      loaded: [
-        "settings.json",
-        "CLAUDE.md",
-        "rules",
-        "skills",
-        "agents",
-        "commands",
-        "output-styles",
-        "hooks",
-        "plugins",
-      ],
+      loaded: CLAUDE_CUSTOMIZATION_ENTRIES,
     },
     // On macOS its sign-in is the login Keychain's "Claude Code-credentials", named so only when
     // `CLAUDE_CONFIG_DIR` is unset: there it finds its folder by the home made for it.
@@ -86,7 +110,7 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
     fileOptions: ["--extension", "-e"],
     // Its folder of settings and sign-in, when the person moved it.
     carries: ["PI_CODING_AGENT_DIR"],
-    carriedFiles: ["auth.json", "models.json", "settings.json"],
+    carriedFiles: PI_CARRIED_ENTRIES,
     signIn: [".pi/agent/auth.json", ".pi/agent/models.json", ".pi/agent/settings.json"],
     ranOn: ["darwin"],
   },

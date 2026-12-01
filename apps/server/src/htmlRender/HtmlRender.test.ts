@@ -481,6 +481,59 @@ describe("HtmlRender", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("restricts page paths to imagesWithin when confined to a copy", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const htmlRender = yield* HtmlRender.HtmlRender;
+      const threadId = ThreadId.make("thread-html-path-scope");
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-scope-" });
+      const work = path.join(root, "work");
+      const outside = path.join(root, "outside");
+      yield* fileSystem.makeDirectory(work);
+      yield* fileSystem.makeDirectory(outside);
+      const insidePage = path.join(work, "report.html");
+      const outsidePage = path.join(outside, "secret.html");
+      yield* fileSystem.writeFileString(insidePage, "<!doctype html><p>Safe</p>");
+      yield* fileSystem.writeFileString(outsidePage, "<!doctype html><p>Secret</p>");
+
+      const ok = yield* htmlRender.publish({
+        threadId,
+        path: insidePage,
+        imagesWithin: [work],
+        title: "Safe",
+        height: 200,
+      });
+      expect(ok.title).toBe("Safe");
+
+      const denied = yield* htmlRender
+        .publish({
+          threadId,
+          path: outsidePage,
+          imagesWithin: [work],
+          title: "Denied",
+          height: 200,
+        })
+        .pipe(Effect.flip);
+      expect(denied).toBeInstanceOf(HtmlRender.HtmlRenderFileError);
+
+      if (symlinksSupported) {
+        const escapeLink = path.join(work, "escape.html");
+        yield* fileSystem.symlink(outsidePage, escapeLink);
+        const deniedLink = yield* htmlRender
+          .publish({
+            threadId,
+            path: escapeLink,
+            imagesWithin: [work],
+            title: "Escape",
+            height: 200,
+          })
+          .pipe(Effect.flip);
+        expect(deniedLink).toBeInstanceOf(HtmlRender.HtmlRenderFileError);
+      }
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("removes the page when publishing is interrupted", () =>
     Effect.gen(function* () {
       const threadId = ThreadId.make("thread-html-cancel");

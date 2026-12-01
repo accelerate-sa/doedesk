@@ -575,15 +575,23 @@ describe("what a program is started with", () => {
     expect(Object.keys(started.environment)).not.toContain("AWS_SECRET_ACCESS_KEY");
   });
 
-  it("copies Antigravity's sign-in and settings from its profile, and no past chat", async () => {
+  it("copies Antigravity's sign-in, settings, instructions, and skills (including symlinks), and no past chat", async () => {
     using folder = temp();
     const at = (...parts: ReadonlyArray<string>) => NodePath.join(folder.path, ...parts);
     const profile = at("profile");
+    const shared = at("shared-gemini");
+    NodeFS.mkdirSync(NodePath.join(shared, "skills", "docx"), { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(shared, "GEMINI.md"), "rules");
+    NodeFS.writeFileSync(NodePath.join(shared, "skills", "docx", "SKILL.md"), "docx skill");
     const kept = {
       "antigravity-acp/antigravity-oauth-token": "token",
       "antigravity-acp/settings.json": "{}",
       "config/config.json": "{}",
+    };
+    const expected = {
+      ...kept,
       "GEMINI.md": "rules",
+      "config/skills/docx/SKILL.md": "docx skill",
     };
     const past = [
       "antigravity-acp/conversations/a1.pb",
@@ -598,6 +606,9 @@ describe("what a program is started with", () => {
       NodeFS.mkdirSync(NodePath.dirname(NodePath.join(profile, file ?? "")), { recursive: true });
       NodeFS.writeFileSync(NodePath.join(profile, file ?? ""), text ?? "");
     }
+    // Managed symlinks matching T3 Code's Antigravity profile layout.
+    NodeFS.symlinkSync(NodePath.join(shared, "GEMINI.md"), NodePath.join(profile, "GEMINI.md"));
+    NodeFS.symlinkSync(NodePath.join(shared, "skills"), NodePath.join(profile, "config", "skills"));
     for (const part of ["chat/work", "chat/t", "home"]) {
       NodeFS.mkdirSync(at(part), { recursive: true });
     }
@@ -619,8 +630,8 @@ describe("what a program is started with", () => {
       .filter((entry) => entry.isFile())
       .map((entry) => NodePath.relative(copy, NodePath.join(entry.parentPath, entry.name)))
       .toSorted();
-    expect(files).toEqual(Object.keys(kept).toSorted());
-    for (const [file, text] of Object.entries(kept)) {
+    expect(files).toEqual(Object.keys(expected).toSorted());
+    for (const [file, text] of Object.entries(expected)) {
       expect(NodeFS.readFileSync(NodePath.join(copy, file), "utf8")).toBe(text);
     }
   });

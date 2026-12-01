@@ -343,40 +343,48 @@ program's own record of the chat holds stand-ins and no real name or real folder
 ### A confined tool's own folder and sign-in
 
 See [docs/internals/privacy-isolation.md](../internals/privacy-isolation.md) for the product rule:
-anything a confined tool is given from outside the copy is a minimal allowlist, never a fail-open
-denylist. A tool's sign-in is reached in place where its renewal requires it; settings, skills,
-hooks, past-chat records and any unlisted entry stay closed.
+anything a confined tool is given from outside the copy is an explicit allowlist, never a fail-open
+denylist. Features that do not usually touch personal data (settings, instructions, skills,
+commands, rules, plugins) are copied into the chat's isolated home so they work identically without
+writing back to the person's real folder; past-chat records, memories, and unlisted entries stay
+closed.
 
-- **macOS (Claude Code).** `~/.claude` is not opened at all—nothing in it is linked or readable.
-  Claude Code keeps its sign-in and device keys in the login Keychain: the profile opens
-  `com.apple.SecurityServer`, the keychain files in the person's home, and of all preferences only
-  `com.apple.security`, the search list. The app writes a search list into the chat's home naming
-  the person's keychains (paths only). Claude Code names its entry after `CLAUDE_CONFIG_DIR`, so
-  the variable is unset inside (`drops`) and the chat's home makes its default folder the chat's;
-  it files the entry under `USER`, which the sandbox passes. Measured: it reads and renews its
-  entry with `security` without a prompt, as outside. A person who moved Claude Code's folder with
-  `CLAUDE_CONFIG_DIR` is refused up front on macOS with a plain message.
+- **macOS (Claude Code).** Host `~/.claude` is never mounted. Reusable customizations
+  (`settings.json`, `CLAUDE.md`, `rules`, `skills`, `agents`, `commands`, `output-styles`, `hooks`,
+  `plugins`) are copied into the chat's isolated `~/.claude` so Claude loads them normally while
+  past chats stay out and writes stay inside the copy. Claude Code keeps its sign-in and device
+  keys in the login Keychain: the profile opens `com.apple.SecurityServer`, the keychain files in
+  the person's home, and of all preferences only `com.apple.security`, the search list. The app
+  writes a search list into the chat's home naming the person's keychains (paths only). Claude Code
+  names its entry after `CLAUDE_CONFIG_DIR`, so the variable is unset inside (`drops`) and the
+  chat's home makes its default folder the chat's; it files the entry under `USER`, which the
+  sandbox passes. Measured: it reads and renews its entry with `security` without a prompt, as
+  outside. A person who moved Claude Code's folder with `CLAUDE_CONFIG_DIR` is refused up front on
+  macOS with a plain message.
 - **Linux (Claude Code).** The real `~/.claude` is bound at the chat's settings folder so Claude
   Code renews `.credentials.json` and takes `.oauth_refresh.lock` in place, and **only the 5
   sign-in/lock entries** (`.credentials.json`, `.oauth_refresh.lock`, `.oauth_refresh.lock.owner`,
-  `.device-keys.json`, `.device-keys.lock`) remain reachable. Every other existing entry, every
-  known record in `records.ts`, and every config/hook entry (`settings.json`, `CLAUDE.md`, `rules`,
-  `skills`, `agents`, `commands`, `output-styles`, `hooks`, `plugins`) is covered with an empty
-  chat-local entry so nothing real is read and no command can plant settings or hooks in the
-  person's real folder.
-- **Windows.** Unchanged: Claude Code gets the access token alone, Codex a copy of `auth.json`
-  without its refresh token, so a long chat can outlast either; the copies' root folder is created
-  and verified by `doedesk-confine ensure-root` without PowerShell.
+  `.device-keys.json`, `.device-keys.lock`) are reached in place. Named reusable customization
+  entries (`settings.json`, `CLAUDE.md`, `rules`, `skills`, `agents`, `commands`, `output-styles`,
+  `hooks`, `plugins`) are copied into the chat's home and bound over the host path so they work
+  identically while writes never touch host `~/.claude`; every known record in `records.ts` and
+  every unlisted entry is covered with an empty chat-local placeholder.
+- **Windows.** Claude Code gets the access token alone plus copies of its reusable `~/.claude`
+  customizations; Codex gets a copy of `auth.json` without its refresh token plus copies of
+  `AGENTS.md`, `skills`, and `prompts`; Antigravity gets its allowlisted sign-in, settings,
+  `GEMINI.md`, and `config/skills`. The copies' root folder is created and verified by
+  `doedesk-confine ensure-root` without PowerShell.
 - **Codex** keeps its own sandbox on macOS and Linux, with its own sign-in in place, and disables
   apps, connectors, plugins, memories (`features.memories = false`), and all user MCP servers
   (including dotted names), while auto-declining every approval request type in a copy.
-- **Gemini (Antigravity)** copies only the 4 named profile files (`antigravity-oauth-token`,
-  `settings.json`, `config.json`, `GEMINI.md`) on macOS, Linux and Windows—never `brain`,
-  `conversations`, `conversation_summaries.db`, or `implicit`.
+- **Gemini (Antigravity)** copies only the 5 allowlisted profile entries (`antigravity-oauth-token`,
+  `settings.json`, `config.json`, `GEMINI.md`, `config/skills`, following managed symlinks) on
+  macOS, Linux and Windows—never `brain`, `conversations`, `conversation_summaries.db`, or
+  `implicit`.
 
-The cells gate on planted past-chat transcripts, unlisted directories, and write attempts against
-`settings.json` / `CLAUDE.md`, and the Codex cells gate on planted memories and dotted MCP server
-names.
+The cells gate on reusable settings/skills working, planted past-chat transcripts and unlisted
+directories staying hidden, and write attempts against `settings.json` / `CLAUDE.md` never reaching
+the person's real folder; the Codex cells gate on planted memories and dotted MCP server names.
 
 ### Coverage by route in a copy
 

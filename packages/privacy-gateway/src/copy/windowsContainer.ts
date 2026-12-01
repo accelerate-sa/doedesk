@@ -4,9 +4,14 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeTls from "node:tls";
 
+import { collectNamedEntries } from "./carry.ts";
 import type { CopyPlace } from "./confinement.ts";
 import { SandboxUnavailableError } from "./sandbox.ts";
-import { ANTIGRAVITY_PROFILE_FILES } from "./tools.ts";
+import {
+  ANTIGRAVITY_PROFILE_FILES,
+  CLAUDE_CUSTOMIZATION_ENTRIES,
+  CODEX_CUSTOMIZATION_ENTRIES,
+} from "./tools.ts";
 
 /**
  * The start of a program in a Windows AppContainer of the chat's own, by `native/confine`: the
@@ -84,15 +89,20 @@ const CLAUDE_SIGN_IN = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_COD
 /**
  * Claude Code keeps its sign-in in `.credentials.json` under its settings folder on Windows.
  * Only the access token goes in: the container cannot renew it, so it cannot replace the token
- * the person's own Claude Code holds and sign them out.
+ * the person's own Claude Code holds and sign them out. Reusable customizations (settings,
+ * `CLAUDE.md`, skills, commands, hooks, plugins) are copied in; past chats stay out.
  */
 const claudeSignIn: WindowsContainerTool["signIn"] = ({ home, inside, environment, now }) => {
-  if (CLAUDE_SIGN_IN.some((name) => (environment[name] ?? "") !== "")) return {};
   const named = environment.CLAUDE_CONFIG_DIR;
   const settings =
     named === undefined || named.toLowerCase().startsWith(inside.toLowerCase())
       ? NodePath.join(home, ".claude")
       : named;
+  const customizations = collectNamedEntries(settings, CLAUDE_CUSTOMIZATION_ENTRIES, ".claude");
+  const files = Object.keys(customizations).length === 0 ? undefined : customizations;
+  if (CLAUDE_SIGN_IN.some((name) => (environment[name] ?? "") !== "")) {
+    return files === undefined ? {} : { files };
+  }
   const file = NodePath.join(settings, ".credentials.json");
   let token: unknown;
   let expires: unknown;
@@ -115,7 +125,10 @@ const claudeSignIn: WindowsContainerTool["signIn"] = ({ home, inside, environmen
       "Claude Code's sign-in has to be renewed before a Masked or Redacted chat can use it. Open Claude Code once, then try again.",
     );
   }
-  return { environment: { CLAUDE_CODE_OAUTH_TOKEN: token } };
+  return {
+    environment: { CLAUDE_CODE_OAUTH_TOKEN: token },
+    ...(files === undefined ? {} : { files }),
+  };
 };
 
 const CODEX_SIGN_IN = ["OPENAI_API_KEY", "CODEX_API_KEY"];
@@ -146,12 +159,15 @@ const codexSignIn: WindowsContainerTool["signIn"] = ({
   now,
   managed,
 }) => {
-  if (managed || CODEX_SIGN_IN.some((name) => (environment[name] ?? "") !== "")) return {};
   const named = environment.CODEX_HOME;
   const codexHome =
     named === undefined || named === "" || named.toLowerCase().startsWith(inside.toLowerCase())
       ? NodePath.join(home, ".codex")
       : named;
+  const customizations = collectNamedEntries(codexHome, CODEX_CUSTOMIZATION_ENTRIES, ".codex");
+  if (managed || CODEX_SIGN_IN.some((name) => (environment[name] ?? "") !== "")) {
+    return Object.keys(customizations).length === 0 ? {} : { files: customizations };
+  }
   let stored: {
     readonly auth_mode?: unknown;
     readonly OPENAI_API_KEY?: unknown;
@@ -165,7 +181,10 @@ const codexSignIn: WindowsContainerTool["signIn"] = ({
   }
   if (typeof stored.OPENAI_API_KEY === "string" && stored.OPENAI_API_KEY !== "") {
     return {
-      files: { ".codex/auth.json": JSON.stringify({ OPENAI_API_KEY: stored.OPENAI_API_KEY }) },
+      files: {
+        ...customizations,
+        ".codex/auth.json": JSON.stringify({ OPENAI_API_KEY: stored.OPENAI_API_KEY }),
+      },
     };
   }
   const access = stored.tokens?.access_token;
@@ -186,13 +205,13 @@ const codexSignIn: WindowsContainerTool["signIn"] = ({
     tokens: { ...stored.tokens, refresh_token: "" },
     ...(stored.last_refresh === undefined ? {} : { last_refresh: stored.last_refresh }),
   };
-  return { files: { ".codex/auth.json": JSON.stringify(copy) } };
+  return { files: { ...customizations, ".codex/auth.json": JSON.stringify(copy) } };
 };
 
 /**
  * Antigravity's profile is a folder of the app's own data, inside the person's home. The
- * container's home gets a copy of its sign-in and settings, on the same computer: a Google
- * sign-in renews without replacing the one it was copied from.
+ * container's home gets a copy of its sign-in, settings, instructions, and skills, on the same
+ * computer: a Google sign-in renews without replacing the one it was copied from.
  */
 const antigravitySignIn: WindowsContainerTool["signIn"] = ({ environment, inside }) => {
   const profile = environment.GEMINI_HOME;
@@ -203,15 +222,7 @@ const antigravitySignIn: WindowsContainerTool["signIn"] = ({ environment, inside
   ) {
     return {};
   }
-  const files: Record<string, Buffer> = {};
-  for (const file of ANTIGRAVITY_PROFILE_FILES) {
-    try {
-      files[`.gemini/${file}`] = NodeFS.readFileSync(NodePath.join(profile, ...file.split("/")));
-    } catch {
-      // Not every sign-in keeps every file: a key comes as a variable.
-    }
-  }
-  return { files };
+  return { files: collectNamedEntries(profile, ANTIGRAVITY_PROFILE_FILES, ".gemini") };
 };
 
 /** The folder Claude Code keeps its settings and its record of the conversation in. */

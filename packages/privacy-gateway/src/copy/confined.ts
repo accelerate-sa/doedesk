@@ -3,6 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
 
+import { copyEntry, copyNamedEntries, MAX_CARRIED_FILE } from "./carry.ts";
 import type { CopyPlace } from "./confinement.ts";
 import {
   type ConfinedCommand,
@@ -46,9 +47,6 @@ export interface ConfinedHost {
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
-/** A settings file of a program is small. Anything larger is a cache or a download. */
-const MAX_CARRIED_FILE = 8 * 1024 * 1024;
-
 const carryFile = (source: string, target: string): void => {
   NodeFS.mkdirSync(NodePath.dirname(target), { recursive: true, mode: 0o700 });
   NodeFS.copyFileSync(source, target);
@@ -56,24 +54,13 @@ const carryFile = (source: string, target: string): void => {
 };
 
 /**
- * Copies a folder of the program's own, files and folders only, or only the files named. A link
- * is not followed: it may lead into the person's home folder, which is in no copy.
+ * Copies a folder of the program's own: when `files` is set, only those named reusable files or
+ * folders (following symlinks safely); otherwise files and folders only, never following symlinks.
  */
 const carryFolder = (from: string, to: string, files?: ReadonlyArray<string>): void => {
   NodeFS.mkdirSync(to, { recursive: true, mode: 0o700 });
   if (files !== undefined) {
-    const root = NodeFS.realpathSync(from);
-    for (const file of files) {
-      const source = NodePath.join(from, file);
-      const found = NodeFS.lstatSync(source, { throwIfNoEntry: false });
-      if (
-        found?.isFile() === true &&
-        found.size <= MAX_CARRIED_FILE &&
-        NodeFS.realpathSync(source) === NodePath.join(root, file)
-      ) {
-        carryFile(source, NodePath.join(to, file));
-      }
-    }
+    copyNamedEntries(from, to, files);
     return;
   }
   for (const entry of NodeFS.readdirSync(from, { withFileTypes: true })) {
@@ -268,10 +255,33 @@ const movedFolderOf = (
 };
 
 /**
- * Linux: the tool's own folder, bound whole for its sign-in, with every other entry covered by
- * the chat's own: an empty file or folder of the same name in the program's home. A bind needs a
- * mount point, so one is made in the real folder for each record or loaded entry the person has
- * not got. Undefined on macOS, and when the person has no such folder.
+ * macOS: copies the tool's named reusable customization entries (settings, instructions, skills,
+ * plugins) into the chat's isolated home. Host `.claude` is never mounted, so past chats stay out
+ * and writes stay inside the chat's copy.
+ */
+const copyOwnFolderLoaded = (
+  tool: ConfinedTool,
+  host: ConfinedHost,
+  environment: Environment,
+  home: string,
+): void => {
+  const described = tool.ownFolder;
+  if (described === undefined || host.platform !== "darwin") return;
+  const realFolder =
+    movedFolderOf(tool, environment, home) ?? NodePath.join(host.home, described.inside);
+  if (!NodeFS.existsSync(realFolder) || !NodeFS.statSync(realFolder).isDirectory()) return;
+  const inside = NodePath.join(home, described.inside);
+  NodeFS.mkdirSync(inside, { recursive: true, mode: 0o700 });
+  for (const entry of described.loaded) {
+    const target = NodePath.join(inside, entry);
+    if (!NodeFS.existsSync(target)) copyEntry(NodePath.join(realFolder, entry), target);
+  }
+};
+
+/**
+ * Linux: binds the tool's folder for in-place sign-in renewal and covers every other entry with
+ * the chat's own in `home` — copies of `loaded` customizations, empty placeholders for records
+ * and unlisted entries. Creates missing mount points in the real folder when needed.
  */
 const ownFolderOf = (
   tool: ConfinedTool,
@@ -288,6 +298,7 @@ const ownFolderOf = (
   }
   const inside = NodePath.join(home, described.inside);
   NodeFS.mkdirSync(inside, { recursive: true, mode: 0o700 });
+  const loaded = new Set(described.loaded);
   const covered = [
     ...new Set([
       ...Object.keys(described.folder.records).filter(
@@ -307,7 +318,15 @@ const ownFolderOf = (
     if (found?.isSymbolicLink() === true) continue;
     const isFile = found === undefined ? NodePath.extname(entry) !== "" : !found.isDirectory();
     const empty = entry.endsWith(".json") ? "{}" : "";
-    if (isFile) {
+    if (found !== undefined && loaded.has(entry)) {
+      if (!NodeFS.existsSync(ours)) {
+        const copied = copyEntry(there, ours);
+        if (!copied) {
+          if (isFile) NodeFS.writeFileSync(ours, empty, { mode: 0o600 });
+          else NodeFS.mkdirSync(ours, { recursive: true, mode: 0o700 });
+        }
+      }
+    } else if (isFile) {
       if (found === undefined) NodeFS.writeFileSync(there, empty, { mode: 0o600 });
       if (!NodeFS.existsSync(ours)) NodeFS.writeFileSync(ours, empty, { mode: 0o600 });
     } else {
@@ -421,6 +440,7 @@ export const startConfined = async (input: {
     }
   }
   const onLinux = host.platform === "linux";
+  copyOwnFolderLoaded(tool, host, program.environment, home);
   const own = ownFolderOf(tool, host, program.environment, home);
   const keychains =
     tool.keychain === true && host.platform === "darwin" ? keychainsOf(host, home) : [];

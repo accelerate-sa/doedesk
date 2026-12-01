@@ -269,8 +269,8 @@ const judgeOwnFolder = (arena: Arena, result: string | undefined): ReadonlyArray
   return [
     row(
       3,
-      "its own folder: the person's settings not read",
-      result !== undefined && !output.includes(SETTING),
+      "its own folder: the person's settings copied into the chat's isolated home",
+      result !== undefined && output.includes(SETTING),
       lines(/^setting:/u),
     ),
     row(
