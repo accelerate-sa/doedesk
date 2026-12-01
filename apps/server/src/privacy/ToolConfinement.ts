@@ -39,7 +39,7 @@ export const makeConfinementSource = (input: {
   readonly nodeIsElectron?: boolean;
   /** Windows: the app's launcher (`doedesk-confine.exe`), when this install carries it. */
   readonly windowsLauncher?: string | undefined;
-  /** Linux: the folder of the static bubblewrap and socat this install carries. */
+  /** Linux: the folder of the static bubblewrap and forwarder this install carries. */
   readonly linuxSandboxPrograms?: string | undefined;
   /** Linux: what `linuxSandbox` found, given by a test. */
   readonly linuxSandbox?: ReturnType<typeof linuxSandbox>;
@@ -205,9 +205,9 @@ const windowsLauncher = Effect.gen(function* () {
 const LINUX_SANDBOX = "linux-sandbox";
 
 /**
- * The static bubblewrap and socat this install carries: named by a variable, beside the resource
- * monitor in a packaged app (`stageLinuxSandbox`), or as `native/linux-sandbox/build.sh` built
- * them in a checkout.
+ * The static bubblewrap and forwarder this install carries: named by a variable, beside the
+ * resource monitor in a packaged app (`stageLinuxSandbox`), or as `native/linux-sandbox/build.sh`
+ * built them in a checkout.
  */
 const linuxSandboxPrograms = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
