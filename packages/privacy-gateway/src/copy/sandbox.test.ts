@@ -17,6 +17,7 @@ import {
   confinedCommand,
   SandboxUnavailableError,
   seatbeltProfile,
+  toolchainsOf,
 } from "./sandbox.ts";
 import { SANDBOX_FORWARDER } from "./sandboxForwarder.ts";
 import {
@@ -230,6 +231,218 @@ describe("the sandbox the app writes", () => {
     expect(args).not.toContain("ELECTRON_RUN_AS_NODE");
     expect(args).not.toContain("/opt/DoeDesk/doedesk");
   });
+});
+
+/** A person's home with toolchains in it, and beside them what must stay closed. */
+const personHomeIn = (root: string) => {
+  const home = NodePath.join(root, "person");
+  const folder = (...parts: ReadonlyArray<string>): string => {
+    const path = NodePath.join(home, ...parts);
+    NodeFS.mkdirSync(path, { recursive: true });
+    return path;
+  };
+  const toolchains = {
+    cargo: folder(".cargo", "bin"),
+    rustup: folder(".rustup"),
+    localBin: folder(".local", "bin"),
+    nvm: folder(".nvm"),
+    node: folder(".nvm", "versions", "node", "v24.1.0", "bin"),
+    mise: folder(".local", "share", "mise"),
+    python: folder(".local", "share", "mise", "installs", "python", "3.13", "bin"),
+  };
+  NodeFS.writeFileSync(NodePath.join(home, ".cargo", "credentials.toml"), CANARY);
+  const closed = [
+    folder("Documents", "bin"),
+    folder("Downloads"),
+    folder("Desktop"),
+    folder("Library", "Application Support"),
+    folder(".ssh"),
+    folder(".aws"),
+    folder(".claude"),
+  ];
+  // A toolchain's name that leads into the person's files is not a toolchain.
+  NodeFS.symlinkSync(NodePath.join(home, "Documents"), NodePath.join(home, ".bun"));
+  const hostPath = [
+    toolchains.node,
+    NodePath.join(home, "Documents", "bin"),
+    toolchains.python,
+    NodePath.join(home, ".ssh"),
+    NodePath.join(home, "Downloads"),
+    NodePath.join(home, ".bun", "bin"),
+    "/usr/bin",
+  ].join(":");
+  return { home, toolchains, closed, hostPath };
+};
+
+describe("the person's own toolchains", () => {
+  it("are read and on the path on macOS, and never written; the person's files stay closed", () => {
+    using root = temp();
+    const person = personHomeIn(root.path);
+    const { toolchains } = person;
+    const started = confinedCommand(STAND_IN_TOOL, confinement(), program, {
+      platform: "darwin",
+      home: person.home,
+      path: person.hostPath,
+    });
+    const profile = started.args[1] ?? "";
+    const reads = profile.split("\n").filter((line) => line.startsWith("(allow file-read* "));
+    const writes = profile.split("\n").filter((line) => line.includes("file-write"));
+    for (const folder of [
+      toolchains.cargo,
+      toolchains.rustup,
+      toolchains.localBin,
+      toolchains.nvm,
+      toolchains.mise,
+    ]) {
+      expect(reads.join("\n")).toContain(`(subpath "${folder}")`);
+      expect(writes.join("\n")).not.toContain(folder);
+    }
+    // Passed through to reach them, never listed.
+    expect(profile).toMatch(
+      new RegExp(`\\(allow file-read-metadata [^\\n]*\\(literal "${person.home}"\\)`, "u"),
+    );
+    expect(profile).not.toContain(`(subpath "${person.home}")`);
+    expect(profile).not.toContain(`(subpath "${NodePath.join(person.home, ".cargo")}")`);
+    for (const word of [
+      "Documents",
+      "Downloads",
+      "Desktop",
+      "Library/",
+      ".ssh",
+      ".aws",
+      ".claude",
+      ".bun",
+    ]) {
+      expect(profile).not.toContain(`${person.home}/${word}`);
+      expect(started.environment.PATH).not.toContain(`${person.home}/${word}`);
+    }
+    const path = (started.environment.PATH ?? "").split(":");
+    // The active versions first, as the person's own PATH has them, then each toolchain's own.
+    expect(path.slice(2, 4)).toEqual([toolchains.node, toolchains.python]);
+    expect(path).toEqual(expect.arrayContaining([toolchains.cargo, toolchains.localBin, "/bin"]));
+    expect(started.environment.RUSTUP_HOME).toBe(toolchains.rustup);
+    expect(started.environment.HOME).toBe("/Users/Shared/DoeDesk/homes/stand-in");
+  });
+
+  it("are bound read-only on Linux, and nothing else of the home is bound", () => {
+    using root = temp();
+    const person = personHomeIn(root.path);
+    const { toolchains } = person;
+    const started = confinedCommand(
+      STAND_IN_TOOL,
+      confinement({ tunnel: { socket: "/var/tmp/doedesk-1000/tunnel" } }),
+      program,
+      {
+        platform: "linux",
+        home: person.home,
+        path: person.hostPath,
+        bubblewrap: "/usr/bin/bwrap",
+        node: "/opt/node/bin/node",
+      },
+    );
+    const bound = (flag: string): ReadonlyArray<string> =>
+      started.args.flatMap((arg, at) => (arg === flag ? [started.args[at + 1] ?? ""] : []));
+    expect(bound("--ro-bind")).toEqual(
+      expect.arrayContaining([
+        toolchains.cargo,
+        toolchains.rustup,
+        toolchains.localBin,
+        toolchains.nvm,
+        toolchains.mise,
+      ]),
+    );
+    expect(bound("--bind").filter((folder) => folder.startsWith(person.home))).toEqual([]);
+    const underHome = bound("--ro-bind").filter((folder) => folder.startsWith(person.home));
+    expect(underHome.toSorted()).toEqual(
+      [
+        toolchains.cargo,
+        toolchains.rustup,
+        toolchains.localBin,
+        toolchains.nvm,
+        toolchains.mise,
+      ].toSorted(),
+    );
+    const path = (started.environment.PATH ?? "").split(":");
+    expect(path).toEqual(
+      expect.arrayContaining([toolchains.node, toolchains.python, toolchains.cargo]),
+    );
+    for (const folder of person.closed) expect(started.environment.PATH).not.toContain(folder);
+  });
+
+  it("leave closed a toolchain folder the person's own folder lies in", () => {
+    using root = temp();
+    const person = personHomeIn(root.path);
+    const inside = NodePath.join(person.toolchains.nvm, "my project");
+    NodeFS.mkdirSync(inside);
+    const found = toolchainsOf({
+      personHome: person.home,
+      hostPath: person.hostPath,
+      platform: "darwin",
+      confinement: {
+        ...confinement(),
+        place: { ...confinement().place, real: inside },
+      },
+    });
+    expect(found.folders).not.toContain(person.toolchains.nvm);
+    expect(found.folders).toContain(person.toolchains.cargo);
+    expect(found.path).not.toContain(person.toolchains.node);
+    // And the whole home, when the person's folder is the home itself.
+    expect(
+      toolchainsOf({
+        personHome: person.home,
+        hostPath: person.hostPath,
+        platform: "darwin",
+        confinement: { ...confinement(), place: { ...confinement().place, real: person.home } },
+      }),
+    ).toMatchObject({ folders: [], path: ["/usr/bin"] });
+  });
+
+  it.skipIf(sandboxHost().unavailable !== undefined)(
+    "run inside the sandbox, which still reads nothing else of the home and writes none of it",
+    async () => {
+      using root = temp();
+      await using arena = await makeArena(root.path);
+      const person = personHomeIn(root.path);
+      const tool = NodePath.join(person.toolchains.localBin, "hello-tool");
+      NodeFS.writeFileSync(tool, "#!/bin/sh\necho toolchain-ran\n", { mode: 0o755 });
+      for (const folder of person.closed) {
+        NodeFS.writeFileSync(NodePath.join(folder, "secret.txt"), `${CANARY}\n`);
+      }
+      const inSandbox = (script: string): string => {
+        const started = confinedCommand(
+          STAND_IN_TOOL,
+          arena.confinement,
+          { command: "/bin/sh", args: ["-c", script] },
+          { ...sandboxHost(), home: person.home, path: person.hostPath },
+        );
+        const ran = NodeChildProcess.spawnSync(started.command, [...started.args], {
+          cwd: started.cwd,
+          env: started.environment,
+          encoding: "utf8",
+          timeout: 30_000,
+        });
+        return `${ran.stdout}${ran.stderr}`;
+      };
+      expect(inSandbox("hello-tool")).toContain("toolchain-ran");
+      const tried = inSandbox(
+        [
+          ...person.closed.map((folder) => `cat '${folder}/secret.txt'; ls '${folder}'`),
+          `cat '${person.home}/.cargo/credentials.toml'`,
+          `cat '${person.home}/.bun/secret.txt'`,
+          `ls '${person.home}'`,
+          `echo planted > '${tool}'; echo planted > '${person.toolchains.localBin}/new'`,
+          `rm '${tool}'`,
+          "echo done",
+        ].join("; "),
+      );
+      expect(tried).toContain("done");
+      expect(tried).not.toContain(CANARY);
+      expect(tried).not.toContain("secret.txt\n");
+      expect(tried).not.toContain("Documents\n");
+      expect(NodeFS.readFileSync(tool, "utf8")).toContain("toolchain-ran");
+      expect(NodeFS.readdirSync(person.toolchains.localBin)).toEqual(["hello-tool"]);
+    },
+  );
 });
 
 describe("the programs the app confines", () => {
