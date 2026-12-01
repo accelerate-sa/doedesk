@@ -198,7 +198,7 @@ describe("RTL layout and i18n direction", () => {
       <div dir="rtl">
         <Switch checked aria-label="on, in Arabic" />
         <Switch checked={false} aria-label="off, in Arabic" />
-        <span dir="ltr">
+        <span dir="ltr" lang="en">
           <Switch checked aria-label="on, left to right inside Arabic" />
           <Switch checked={false} aria-label="off, left to right inside Arabic" />
         </span>

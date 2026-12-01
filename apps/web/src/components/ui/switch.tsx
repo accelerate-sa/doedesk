@@ -25,7 +25,8 @@ function Switch({
       {...props}
     >
       {/* By the thumb's own direction, not an ancestor's attribute: inside a left-to-right island
-          on a right-to-left page the thumb would otherwise slide out of its track. */}
+          on a right-to-left page the thumb would otherwise slide out of its track. The build
+          turns `:dir()` into a test of the language, so such an island names its language too. */}
       <SwitchPrimitive.Thumb
         className={cn(
           "pointer-events-none block size-[calc(var(--thumb-size)-2px)] shrink-0 origin-left [&:dir(rtl)]:origin-right in-[[role=switch]:active,[data-slot=label]:active,[data-slot=field-label]:active]:not-data-disabled:scale-x-110 in-[[role=switch]:active,[data-slot=label]:active,[data-slot=field-label]:active]:rounded-[var(--thumb-size)/calc(var(--thumb-size)*1.1)] rounded-(--thumb-size) bg-background shadow-sm/5 dark:data-unchecked:bg-muted-foreground [transition:translate_.15s,border-radius_.15s,scale_.1s_.1s,transform-origin_.15s] data-checked:origin-right [&:dir(rtl)]:data-checked:origin-left data-checked:translate-x-[calc(var(--thumb-size)-4px)] [&:dir(rtl)]:data-checked:-translate-x-[calc(var(--thumb-size)-4px)]",
