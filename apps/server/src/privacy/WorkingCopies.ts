@@ -78,6 +78,8 @@ export class WorkingCopySources extends Context.Service<
     readonly stateDir: string;
     /** Where copies are made. Its path names no account, client or project. */
     readonly copyRoot: string;
+    /** Windows: the app's launcher, which makes `copyRoot` private without PowerShell. */
+    readonly windowsLauncher?: string | undefined;
     readonly attachmentsDir: string;
     /** How a chat of this provider, and of this instance of it, is carried now. */
     readonly masking: (
@@ -643,7 +645,7 @@ const make = Effect.gen(function* () {
             try: () => {
               // Only the chat's own folder is made here: a person's folder is theirs to make.
               if (input.real === null) NodeFS.mkdirSync(real, { recursive: true });
-              const made = newCopyPlace(sources.copyRoot, owner);
+              const made = newCopyPlace(sources.copyRoot, owner, sources.windowsLauncher);
               try {
                 assertConfinable({ ...made, real });
               } catch (cause) {
@@ -1384,6 +1386,21 @@ export const layerSources = Layer.effect(
     return WorkingCopySources.of({
       stateDir: NodePath.join(config.stateDir, "privacy", "copies"),
       copyRoot: neutralCopyRoot(platform, environment),
+      windowsLauncher:
+        platform === "win32"
+          ? [
+              environment.DOEDESK_CONFINE_PATH,
+              config.resourceMonitorPath === undefined
+                ? undefined
+                : NodePath.join(
+                    NodePath.dirname(config.resourceMonitorPath),
+                    "doedesk-confine.exe",
+                  ),
+            ].find(
+              (candidate) =>
+                candidate !== undefined && candidate !== "" && NodeFS.existsSync(candidate),
+            )
+          : undefined,
       attachmentsDir: config.attachmentsDir,
       masking: privacy.maskingFor,
       context: privacy.deidentifyContext,

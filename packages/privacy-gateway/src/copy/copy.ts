@@ -289,8 +289,10 @@ export const newCopyPlace = (
   root: string,
   /** Whose copies these are: a server sweeps only the places that carry its own mark. */
   owner?: string,
+  /** Windows: `doedesk-confine.exe`, which makes `root` without PowerShell. */
+  windowsLauncher?: string,
 ): { readonly work: string; readonly temp: string } => {
-  if (windowsFileSystem) ensurePrivateWindowsCopyRoot(root);
+  if (windowsFileSystem) ensurePrivateWindowsCopyRoot(root, windowsLauncher);
   else NodeFS.mkdirSync(root, { recursive: true, mode: 0o700 });
   for (;;) {
     const place = NodePath.join(root, NodeCrypto.randomBytes(4).toString("hex"));

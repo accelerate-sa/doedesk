@@ -23,7 +23,11 @@ import { makeCopyDisplay } from "./display.ts";
 import { newCopyPlace, NOTICE_FILE, readManifest, syncCopy } from "./copy.ts";
 import { applySegments, restoreEdit, segmentsBetween } from "./merge.ts";
 import { NAME, PHONE, STAND_IN, world } from "./testkit.ts";
-import { windowsCopyName, windowsFileSystem } from "./windowsFiles.ts";
+import {
+  ensurePrivateWindowsCopyRoot,
+  windowsCopyName,
+  windowsFileSystem,
+} from "./windowsFiles.ts";
 import { heldChanges, resolveHeld } from "./writeBack.ts";
 
 describe("the de-identified copy", () => {
@@ -831,6 +835,53 @@ describe("Windows file handling", () => {
       expect(NodeFS.readdirSync(w.real)).toEqual([]);
     },
   );
+
+  const builtLauncher = ["x86_64-pc-windows-msvc", "x86_64-pc-windows-gnu"]
+    .map((target) =>
+      NodePath.resolve(
+        import.meta.dirname,
+        "../../../../native/confine/target",
+        target,
+        "release",
+        "doedesk-confine.exe",
+      ),
+    )
+    .find((path) => NodeFS.existsSync(path));
+
+  it.skipIf(!windowsFileSystem || builtLauncher === undefined)(
+    "creates a private copy root with the launcher and refuses a pre-existing inherited ACL",
+    () => {
+      using w = world();
+      // Its own check refuses a short name: Windows names the folder by its long one.
+      const root = NodePath.join(NodeFS.realpathSync.native(w.root), "private");
+      expect(NodeFS.statSync(newCopyPlace(root, undefined, builtLauncher).work).isDirectory()).toBe(
+        true,
+      );
+      expect(NodeFS.statSync(newCopyPlace(root, undefined, builtLauncher).work).isDirectory()).toBe(
+        true,
+      );
+      const real = NodeFS.realpathSync.native(w.real);
+      expect(() => newCopyPlace(real, undefined, builtLauncher)).toThrow(
+        /only your Windows account/u,
+      );
+      expect(NodeFS.readdirSync(w.real)).toEqual([]);
+    },
+  );
+
+  it.skipIf(windowsFileSystem)("asks the launcher, not PowerShell, when there is one", () => {
+    using w = world();
+    const asked = NodePath.join(w.root, "asked");
+    const launcher = NodePath.join(w.root, "launcher");
+    NodeFS.writeFileSync(launcher, `#!/bin/sh\nprintf '%s\\n' "$@" > '${asked}'\n`, {
+      mode: 0o700,
+    });
+    ensurePrivateWindowsCopyRoot("C:\\DoeDesk-0a1b2c3d", launcher);
+    expect(NodeFS.readFileSync(asked, "utf8")).toBe("ensure-root\nC:\\DoeDesk-0a1b2c3d\n");
+    NodeFS.writeFileSync(launcher, "#!/bin/sh\nexit 125\n", { mode: 0o700 });
+    expect(() => ensurePrivateWindowsCopyRoot("C:\\DoeDesk-0a1b2c3d", launcher)).toThrow(
+      /only your Windows account/u,
+    );
+  });
 
   // The lookup must run against a case-insensitive Windows volume.
   it.skipIf(!windowsFileSystem)("copies one long Arabic path for multiple casings", async () => {
