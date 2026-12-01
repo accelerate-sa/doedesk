@@ -1451,6 +1451,95 @@ describe("a provider session that carries chats in copies", () => {
     ),
   );
 
+  it.effect("notes the stand-ins a reply was written with, for a value no text file holds", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, vault }) {
+        yield* place("masked");
+        // As a PDF's copy does it: the stand-in is painted on a page, and no text records it.
+        const person = vault.tokenFor("PERSON", NAME);
+        const phone = vault.tokenFor("PHONE", "0551234567");
+        const { runtime } = fakeRuntime([
+          {
+            type: "message.updated",
+            message: {
+              threadId: THREAD,
+              text: `The contract is with **${person}** (${person}), ${phone.slice(0, 9)}`,
+              streaming: true,
+            },
+          },
+          {
+            type: "app_thread.created",
+            appThread: {
+              id: "thread-sub",
+              title: "Read the contract",
+              lineage: { parentThreadId: THREAD, relationshipToParent: "subagent" },
+            },
+          },
+          // A subagent works in its parent's copy: what it writes is the parent chat's.
+          {
+            type: "message.updated",
+            message: { threadId: "thread-sub", text: `Call \`${phone}\`.`, streaming: false },
+          },
+          // Neither a stand-in the vault does not hold, nor a chat with no copy, is noted.
+          {
+            type: "message.updated",
+            message: { threadId: THREAD, text: "DOE_PERSON_ZZZZZ wrote.", streaming: false },
+          },
+          {
+            type: "message.updated",
+            message: { threadId: "thread-2", text: person, streaming: false },
+          },
+        ]);
+        const shownTo: Array<readonly [string, ReadonlyArray<string>]> = [];
+        const carried = carryInCopies(runtime, copies, (threadId, standIns) =>
+          Effect.sync(() => void shownTo.push([threadId, standIns])),
+        );
+        yield* carried.startTurn(turn("What does the contract say?"));
+
+        const shown = yield* Stream.runCollect(carried.events);
+        assert.deepStrictEqual(
+          shown.flatMap((event) => ("message" in event ? [event.message.text] : [])),
+          [
+            `The contract is with **${NAME}** (${NAME}), `,
+            "Call `0551234567`.",
+            "DOE_PERSON_ZZZZZ wrote.",
+            person,
+          ],
+        );
+        assert.deepStrictEqual(shownTo, [
+          [THREAD, [person]],
+          [THREAD, [phone]],
+        ]);
+      }),
+    ),
+  );
+
+  it.effect("notes no stand-in for a redacted chat, where none is turned back", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, vault }) {
+        yield* place("redacted");
+        const person = vault.tokenFor("PERSON", NAME);
+        const { runtime } = fakeRuntime([
+          {
+            type: "message.updated",
+            message: { threadId: THREAD, text: `Dear ${person}`, streaming: false },
+          },
+        ]);
+        const shownTo: Array<ReadonlyArray<string>> = [];
+        const carried = carryInCopies(runtime, copies, (_threadId, standIns) =>
+          Effect.sync(() => void shownTo.push(standIns)),
+        );
+        yield* carried.startTurn(turn("What does the contract say?"));
+        const shown = yield* Stream.runCollect(carried.events);
+        assert.deepStrictEqual(
+          shown.map((event) => ("message" in event ? event.message.text : "")),
+          [`Dear ${person}`],
+        );
+        assert.deepStrictEqual(shownTo, []);
+      }),
+    ),
+  );
+
   /** The message a refused turn carries for the person, from the session's own failure. */
   const refusalOf = (failure: unknown): string =>
     (failure as { readonly cause?: Error }).cause?.message ?? "";

@@ -76,6 +76,7 @@ import {
   endRunlessRootTurns,
 } from "@t3tools/provider-core/server/subagentProjection";
 import { carryInCopies } from "../privacy/copySessions.ts";
+import * as PrivacyGateway from "../privacy/PrivacyGateway.ts";
 import * as WorkingCopies from "../privacy/WorkingCopies.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -3365,8 +3366,15 @@ export const layerWithOptions = (
               // what it reports is restored here, at the one door every provider session has.
               const workingCopies = yield* Effect.serviceOption(WorkingCopies.WorkingCopies);
               // A chat with no copy passes through it untouched.
+              const privacy = yield* Effect.serviceOption(PrivacyGateway.PrivacyGateway);
               const runtime = Option.isSome(workingCopies)
-                ? carryInCopies(adapterRuntime, workingCopies.value)
+                ? carryInCopies(
+                    adapterRuntime,
+                    workingCopies.value,
+                    Option.isSome(privacy)
+                      ? (threadId, replaced) => privacy.value.noteCopyTurn(threadId, { replaced })
+                      : undefined,
+                  )
                 : adapterRuntime;
               const eventSubscribers = yield* Ref.make<
                 ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>

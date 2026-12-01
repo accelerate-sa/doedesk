@@ -6,9 +6,11 @@ import * as NodeReadline from "node:readline";
 import JSZip from "jszip";
 import { describe, expect, it } from "vite-plus/test";
 
+import { PagePdfBuilder } from "../deidentify/pdfPages.ts";
 import { contextWith, docxOf, paragraph } from "../deidentify/testkit.ts";
 import { type Detector, DetectorUnavailableError } from "../detect.ts";
 import { Pseudonymizer } from "../pseudonymizer.ts";
+import { paintPage, plantedReader } from "../redaction/testkit.ts";
 import { Vault } from "../vault.ts";
 import { makeMaskingCore } from "../core.ts";
 import {
@@ -726,6 +728,50 @@ describe("what the person reads of a chat in a copy", () => {
       lines: [`Dear ${NAME},`],
     });
     expect(display.standIns(`${person} and ${person} and DOE_PERSON_ZZZZZ`)).toEqual([person]);
+  });
+
+  it("knows the stand-ins of a PDF by the reply that writes them, as its manifest holds none", async () => {
+    // A PDF's copy is pictures of its pages with the stand-in painted on: no text records it.
+    const words = ["Contract", "of", "Marta", "Kowalczyk"].map((text, index) => ({
+      text,
+      x: 60 + index * 150,
+      y: 80,
+      width: 130,
+      height: 22,
+    }));
+    const pdfOf = async () => {
+      const builder = new PagePdfBuilder();
+      await builder.addPage(paintPage(1000, 600, words), 1000, 600);
+      return builder.finish();
+    };
+    for (const mode of ["masked", "redacted"] as const) {
+      using w = world(mode, [NAME], { reader: plantedReader(1000, words) });
+      w.put("contract.pdf", await pdfOf());
+      await w.sync();
+      const manifest = readManifest(w.options.stateDir);
+      const entry = manifest?.entries.find((candidate) => candidate.real === "contract.pdf");
+      expect(entry).toMatchObject({ kind: "file", copy: "contract.pdf" });
+      expect(entry?.withheld).toBeUndefined();
+      expect(entry?.segments).toBeUndefined();
+      const display = makeCopyDisplay({
+        vault: w.vault,
+        work: w.copy,
+        real: w.real,
+        manifest,
+        restoreStandIns: mode === "masked",
+      });
+      if (mode === "redacted") {
+        // Nothing is turned back in a redacted chat, so no stand-in is one the person reads.
+        expect(w.vault.entries()).toEqual([]);
+        expect(display.standIns(`The contract is with ${STAND_IN}.`)).toEqual([]);
+        continue;
+      }
+      const [person] = w.vault.entries();
+      expect(person).toMatchObject({ kind: "PERSON", value: NAME, surfaces: [NAME] });
+      const reply = `The contract in **contract.pdf** is with \`${person?.token}\`.`;
+      expect(display.standIns(reply)).toEqual([person?.token]);
+      expect(display.text(reply)).toBe(`The contract in **contract.pdf** is with \`${NAME}\`.`);
+    }
   });
 
   it("gives back a Windows path however the copy's was written", () => {

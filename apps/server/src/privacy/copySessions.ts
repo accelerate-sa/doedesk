@@ -1,5 +1,5 @@
 import { type ThreadId } from "@t3tools/contracts";
-import { partialPlaceholderStart } from "@t3tools/privacy-gateway";
+import { type CopyDisplay, partialPlaceholderStart } from "@t3tools/privacy-gateway";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -24,7 +24,16 @@ const MAX_SUBAGENT_DEPTH = 6;
  * before the vendor's program gets it; what the program reported is restored before anyone reads
  * it. A chat with no copy passes through untouched. The program's own requests are never seen.
  */
-export const carryInCopies = (runtime: Runtime, copies: Copies): Runtime => {
+export const carryInCopies = (
+  runtime: Runtime,
+  copies: Copies,
+  /**
+   * Told the stand-ins a chat's reply was written with and the person now reads as values. The
+   * copy's text files are counted when the turn starts; a PDF, a picture or an Office file is
+   * known to hold a stand-in only once the agent writes it.
+   */
+  noteShown?: (threadId: string, standIns: ReadonlyArray<string>) => Effect.Effect<void>,
+): Runtime => {
   /** The chat a question of the agent belongs to: the answer names only the question. */
   const requestThreads = new Map<string, string>();
   /**
@@ -32,14 +41,29 @@ export const carryInCopies = (runtime: Runtime, copies: Copies): Runtime => {
    * own, and works in its parent's copy.
    */
   const parents = new Map<string, string>();
-  const displayOf = (threadId: string | undefined) => {
+  /** The chat whose copy a thread works in, with what turns its reports into what is read. */
+  const copyOf = (threadId: string | undefined) => {
     let current = threadId;
     for (let depth = 0; current !== undefined && depth < MAX_SUBAGENT_DEPTH; depth += 1) {
       const display = copies.display(current);
-      if (display !== undefined) return display;
+      if (display !== undefined) return { threadId: current, display };
       current = parents.get(current);
     }
     return undefined;
+  };
+  const displayOf = (threadId: string | undefined) => copyOf(threadId)?.display;
+
+  const shownMessage = (
+    event: Extract<Event, { readonly type: "message.updated" }>,
+    display: CopyDisplay,
+  ): Event => {
+    const text = display.text(event.message.text);
+    // The start of a stand-in at the end of a text still arriving is not shown half made.
+    const cut = event.message.streaming ? partialPlaceholderStart(text) : -1;
+    return {
+      ...event,
+      message: { ...event.message, text: cut < 0 ? text : text.slice(0, cut) },
+    };
   };
 
   const shown = (event: Event): Event => {
@@ -63,14 +87,7 @@ export const carryInCopies = (runtime: Runtime, copies: Copies): Runtime => {
       }
       case "message.updated": {
         const display = displayOf(event.message.threadId);
-        if (display === undefined) return event;
-        const text = display.text(event.message.text);
-        // The start of a stand-in at the end of a text still arriving is not shown half made.
-        const cut = event.message.streaming ? partialPlaceholderStart(text) : -1;
-        return {
-          ...event,
-          message: { ...event.message, text: cut < 0 ? text : text.slice(0, cut) },
-        };
+        return display === undefined ? event : shownMessage(event, display);
       }
       case "turn_item.updated": {
         const display = displayOf(event.turnItem.threadId);
@@ -108,6 +125,20 @@ export const carryInCopies = (runtime: Runtime, copies: Copies): Runtime => {
       default:
         return event;
     }
+  };
+
+  const carried = (event: Event): Effect.Effect<Event> => {
+    if (noteShown === undefined || event.type !== "message.updated") {
+      return Effect.succeed(shown(event));
+    }
+    const copy = copyOf(event.message.threadId);
+    if (copy === undefined) return Effect.succeed(event);
+    // Read from the text as the agent wrote it: once restored, the stand-ins are gone from it.
+    const standIns = copy.display.standIns(event.message.text);
+    const restored = shownMessage(event, copy.display);
+    return standIns.length === 0
+      ? Effect.succeed(restored)
+      : Effect.as(noteShown(copy.threadId, standIns), restored);
   };
 
   const refusedTurn = (
@@ -161,13 +192,13 @@ export const carryInCopies = (runtime: Runtime, copies: Copies): Runtime => {
   const { compactThread, injectHistory, subscribeEvents } = runtime;
   return {
     ...runtime,
-    events: Stream.map(runtime.events, shown),
+    events: Stream.mapEffect(runtime.events, carried),
     ...(subscribeEvents === undefined
       ? {}
       : {
           subscribeEvents: Effect.map(subscribeEvents, (subscription) => ({
             ...subscription,
-            events: Stream.map(subscription.events, shown),
+            events: Stream.mapEffect(subscription.events, carried),
           })),
         }),
     ensureThread: (input) =>
