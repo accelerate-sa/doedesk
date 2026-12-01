@@ -50,6 +50,7 @@ import { CHILD_PULL_REQUEST_REPORT_NEXT, PullRequestsToolkit } from "./tools.ts"
 
 const PROJECT_ID = ProjectId.make("project-1");
 const THREAD_ID = ThreadId.make("thread-1");
+const UNMASKED_THREAD_ID = ThreadId.make("thread-unmasked");
 
 const testCrypto = SecureRandom.make((size) => new Uint8Array(size).fill(7));
 
@@ -209,7 +210,13 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
     }),
     Layer.mock(Orchestrator.OrchestratorV2)({
       getThreadShell: (id) =>
-        Effect.succeed(id === thread?.id ? v2PullRequestThread(thread) : null),
+        Effect.succeed(
+          id === thread?.id
+            ? v2PullRequestThread(thread)
+            : id === UNMASKED_THREAD_ID && thread !== null
+              ? { ...v2PullRequestThread(thread), id, privacyMode: "unmasked" as const }
+              : null,
+        ),
       dispatch,
     }),
     Layer.mock(PullRequestService.PullRequestService)({
@@ -246,6 +253,16 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
 });
 
 describe("pull request toolkit handlers", () => {
+  it.effect("a Masked chat cannot list an Unmasked chat's pull requests", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const error = yield* harness
+        .call("list_thread_pull_requests", { threadId: UNMASKED_THREAD_ID })
+        .pipe(Effect.flip);
+      expect(error).toMatchObject({ _tag: "OrchestratorMcpFailure", code: "capability_denied" });
+    }),
+  );
+
   it.effect("refuses a credential without the pull-requests capability", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();

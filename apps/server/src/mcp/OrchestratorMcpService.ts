@@ -138,7 +138,15 @@ import {
   runtimeModeRank,
   taskPrompt,
 } from "./delegatedTaskModes.ts";
-import { assertTargetWithinLimits, isLiveCallerShell, threadNotFound } from "./threadAccess.ts";
+import {
+  assertMayReachLinkedEnvironment,
+  assertPrivacyReach,
+  assertTargetWithinLimits,
+  isLiveCallerShell,
+  privacyReach,
+  type PrivacyReach,
+  threadNotFound,
+} from "./threadAccess.ts";
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
@@ -1513,6 +1521,7 @@ const make = Effect.gen(function* () {
       caller.parent !== undefined && threadId === caller.parent.thread.id
         ? caller.parent
         : yield* loadTargetThread(scope, threadId);
+    yield* assertPrivacyReach(caller.parent?.thread, target.thread);
     return { ...caller, target } as const;
   });
 
@@ -1600,6 +1609,7 @@ const make = Effect.gen(function* () {
         `Thread ${threadId} is no longer available.`,
       );
     }
+    yield* assertPrivacyReach(parent?.thread, shell);
     const input = { projectId: shell.projectId, threadId };
     // Acknowledging a caller's child-task result matches it against every run and transfer.
     if (
@@ -2428,13 +2438,31 @@ const make = Effect.gen(function* () {
     }
   });
 
+  /** A task runs in its bound thread, or in a new thread, which starts masked. */
+  const scheduledTaskReached = Effect.fn("OrchestratorMcpService.scheduledTaskReached")(function* (
+    reach: PrivacyReach,
+    task: ScheduledTask,
+  ) {
+    if (reach.mode === "unmasked") return true;
+    const bound =
+      task.threadId === null
+        ? null
+        : yield* threadManagement
+            .getThreadShell(task.threadId)
+            .pipe(Effect.mapError(threadManagementFailure));
+    return bound === null || bound.deletedAt !== null
+      ? reach.allows("masked")
+      : reach.reaches(bound);
+  });
+
   /**
    * A scheduled task the caller may change: one whose runs execute at modes no
    * broader than the caller's own, so editing its prompt cannot run work above
-   * the caller's limits.
+   * the caller's limits, and in a chat at least as private as the caller.
    */
   const loadScheduledTask = Effect.fn("OrchestratorMcpService.loadScheduledTask")(function* (
     scheduledTaskId: ScheduledTask["id"],
+    caller: Pick<OrchestrationV2ThreadProjection, "thread"> | undefined,
     limits: {
       readonly runtimeMode: RuntimeMode;
       readonly interactionMode: ProviderInteractionMode;
@@ -2448,7 +2476,10 @@ const make = Effect.gen(function* () {
         ),
       );
     const task = tasks.find((candidate) => candidate.id === scheduledTaskId);
-    if (task === undefined) {
+    if (
+      task === undefined ||
+      !(yield* scheduledTaskReached(yield* privacyReach(caller?.thread), task))
+    ) {
       return yield* failure("task_not_found", `Scheduled task ${scheduledTaskId} was not found.`);
     }
     yield* requireScheduledTaskWithinLimits(task, limits);
@@ -2470,6 +2501,12 @@ const make = Effect.gen(function* () {
           parent === undefined
             ? "bindToCurrentThread needs an agent running inside a T3 thread."
             : "bindToCurrentThread binds to this thread, which belongs to a different project.",
+        );
+      }
+      if (!bindToCurrentThread && !(yield* privacyReach(parent?.thread)).allows("masked")) {
+        return yield* failure(
+          "invalid_request",
+          "A Redacted chat's scheduled task must run in this thread: a new thread would start masked. Pass bindToCurrentThread: true.",
         );
       }
       const modelSelection =
@@ -2536,6 +2573,7 @@ const make = Effect.gen(function* () {
       function* (scope, input) {
         const { parent } = yield* loadCaller(scope, []);
         const projectId = input.projectId ?? parent?.thread.projectId;
+        const reach = yield* privacyReach(parent?.thread);
         const { tasks } = yield* scheduledTasks
           .list()
           .pipe(
@@ -2543,21 +2581,21 @@ const make = Effect.gen(function* () {
               failure("orchestration_error", `Could not list scheduled tasks: ${error.message}`),
             ),
           );
-        return {
-          tasks: tasks
-            .filter(
-              (task) =>
-                (projectId === undefined || task.projectId === projectId) &&
-                (input.scheduledTaskId === undefined || task.id === input.scheduledTaskId),
-            )
-            .map((task) => scheduledTaskSummary(task, false)),
-        };
+        const listed = yield* Effect.filter(
+          tasks.filter(
+            (task) =>
+              (projectId === undefined || task.projectId === projectId) &&
+              (input.scheduledTaskId === undefined || task.id === input.scheduledTaskId),
+          ),
+          (task) => scheduledTaskReached(reach, task),
+        );
+        return { tasks: listed.map((task) => scheduledTaskSummary(task, false)) };
       },
     ),
     updateScheduledTask: Effect.fn("OrchestratorMcpService.updateScheduledTask")(
       function* (scope, input) {
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
-        const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
+        const existing = yield* loadScheduledTask(input.scheduledTaskId, parent, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
         if (
           input.bindToCurrentThread === true &&
@@ -2634,7 +2672,7 @@ const make = Effect.gen(function* () {
     deleteScheduledTask: Effect.fn("OrchestratorMcpService.deleteScheduledTask")(
       function* (scope, input) {
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
-        const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
+        const existing = yield* loadScheduledTask(input.scheduledTaskId, parent, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
         yield* scheduledTasks
           .delete({ id: existing.id })
@@ -2932,6 +2970,7 @@ const make = Effect.gen(function* () {
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
+        yield* assertMayReachLinkedEnvironment((yield* loadCaller(scope, [])).parent?.thread);
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const { taskId } = yield* remoteDelegation.delegate(scope, {
           ...input,
@@ -3333,6 +3372,16 @@ const make = Effect.gen(function* () {
     createThreads: Effect.fn("OrchestratorMcpService.createThreads")(
       function* (callerScope, input) {
         const { scope, parent } = yield* loadThreadCaller(callerScope, "create_threads");
+        // A new thread takes its mode from the chat that sent its first message.
+        if (
+          input.threads.some((request) => request.prompt === undefined) &&
+          !(yield* privacyReach(parent.thread)).allows("masked")
+        ) {
+          return yield* failure(
+            "invalid_request",
+            "A Redacted chat's new threads need a prompt: without one a thread would start masked.",
+          );
+        }
         const parentRun = ThreadManagementService.latestActiveRun(parent);
         if (
           parentRun === undefined ||
@@ -3582,7 +3631,9 @@ const make = Effect.gen(function* () {
               ),
             )
           : null;
+      const reach = yield* privacyReach(parent?.thread);
       const candidates = projectThreads
+        .filter(reach.reaches)
         .filter((thread) => mayBeLiveIds === null || mayBeLiveIds.has(thread.id))
         .filter(
           (thread) =>

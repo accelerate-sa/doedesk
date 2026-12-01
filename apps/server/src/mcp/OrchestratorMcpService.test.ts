@@ -3820,6 +3820,8 @@ describe("OrchestratorMcpService provider resolution", () => {
             interactionMode: "default",
             branch: null,
             worktreePath: null,
+            // Only an Unmasked chat may reach a linked environment.
+            privacyMode: "unmasked",
           });
           yield* orchestrator.dispatch({
             type: "message.dispatch",

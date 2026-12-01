@@ -15,6 +15,7 @@ import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { assertPrivacyReach } from "../../threadAccess.ts";
 import {
   IssueLinkFailedError,
   IssueProjectNotFoundError,
@@ -83,6 +84,11 @@ const make = Effect.gen(function* () {
     );
     if (Option.isNone(thread) || thread.value.deletedAt !== null) {
       return yield* new IssueThreadNotFoundError({ threadId });
+    }
+    if (scope.thread !== undefined && threadId !== scope.thread.threadId) {
+      // A caller that cannot be read is held to the default mode.
+      const caller = (yield* callerThread()) ?? { id: scope.thread.threadId };
+      yield* assertPrivacyReach(caller, thread.value);
     }
     return thread.value;
   });

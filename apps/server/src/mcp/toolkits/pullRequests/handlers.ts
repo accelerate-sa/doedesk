@@ -49,7 +49,7 @@ import * as TaskFolders from "../../../workspace/TaskFolders.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { threadNotFound } from "../../threadAccess.ts";
+import { assertPrivacyReach, threadNotFound } from "../../threadAccess.ts";
 import {
   type ListThreadPullRequestsResult,
   PullRequestBranchHasNoneError,
@@ -375,6 +375,13 @@ const make = Effect.gen(function* () {
     );
     if (Option.isNone(thread) || thread.value.deletedAt !== null) {
       return yield* threadNotFound(engine, scope, threadId, `Thread ${threadId} was not found.`);
+    }
+    if (scope.thread !== undefined && threadId !== scope.thread.threadId) {
+      const caller = yield* engine
+        .getThreadShell(scope.thread.threadId)
+        .pipe(Effect.mapError((cause) => new Failure({ cause })));
+      // A caller that cannot be read is held to the default mode.
+      yield* assertPrivacyReach(caller ?? { id: scope.thread.threadId }, thread.value);
     }
     return thread.value;
   });
