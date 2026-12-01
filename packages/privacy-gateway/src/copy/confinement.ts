@@ -341,6 +341,31 @@ export const claudeCopySession = (
 const toml = (value: string): string => JSON.stringify(value);
 
 /**
+ * Where in the home folder Codex may be installed: folders that hold programs, not a person's
+ * files. Every command in the copy can read the folders its program lies in.
+ */
+const HOME_PROGRAM_FOLDERS: ReadonlyArray<string> = ["bin", "Applications", "Library/pnpm"];
+
+const assertProgramFolders = (place: CopyPlace, programFolders: ReadonlyArray<string>): void => {
+  const real = resolved(place.real);
+  if (programFolders.some((folder) => isUnder(folder, real))) {
+    throw new CopyPlaceError("The folder lies where the agent's own programs are installed.");
+  }
+  const inPersonsFiles = (folder: string): boolean => {
+    const within = NodePath.relative(resolved(NodeOS.homedir()), resolved(folder));
+    if (within.startsWith("..") || NodePath.isAbsolute(within)) return false;
+    return (
+      !within.startsWith(".") && !HOME_PROGRAM_FOLDERS.some((allowed) => isUnder(allowed, within))
+    );
+  };
+  if (programFolders.some(inPersonsFiles)) {
+    throw new CopyPlaceError(
+      "Codex is installed in a folder of the home folder that can hold other files. Install it with Homebrew, npm or its installer to work on this folder with masking.",
+    );
+  }
+};
+
+/**
  * Every public host, through Codex's own network proxy: with the proxy on, its guard refuses this
  * computer and the local network, names that resolve there included (measured on 0.172.0). With
  * the proxy off a profile's network opens this computer too.
@@ -357,9 +382,7 @@ export const codexCopyConfig = (
   programFolders: ReadonlyArray<string>,
 ): Readonly<Record<string, unknown>> => {
   assertConfinable(place);
-  if (programFolders.some((folder) => isUnder(folder, resolved(place.real)))) {
-    throw new CopyPlaceError("The folder lies where the agent's own programs are installed.");
-  }
+  assertProgramFolders(place, programFolders);
   return {
     "permissions.doedesk_copy": {
       filesystem: {
@@ -393,9 +416,7 @@ export const codexCopyArguments = (
   programFolders: ReadonlyArray<string>,
 ): ReadonlyArray<string> => {
   assertConfinable(place);
-  if (programFolders.some((folder) => isUnder(folder, resolved(place.real)))) {
-    throw new CopyPlaceError("The folder lies where the agent's own programs are installed.");
-  }
+  assertProgramFolders(place, programFolders);
   return codexProfileArguments(place.temp, programFolders);
 };
 

@@ -117,6 +117,7 @@ import { resolveAttachmentPath, resolveAttachmentPathById } from "../../attachme
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as PrivacyGateway from "../../privacy/PrivacyGateway.ts";
 import {
+  type CodexMcpTransport,
   codexContainedThreadConfig,
   codexCopyThreadConfig,
   codexProcessPerChat,
@@ -750,6 +751,13 @@ function codexPlanStepStatus(
       return "pending";
   }
 }
+
+/**
+ * In a de-identified copy no approval is asked for (`approval_policy = never`). One that comes
+ * all the same would reach outside the copy, so it is declined and never put to the person.
+ */
+const inWorkingCopy = (context: Pick<ActiveCodexTurnContext, "input">): boolean =>
+  workingCopyAt(context.input.runtimePolicy.cwd) !== undefined;
 
 function approvalDecisionToLegacyReviewDecision(
   decision: ProviderApprovalDecision,
@@ -1737,16 +1745,22 @@ const CODEX_DIRECT_ONLY_T3_TOOLS = ["t3_thread_wait", "delegate_task"];
 
 /**
  * The MCP servers of a `config/read` config. `stdio`: the ones Codex starts per thread. `all`:
- * every server by name, which a conversation in a de-identified copy switches off.
+ * every server by name with its transport, which a conversation in a de-identified copy
+ * switches off.
  */
 interface CodexMcpServerNames {
   readonly stdio: ReadonlyArray<string>;
-  readonly all: ReadonlyArray<string>;
+  readonly all: Readonly<Record<string, CodexMcpTransport>>;
 }
 
-const NO_MCP_SERVERS: CodexMcpServerNames = { stdio: [], all: [] };
+const NO_MCP_SERVERS: CodexMcpServerNames = { stdio: [], all: {} };
 
-function codexMcpServerNames(mcpServers: unknown): CodexMcpServerNames {
+const stringField = (server: unknown, field: string): string | undefined => {
+  const value = server !== null && typeof server === "object" ? Reflect.get(server, field) : null;
+  return typeof value === "string" ? value : undefined;
+};
+
+export function codexMcpServerNames(mcpServers: unknown): CodexMcpServerNames {
   if (mcpServers === null || typeof mcpServers !== "object") return NO_MCP_SERVERS;
   const entries = Object.entries(mcpServers);
   return {
@@ -1754,13 +1768,16 @@ function codexMcpServerNames(mcpServers: unknown): CodexMcpServerNames {
       .filter(
         ([name, server]) =>
           // Codex splits config override keys on every dot.
-          !name.includes(".") &&
-          server !== null &&
-          typeof server === "object" &&
-          typeof Reflect.get(server, "command") === "string",
+          !name.includes(".") && stringField(server, "command") !== undefined,
       )
       .map(([name]) => name),
-    all: entries.map(([name]) => name),
+    all: Object.fromEntries(
+      entries.map(([name, server]): [string, CodexMcpTransport] => {
+        const command = stringField(server, "command");
+        const url = stringField(server, "url");
+        return [name, command !== undefined ? { command } : url !== undefined ? { url } : {}];
+      }),
+    ),
   };
 }
 
@@ -1810,53 +1827,65 @@ function codexThreadRuntimeParams(input: {
           args: [...relay.args],
           tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
         };
+  const t3Servers =
+    t3Server === undefined
+      ? {}
+      : {
+          [CODEX_T3_MCP_SERVER]: {
+            ...t3Endpoint,
+            disabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
+          },
+          // Code Mode runs a blocking wait or delegate wait as a nested call, and the model
+          // keeps polling it. A second, direct-only registration makes it a plain tool call.
+          [CODEX_T3_DIRECT_MCP_SERVER]: {
+            ...t3Endpoint,
+            enabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
+            omit_tools_from: ["code_mode", "deferred"],
+          },
+        };
+  const personMcpServers = input.stdioMcpServers?.all ?? {};
+  const confinement =
+    copy === undefined
+      ? undefined
+      : contained !== undefined
+        ? codexContainedThreadConfig({ personMcpServers, ownMcpServers: CODEX_T3_MCP_SERVERS })
+        : codexCopyThreadConfig({
+            copy,
+            programFolders: [...startedCodexProgramFolders],
+            personMcpServers,
+            ownMcpServers: CODEX_T3_MCP_SERVERS,
+          });
+  // A `mcp_servers` table takes the place of every key under it, launch arguments' too
+  // (measured on Codex 0.172.0): a copy's servers, the app's own among them, are that one table.
+  const mcpServers =
+    confinement === undefined
+      ? {
+          // Codex starts the user's stdio MCP servers per thread, outside the shell policy.
+          ...(input.threadId === null
+            ? {}
+            : Object.fromEntries(
+                (input.stdioMcpServers?.stdio ?? []).map((name) => [
+                  `mcp_servers.${name}.env.${PortScanner.AGENT_THREAD_ENV}`,
+                  input.threadId,
+                ]),
+              )),
+          // Override only T3's servers so launch-argument MCP servers survive.
+          ...Object.fromEntries(
+            Object.entries(t3Servers).map(([name, server]) => [`mcp_servers.${name}`, server]),
+          ),
+        }
+      : { mcp_servers: { ...confinement.mcp_servers, ...t3Servers } };
   return {
     ...(input.runtimePolicy?.cwd == null ? {} : { cwd: input.runtimePolicy.cwd }),
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
     config: {
       ...CODEX_THREAD_CONFIG,
-      ...(copy === undefined
-        ? {}
-        : contained !== undefined
-          ? (codexContainedThreadConfig({
-              personMcpServers: input.stdioMcpServers?.all ?? [],
-              ownMcpServers: CODEX_T3_MCP_SERVERS,
-            }) as Readonly<Record<string, Schema.Json>>)
-          : (codexCopyThreadConfig({
-              copy,
-              programFolders: [...startedCodexProgramFolders],
-              personMcpServers: input.stdioMcpServers?.all ?? [],
-              ownMcpServers: CODEX_T3_MCP_SERVERS,
-            }) as Readonly<Record<string, Schema.Json>>)),
+      ...(confinement as Readonly<Record<string, Schema.Json>> | undefined),
       // One app-server serves many threads, so the id goes in per-thread shell config, not its env.
       ...(input.threadId === null
         ? {}
-        : {
-            [`shell_environment_policy.set.${PortScanner.AGENT_THREAD_ENV}`]: input.threadId,
-            // Codex starts the user's stdio MCP servers per thread, outside the shell policy.
-            ...Object.fromEntries(
-              (input.stdioMcpServers?.stdio ?? []).map((name) => [
-                `mcp_servers.${name}.env.${PortScanner.AGENT_THREAD_ENV}`,
-                input.threadId,
-              ]),
-            ),
-          }),
-      ...(t3Server === undefined
-        ? {}
-        : {
-            // Override only T3's servers so launch-argument MCP servers survive.
-            [`mcp_servers.${CODEX_T3_MCP_SERVER}`]: {
-              ...t3Endpoint,
-              disabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
-            },
-            // Code Mode runs a blocking wait or delegate wait as a nested call, and the model
-            // keeps polling it. A second, direct-only registration makes it a plain tool call.
-            [`mcp_servers.${CODEX_T3_DIRECT_MCP_SERVER}`]: {
-              ...t3Endpoint,
-              enabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
-              omit_tools_from: ["code_mode", "deferred"],
-            },
-          }),
+        : { [`shell_environment_policy.set.${PortScanner.AGENT_THREAD_ENV}`]: input.threadId }),
+      ...(mcpServers as Readonly<Record<string, Schema.Json>>),
     },
   };
 }
@@ -6508,9 +6537,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 payload,
               );
             }
-            // In a de-identified copy no approval is asked for (`approval_policy = never`): one
-            // that comes all the same would run a command outside the copy, and is declined.
-            if (workingCopyAt(context.input.runtimePolicy.cwd) !== undefined) {
+            if (inWorkingCopy(context)) {
               return {
                 decision: "decline",
               } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
@@ -6598,6 +6625,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 payload,
               );
             }
+            if (inWorkingCopy(context)) {
+              return {
+                decision: "decline",
+              } satisfies CodexSchema.FileChangeRequestApprovalResponse;
+            }
             const allowance = sessionAllowance(payload.threadId, context);
             if (allowance.has("file-change")) {
               return {
@@ -6670,6 +6702,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 `No active Codex turn context for permissions approval turn ${payload.turnId}.`,
                 payload,
               );
+            }
+            if (inWorkingCopy(context)) {
+              return permissionsResponseFromDecision({
+                decision: "decline",
+                permissions: payload.permissions,
+              });
             }
 
             const requestKind = providerRequestKindFromPermissions(payload.permissions);
@@ -6840,6 +6878,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 payload,
               );
             }
+            if (inWorkingCopy(context)) {
+              return {
+                decision: approvalDecisionToLegacyReviewDecision("decline"),
+              } satisfies CodexSchema.ExecCommandApprovalResponse;
+            }
             const allowance = sessionAllowance(payload.conversationId, context);
             if (allowance.has("command")) {
               return {
@@ -6913,6 +6956,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 `No active Codex turn context for apply patch approval thread ${payload.conversationId}.`,
                 payload,
               );
+            }
+            if (inWorkingCopy(context)) {
+              return {
+                decision: approvalDecisionToLegacyReviewDecision("decline"),
+              } satisfies CodexSchema.ApplyPatchApprovalResponse;
             }
             const allowance = sessionAllowance(payload.conversationId, context);
             if (allowance.has("file-change")) {

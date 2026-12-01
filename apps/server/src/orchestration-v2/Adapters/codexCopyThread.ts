@@ -47,44 +47,66 @@ export const codexWindowsProgram = (binary: string, environment: NodeJS.ProcessE
   return binary;
 };
 
+/** What Codex starts or reaches an MCP server by, from its configuration. */
+export interface CodexMcpTransport {
+  readonly command?: string;
+  readonly url?: string;
+}
+
+/**
+ * The person's MCP servers, off, as one `mcp_servers` table. Measured on Codex 0.172.0: it splits
+ * an override key on every dot, so no key can name a server called `a.b`, and this table takes
+ * the place of the servers given at launch, so each keeps its transport to stay a valid server.
+ */
+const personServersOff = (
+  personMcpServers: Readonly<Record<string, CodexMcpTransport>>,
+  ownMcpServers: ReadonlySet<string>,
+) =>
+  Object.fromEntries(
+    Object.entries(personMcpServers)
+      .filter(([name]) => !ownMcpServers.has(name))
+      .map(([name, transport]) => [name, { ...transport, enabled: false }]),
+  );
+
+/**
+ * Off in every conversation in a copy: what reaches past the copy without a command. Memories
+ * are drawn from past chats, which hold real contents in Unmasked chats and the terminal.
+ */
+const OFF_IN_A_COPY = {
+  "features.apps": false,
+  "features.connectors": false,
+  "features.plugins": false,
+  "features.memories": false,
+} as const;
+
 /**
  * What a Codex conversation in a chat's de-identified copy is started and taken up with: the
  * permission profile stage one measured, and every MCP server of the person's own switched off
- * for this conversation. The app's own servers stay: the app masks what they return.
+ * for this conversation. The app's own servers go in the same `mcp_servers` table.
  */
 export const codexCopyThreadConfig = (input: {
   readonly copy: WorkingCopy;
   readonly programFolders: ReadonlyArray<string>;
-  /** Every MCP server in the person's Codex configuration, by name. */
-  readonly personMcpServers: ReadonlyArray<string>;
+  /** Every MCP server in the person's Codex configuration. */
+  readonly personMcpServers: Readonly<Record<string, CodexMcpTransport>>;
   readonly ownMcpServers: ReadonlySet<string>;
-}): Readonly<Record<string, unknown>> => ({
+}) => ({
   ...codexCopyConfig(input.copy, input.programFolders),
-  ...Object.fromEntries(
-    input.personMcpServers
-      .filter((name) => !input.ownMcpServers.has(name))
-      .map((name) => [`mcp_servers.${name}.enabled`, false]),
-  ),
+  ...OFF_IN_A_COPY,
+  mcp_servers: personServersOff(input.personMcpServers, input.ownMcpServers),
 });
 
 /**
  * A Codex conversation whose whole program runs in a Windows container: the container is the
  * boundary, so Codex's own sandbox is off (it cannot run inside one) and nothing asks to leave
- * it. The person's MCP servers and the account's apps, connectors and plugins stay off, as in
- * every copy; the app's own servers are its relay.
+ * it. Everything else is as in every copy; the app's own servers are its relay.
  */
 export const codexContainedThreadConfig = (input: {
-  readonly personMcpServers: ReadonlyArray<string>;
+  readonly personMcpServers: Readonly<Record<string, CodexMcpTransport>>;
   readonly ownMcpServers: ReadonlySet<string>;
-}): Readonly<Record<string, unknown>> => ({
+}) => ({
   sandbox_mode: "danger-full-access",
   approval_policy: "never",
-  "features.apps": false,
-  "features.connectors": false,
-  "features.plugins": false,
-  ...Object.fromEntries(
-    input.personMcpServers
-      .filter((name) => !input.ownMcpServers.has(name))
-      .map((name) => [`mcp_servers.${name}.enabled`, false]),
-  ),
+  ...OFF_IN_A_COPY,
+  mcp_servers: personServersOff(input.personMcpServers, input.ownMcpServers),
 });

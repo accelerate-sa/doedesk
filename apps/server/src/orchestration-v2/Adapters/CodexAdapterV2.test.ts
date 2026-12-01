@@ -67,6 +67,8 @@ import * as Scope from "effect/Scope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { setConfinementSource } from "@t3tools/provider-core/server/confinement";
 import { setWorkingCopyLookup, type WorkingCopy } from "@t3tools/provider-core/server/workingCopy";
+import { copyNote } from "@t3tools/privacy-gateway";
+import { codexCopyThreadConfig } from "./codexCopyThread.ts";
 
 import packageJson from "../../../package.json" with { type: "json" };
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -14146,6 +14148,173 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             [[...manyFiles.map((file) => `add ${file.path}`), "write /w"].join("\n"), reason],
             ["pnpm run build\ncwd /w/app", reason],
           ],
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+    );
+
+    it.effect("declines every kind of approval in a de-identified copy without asking", () =>
+      Effect.gen(function* () {
+        const copy: WorkingCopy = {
+          work: CODEX_TEST_RUNTIME_POLICY.cwd ?? "/workspace",
+          temp: "/t",
+          real: "/Users/someone/Client",
+          mode: "masked",
+          threadId: "thread-1",
+        };
+        yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            setWorkingCopyLookup({
+              byFolder: (cwd) => (cwd === copy.work ? copy : undefined),
+              byThread: () => undefined,
+            }),
+          ),
+          () =>
+            Effect.sync(() =>
+              setWorkingCopyLookup({ byFolder: () => undefined, byThread: () => undefined }),
+            ),
+        );
+        const declined = { denied: { rejection: "User declined the request." } };
+        const request = (
+          id: number,
+          method: string,
+          params: Record<string, unknown>,
+          result: Record<string, unknown>,
+        ): Array<CodexReplay.CodexAppServerReplayEntry> => [
+          {
+            type: "emit_inbound",
+            label: method,
+            frame: {
+              id,
+              method,
+              params: { threadId: nativeThreadId, turnId: nativeTurnId, startedAtMs: 2, ...params },
+            },
+          },
+          { type: "expect_outbound", label: method, frame: { id, result } },
+        ];
+        // The conversation is started confined, and a turn in it carries no sandbox policy and
+        // the note on where the agent works.
+        const confined = {
+          ...CodexAdapterV2.CODEX_THREAD_CONFIG,
+          ...codexCopyThreadConfig({
+            copy,
+            programFolders: [],
+            personMcpServers: {},
+            ownMcpServers: new Set(),
+          }),
+        };
+        const preamble = codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt }).map(
+          (entry) => {
+            if (entry.type !== "expect_outbound") return entry;
+            const frame = entry.frame as { readonly params: Readonly<Record<string, unknown>> };
+            if (entry.label === "thread/start") {
+              return { ...entry, frame: { ...frame, params: { config: confined } } };
+            }
+            if (entry.label !== "turn/start") return entry;
+            const { sandboxPolicy: _sandboxPolicy, ...params } = frame.params;
+            return {
+              ...entry,
+              frame: {
+                ...frame,
+                params: {
+                  ...params,
+                  additionalContext: {
+                    t3_code_privacy: { kind: "application", value: copyNote("masked") },
+                  },
+                },
+              },
+            };
+          },
+        );
+        const pending = yield* Queue.unbounded<OrchestrationV2RuntimeRequest>();
+        const harness = yield* makeCodexReplayHarness(
+          makeCodexReplayTranscript({
+            scenario: "approvals-in-copy",
+            entries: [
+              ...preamble,
+              ...request(
+                0,
+                "item/commandExecution/requestApproval",
+                { itemId: "command", command: "cat /Users/someone/Client/a.txt" },
+                { decision: "decline" },
+              ),
+              ...request(
+                1,
+                "item/fileChange/requestApproval",
+                { itemId: "patch", reason: null, grantRoot: "/Users/someone" },
+                { decision: "decline" },
+              ),
+              ...request(
+                2,
+                "item/permissions/requestApproval",
+                {
+                  itemId: "permissions",
+                  cwd: copy.work,
+                  permissions: { fileSystem: { read: ["/Users/someone"] } },
+                },
+                { permissions: {}, scope: "turn" },
+              ),
+              ...request(
+                3,
+                "execCommandApproval",
+                {
+                  callId: "legacy-exec",
+                  conversationId: nativeThreadId,
+                  command: ["cat", "/Users/someone/Client/a.txt"],
+                  cwd: copy.work,
+                  parsedCmd: [],
+                },
+                { decision: declined },
+              ),
+              ...request(
+                4,
+                "applyPatchApproval",
+                {
+                  callId: "legacy-patch",
+                  conversationId: nativeThreadId,
+                  fileChanges: {},
+                  grantRoot: "/Users/someone",
+                },
+                { decision: declined },
+              ),
+              turnCompleted(nativeTurnId),
+            ],
+          }),
+          (event) =>
+            event.type === "runtime_request.updated" && event.runtimeRequest.status === "pending"
+              ? Queue.offer(pending, event.runtimeRequest)
+              : Effect.void,
+        );
+        yield* harness.runtime.startTurn(
+          makeCodexTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("approvals-in-copy-attempt"),
+            text: prompt,
+          }),
+        );
+        yield* harness.firstTerminal;
+
+        assert.deepEqual(
+          harness.terminalEvents().map((event) => event.status),
+          ["completed"],
+        );
+        assert.strictEqual(yield* Queue.size(pending), 0);
+        assert.isFalse(
+          harness.events.some(
+            (event) =>
+              event.type === "turn_item.updated" && event.turnItem.type === "approval_request",
+          ),
         );
       }).pipe(
         Effect.scoped,
