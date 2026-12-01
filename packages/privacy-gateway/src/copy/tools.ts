@@ -72,8 +72,8 @@ export const CONFINED_TOOLS: Readonly<Record<string, DescribedTool>> = {
     }),
     keeps: ["ANTHROPIC_*", "CLAUDE_*", "DISABLE_*", "MAX_*", "MCP_*", "T3CODE_THREAD_ID"],
     // Sign-in stays in Keychain (macOS) or in place under its lock (Linux). Reusable settings,
-    // instructions, skills, and plugins are copied into the chat's isolated home; past chats and
-    // unknown files stay out, and writes never reach the person's real folder.
+    // instructions, skills, and plugins are copied into the chat's isolated home and synced back
+    // by `configSync` according to execution mode; past chats and unknown files stay out.
     ownFolder: {
       variable: "CLAUDE_CONFIG_DIR",
       inside: ".claude",

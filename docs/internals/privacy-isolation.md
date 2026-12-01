@@ -22,10 +22,13 @@ has without DoeDesk:
   since a server there can hand back the real files the copy keeps out.
 - **Any feature that does not usually touch personal or client data must work the same.** Skills,
   slash commands, global instructions (`CLAUDE.md`, `GEMINI.md`, `AGENTS.md`), rules, subagents,
-  output styles, themes, extensions, settings, modes, and workspace-local tools work as they do
-  outside DoeDesk. Where a tool keeps them in a folder that also holds past chats, DoeDesk copies
-  those reusable entries into the chat's isolated home so they work identically without leaking
-  past chats or letting a chat write back to the person's real folder.
+  output styles, themes, extensions, settings, plugins, developer toolchains on `PATH`, modes, and
+  workspace-local tools work as they do outside DoeDesk. Where a tool keeps customizations in a
+  folder that also holds past chats, DoeDesk copies those reusable entries into the chat's isolated
+  home (so past chats never leak) and syncs edits back to the person's folder according to the
+  chat's execution policy: automatically in no-approval sessions, or held for approval in
+  `approval-required`. User-installed developer toolchain folders under the home folder are opened
+  read-only.
 - What stays off in Masked and Redacted chats is specifically what usually holds or reaches
   personal or client data: past conversations and transcripts, cross-chat memories, personal
   account connectors, arbitrary host files outside the copy, and Unmasked chats.

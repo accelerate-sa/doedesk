@@ -161,8 +161,8 @@ const session = async (input: {
         model: "haiku",
         permissionMode: "bypassPermissions",
         allowDangerouslySkipPermissions: true,
-        // As `confineClaudeQuery` starts it: no settings file, skill or MCP server of the person's.
-        settingSources: [],
+        // As `confineClaudeQuery` starts it: loads the isolated chat home and masked project folder.
+        settingSources: ["user", "project", "local"],
         strictMcpConfig: true,
         additionalDirectories: [confined.cwd],
         mcpServers: {

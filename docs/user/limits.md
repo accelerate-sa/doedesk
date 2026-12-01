@@ -71,11 +71,11 @@ every system. These are the differences that remain:
   others (say no). These hold your sign-ins, not a client's details. What the tool recorded of
   your earlier chats, which can hold real names and file contents, stays out of its reach, as do
   your real files, attachments' originals, sealed files and the table of real values.
-- **A second Claude account on a Mac.** On a Mac, a Masked or Redacted chat can use only the
-  Claude account kept in Claude's usual folder. An account you keep in another folder (the
-  **CLAUDE_CONFIG_DIR path** of a Claude account in Settings) works in Unmasked chats; DoeDesk
-  refuses a Masked or Redacted chat with it and says so, because Claude inside the sandbox would
-  not find that account's sign-in in the Keychain.
+- **A second Claude account on a Mac.** An account you keep in another folder (the
+  **CLAUDE_CONFIG_DIR path** of a Claude account in Settings) works in Masked and Redacted chats:
+  DoeDesk reads its access token from the login Keychain outside the sandbox and hands only that
+  token to the chat (without the refresh token). A long chat can outlast it; open Claude Code once
+  with that account to renew it, and send again.
 - **Ubuntu 24.04 desktops.** A standard Ubuntu 24.04 desktop forbids the sandbox DoeDesk keeps
   an AI tool in until an administrator allows it. Until then DoeDesk refuses Masked and Redacted
   chats there and says so; Unmasked chats work. See
