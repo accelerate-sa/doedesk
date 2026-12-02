@@ -60,8 +60,9 @@ where:
   else. A word that is harmless for one client can be confidential for another.
 - **Everywhere on this computer**: in every chat. This needs the right to change settings.
 
-DoeDesk asks first, and it refuses an ID or account number, a phone number, an email address and
-a value of a sealed file: those are always hidden. The words are kept only where they stand
+DoeDesk asks first, and it refuses an ID or account number, a phone number, an email address,
+anything with five or more digits, and a value of a sealed file: those are always hidden. A file
+you attach from outside the folder follows only the list of the whole computer. The words are kept only where they stand
 whole. A longer name that holds them stays hidden: with "Riyadh" on a list, "Riyadh Bank" is
 still masked.
 
