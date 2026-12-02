@@ -90,6 +90,8 @@ export interface DeidentifyOptions {
  */
 export const occurrenceFinder = (
   values: ReadonlyArray<{ readonly surface: string; readonly kind: EntityKind }>,
+  /** Found in any case: for words the person named themselves. */
+  anyCase = false,
 ): ((
   text: string,
   taken: ReadonlyArray<{ readonly start: number; readonly end: number }>,
@@ -98,7 +100,7 @@ export const occurrenceFinder = (
   const matcher = makeValueMatcher(
     [...new Map(values.map((value) => [value.surface, value.kind]))].map(([surface, kind]) => {
       kinds.push(kind);
-      return { surface, id: String(kinds.length - 1) };
+      return { surface, id: String(kinds.length - 1), anyCase };
     }),
   );
   if (matcher === undefined) return () => [];

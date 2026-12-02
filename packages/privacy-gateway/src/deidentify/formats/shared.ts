@@ -125,7 +125,10 @@ export const findInTexts = async (
   ];
   const repeatedIn = occurrenceFinder(values);
   // What the person said is never hidden is listed where it stands, so that they see it is sent.
-  const keptIn = occurrenceFinder(neverMask.map((surface) => ({ surface, kind: "OTHER" })));
+  const keptIn = occurrenceFinder(
+    neverMask.map((surface) => ({ surface, kind: "OTHER" })),
+    true,
+  );
   return texts.map((text, index) => {
     const spans = found[index] ?? [];
     const detected = spans.filter((span) => !span.known);

@@ -190,9 +190,10 @@ export class Vault {
     const entry = this.#byToken.get(token);
     if (entry !== undefined && entry.pinnedAt === undefined) {
       this.#byToken.set(token, { ...entry, pinnedAt: new Date().toISOString() });
+      // Only a change counts: files are searched again when it does.
+      this.#rules += 1;
+      this.#changed();
     }
-    this.#rules += 1;
-    this.#changed();
     return token;
   }
 
