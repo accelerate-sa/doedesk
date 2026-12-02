@@ -588,26 +588,48 @@ const TOOLCHAINS: ReadonlyArray<{
   readonly root: string;
   readonly bins?: ReadonlyArray<string>;
   readonly variable?: string;
+  /** Entries that identify this toolchain when its home path resolves through a symlink. */
+  readonly markers?: ReadonlyArray<string>;
 }> = [
   { root: ".local/bin", bins: [""] },
-  { root: ".bun", bins: ["bin"] },
-  { root: ".deno", bins: ["bin"] },
-  { root: ".nvm" },
-  { root: ".fnm" },
-  { root: ".local/share/fnm" },
-  { root: ".volta", bins: ["bin"], variable: "VOLTA_HOME" },
-  { root: ".npm-global", bins: ["bin"] },
-  { root: ".local/share/pnpm", bins: [""] },
-  { root: ".cargo/bin", bins: [""] },
-  { root: ".rustup", variable: "RUSTUP_HOME" },
+  { root: ".bun", bins: ["bin"], markers: ["bin/bun"] },
+  { root: ".deno", bins: ["bin"], markers: ["bin/deno"] },
+  { root: ".nvm", markers: ["nvm.sh", "versions/node"] },
+  { root: ".fnm", markers: ["node-versions", "aliases"] },
+  { root: ".local/share/fnm", markers: ["node-versions", "aliases"] },
+  { root: ".volta", bins: ["bin"], variable: "VOLTA_HOME", markers: ["bin/volta", "tools/image"] },
+  { root: ".npm-global", bins: ["bin"], markers: ["lib/node_modules"] },
+  { root: ".local/share/pnpm", bins: [""], markers: ["pnpm"] },
+  { root: ".cargo/bin", bins: [""], markers: ["cargo", "rustc"] },
+  { root: ".rustup", variable: "RUSTUP_HOME", markers: ["toolchains", "settings.toml"] },
   { root: "go/bin", bins: [""] },
-  { root: ".pyenv", bins: ["shims", "bin"], variable: "PYENV_ROOT" },
-  { root: ".local/share/uv" },
-  { root: ".local/share/pipx" },
-  { root: ".rbenv", bins: ["shims", "bin"], variable: "RBENV_ROOT" },
-  { root: ".asdf", bins: ["shims", "bin"], variable: "ASDF_DATA_DIR" },
-  { root: ".local/share/mise", bins: ["shims"], variable: "MISE_DATA_DIR" },
-  { root: ".sdkman" },
+  {
+    root: ".pyenv",
+    bins: ["shims", "bin"],
+    variable: "PYENV_ROOT",
+    markers: ["shims", "bin/pyenv"],
+  },
+  { root: ".local/share/uv", markers: ["python", "tools"] },
+  { root: ".local/share/pipx", markers: ["venvs"] },
+  {
+    root: ".rbenv",
+    bins: ["shims", "bin"],
+    variable: "RBENV_ROOT",
+    markers: ["shims", "bin/rbenv"],
+  },
+  {
+    root: ".asdf",
+    bins: ["shims", "bin"],
+    variable: "ASDF_DATA_DIR",
+    markers: ["shims", "installs"],
+  },
+  {
+    root: ".local/share/mise",
+    bins: ["shims"],
+    variable: "MISE_DATA_DIR",
+    markers: ["shims", "installs"],
+  },
+  { root: ".sdkman", markers: ["candidates", "bin/sdkman-init.sh"] },
 ];
 
 /** Nix keeps every program here and links to it from the home folder. It holds no home. */
@@ -637,6 +659,29 @@ const isFolderInPlace = (path: string): boolean => {
 };
 
 /**
+ * Resolve one toolchain folder. In-place directories are accepted directly; a symlinked root
+ * (e.g. `~/.nvm -> /Volumes/work/.devdata/nvm`) is followed only when its real target is a
+ * directory that does not enclose the home folder and carries one of that toolchain's markers.
+ */
+const resolveToolchainFolder = (
+  path: string,
+  home: string,
+  markers: ReadonlyArray<string> | undefined,
+): string | null => {
+  if (isFolderInPlace(path)) return path;
+  if (markers === undefined || markers.length === 0) return null;
+  try {
+    const target = NodeFS.realpathSync(path);
+    if (!NodeFS.statSync(target).isDirectory()) return null;
+    if (target === NodePath.dirname(target) || isUnder(target, home)) return null;
+    if (!markers.some((marker) => NodeFS.existsSync(NodePath.join(target, marker)))) return null;
+    return target;
+  } catch {
+    return null;
+  }
+};
+
+/**
  * The toolchains the person installed that a confined program may run: the ones in `TOOLCHAINS`
  * that exist, and every folder of the person's `PATH` that resolves inside one of them, as the
  * active version of a version manager does, or inside a folder already open.
@@ -655,8 +700,12 @@ export const toolchainsOf = (input: {
   const environment: Record<string, string> = {};
   const candidates = input.hostPath.split(":");
   for (const toolchain of TOOLCHAINS) {
-    const folder = NodePath.join(home, toolchain.root);
-    if (!isFolderInPlace(folder)) continue;
+    const folder = resolveToolchainFolder(
+      NodePath.join(home, toolchain.root),
+      home,
+      toolchain.markers,
+    );
+    if (folder === null) continue;
     // The person's folder is closed whole, wherever it lies.
     if (kept.some((path) => isUnder(folder, path) || isUnder(path, folder))) continue;
     folders.push(folder);

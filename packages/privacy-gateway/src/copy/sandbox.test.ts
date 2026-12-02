@@ -397,6 +397,60 @@ describe("the person's own toolchains", () => {
     ).toMatchObject({ folders: [], path: ["/usr/bin"] });
   });
 
+  it("follows symlinked toolchain roots only when marker-verified and outside personal folders", () => {
+    using root = temp();
+    const home = NodePath.join(root.path, "person");
+    const external = NodePath.join(root.path, "devdata");
+    const nvmReal = NodePath.join(external, "nvm");
+    const nvmBin = NodePath.join(nvmReal, "versions", "node", "v24.1.0", "bin");
+    const rustupReal = NodePath.join(external, "rustup");
+    const unmarked = NodePath.join(external, "personal");
+    const genericBin = NodePath.join(external, "local-bin");
+    for (const dir of [home, nvmBin, rustupReal, unmarked, genericBin]) {
+      NodeFS.mkdirSync(dir, { recursive: true });
+    }
+    NodeFS.writeFileSync(NodePath.join(nvmReal, "nvm.sh"), "");
+    NodeFS.writeFileSync(NodePath.join(rustupReal, "settings.toml"), "");
+    // Fake marker inside root.path (an ancestor of home) must still be refused.
+    NodeFS.mkdirSync(NodePath.join(root.path, "venvs"), { recursive: true });
+
+    NodeFS.symlinkSync(nvmReal, NodePath.join(home, ".nvm"));
+    NodeFS.symlinkSync(rustupReal, NodePath.join(home, ".rustup"));
+    NodeFS.symlinkSync(unmarked, NodePath.join(home, ".deno"));
+    NodeFS.mkdirSync(NodePath.join(home, ".local", "share"), { recursive: true });
+    NodeFS.symlinkSync(genericBin, NodePath.join(home, ".local", "bin"));
+    NodeFS.symlinkSync(root.path, NodePath.join(home, ".local", "share", "pipx"));
+
+    const found = toolchainsOf({
+      personHome: home,
+      hostPath: `${NodePath.join(home, ".nvm", "versions", "node", "v24.1.0", "bin")}:${NodePath.join(home, ".deno", "bin")}:/usr/bin`,
+      platform: "darwin",
+      confinement: confinement(),
+    });
+    expect(found.folders).toEqual(expect.arrayContaining([nvmReal, rustupReal]));
+    expect(found.folders).not.toContain(unmarked);
+    expect(found.folders).not.toContain(genericBin);
+    expect(found.folders).not.toContain(root.path);
+    expect(found.path).toContain(nvmBin);
+    expect(found.path).not.toContain(unmarked);
+    expect(found.environment.RUSTUP_HOME).toBe(rustupReal);
+
+    // A symlinked toolchain whose real target encloses the project stays closed even with a marker.
+    const projectInNvm = NodePath.join(nvmReal, "secret-project");
+    NodeFS.mkdirSync(projectInNvm);
+    const blocked = toolchainsOf({
+      personHome: home,
+      hostPath: `${NodePath.join(home, ".nvm", "versions", "node", "v24.1.0", "bin")}:/usr/bin`,
+      platform: "darwin",
+      confinement: {
+        ...confinement(),
+        place: { ...confinement().place, real: projectInNvm },
+      },
+    });
+    expect(blocked.folders).not.toContain(nvmReal);
+    expect(blocked.path).not.toContain(nvmBin);
+  });
+
   it.skipIf(sandboxHost().unavailable !== undefined)(
     "run inside the sandbox, which still reads nothing else of the home and writes none of it",
     async () => {
