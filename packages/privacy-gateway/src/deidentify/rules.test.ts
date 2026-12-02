@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { patternDetector } from "../detect.ts";
+import { Pseudonymizer } from "../pseudonymizer.ts";
+
 import {
   applyLayer,
   deidentifyFile,
@@ -157,6 +160,68 @@ describe("a part of a name the person hides on its own", () => {
   });
 });
 
+describe("values that overlap where they stand", () => {
+  it("hides every one of them, whichever is found first", async () => {
+    const text = "Ahmed Ali signed.\nWitness: AHMED ALI HASSAN";
+    const context = contextWith(["Ahmed Ali"]);
+    const { vault } = context.pseudonymizer;
+    vault.tokenFor("PERSON", "Ahmed");
+    vault.tokenFor("PERSON", "Ali Hassan");
+    const layer = await layerOf(text, context);
+    const copy = await copyOf(text, layer, context);
+    expect(copy).not.toMatch(/ahmed|ali|hassan/iu);
+  });
+});
+
+describe("a choice made before the person named a value", () => {
+  const text = "Dunecrest paid. Dunecrest signed.";
+
+  it("gives way to hiding it everywhere, and a choice made after it stands", async () => {
+    const context = contextWith(["Dunecrest"]);
+    const { vault } = context.pseudonymizer;
+    const found = await layerOf(text, context);
+    const kept = setValueAction(found, valueOfItem(itemAt(found, 0)) ?? "", "keep");
+    expect(said(kept)).toEqual(["Dunecrest:keep", "Dunecrest:keep"]);
+
+    // Asked for in another file: here the value is found as theirs, and hidden.
+    vault.pin("ORG", "Dunecrest");
+    const hidden = await layerOf(text, context, kept);
+    expect(said(hidden)).toEqual(["Dunecrest:mask:hide", "Dunecrest:mask:hide"]);
+
+    // Kept again at one place, after: that is the later decision.
+    const again = setItemAction(hidden, itemAt(hidden, 0).id, "keep");
+    vault.pin("OTHER", "Tuwaiq");
+    expect(said(await layerOf(text, context, again))).toEqual([
+      "Dunecrest:keep:hide",
+      "Dunecrest:mask:hide",
+    ]);
+  });
+
+  it("is not carried to a word that only looks the same", async () => {
+    // A detector took the preposition for a name once; the name itself comes later.
+    const context = contextWith(["على", "علي"]);
+    const before = await layerOf("الخطاب على الطاولة.", context);
+    const kept = setItemAction(before, itemAt(before, 7).id, "keep");
+    const after = await layerOf("الخطاب على الطاولة عند علي.", context, kept);
+    expect(said(after)).toEqual(["على:keep", "علي:mask"]);
+  });
+});
+
+describe("a second search that finds less than the first", () => {
+  it("leaves hidden what was hidden", async () => {
+    const text = "Sami Alharbi wrote about Project Sidr.";
+    const context = contextWith(["Sami Alharbi"]);
+    const { vault } = context.pseudonymizer;
+    const reviewed = setReviewState(await layerOf(text, context), "reviewed");
+    // The name service no longer answers with the name; the person names a word.
+    const forgetful = { ...context, pseudonymizer: new Pseudonymizer(vault, patternDetector) };
+    vault.pin("OTHER", "Project Sidr");
+    const after = await layerOf(text, forgetful, reviewed);
+    expect(said(after)).toEqual(["Sami Alharbi:mask", "Project Sidr:mask:hide"]);
+    expect(await copyOf(text, after, forgetful)).not.toMatch(/sami|alharbi|sidr/iu);
+  });
+});
+
 describe("a value the person said is never hidden", () => {
   const text = "Sami Alharbi wrote from Riyadh. Riyadh Bank is in RIYADH.";
 
@@ -201,6 +266,15 @@ describe("a value the person said is never hidden", () => {
     // The same file under no list: searched again, and the word is hidden.
     const elsewhere = await layerOf(short, plain, here);
     expect(said(elsewhere)).toEqual(["Sami Alharbi:mask", "Riyadh:mask"]);
+  });
+
+  it("is kept after an attached ل as it is anywhere else", async () => {
+    const text = "حُوّل المبلغ للمنصوري، ثم كتب المنصوري.";
+    const context = contextWith(["المنصوري"]);
+    context.pseudonymizer.vault.releaseValue("PERSON", "المنصوري");
+    const layer = await layerOf(text, context);
+    expect(said(layer)).toEqual(["لمنصوري:keep:keep", "المنصوري:keep:keep"]);
+    expect(await copyOf(text, layer, context)).toBe(text);
   });
 
   it("stays hidden in a file where the person chose to hide it", async () => {

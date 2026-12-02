@@ -165,14 +165,11 @@ export const DeidentifyFileRef = Schema.Union([
     kind: Schema.Literal("attachment"),
     attachmentId: Schema.String,
     name: Schema.optional(Schema.String),
-    /** The folder of the chat the file is for: the words never hidden there are kept in it. */
-    projectId: Schema.optional(Schema.String),
   }),
   Schema.Struct({
     kind: Schema.Literal("staged"),
     stagedId: Schema.String,
     name: Schema.optional(Schema.String),
-    projectId: Schema.optional(Schema.String),
   }),
 ]);
 export type DeidentifyFileRef = typeof DeidentifyFileRef.Type;

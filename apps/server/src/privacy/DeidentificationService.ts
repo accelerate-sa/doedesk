@@ -738,6 +738,8 @@ const make = Effect.gen(function* () {
     source: SourceFile,
     fileChanged: boolean,
     context: DeidentifyContext,
+    /** The folder the file belongs to, where it has one. */
+    folder: string | undefined,
   ): Promise<DeidentificationLayer> => {
     switch (change.type) {
       case "setDefaultMode":
@@ -749,7 +751,8 @@ const make = Effect.gen(function* () {
       case "hideValue": {
         const phrase = change.phrase.trim();
         if (phrase.length < 3 || /[\r\n]/u.test(phrase)) throw refuse("invalid");
-        const value = valueKey(phrase);
+        // Words the person names are one value in any case.
+        const value = valueKey(phrase, true);
         const { vault } = context.pseudonymizer;
         // What the words are: what the file already takes them for, or a name they are part of.
         const partOf = (item: LayerItem) =>
@@ -761,8 +764,23 @@ const make = Effect.gen(function* () {
         // The person's own: found in every file and message from now on, in any case.
         vault.pin(kind, phrase);
         vault.flush();
+        // The later decision stands: the words leave this folder's list of what is never hidden.
+        const words = neverHiddenIn(folder);
+        const others = words.filter((word) => valueKey(word, true) !== value);
+        if (folder !== undefined && others.length !== words.length) {
+          writePolicy(folder, { neverHide: others });
+        }
+        const hiding =
+          others.length === words.length
+            ? context
+            : {
+                ...context,
+                neverMask: (context.neverMask ?? []).filter(
+                  (word) => valueKey(word, true) !== value,
+                ),
+              };
         // Looked for in this file at once, where no detector need have found it.
-        const found = await deidentifyFile(source, context, {
+        const found = await deidentifyFile(source, hiding, {
           projectId: layer.projectId,
           existing: layer,
         });
@@ -909,11 +927,17 @@ const make = Effect.gen(function* () {
     return isRefusal(found) ? yield* found : found;
   });
 
+  /** The folder a file belongs to. What is attached to a chat from elsewhere belongs to none. */
+  const folderOf = (file: DeidentifyFileRef): string | undefined =>
+    file.kind === "workspace" ? file.projectId : undefined;
+
   /** The gateway's context with the words never hidden in a folder: its files keep them. */
   const contextNow = Effect.fnUntraced(function* (projectId?: string) {
     const context = yield* sources.context;
     if (context === undefined) return yield* refuse("unavailable");
-    const words = neverHiddenIn(projectId);
+    // A word that has since become a value of a sealed file is no longer sent as written.
+    const { vault } = context.pseudonymizer;
+    const words = neverHiddenIn(projectId).filter((word) => !vault.isSealedValue(word));
     return words.length === 0
       ? context
       : { ...context, neverMask: [...(context.neverMask ?? []), ...words] };
@@ -923,7 +947,7 @@ const make = Effect.gen(function* () {
     "DeidentificationService.inspect",
   )(function* (input) {
     const place = yield* located(input.file);
-    const context = yield* contextNow(input.file.projectId);
+    const context = yield* contextNow(folderOf(input.file));
     return yield* attempt(() =>
       oneAtATime(place, async () => {
         const source = readSource(place);
@@ -943,7 +967,7 @@ const make = Effect.gen(function* () {
     "DeidentificationService.found",
   )(function* (input) {
     const place = yield* located(input.file);
-    const context = yield* contextNow(input.file.projectId);
+    const context = yield* contextNow(folderOf(input.file));
     return yield* attempt(() =>
       oneAtATime(place, async () => {
         const layer = await currentLayer(place, readSource(place), context, {
@@ -958,7 +982,7 @@ const make = Effect.gen(function* () {
     "DeidentificationService.updateLayer",
   )(function* (input) {
     const place = yield* located(input.file);
-    const context = yield* contextNow(input.file.projectId);
+    const context = yield* contextNow(folderOf(input.file));
     return yield* attempt(() =>
       oneAtATime(place, async () => {
         const source = readSource(place);
@@ -967,7 +991,14 @@ const make = Effect.gen(function* () {
         const fileChanged =
           before !== undefined && (before.fileHash !== layer.fileHash || !isLayerReadAsNow(before));
         for (const change of input.changes) {
-          layer = await applyChange(layer, change, source, fileChanged, context);
+          layer = await applyChange(
+            layer,
+            change,
+            source,
+            fileChanged,
+            context,
+            folderOf(input.file),
+          );
         }
         store.write(layer);
         return wireLayer(layer);
@@ -995,7 +1026,7 @@ const make = Effect.gen(function* () {
     "DeidentificationService.preview",
   )(function* (input) {
     const place = yield* located(input.file);
-    const context = yield* contextNow(input.file.projectId);
+    const context = yield* contextNow(folderOf(input.file));
     return yield* attempt(async () => {
       const source = readSource(place);
       if (input.view === "original") return previewPicture(source, input.place, context);
@@ -1042,7 +1073,7 @@ const make = Effect.gen(function* () {
     "DeidentificationService.exportCopy",
   )(function* (file) {
     const place = yield* located(file);
-    const context = yield* contextNow(file.projectId);
+    const context = yield* contextNow(folderOf(file));
     return yield* attempt(() =>
       oneAtATime(place, async () => {
         const source = readSource(place);
@@ -1055,7 +1086,7 @@ const make = Effect.gen(function* () {
     "DeidentificationService.reviewedCopy",
   )(function* (file, options) {
     const place = yield* located(file);
-    const context = yield* contextNow(file.projectId);
+    const context = yield* contextNow(folderOf(file));
     return yield* attempt(() =>
       oneAtATime(place, async () => {
         const stored = store.read(place.namespace, place.layerPath);
@@ -1063,8 +1094,12 @@ const make = Effect.gen(function* () {
           return Option.none();
         const source = readSource(place);
         if (hashOfFile(source.bytes) !== stored.fileHash) return Option.none();
-        // Brought up to the person's lists: a word they hid since the review is hidden here.
-        const layer = await currentLayer(place, source, context);
+        // Brought up to the person's lists where they changed since: a word they hid after the
+        // review is hidden here. A search that cannot be made leaves the review as it stands.
+        const layer =
+          stored.rules === rulesStamp(context)
+            ? stored
+            : await currentLayer(place, source, context).catch(() => stored);
         const alsoRedact = options?.alsoRedact;
         const moved =
           alsoRedact === undefined
@@ -1106,7 +1141,7 @@ const make = Effect.gen(function* () {
     if (store.read(place.namespace, place.layerPath) === undefined) return Option.none();
     // From here the person has made choices about this file: a failure is a failure, never a
     // copy made without them.
-    const context = yield* contextNow(file.projectId);
+    const context = yield* contextNow(folderOf(file));
     return yield* attempt(() =>
       oneAtATime(place, async () => {
         if (store.read(place.namespace, place.layerPath) === undefined) return Option.none();
@@ -1258,23 +1293,28 @@ const make = Effect.gen(function* () {
     const context = yield* sources.context;
     if (context === undefined) return { ok: false as const, reason: "unavailable" as const };
     const phrase = change.phrase.trim();
-    const value = valueKey(phrase);
-    const others = neverHiddenIn(projectId).filter((word) => valueKey(word) !== value);
+    const value = valueKey(phrase, true);
     if (change.type === "neverHide") {
       const reason = yield* Effect.promise(() =>
         neverHideRefusal(context.pseudonymizer.vault, phrase),
       );
       if (reason !== undefined) return { ok: false as const, reason };
     }
-    const neverHide = change.type === "neverHide" ? [...others, phrase] : others;
-    yield* Effect.sync(() => writePolicy(projectId, { neverHide }));
-    return { ok: true as const, neverHide };
+    // Read after the check, and written in the same step: a change made meanwhile is kept.
+    return yield* Effect.sync(() => {
+      const others = neverHiddenIn(projectId).filter((word) => valueKey(word, true) !== value);
+      const neverHide = change.type === "neverHide" ? [...others, phrase] : others;
+      writePolicy(projectId, { neverHide });
+      return { ok: true as const, neverHide };
+    });
   });
 
   const neverHidden: DeidentificationService["Service"]["neverHidden"] = Effect.fn(
     "DeidentificationService.neverHidden",
   )(function* (projectId) {
-    return yield* Effect.sync(() => neverHiddenIn(projectId));
+    const context = yield* sources.context;
+    const sealed = (word: string) => context?.pseudonymizer.vault.isSealedValue(word) === true;
+    return yield* Effect.sync(() => neverHiddenIn(projectId).filter((word) => !sealed(word)));
   });
 
   return DeidentificationService.of({

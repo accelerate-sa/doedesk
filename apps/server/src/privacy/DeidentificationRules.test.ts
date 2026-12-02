@@ -177,7 +177,7 @@ describe("DeidentificationService: deciding by value", () => {
 
 describe("DeidentificationService: words never hidden in a folder", () => {
   it.effect("takes words only, and never a detail of a fixed form", () =>
-    withService(({ service }) =>
+    withService(({ service, vault }) =>
       Effect.gen(function* () {
         const add = (phrase: string) =>
           service.rules({ projectId: PROJECT, change: { type: "neverHide", phrase } });
@@ -185,6 +185,17 @@ describe("DeidentificationService: words never hidden in a folder", () => {
         assert.deepStrictEqual(yield* add("a@b.example"), { ok: false, reason: "fixedFormat" });
         assert.deepStrictEqual(yield* add("ok"), { ok: false, reason: "tooShort" });
         assert.deepStrictEqual(yield* add("2026"), { ok: false, reason: "tooShort" });
+        // A number no local pattern knows, such as a passport's or a case's, is still a number.
+        assert.deepStrictEqual(yield* add("A12345678"), { ok: false, reason: "fixedFormat" });
+        assert.deepStrictEqual(yield* add("Case 4471/2026"), { ok: false, reason: "fixedFormat" });
+        // What was already taken for such a detail stays one, whatever it looks like.
+        vault.tokenFor("ID", "QX-77-B");
+        assert.deepStrictEqual(yield* add("QX-77-B"), { ok: false, reason: "fixedFormat" });
+        assert.deepStrictEqual(yield* add("Vision 2030"), { ok: true, neverHide: ["Vision 2030"] });
+        yield* service.rules({
+          projectId: PROJECT,
+          change: { type: "hideAgain", phrase: "vision 2030" },
+        });
         assert.deepStrictEqual(
           yield* service.rules({
             projectId: "another",
@@ -254,6 +265,37 @@ describe("DeidentificationService: words never hidden in a folder", () => {
         assert.deepStrictEqual(yield* service.neverHidden(PROJECT), []);
         const again = yield* service.found({ file: file("note.txt") });
         assert.deepStrictEqual(said(again.layer), said(before));
+      }),
+    ),
+  );
+
+  it.effect("gives way when the person then hides the same words everywhere", () =>
+    withService(({ service, write, file }) =>
+      Effect.gen(function* () {
+        write("note.txt", "Sami Alharbi wrote from Riyadh. RIYADH again.\n");
+        yield* service.rules({
+          projectId: PROJECT,
+          change: { type: "neverHide", phrase: "Riyadh" },
+        });
+        const kept = yield* service.found({ file: file("note.txt") });
+        assert.deepStrictEqual(said(kept.layer), [
+          "Sami Alharbi:mask",
+          "Riyadh:keep:keep",
+          "RIYADH:keep:keep",
+        ]);
+        // The later decision stands: the words leave the folder's list, and are hidden.
+        const hidden = yield* service.updateLayer({
+          file: file("note.txt"),
+          changes: [{ type: "hideValue", phrase: "riyadh", action: "mask" }],
+        });
+        assert.deepStrictEqual(said(hidden), [
+          "Sami Alharbi:mask",
+          "Riyadh:mask:hide",
+          "RIYADH:mask:hide",
+        ]);
+        assert.deepStrictEqual(yield* service.neverHidden(PROJECT), []);
+        const sent = textOf(yield* service.copyForChat(file("note.txt")));
+        assert.notMatch(sent, /riyadh/iu);
       }),
     ),
   );

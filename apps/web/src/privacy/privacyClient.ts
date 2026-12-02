@@ -416,8 +416,12 @@ export const changeMaskedWords = async (
     appAtomRegistry.set(changedVaultAtom, result.vault);
     setPrivacyStatus(result.status);
     return { ok: result.ok, ...(result.reason === undefined ? {} : { reason: result.reason }) };
-  } catch {
-    return { ok: false, reason: "forbidden" };
+  } catch (cause) {
+    // Only a refusal for want of the right is said to be one: anything else is a failure.
+    const refused = /EnvironmentScopeRequired/u.test(
+      `${(cause as { _tag?: unknown } | null)?._tag ?? ""} ${String(cause)}`,
+    );
+    return { ok: false, reason: refused ? "forbidden" : "unavailable" };
   }
 };
 

@@ -201,7 +201,8 @@ function StudioBody({
         );
         return;
       }
-      const value = valueKey(words);
+      // Words the person names are one value in any case.
+      const value = valueKey(words, true);
       const places = next.items.filter((item) => item.value === value);
       const [first] = places;
       if (first !== undefined) onSelectedId(first.id);
@@ -209,14 +210,15 @@ function StudioBody({
     });
   };
 
-  const projectId = file.projectId ?? null;
+  // A file attached from elsewhere belongs to no folder: only the computer's list keeps a word in it.
+  const projectId = file.kind === "workspace" ? file.projectId : null;
 
   /** Takes words off whichever list keeps them: the folder's first, then this computer's. */
   const hideAgain = async (words: string) => {
-    const value = valueKey(words);
+    const value = valueKey(words, true);
     const folder = projectId === null ? null : await client.rules({ projectId });
     const inFolder =
-      folder?.ok === true && folder.neverHide.some((entry) => valueKey(entry) === value);
+      folder?.ok === true && folder.neverHide.some((entry) => valueKey(entry, true) === value);
     const done =
       inFolder && projectId !== null
         ? (await client.rules({ projectId, change: { type: "hideAgain", phrase: words } })).ok

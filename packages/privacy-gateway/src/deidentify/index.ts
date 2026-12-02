@@ -7,6 +7,7 @@ import { imageHandler } from "./formats/image.ts";
 import { pdfHandler } from "./formats/pdf.ts";
 import { pptxHandler } from "./formats/pptx.ts";
 import {
+  asListed,
   type DeidentifyContext,
   extensionOf,
   type FormatHandler,
@@ -109,12 +110,16 @@ export const rulesStamp = (context: DeidentifyContext): string | undefined => {
 export const withRules = (
   items: ReadonlyArray<LayerItem>,
   context: DeidentifyContext,
-): ReadonlyArray<LayerItem> =>
-  withValues(items).map((item): LayerItem => {
+): ReadonlyArray<LayerItem> => {
+  const { vault } = context.pseudonymizer;
+  const pinned = (words: string) => asListed(words).some((spelling) => vault.isPinned(spelling));
+  // What the person asked for in any case is one value in every case.
+  return withValues(items, pinned).map((item): LayerItem => {
     if (item.source !== "auto" || item.preview === undefined) return item;
     if (isNeverHidden(context, item.preview)) return { ...item, action: "keep", rule: "keep" };
-    return context.pseudonymizer.vault.isPinned(item.preview) ? { ...item, rule: "hide" } : item;
+    return pinned(item.preview) ? { ...item, rule: "hide" } : item;
   });
+};
 
 /**
  * Finds what is in a file and returns its layer. A layer from before is given back as it is
@@ -137,8 +142,10 @@ export const deidentifyFile = async (
     const same = reconcileLayerOnFileChange(existing, { fileHash, fileMtimeMs, items: [] }).layer;
     if (same.rules === rules) return same;
     const again = await handler.detect(file, context, same.defaultMode);
+    const sentAsWritten = (item: LayerItem) =>
+      item.preview !== undefined && isNeverHidden(context, item.preview);
     return {
-      ...refreshLayerItems(same, withRules(again.items, context), again.warnings),
+      ...refreshLayerItems(same, withRules(again.items, context), again.warnings, sentAsWritten),
       rules,
     };
   }

@@ -133,19 +133,18 @@ export const findInTexts = async (
     const spans = found[index] ?? [];
     const detected = spans.filter((span) => !span.known);
     const again = repeatedIn(text, detected).map((span): FoundSpan => ({ ...span, known: false }));
-    // The longer value wins where a known one stands inside a repeated one: with the family
-    // name known, the full name in capitals is still hidden whole.
-    const overlaps = (left: FoundSpan, right: FoundSpan) =>
-      left.start < right.end && left.end > right.start;
-    const known = spans.filter(
-      (span) =>
-        span.known &&
-        !again.some(
-          (other) => overlaps(other, span) && other.end - other.start > span.end - span.start,
-        ),
-    );
-    const repeated = again.filter((span) => known.every((other) => !overlaps(other, span)));
-    const hidden = [...detected, ...known, ...repeated];
+    // Where a known value and a repeated one overlap, the longer is taken first: with the
+    // family name known, the full name in capitals is still hidden whole. What a longer one
+    // pushes out is looked for again in the room that is left, so nothing is hidden less.
+    const apart = (left: FoundSpan, right: FoundSpan) =>
+      left.end <= right.start || left.start >= right.end;
+    const hidden: Array<FoundSpan> = [...detected];
+    for (const span of [...spans.filter((each) => each.known), ...again].toSorted(
+      (left, right) => right.end - right.start - (left.end - left.start),
+    )) {
+      if (hidden.every((other) => apart(other, span))) hidden.push(span);
+    }
+    for (const span of repeatedIn(text, hidden)) hidden.push({ ...span, known: false });
     const kept = [
       ...vault.findReleased(text).map((span) => ({ ...span, kind: kindOfPlaceholder(span.token) })),
       ...keptIn(text, []),
@@ -158,19 +157,26 @@ export const findInTexts = async (
         known: false,
         kept: true,
       }));
-    const apart = kept.filter(
-      (span, at) =>
-        kept.findIndex((other) => span.start < other.end && span.end > other.start) === at,
-    );
-    return [...hidden, ...apart].toSorted((left, right) => left.start - right.start);
+    const listed = kept.filter((span, at) => kept.findIndex((other) => !apart(other, span)) === at);
+    return [...hidden, ...listed].toSorted((left, right) => left.start - right.start);
   });
 };
 
+/**
+ * The spellings a stretch of words is checked against a list of the person's in: its own, and,
+ * for what follows an attached ل («لمنصوري» in «للمنصوري»), the value with its ا.
+ */
+export const asListed = (surface: string): ReadonlyArray<string> =>
+  surface.startsWith("ل") ? [surface, `ا${surface}`] : [surface];
+
 /** True for a value the person said is never hidden: on this computer, or in this file's folder. */
 export const isNeverHidden = (context: DeidentifyContext, surface: string): boolean => {
-  if (context.pseudonymizer.vault.isReleased(surface)) return true;
-  const key = normalizeForVault(surface);
-  return (context.neverMask ?? []).some((word) => normalizeForVault(word) === key);
+  const words = (context.neverMask ?? []).map(normalizeForVault);
+  return asListed(surface).some(
+    (spelling) =>
+      context.pseudonymizer.vault.isReleased(spelling) ||
+      words.includes(normalizeForVault(spelling)),
+  );
 };
 
 /** The automatic item for a value found at a place. */

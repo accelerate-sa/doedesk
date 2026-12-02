@@ -443,13 +443,14 @@ const fakeClient = (files: Readonly<Record<string, FakeFile>>) => {
       : { ...item, value: valueKey(item.preview) };
   /** Every layer as the lists decide it: a word on one is kept, and says so. */
   const listsChanged = () => {
-    const kept = new Set([...neverHidden.folder, ...neverHidden.computer].map(valueKey));
+    const listKey = (words: string) => valueKey(words, true);
+    const kept = new Set([...neverHidden.folder, ...neverHidden.computer].map(listKey));
     for (const [key, layer] of layers) {
       layers.set(key, {
         ...layer,
         revision: String(Number(layer.revision) + 1),
         items: layer.items.map((item): DeidentifyItem => {
-          const listed = item.value !== undefined && kept.has(item.value);
+          const listed = item.preview !== undefined && kept.has(listKey(item.preview));
           if (listed) return { ...item, action: "keep", rule: "keep" };
           if (item.rule !== "keep") return item;
           const { rule: _rule, ...plain } = item;
@@ -503,7 +504,7 @@ const fakeClient = (files: Readonly<Record<string, FakeFile>>) => {
         };
       case "hideValue": {
         // Found in the letter's text wherever it stands, in any case, as the server finds it.
-        const value = valueKey(change.phrase);
+        const value = valueKey(change.phrase, true);
         const matcher = makeKnownValueMatcher([
           { token: "words", surfaces: [change.phrase], pinned: true },
         ]);
@@ -532,7 +533,9 @@ const fakeClient = (files: Readonly<Record<string, FakeFile>>) => {
           ...layer,
           items: [
             ...layer.items.map((item) =>
-              item.value === value ? { ...item, action: change.action } : item,
+              item.preview !== undefined && valueKey(item.preview, true) === value
+                ? { ...item, value, action: change.action }
+                : item,
             ),
             ...found,
           ],
@@ -632,19 +635,21 @@ const fakeClient = (files: Readonly<Record<string, FakeFile>>) => {
     policy: async () => policy,
     rules: async ({ change }) => {
       if (change !== undefined) {
-        const value = valueKey(change.phrase);
+        const value = valueKey(change.phrase, true);
         if (change.type === "neverHide" && /^[A-Z]{2}\d{10,}$/u.test(change.phrase)) {
           return { ok: false, reason: "fixedFormat" };
         }
-        neverHidden.folder = neverHidden.folder.filter((words) => valueKey(words) !== value);
+        neverHidden.folder = neverHidden.folder.filter((words) => valueKey(words, true) !== value);
         if (change.type === "neverHide") neverHidden.folder.push(change.phrase);
         listsChanged();
       }
       return { ok: true, neverHide: neverHidden.folder };
     },
     everywhere: async (action, words) => {
-      const value = valueKey(words);
-      neverHidden.computer = neverHidden.computer.filter((entry) => valueKey(entry) !== value);
+      const value = valueKey(words, true);
+      neverHidden.computer = neverHidden.computer.filter(
+        (entry) => valueKey(entry, true) !== value,
+      );
       if (action === "neverHide") neverHidden.computer.push(words);
       listsChanged();
       return { ok: true };

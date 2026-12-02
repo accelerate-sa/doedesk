@@ -206,21 +206,16 @@ export function usePreSendDeidentification({
     known: DeidentifyFileRef | null,
   ): Promise<Checked> => {
     let ref = known;
-    // The chat's folder: the words never hidden there are kept in what is attached to it.
-    const inFolder = projectId === null || projectId === undefined ? {} : { projectId };
     if (ref === null && attachment.uploadedAttachmentId !== undefined) {
       ref = {
         kind: "attachment",
         attachmentId: attachment.uploadedAttachmentId,
         name: attachment.name,
-        ...inFolder,
       };
     }
     if (ref === null && attachment.file !== null && attachment.file !== undefined) {
       const staged = await client.stage(attachment.file);
-      if (staged.ok) {
-        ref = { kind: "staged", stagedId: staged.stagedId, name: attachment.name, ...inFolder };
-      }
+      if (staged.ok) ref = { kind: "staged", stagedId: staged.stagedId, name: attachment.name };
     }
     const result = ref === null ? null : await client.inspect(ref);
     return result === null || !result.ok

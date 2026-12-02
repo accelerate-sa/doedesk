@@ -62,11 +62,34 @@ describe("finding a value in the spellings a reader takes for it", () => {
     expect(found(["Sara"], "SARA_LIMIT and Sara_Limit and Sarah")).toEqual(["Sara"]);
   });
 
-  it("finds a possessive, and a value whose words are several spaces apart", () => {
+  it("finds a possessive, and a value written with a tab or a hard space between its words", () => {
     expect(found(["Al-Mansour"], "Al-Mansour's claim")).toEqual(["Al-Mansour"]);
-    expect(found(["Layla Al-Mansour"], "Layla   Al-Mansour\nLayla\nAl-Mansour")).toEqual([
-      "Layla   Al-Mansour",
+    expect(
+      found(["Layla Al-Mansour"], "Layla\u00A0Al-Mansour, Layla\tAl-Mansour\nLayla\nAl-Mansour"),
+    ).toEqual(["Layla\u00A0Al-Mansour", "Layla\tAl-Mansour"]);
+  });
+
+  it("still finds the shorter value where the longer one that fits is not what is written", () => {
+    // Each of these was hidden by a letter-for-letter search: a looser one must not hide less.
+    expect(found(["Al-Mansouri", "Mansouri"], "Mr. al-Mansouri signed.")).toEqual(["Mansouri"]);
+    expect(found(["Sara.Khan@acme.com", "acme.com"], "sara.khan@acme.com")).toEqual(["acme.com"]);
+    expect(found(["Dunecrest Holdings", "Dunecrest"], "Dunecrest holdings_v2")).toEqual([
+      "Dunecrest",
     ]);
+    expect(found(["Sara Khan", "Sara"], "Sara khan cv", true)).toEqual(["Sara"]);
+    // A mark on the attached letter sets a short name apart, as it always did.
+    expect(found(["علي"], "وَعلي وافق، وهذا فعلي")).toEqual(["علي"]);
+  });
+
+  it("looks for a shorter value beside a stretch that is taken", () => {
+    const matcher = makeValueMatcher([
+      { surface: "Sara Khan", id: "full" },
+      { surface: "Sara", id: "first" },
+    ]);
+    const text = "Sara Khan Industries";
+    const taken = { start: 5, end: 20 };
+    const free = (start: number, end: number) => end <= taken.start || start >= taken.end;
+    expect(matcher?.find(text, false, free)).toEqual([{ start: 0, end: 4, id: "first" }]);
   });
 
   it("finds only the given spelling where the text is not prose", () => {
@@ -80,10 +103,18 @@ describe("finding a value in the spellings a reader takes for it", () => {
     ]);
   });
 
-  it("gives one key to the spellings it takes for one value", () => {
+  it("gives one key to the spellings it takes for one value, and to no others", () => {
     expect(valueKey("DUNECREST  Logistics")).toBe(valueKey("Dunecrest Logistics"));
+    expect(valueKey("DUNECREST")).toBe(valueKey("Dunecrest"));
     expect(valueKey("المدّعية")).toBe(valueKey("المدعيه"));
     expect(valueKey("Layla")).not.toBe(valueKey("Leila"));
+    // What the search keeps apart, a choice keeps apart.
+    expect(valueKey("على")).not.toBe(valueKey("علي"));
+    expect(valueKey("will")).not.toBe(valueKey("Will"));
+    expect(valueKey("منه")).not.toBe(valueKey("منة"));
+    // Words the person asked for in any case are one value in every case.
+    expect(valueKey("sidr", true)).toBe(valueKey("SIDR"));
+    expect(valueKey("sidr", true)).toBe(valueKey("Sidr", true));
   });
 
   it("writes a value after an attached ل without its ا", () => {

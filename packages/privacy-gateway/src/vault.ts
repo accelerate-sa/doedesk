@@ -208,6 +208,13 @@ export class Vault {
     return true;
   }
 
+  /** What kind a value is held as, masked or released, or nothing where it is not held. */
+  kindOf(surface: string): EntityKind | undefined {
+    const key = normalizeForVault(surface);
+    const token = this.#tokenByKey.get(key) ?? this.#releasedByKey.get(key);
+    return token === undefined ? undefined : this.#byToken.get(token)?.kind;
+  }
+
   /** True for a value of a sealed document, by its spelling. */
   isSealedValue(surface: string): boolean {
     return this.#sealedByKey.has(normalizeForVault(surface));

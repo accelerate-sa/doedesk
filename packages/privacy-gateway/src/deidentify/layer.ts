@@ -260,13 +260,18 @@ export const valueOfItem = (item: LayerItem): string | undefined =>
  * Says of each item which value it mentions. A value that starts with ال stands without its ا
  * after an attached ل («للمنصوري»): where the file holds the whole value too, the two are one.
  */
-export const withValues = (items: ReadonlyArray<LayerItem>): ReadonlyArray<LayerItem> => {
+export const withValues = (
+  items: ReadonlyArray<LayerItem>,
+  /** True for words that are one value in any case: the person asked for them so. */
+  anyCase: (words: string) => boolean = () => false,
+): ReadonlyArray<LayerItem> => {
+  const keyOf = (words: string) => valueKey(words, anyCase(words));
   const keys = new Set(
-    items.flatMap((item) => (item.preview === undefined ? [] : [valueKey(item.preview)])),
+    items.flatMap((item) => (item.preview === undefined ? [] : [keyOf(item.preview)])),
   );
   return items.map((item) => {
     if (item.preview === undefined) return item;
-    const key = valueKey(item.preview);
+    const key = keyOf(item.preview);
     const value = key.startsWith("ل") && keys.has(`ا${key}`) ? `ا${key}` : key;
     return item.value === value ? item : { ...item, value };
   });
@@ -413,26 +418,79 @@ export const reconcileLayerOnFileChange = (
   };
 };
 
+/** A rectangle around an outline, as shares of its page. */
+const boundsOf = (polygon: ReadonlyArray<NormalizedPoint>) => ({
+  left: Math.min(...polygon.map((point) => point.x)),
+  right: Math.max(...polygon.map((point) => point.x)),
+  top: Math.min(...polygon.map((point) => point.y)),
+  bottom: Math.max(...polygon.map((point) => point.y)),
+});
+
+const outlinesMeet = (
+  left: ReadonlyArray<NormalizedPoint>,
+  right: ReadonlyArray<NormalizedPoint>,
+): boolean => {
+  const [one, other] = [boundsOf(left), boundsOf(right)];
+  return (
+    one.left < other.right &&
+    one.right > other.left &&
+    one.top < other.bottom &&
+    one.bottom > other.top
+  );
+};
+
+/** True where two items mark some of the same place in the file. */
+const targetsMeet = (left: ItemTarget, right: ItemTarget): boolean => {
+  if (left.type === "text" && right.type === "text") {
+    return left.start < right.end && left.end > right.start;
+  }
+  if (left.type === "xml" && right.type === "xml") {
+    return left.part === right.part && left.start < right.end && left.end > right.start;
+  }
+  if (left.type === "region" && right.type === "region") {
+    return left.page === right.page && outlinesMeet(left.polygon, right.polygon);
+  }
+  if (left.type === "media" && right.type === "media") {
+    return left.part === right.part && outlinesMeet(left.polygon, right.polygon);
+  }
+  if (left.type === "cells" && right.type === "cells") {
+    const within = (from: number, to: number | null, at: number, end: number | null) =>
+      (to === null || at <= to) && (end === null || from <= end);
+    return (
+      left.sheet === right.sheet &&
+      within(left.startRow, left.endRow, right.startRow, right.endRow) &&
+      within(left.startColumn, left.endColumn, right.startColumn, right.endColumn)
+    );
+  }
+  return false;
+};
+
 /**
- * Brings a layer up to the person's lists after they changed, the file being as it was: what is
- * found now replaces what was found before, every choice made at a place stays at that place,
- * and a new mention takes the choice made for its value. The review stands: the lists are the
- * person's own decisions.
+ * Brings a layer up to the person's lists after they changed, the file being as it was. Choices
+ * stay where they were made, but a value just asked to be hidden everywhere is hidden where it
+ * had been kept. What was hidden and is not found again stays hidden unless `sentAsWritten`.
  */
 export const refreshLayerItems = (
   layer: DeidentificationLayer,
   found: ReadonlyArray<LayerItem>,
   warnings: ReadonlyArray<string>,
+  sentAsWritten: (item: LayerItem) => boolean = () => false,
 ): DeidentificationLayer => {
   // By its place and words, not its id: a list can change what kind a value is taken for.
   const placeOf = (item: LayerItem): string =>
     `${JSON.stringify(item.target)}\u0000${item.preview}`;
-  const before = new Map(
-    layer.items.flatMap((item) => (item.source === "auto" ? [[placeOf(item), item] as const] : [])),
+  const auto = layer.items.filter((item) => item.source === "auto");
+  const before = new Map(auto.map((item) => [placeOf(item), item] as const));
+  const listedBefore = new Set(
+    auto.flatMap((item) => (item.rule === "hide" ? [valueOfItem(item)] : [])),
   );
   const chosen = choicesOf(layer.items);
   const items = found.map((item): LayerItem => {
     const was = before.get(placeOf(item));
+    const justListed = item.rule === "hide" && !listedBefore.has(valueOfItem(item));
+    const keptBefore =
+      justListed && (was?.action ?? chosen.get(valueOfItem(item) ?? "")) === "keep";
+    if (keptBefore) return { ...item, action: layer.defaultMode };
     if (was?.overridden === true) {
       return { ...item, action: was.action, overridden: true, replacement: was.replacement };
     }
@@ -443,8 +501,16 @@ export const refreshLayerItems = (
       ? decided
       : { ...decided, replacement: was.replacement };
   });
+  const places = new Set(items.map(placeOf));
+  const stillHidden = auto.filter(
+    (item) =>
+      item.action !== "keep" &&
+      !places.has(placeOf(item)) &&
+      !sentAsWritten(item) &&
+      items.every((other) => !targetsMeet(other.target, item.target)),
+  );
   return touched(layer, {
-    items: [...items, ...layer.items.filter((item) => item.source === "manual")],
+    items: [...items, ...stillHidden, ...layer.items.filter((item) => item.source === "manual")],
     warnings,
   });
 };

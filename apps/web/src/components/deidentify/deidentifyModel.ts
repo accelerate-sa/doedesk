@@ -600,9 +600,10 @@ export const otherFormsOf = (
     if (parts.length < 2) continue;
     for (const part of parts) {
       const words = part.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
-      const key = formKey(words);
+      const key = formKey(words, true);
       if (words.length < 3 || !/\p{L}/u.test(words) || NO_NAME_ALONE.has(key)) continue;
-      if (known.has(key) || candidates.has(key)) continue;
+      // Listed already, in the case it is written in or as words the person named.
+      if (known.has(key) || known.has(formKey(words)) || candidates.has(key)) continue;
       candidates.set(key, { words, action: item.action });
     }
   }

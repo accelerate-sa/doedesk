@@ -25,7 +25,12 @@ export interface ValueMatcher {
    * Where the values stand in `text`, in order and apart. `exact`: only in a spelling that was
    * given, for a text that is not prose, such as a file's name read apart into words.
    */
-  readonly find: (text: string, exact?: boolean) => ReadonlyArray<ValueMatch>;
+  readonly find: (
+    text: string,
+    exact?: boolean,
+    /** False for a stretch that is taken: a shorter value beside it is looked for instead. */
+    free?: (start: number, end: number) => boolean,
+  ) => ReadonlyArray<ValueMatch>;
 }
 
 /** Shorter values match too much ordinary text to be found wherever they appear. */
@@ -46,11 +51,13 @@ const ARABIC_MARK = /[ً-ْٰـ]/u;
 const ARABIC_MARKS = /[ً-ْٰـ]/gu;
 const ALEF_FORMS = /[أإآٱ]/gu;
 const FINAL_FORMS = /[ىة]/gu;
-const FOLDED_LETTER = /[أإآٱىة]/u;
-const FOLDED_LETTERS = /[أإآٱىة]/gu;
+/** What is written another way in the folded text, one character for one: offsets stay. */
+const FOLDED_LETTER = /[أإآٱىة\t\u00A0]/u;
+const FOLDED_LETTERS = /[أإآٱىة\t\u00A0]/gu;
 const SPACES = /[^\S\r\n]+/gu;
 
-const foldLetter = (letter: string): string => (letter === "ى" ? "ي" : letter === "ة" ? "ه" : "ا");
+const foldLetter = (letter: string): string =>
+  letter === "ى" ? "ي" : letter === "ة" ? "ه" : letter === "\t" || letter === "\u00A0" ? " " : "ا";
 
 /** Lower case, never changing how long the text is: offsets into it stay offsets into the text. */
 const lowered = (text: string): string => {
@@ -101,18 +108,18 @@ const fold = (text: string): Folded => {
 
 const oneSpace = (text: string): string => text.replace(SPACES, " ").trim();
 
-/** Two spellings with one of these keys differ in nothing a reader would call a difference. */
+/**
+ * Two spellings with one of these keys differ in nothing a reader would call a difference. As
+ * long as the spelling it is made from, like the folded text it is compared with.
+ */
 const plainKey = (surface: string): string =>
-  oneSpace(surface.replace(ARABIC_MARKS, "").replace(ALEF_FORMS, "ا"));
+  surface
+    .replace(ARABIC_MARKS, "")
+    .replace(ALEF_FORMS, "ا")
+    .replace(/[\t\u00A0]/gu, " ");
 /** In lower case, with ى as ي and ة as ه: the widest two spellings are still taken for one value. */
 const looseKey = (surface: string): string =>
   lowered(plainKey(surface)).replace(FINAL_FORMS, foldLetter);
-
-/**
- * What tells one value from another where a person decides about a value and not a place: two
- * spellings a search here takes for one value have one key.
- */
-export const valueKey = (surface: string): string => looseKey(surface);
 
 const severalWords = (key: string): boolean => key.includes(" ");
 const takesPrefix = (key: string): boolean =>
@@ -120,9 +127,22 @@ const takesPrefix = (key: string): boolean =>
 const takesLooseLetters = (key: string): boolean =>
   severalWords(key) || key.length >= MIN_LOOSE_WORD_LENGTH;
 
+/**
+ * What tells one value from another where a person decides about a value and not a place. It
+ * joins only what a search here takes for one value: «على» and «علي» stay two, and so do "will"
+ * and "Will", unless the value is one the person asked for in any case (`anyCase`).
+ */
+export const valueKey = (surface: string, anyCase = false): string => {
+  const plain = oneSpace(plainKey(surface));
+  const lower = lowered(plain);
+  const key = takesLooseLetters(lower) ? lower.replace(FINAL_FORMS, foldLetter) : lower;
+  // One word in small letters is not the name written with a capital.
+  return anyCase || severalWords(key) || !/^\p{Ll}/u.test(plain) ? key : `=${key}`;
+};
+
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** A key as a pattern: its spaces stand for any run of spaces on one line. */
-const patternOf = (key: string): string => escapeRegExp(key).replaceAll(" ", "[^\\S\\r\\n]+");
+const joins = (letter: string | undefined): boolean =>
+  letter !== undefined && /[\p{L}\p{N}]/u.test(letter);
 
 interface Spelling extends MatchValue {
   readonly plain: string;
@@ -181,7 +201,6 @@ export const makeValueMatcher = (values: Iterable<MatchValue>): ValueMatcher | u
   for (const value of values) {
     if (value.surface.trim().length < MIN_SURFACE_LENGTH) continue;
     const key = looseKey(value.surface);
-    if (key === "") continue;
     const spelling = spellingFor(value);
     const spellings = byKey.get(key);
     if (spellings === undefined) byKey.set(key, [spelling]);
@@ -192,26 +211,42 @@ export const makeValueMatcher = (values: Iterable<MatchValue>): ValueMatcher | u
   // Longest first, so a full name wins over the first name it contains.
   const keys = [...byKey.keys()].toSorted((left, right) => right.length - left.length);
   const elided = keys.filter((key) => key.startsWith("ال") && takesPrefix(key));
-  const whole = `(${ATTACHED_PREFIX})?(${keys.map(patternOf).join("|")})`;
+  // Keys are plain text: an alternation of literals is searched fast, however many there are.
+  const whole = `(${ATTACHED_PREFIX})?(${keys.map(escapeRegExp).join("|")})`;
   const afterLam =
     elided.length === 0
       ? ""
-      : `|(${ELIDING_PREFIX})(${elided.map((key) => patternOf(key.slice(1))).join("|")})`;
+      : `|(${ELIDING_PREFIX})(${elided.map((key) => escapeRegExp(key.slice(1))).join("|")})`;
   const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(?:${whole}${afterLam})(?![\\p{L}\\p{N}])`, "gu");
+  /** Keys by their first letter, longest first: what else can start where a match was refused. */
+  const byFirst = new Map<string, Array<string>>();
+  for (const key of keys) {
+    const first = key[0] ?? "";
+    const sharing = byFirst.get(first);
+    if (sharing === undefined) byFirst.set(first, [key]);
+    else sharing.push(key);
+  }
   return {
-    find: (text, exact = false) => {
+    find: (text, exact = false, free) => {
       if (text.length < MIN_SURFACE_LENGTH) return [];
       const folded = fold(text);
       const found: Array<ValueMatch> = [];
-      for (const match of folded.text.matchAll(pattern)) {
-        const afterEliding = match[4] !== undefined;
-        const prefix = (afterEliding ? match[3] : match[1]) ?? "";
-        const body = (afterEliding ? match[4] : match[2]) ?? "";
-        const key = oneSpace(afterEliding ? `ا${body}` : body);
+      /** The value `key` is at this place, or nothing where the spelling there is not it. */
+      const valueAt = (
+        key: string,
+        prefix: string,
+        at: number,
+        length: number,
+        afterEliding: boolean,
+      ): ValueMatch | undefined => {
         const spellings = byKey.get(key);
-        if (spellings === undefined || (prefix !== "" && !takesPrefix(key))) continue;
-        const start = folded.at(match.index + prefix.length);
-        const end = folded.at(match.index + match[0].length);
+        if (spellings === undefined) return undefined;
+        const start = folded.at(at);
+        // A mark on the attached letter («وَعلي») sets it apart as a space would.
+        const apart = prefix !== "" && start - folded.at(at - 1) > 1;
+        if (prefix !== "" && !takesPrefix(key) && !apart) return undefined;
+        const end = folded.at(at + length);
+        if (free !== undefined && !free(start, end)) return undefined;
         const written = text.slice(start, end);
         // `SARA_LIMIT` is a name in code, not Sara in capitals.
         const inIdentifier = text[start - 1] === "_" || text[end] === "_";
@@ -221,7 +256,45 @@ export const makeValueMatcher = (values: Iterable<MatchValue>): ValueMatcher | u
           key,
           exact || inIdentifier,
         );
-        if (spelling !== undefined) found.push({ start, end, id: spelling.id });
+        return spelling === undefined ? undefined : { start, end, id: spelling.id };
+      };
+      pattern.lastIndex = 0;
+      for (
+        let match = pattern.exec(folded.text);
+        match !== null;
+        match = pattern.exec(folded.text)
+      ) {
+        const afterEliding = match[4] !== undefined;
+        const prefix = (afterEliding ? match[3] : match[1]) ?? "";
+        const body = (afterEliding ? match[4] : match[2]) ?? "";
+        const at = match.index + prefix.length;
+        let value = valueAt(
+          afterEliding ? `ا${body}` : body,
+          prefix,
+          at,
+          body.length,
+          afterEliding,
+        );
+        let length = body.length;
+        if (value === undefined && !afterEliding) {
+          // The longest value that fits is not the one written here ("Dunecrest holdings_v2"
+          // for "Dunecrest Holdings"): a shorter one that starts here still is.
+          for (const key of byFirst.get(body[0] ?? "") ?? []) {
+            if (key.length >= body.length || !folded.text.startsWith(key, at)) continue;
+            if (joins(folded.text[at + key.length])) continue;
+            value = valueAt(key, prefix, at, key.length, false);
+            if (value === undefined) continue;
+            length = key.length;
+            break;
+          }
+        }
+        if (value === undefined) {
+          // Nothing starts here: a value may still start inside what was looked at.
+          pattern.lastIndex = match.index + 1;
+          continue;
+        }
+        found.push(value);
+        pattern.lastIndex = at + length;
       }
       return found;
     },

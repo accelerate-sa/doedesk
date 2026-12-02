@@ -105,11 +105,15 @@ export const occurrenceFinder = (
   );
   if (matcher === undefined) return () => [];
   return (text, taken) =>
-    matcher.find(text).flatMap((match) => {
-      const kind = kinds[Number(match.id)];
-      const free = taken.every((other) => match.end <= other.start || match.start >= other.end);
-      return kind === undefined || !free ? [] : [{ start: match.start, end: match.end, kind }];
-    });
+    matcher
+      // Beside a stretch that is taken, a shorter value is still looked for.
+      .find(text, false, (start, end) =>
+        taken.every((other) => end <= other.start || start >= other.end),
+      )
+      .flatMap((match) => {
+        const kind = kinds[Number(match.id)];
+        return kind === undefined ? [] : [{ start: match.start, end: match.end, kind }];
+      });
 };
 
 /**

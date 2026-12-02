@@ -100,8 +100,14 @@ export function useDeidentifyStudio(
   };
 
   /** Reads the layer again without searching the file: after one of the person's lists changed. */
-  const reload = async (): Promise<void> => {
-    setState(stateOf(await client.inspect(opened)));
+  const reload = (): Promise<void> => {
+    // After the changes already on their way: an answer to one of them is not undone by this.
+    const read = inOrder.current.then(async () => {
+      const result = await client.inspect(opened);
+      if (unanswered.current === 0) setState(stateOf(result));
+    });
+    inOrder.current = read.catch(() => undefined);
+    return read;
   };
 
   return { state, scanning, change, rescan, reload };
