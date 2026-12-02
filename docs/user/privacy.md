@@ -48,14 +48,33 @@ the vault.
 
 ### When a word is masked that should not be
 
-A detector can take an ordinary word for a name. DoeDesk leaves the words of code and the names
-of files in your project alone, but other words can still end up in the vault. To stop that, open
-**Settings → Privacy → Stand-ins on this computer**, show the list, and choose **Stop masking**
-next to the word. From then on the word is given to the AI as written, in every chat: in new
-messages, and in a file the next time DoeDesk checks it. Its old stand-in still turns back into
+A detector can take an ordinary word for a name: a city, a ministry, your own firm, a term your
+documents define. DoeDesk leaves the words of code and the names of files in your project alone,
+but other words can still be masked, forty times in one file.
+
+In the De-identification Studio, choose **Keep** beside the value: every place it stands at in
+that file is kept. To keep it from then on, choose **Never hide these words…** under it and say
+where:
+
+- **In this folder**: in the files of this folder and the messages of its chats, and nowhere
+  else. A word that is harmless for one client can be confidential for another.
+- **Everywhere on this computer**: in every chat. This needs the right to change settings.
+
+DoeDesk asks first, and it refuses an ID or account number, a phone number, an email address and
+a value of a sealed file: those are always hidden. The words are kept only where they stand
+whole. A longer name that holds them stays hidden: with "Riyadh" on a list, "Riyadh Bank" is
+still masked.
+
+What a list keeps is never silent. The Studio lists it under **Never hidden, by your list**, with
+**Hide again** beside it, and the stop before sending says how many places each file keeps by
+your list. A folder's words are listed in **Review files**, under **Never hidden in this
+folder**.
+
+You can also open **Settings → Privacy → Stand-ins on this computer**, show the list, and choose
+**Stop masking** next to a word. The word is then given to the AI as written in every chat: in
+new messages, and in files the next time they are given. Its old stand-in still turns back into
 the word if the AI writes it. What was already sent cannot be taken back, so do this only for
-words that are not personal. **Mask again**, under **No longer masked**, undoes it. Values of
-sealed files cannot be released.
+words that are not personal. **Mask again**, under **No longer masked**, undoes it.
 
 ### Web search
 
@@ -179,9 +198,13 @@ Before a message gives your AI files it has not been given before, DoeDesk stops
 file.
 
 - **Review** takes you through the files in the De-identification Studio, where you see every
-  value found and can mask, redact or keep each one, and mark words yourself.
+  value found and can mask, redact or keep each one, and hide words that were missed (see
+  [Deciding by value](#deciding-by-value)).
 - **Send** sends with what was found automatically.
 - **Cancel** keeps your message as a draft.
+
+A file also says how many places are **kept by your list**: words you said are never hidden
+(see [When a word is masked that should not be](#when-a-word-is-masked-that-should-not-be)).
 
 A whole folder is summed up in one line, with how many of its files you have reviewed already.
 Files the chat already has do not bring the stop back, except a file you reviewed that has
@@ -208,8 +231,9 @@ Where the stop is different:
   DoeDesk there. From here that folder's choice cannot be read, so the stop is shown each time;
   **Always require my review** is still kept by that computer.
 - On the phone the stop lists the same files and offers the same three choices. **Review**
-  shows the personal details found in each file, by name, and you mask, redact or keep each one
-  and mark the file as reviewed. The phone does not show the file itself: to read the whole file
+  shows the personal details found in each file, by name, each value once with the number of
+  places it stands at. You mask, redact or keep each value, at all its places, and mark the file
+  as reviewed. The phone does not show the file itself: to read the whole file
   and mark something that was missed, review it in DoeDesk on a computer. A file with more than
   150 details is reviewed on a computer too.
 - A chat that an agent or a schedule starts is not stopped: its files are checked automatically,
@@ -224,6 +248,31 @@ A file you change between turns is de-identified again before the next turn. Wha
 the De-identification Studio is kept wherever the value still stands in the file, including a
 word you hid by hand. A choice you make in the Studio after your AI was given a file takes
 effect at the next turn. What your AI already read, it has read.
+
+### Deciding by value
+
+In the De-identification Studio you decide about a value, not about one place it stands at.
+
+- **The list beside the file shows each value once**, with the number of places it stands at,
+  in whatever capital letters or Arabic spelling. The control beside a value decides every place.
+  Open the value to see its places and decide one of them differently.
+- **A choice made on a mark in the file is made for every mention of that value.** A notice
+  says how many places changed, with **Only here** to take the choice back to the one place.
+- **Find and hide** hides words that nothing found: a deal's code name, a matter, a name a
+  detector does not know. Type the words above the list. DoeDesk says how many places they stand
+  at in this file and hides them all. From then on the same words are hidden in every file and
+  message on this computer, in any capital letters. Selecting words in the file and choosing
+  **Mask** or **Redact** does the same; **Only here** marks the one place.
+- **Also written as** offers the parts of a hidden name that the file writes on their own, such
+  as a family name after a full name, each with its number of places. They are offered and never
+  hidden unasked: part of one name can be an ordinary word, or another person.
+
+A word you hide this way is kept in the vault on this computer as yours. **Settings → Privacy →
+Stand-ins on this computer** lists these under **Always hidden, added by you**.
+
+Files you gave a chat before you hid a word are made again at the chat's next turn, with the
+word hidden. A page that could not be read, such as a faint scan, cannot be searched: the
+Studio says so, and you mark it by drawing a box.
 
 ### Files that are left out
 
@@ -406,8 +455,9 @@ the browser's own viewer and are not highlighted; the desktop app highlights the
 
 The Studio shows a Word file as its pages, a PowerPoint file as its slides and an Excel file as
 its sheets, with every value DoeDesk found marked where it stands. Click a mark to mask it,
-redact it or keep it, or select words to mark them yourself. The copy DoeDesk writes is the same
-file with those values replaced.
+redact it or keep it at every place it stands, or select words to hide them (see
+[Deciding by value](#deciding-by-value)). The copy DoeDesk writes is the same file with those
+values replaced.
 
 A file holds more text than its pages show, and DoeDesk searches all of it:
 

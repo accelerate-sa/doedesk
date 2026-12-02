@@ -123,6 +123,40 @@ describe("a value the person asked to be hidden wherever it stands", () => {
   });
 });
 
+describe("an Arabic value after an attached ل", () => {
+  it("takes the value's own stand-in, and comes back as it was written", async () => {
+    const text = "حُوّل المبلغ للمنصوري، ثم كتب المنصوري إلى الشركة.";
+    const context = contextWith(["المنصوري"]);
+    const layer = await layerOf(text, context);
+    expect(said(layer)).toEqual(["لمنصوري:mask", "المنصوري:mask"]);
+    const copy = await copyOf(text, layer, context);
+    const standIns = copy.match(/DOE_[A-Z]+_[A-Z0-9]+/gu) ?? [];
+    expect(standIns).toHaveLength(2);
+    expect(new Set(standIns).size).toBe(1);
+    expect(context.pseudonymizer.vault.size).toBe(1);
+    expect(context.pseudonymizer.unmask(copy)).toBe(text);
+  });
+});
+
+describe("a part of a name the person hides on its own", () => {
+  it("leaves the full name hidden whole, in whatever case it is written", async () => {
+    const text = "Layla Al-Mansour signed. LAYLA AL-MANSOUR agreed. Al-Mansour's claim stands.";
+    const context = contextWith(["Layla Al-Mansour"]);
+    const before = await layerOf(text, context);
+    expect(said(before)).toEqual(["Layla Al-Mansour:mask", "LAYLA AL-MANSOUR:mask"]);
+
+    context.pseudonymizer.vault.pin("PERSON", "Al-Mansour");
+    const after = await layerOf(text, context, before);
+    expect(said(after)).toEqual([
+      "Layla Al-Mansour:mask",
+      "LAYLA AL-MANSOUR:mask",
+      "Al-Mansour:mask:hide",
+    ]);
+    const copy = await copyOf(text, after, context);
+    expect(copy).not.toMatch(/layla|mansour/iu);
+  });
+});
+
 describe("a value the person said is never hidden", () => {
   const text = "Sami Alharbi wrote from Riyadh. Riyadh Bank is in RIYADH.";
 

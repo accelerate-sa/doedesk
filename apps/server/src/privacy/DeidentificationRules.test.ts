@@ -27,7 +27,6 @@ const NAMES = ["Sami Alharbi", "Riyadh"];
 
 /** Finds the made-up names where they are written exactly so, as a name service would. */
 const names: Detector = {
-  name: "names",
   detect: async (texts) => {
     const fixed = await patternDetector.detect(texts);
     return texts.map((text, index) => [
@@ -122,6 +121,21 @@ describe("DeidentificationService: deciding by value", () => {
         const sent = textOf(yield* service.copyForChat(file("exhibit.txt")));
         assert.notInclude(sent.toLowerCase(), "sidr");
         assert.notInclude(sent, IBAN);
+      }),
+    ),
+  );
+
+  it.effect("takes a part of a name for the kind of the name it is part of", () =>
+    withService(({ service, write, file, vault }) =>
+      Effect.gen(function* () {
+        write("brief.txt", "Sami Alharbi wrote. Alharbi signed.\n");
+        const hidden = yield* service.updateLayer({
+          file: file("brief.txt"),
+          changes: [{ type: "hideValue", phrase: "Alharbi", action: "mask" }],
+        });
+        assert.deepStrictEqual(said(hidden), ["Sami Alharbi:mask", "Alharbi:mask:hide"]);
+        assert.strictEqual(hidden.items.find((item) => item.preview === "Alharbi")?.kind, "PERSON");
+        assert.match(vault.pin("OTHER", "Alharbi"), /^DOE_PERSON_/u);
       }),
     ),
   );

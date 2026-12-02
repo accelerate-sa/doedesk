@@ -7,6 +7,7 @@ import {
   REDACTED_LABEL,
 } from "../../pseudonymizer.ts";
 import type { LayoutReader, RedactionPolicy } from "../../redaction/redactImage.ts";
+import { valueKey } from "../../valueMatch.ts";
 import { normalizeForVault } from "../../vault.ts";
 import { autoItemId, type FormatFamily, type ItemTarget, type LayerItem } from "../layer.ts";
 import type { PdfRenderOptions } from "../pdfPages.ts";
@@ -127,8 +128,21 @@ export const findInTexts = async (
   const keptIn = occurrenceFinder(neverMask.map((surface) => ({ surface, kind: "OTHER" })));
   return texts.map((text, index) => {
     const spans = found[index] ?? [];
-    const repeated = repeatedIn(text, spans).map((span): FoundSpan => ({ ...span, known: false }));
-    const hidden = [...spans, ...repeated];
+    const detected = spans.filter((span) => !span.known);
+    const again = repeatedIn(text, detected).map((span): FoundSpan => ({ ...span, known: false }));
+    // The longer value wins where a known one stands inside a repeated one: with the family
+    // name known, the full name in capitals is still hidden whole.
+    const overlaps = (left: FoundSpan, right: FoundSpan) =>
+      left.start < right.end && left.end > right.start;
+    const known = spans.filter(
+      (span) =>
+        span.known &&
+        !again.some(
+          (other) => overlaps(other, span) && other.end - other.start > span.end - span.start,
+        ),
+    );
+    const repeated = again.filter((span) => known.every((other) => !overlaps(other, span)));
+    const hidden = [...detected, ...known, ...repeated];
     const kept = [
       ...vault.findReleased(text).map((span) => ({ ...span, kind: kindOfPlaceholder(span.token) })),
       ...keptIn(text, []),
@@ -183,7 +197,11 @@ export const replacementFor = (
 ): string | undefined => {
   if (item.action === "keep") return undefined;
   if (item.action === "redact" || surface.trim() === "") return REDACTED_LABEL;
-  return context.pseudonymizer.vault.tokenFor(item.kind, surface);
+  // After an attached ل a value that starts with ال stands without its ا («للمنصوري»): it is
+  // the same value, and takes the value's own stand-in.
+  const whole = `ا${surface}`;
+  const elided = item.value !== undefined && valueKey(whole) === item.value;
+  return context.pseudonymizer.vault.tokenFor(item.kind, elided ? whole : surface);
 };
 
 export interface SpanEdit {

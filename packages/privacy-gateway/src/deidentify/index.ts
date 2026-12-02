@@ -106,7 +106,7 @@ export const rulesStamp = (context: DeidentifyContext): string | undefined => {
  * What was found, as the person's lists decide it: a value they said is never hidden is kept
  * and says so, and a value they asked to be hidden everywhere says that it is theirs.
  */
-const withRules = (
+export const withRules = (
   items: ReadonlyArray<LayerItem>,
   context: DeidentifyContext,
 ): ReadonlyArray<LayerItem> =>

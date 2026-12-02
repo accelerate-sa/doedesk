@@ -156,19 +156,19 @@ export const layer = HttpApiBuilder.group(
           yield* requireEnvironmentScope(AuthSettingsWriteScope);
           const { payload } = args;
           const changed =
-            payload.action === "stopMaskingValue"
-              ? yield* privacy.stopMaskingValue(payload.value)
-              : payload.action === "maskAgainValue"
-                ? { ok: yield* privacy.maskValueAgain(payload.value) }
-                : {
-                    ok:
-                      payload.action === "unpin"
-                        ? yield* privacy.unpinValue(payload.token)
-                        : yield* privacy.setValueMasked(
-                            payload.token,
-                            payload.action === "maskAgain",
-                          ),
-                  };
+            "value" in payload
+              ? payload.action === "stopMaskingValue"
+                ? yield* privacy.stopMaskingValue(payload.value)
+                : { ok: yield* privacy.maskValueAgain(payload.value) }
+              : {
+                  ok:
+                    payload.action === "unpin"
+                      ? yield* privacy.unpinValue(payload.token)
+                      : yield* privacy.setValueMasked(
+                          payload.token,
+                          payload.action === "maskAgain",
+                        ),
+                };
           return {
             ok: changed.ok,
             ...("reason" in changed && changed.reason !== undefined

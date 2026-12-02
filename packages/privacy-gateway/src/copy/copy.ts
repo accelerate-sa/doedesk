@@ -4,7 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { applyLayer, deidentifyFile, formatOf } from "../deidentify/index.ts";
+import { applyLayer, deidentifyFile, formatOf, withRules } from "../deidentify/index.ts";
 import { type DeidentifyContext, extensionOf } from "../deidentify/formats/shared.ts";
 import { textHandler } from "../deidentify/formats/text.ts";
 import { hashOfFile, type LayerItem } from "../deidentify/layer.ts";
@@ -777,10 +777,9 @@ const deidentify = async (
     if (text === undefined) return { withheld: "unsupported" };
     if (bytes.length > limits.maxTextBytes) return { withheld: "tooLarge" };
     const detection = await textHandler.detect(file, options.context, defaultMode);
-    return made(
-      (await textHandler.apply(file, withRedacted(detection.items), options.context)).bytes,
-      false,
-    );
+    // As the person's lists decide it: a word they said is never hidden here is kept.
+    const items = withRules(detection.items, options.context);
+    return made((await textHandler.apply(file, withRedacted(items), options.context)).bytes, false);
   } catch (cause) {
     return { withheld: cause instanceof DetectorUnavailableError ? "unavailable" : "unreadable" };
   }

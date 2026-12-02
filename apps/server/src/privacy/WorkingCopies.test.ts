@@ -133,7 +133,9 @@ const withService = <A, E>(
         ),
       context: Effect.succeed(options.ready === false ? undefined : context),
       projectRoot: (projectId) => Effect.succeed(projectId === PROJECT ? real : undefined),
-      ...(options.reviewed === undefined ? { decisions: studio.decisions } : {}),
+      ...(options.reviewed === undefined
+        ? { decisions: studio.decisions, neverHidden: studio.neverHidden }
+        : {}),
       reviewed: (file) => {
         if (options.reviewed === undefined) return WorkingCopies.reviewedBy(studio)(file);
         const copy = options.reviewed[file.path];
@@ -1042,6 +1044,67 @@ describe("what the person decides in the Studio after a file was given", () => {
         assert.notInclude(yield* read, "Falcon");
         const item = (yield* copies.status(THREAD)).items[0];
         assert.deepStrictEqual([item?.files, item?.reviewed], [2, 1]);
+      }),
+    ),
+  );
+});
+
+describe("the person's lists, changed after a file was given", () => {
+  const given = (copy: { readonly work: string } | undefined, path: string) =>
+    NodeFS.readFileSync(NodePath.join(copy?.work ?? "", path), "utf8");
+
+  it.effect("hide words they named in every file of the chat, opened in the Studio or not", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, studio }) {
+        put("memo.txt", `Client: ${NAME}\nProject Falcon is late.\n`);
+        put("exhibit.txt", "PROJECT FALCON term sheet. project falcon closes in June.\n");
+        const copy = yield* place("masked");
+        const turn = copies.prepareTurn({ threadId: THREAD, text: "Read @.", attachments: [] });
+        yield* turn;
+        // Detection alone does not know the project's name, in either file.
+        assert.include(given(copy, "memo.txt"), "Falcon");
+        assert.include(given(copy, "exhibit.txt"), "PROJECT FALCON");
+
+        // The person names the words in one file. Neither file changes.
+        yield* studio.updateLayer({
+          file: { kind: "workspace", projectId: PROJECT, path: "memo.txt" },
+          changes: [{ type: "hideValue", phrase: "Project Falcon", action: "mask" }],
+        });
+        yield* turn;
+        assert.notMatch(given(copy, "memo.txt"), /falcon/iu);
+        // The file nobody opened is made again too, in whatever case it writes the words.
+        const exhibit = given(copy, "exhibit.txt");
+        assert.notMatch(exhibit, /falcon/iu);
+        assert.include(exhibit, "term sheet.");
+        // And so is what the person types from now on.
+        assert.notMatch(yield* copies.maskText(THREAD, "Is project falcon late?"), /falcon/iu);
+      }),
+    ),
+  );
+
+  it.effect("keep the words they said are never hidden in this folder, and hide them again", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, put, studio }) {
+        put("memo.txt", `Client: ${NAME}\nThe hearing is in May.\n`);
+        const copy = yield* place("masked");
+        const turn = copies.prepareTurn({ threadId: THREAD, text: "Read @.", attachments: [] });
+        yield* turn;
+        assert.notInclude(given(copy, "memo.txt"), NAME);
+        assert.notInclude(yield* copies.maskText(THREAD, `Call ${NAME}`), NAME);
+
+        assert.deepStrictEqual(
+          yield* studio.rules({ projectId: PROJECT, change: { type: "neverHide", phrase: NAME } }),
+          { ok: true, neverHide: [NAME] },
+        );
+        yield* turn;
+        assert.include(given(copy, "memo.txt"), `Client: ${NAME}`);
+        // A value masked before is sent as written here too: the folder's list says so.
+        assert.strictEqual(yield* copies.maskText(THREAD, `Call ${NAME}`), `Call ${NAME}`);
+
+        yield* studio.rules({ projectId: PROJECT, change: { type: "hideAgain", phrase: NAME } });
+        yield* turn;
+        assert.notInclude(given(copy, "memo.txt"), NAME);
+        assert.notInclude(yield* copies.maskText(THREAD, `Call ${NAME}`), NAME);
       }),
     ),
   );

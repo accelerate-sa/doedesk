@@ -1,5 +1,7 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
+  type FoundValueGroup,
+  foundValueGroups,
   foundValueLabel,
   hiddenValueCount,
   reviewedOfSentence,
@@ -9,7 +11,6 @@ import {
 import type {
   DeidentifyAction,
   DeidentifyFileRef,
-  DeidentifyItem,
   DeidentifyLayer,
   DeidentifyWorkspaceFile,
 } from "@t3tools/contracts";
@@ -101,31 +102,48 @@ function StopRow(props: {
   );
 }
 
+/** One value and every place it stands at in the file: one choice decides them all. */
 function ValueRow(props: {
-  readonly item: DeidentifyItem;
+  readonly group: FoundValueGroup;
   readonly busy: boolean;
   readonly onChoose: (action: DeidentifyAction) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { item } = props;
+  const { group } = props;
+  const [item] = group.items;
+  if (item === undefined) return null;
   const label = foundValueLabel(item, m);
+  const places = group.items.length;
   return (
     <View className="gap-2 border-b border-border py-3">
       <View>
         {/* The value itself, as it stands in the person's file. It is shown on their devices only. */}
         <Text selectable className="text-sm text-foreground">
-          {item.preview ?? label}
+          {group.words ?? label}
         </Text>
-        {item.preview === undefined ? null : (
-          <Text className="text-xs text-foreground-muted">{label}</Text>
+        {group.words === undefined && places === 1 ? null : (
+          <Text className="text-xs text-foreground-muted">
+            {places === 1
+              ? label
+              : gt("{label} · {count, plural, one {{count} place} other {{count} places}}", {
+                  label,
+                  count: places,
+                })}
+          </Text>
         )}
+        {group.rule === "keep" ? (
+          <Text className="text-xs text-foreground-muted">
+            {gt("Sent as written: on your list of what is never hidden.")}
+          </Text>
+        ) : null}
       </View>
       <View pointerEvents={props.busy ? "none" : "auto"}>
         <SegmentedControl
           size="compact"
           role="button"
-          selected={item.action}
+          // Nothing is chosen where the places of one value are not treated alike.
+          selected={group.action ?? undefined}
           onSelect={props.onChoose}
           options={[
             {
@@ -300,11 +318,15 @@ function HeldStop(props: {
 
   const current = reviewing?.queue[reviewing.index];
 
-  const choose = async (item: DeidentifyItem, action: DeidentifyAction) => {
-    if (current === undefined || action === item.action) return;
+  const choose = async (group: FoundValueGroup, action: DeidentifyAction) => {
+    const [item] = group.items;
+    if (current === undefined || item === undefined || action === group.action) return;
     setBusy(true);
+    // A value written at several places is decided at all of them.
     const next = await computer.update(current.ref, [
-      { type: "setItemAction", id: item.id, action },
+      group.value !== undefined && group.items.length > 1
+        ? { type: "setValueAction", value: group.value, action }
+        : { type: "setItemAction", id: item.id, action },
     ]);
     setBusy(false);
     if (next !== null) setLayer(next);
@@ -335,7 +357,7 @@ function HeldStop(props: {
   const bottom = { paddingBottom: Math.max(insets.bottom, 16) + 8 };
 
   if (reviewing !== null && current !== undefined) {
-    const items = typeof layer === "string" ? [] : layer.items;
+    const items = foundValueGroups(typeof layer === "string" ? [] : layer.items);
     const tooMany = items.length > MAX_LISTED_VALUES;
     return (
       <View collapsable={false} className="flex-1 bg-sheet">
@@ -379,12 +401,12 @@ function HeldStop(props: {
                         "These are the personal details found in this file, as they stand in it. Choose what your AI gets in place of each one.",
                       )}
                 </Text>
-                {items.slice(0, MAX_LISTED_VALUES).map((item) => (
+                {items.slice(0, MAX_LISTED_VALUES).map((group) => (
                   <ValueRow
-                    key={item.id}
-                    item={item}
+                    key={group.key}
+                    group={group}
                     busy={busy}
-                    onChoose={(action) => void choose(item, action)}
+                    onChoose={(action) => void choose(group, action)}
                   />
                 ))}
                 <Text className="pt-3 text-xs leading-normal text-foreground-muted">

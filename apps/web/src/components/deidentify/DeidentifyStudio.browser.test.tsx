@@ -1186,7 +1186,7 @@ describe("deciding by value in the studio", () => {
         .get("note.txt")
         ?.items.filter((item) => item.rule === "hide")
         .map((item) => item.preview);
-    const box = rail.getByRole("textbox", { name: "Find and hide" });
+    const box = rail.getByRole("searchbox", { name: "Find and hide" });
     await box.fill("Project Sidr");
     // Counted before anything is hidden, in whatever case the file writes it.
     await expect

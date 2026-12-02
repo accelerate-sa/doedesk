@@ -263,7 +263,8 @@ export const standInNumbersOf = (
   for (const item of items) {
     if (item.action !== "mask" || item.source === "manual") continue;
     if (item.origin !== undefined && item.origin !== "value") continue;
-    const key = valueKey(item.preview ?? "");
+    // The server says which mentions are one value: «لمنصوري» after ل is «المنصوري».
+    const key = item.value ?? valueKey(item.preview ?? "");
     if (key === "") continue;
     let numbered = byValue.get(key);
     if (numbered === undefined) {
@@ -491,46 +492,10 @@ export const groupItems = (
     );
 };
 
-/** The mentions of one value in a file: what a person decides about together. */
-export interface ValueGroup {
-  readonly key: string;
-  /** What the items share, where one choice can decide them all. */
-  readonly value: string | undefined;
-  readonly items: ReadonlyArray<DeidentifyItem>;
-  /** The action every mention has, or null where they differ. */
-  readonly action: DeidentifyAction | null;
-  /**
-   * `keep`: sent as written because the person's list says the value is never hidden. `hide`:
-   * on their list of what is hidden wherever it stands.
-   */
-  readonly rule: "hide" | "keep" | undefined;
-}
-
-/** Items by the value they mention, in the order the file first holds each value. */
-export const valueGroups = (items: ReadonlyArray<DeidentifyItem>): ReadonlyArray<ValueGroup> => {
-  const groups = new Map<string, Array<DeidentifyItem>>();
-  for (const item of items) {
-    const key = item.value === undefined ? `item:${item.id}` : `value:${item.value}`;
-    const group = groups.get(key);
-    if (group === undefined) groups.set(key, [item]);
-    else group.push(item);
-  }
-  return [...groups].map(([key, group]) => {
-    const [first] = group;
-    const action = first?.action ?? null;
-    return {
-      key,
-      value: first?.value,
-      items: group,
-      action: group.every((item) => item.action === action) ? action : null,
-      rule: group.every((item) => item.rule === "keep" && item.action === "keep")
-        ? "keep"
-        : group.some((item) => item.rule === "hide")
-          ? "hide"
-          : undefined,
-    };
-  });
-};
+export {
+  type FoundValueGroup as ValueGroup,
+  foundValueGroups as valueGroups,
+} from "@t3tools/client-runtime/state/chat-copy";
 
 /** What a choice at one place became when it was made for every mention of the value. */
 export interface WidenedChoice {

@@ -4,7 +4,8 @@ export interface SegmentedControlProps<Value extends number | string> {
     readonly label: string;
     readonly accessibilityLabel?: string;
   }[];
-  readonly selected: Value;
+  /** Undefined where nothing is chosen: no segment is shown as selected. */
+  readonly selected: Value | undefined;
   readonly onSelect: (value: Value) => void;
   /** Compact uses a 32-point capsule; default uses 36 points on iOS and 40 on Android. */
   readonly size?: "default" | "compact";

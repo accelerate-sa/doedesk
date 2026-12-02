@@ -751,8 +751,15 @@ const make = Effect.gen(function* () {
         if (phrase.length < 3 || /[\r\n]/u.test(phrase)) throw refuse("invalid");
         const value = valueKey(phrase);
         const { vault } = context.pseudonymizer;
+        // What the words are: what the file already takes them for, or a name they are part of.
+        const partOf = (item: LayerItem) =>
+          item.preview !== undefined && valueKey(item.preview).split(" ").includes(value);
+        const kind =
+          layer.items.find((item) => valueOfItem(item) === value)?.kind ??
+          layer.items.find(partOf)?.kind ??
+          "OTHER";
         // The person's own: found in every file and message from now on, in any case.
-        vault.pin(layer.items.find((item) => valueOfItem(item) === value)?.kind ?? "OTHER", phrase);
+        vault.pin(kind, phrase);
         vault.flush();
         // Looked for in this file at once, where no detector need have found it.
         const found = await deidentifyFile(source, context, {

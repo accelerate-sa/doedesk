@@ -5,7 +5,7 @@ import type {
   DeidentifyMode,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
-import { ChevronRightIcon, QrCodeIcon, ShieldCheckIcon } from "lucide-react";
+import { ChevronRightIcon, PinIcon, QrCodeIcon, ShieldCheckIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -122,7 +122,7 @@ function ValueRow({
   const [first] = group.items;
   if (first === undefined) return null;
   const several = group.items.length > 1;
-  const words = first.preview ?? "";
+  const words = group.words ?? "";
   const at = group.items.findIndex((item) => item.id === selectedId);
   const decide = (action: DeidentifyAction) =>
     onChanges(
@@ -173,7 +173,12 @@ function ValueRow({
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-1 truncate text-muted-foreground text-2xs leading-4">
               {first.origin === "code" ? <QrCodeIcon className="size-3 shrink-0" /> : null}
-              <span className="truncate">{itemLabel(first, m)}</span>
+              <span className="truncate">
+                {/* Words of the person's own have no kind a detector gave them. */}
+                {group.rule !== undefined && first.kind === "OTHER"
+                  ? gt("Added by you")
+                  : itemLabel(first, m)}
+              </span>
               {several ? (
                 <span className="shrink-0 tabular-nums" data-slot="deidentify-value-places">
                   {"· "}
@@ -183,10 +188,11 @@ function ValueRow({
                 </span>
               ) : null}
               {group.rule === "hide" ? (
-                <span className="shrink-0">
-                  {"· "}
-                  <T>always hidden</T>
-                </span>
+                <PinIcon
+                  aria-label={gt("Always hidden, added by you")}
+                  className="size-3 shrink-0"
+                  role="img"
+                />
               ) : null}
             </span>
             {words === "" ? null : (

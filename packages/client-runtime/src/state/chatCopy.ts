@@ -15,6 +15,7 @@ import type {
 } from "@t3tools/contracts";
 import { providerNotConfinableReason } from "@t3tools/contracts";
 import { collectComposerInlineTokens } from "@t3tools/shared/composerInlineTokens";
+import { valueKey } from "@t3tools/shared/privacyKnownValues";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
@@ -944,6 +945,7 @@ export const FOUND_KIND_LABELS: Readonly<Record<string, string>> = {
   PARCEL: msg("Parcel", { $context: "a parcel of land" }),
   DEED: msg("Deed", { $context: "a title deed" }),
   CASE: msg("Case", { $context: "a court case" }),
+  OTHER: msg("Other", { $context: "a personal detail of no named kind" }),
 };
 
 const MARKED_BY_HAND = msg("Marked by hand");
@@ -965,6 +967,58 @@ export const foundValueLabel = (
   if (item.origin === "code") return item.label;
   const known = FOUND_KIND_LABELS[item.kind];
   return known === undefined ? item.label : resolve(known);
+};
+
+/** The mentions of one value in a file: what a person decides about together. */
+export interface FoundValueGroup {
+  readonly key: string;
+  /** What the items share, where one choice can decide them all. */
+  readonly value: string | undefined;
+  readonly items: ReadonlyArray<DeidentifyItem>;
+  /**
+   * The value as it is written whole. After an attached ل an Arabic value stands without its ا
+   * («لمنصوري» in «للمنصوري»): that mention is not what the value is called.
+   */
+  readonly words: string | undefined;
+  /** The action every mention has, or null where they differ. */
+  readonly action: DeidentifyItem["action"] | null;
+  /**
+   * `keep`: sent as written because the person's list says the value is never hidden. `hide`:
+   * on their list of what is hidden wherever it stands.
+   */
+  readonly rule: "hide" | "keep" | undefined;
+}
+
+/** Found values by the value they mention, in the order the file first holds each one. */
+export const foundValueGroups = (
+  items: ReadonlyArray<DeidentifyItem>,
+): ReadonlyArray<FoundValueGroup> => {
+  const groups = new Map<string, Array<DeidentifyItem>>();
+  for (const item of items) {
+    const key = item.value === undefined ? `item:${item.id}` : `value:${item.value}`;
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [item]);
+    else group.push(item);
+  }
+  return [...groups].map(([key, group]) => {
+    const [first] = group;
+    const action = first?.action ?? null;
+    const whole = group.find(
+      (item) => item.preview !== undefined && valueKey(item.preview) === item.value,
+    );
+    return {
+      key,
+      value: first?.value,
+      items: group,
+      words: (whole ?? first)?.preview,
+      action: group.every((item) => item.action === action) ? action : null,
+      rule: group.every((item) => item.rule === "keep" && item.action === "keep")
+        ? "keep"
+        : group.some((item) => item.rule === "hide")
+          ? "hide"
+          : undefined,
+    };
+  });
 };
 
 /** How many of a file's found values the copy hides: all but those the person keeps. */

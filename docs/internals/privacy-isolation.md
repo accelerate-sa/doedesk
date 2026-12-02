@@ -76,6 +76,12 @@ readable until someone notices and adds it. Where a program needs its own folder
 parts it uses rather than the folder minus the parts known to be dangerous. An exposure that
 is still a denylist is a debt to close, not a pattern to copy.
 
+**Only a person stops hiding a value.** The lists of what is never hidden (a folder's, in its
+policy; the computer's, as released vault entries) are the one setting that sends more. They are
+changed only by a person's own request to the server, after the guard in `neverHideRefusal`: no
+MCP tool, agent, scheduled task or file in a workspace adds to them, and no detail of a fixed
+form or sealed value is ever on one. A list never opens a longer value that holds its words.
+
 **DoeDesk's own tools keep the boundary.** An MCP tool or server bridge that DoeDesk offers runs
 outside the sandbox with the server's rights, so it is a way around confinement unless it
 holds the boundary itself. Called from a Masked or Redacted thread, it resolves paths within

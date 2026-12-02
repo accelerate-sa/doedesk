@@ -8,8 +8,15 @@ review it in the De-identification Studio before you send it (see
 ## What is found, and what is not
 
 - **Detection is not perfect.** A name the detection service misses is given to your AI as
-  written, unless the same name was caught earlier or you marked it in the De-identification
-  Studio.
+  written, unless the same name was caught earlier or you hid it in the De-identification
+  Studio. A value that is known is found again in other capital letters, with or without Arabic
+  marks, and behind an attached و ف ب ل ك. It is not found misspelled, shortened to a part of
+  itself, or in a scan too faint to read.
+- **A word you said is never hidden is sent as written.** DoeDesk refuses IDs, account numbers,
+  phone numbers and emails on such a list, and a longer name that holds the word stays hidden.
+  It cannot tell that a word you listed for one matter names a person in another: a folder's
+  list is safer than the whole computer's, and every file says what your lists keep before it
+  is sent.
 - **Some phone numbers are missed.** Phone numbers, national IDs, IBANs and emails in known
   formats are found on your computer. A phone number written as bare digits in a format those
   rules do not know is found only if your detection service finds it.
