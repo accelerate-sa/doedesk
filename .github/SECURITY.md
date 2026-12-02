@@ -1,7 +1,7 @@
 # Security policy
 
 Report security vulnerabilities affecting DoeDesk or DoeDesk Cloud to
-[hello@doedesk.com](mailto:hello@doedesk.com). Please do not disclose them publicly until we have
+[security@doedesk.com](mailto:security@doedesk.com). Please do not disclose them publicly until we have
 had a reasonable opportunity to investigate and remediate them.
 
 DoeDesk is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code). If the problem is

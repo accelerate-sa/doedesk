@@ -1,6 +1,6 @@
 # Security
 
-Report vulnerabilities in DoeDesk to [hello@doedesk.com](mailto:hello@doedesk.com); see the
+Report vulnerabilities in DoeDesk to [security@doedesk.com](mailto:security@doedesk.com); see the
 [security policy](.github/SECURITY.md). A vulnerability that also affects T3 Code, which DoeDesk
 is a fork of, or T3 Connect belongs with T3 Tools at
 [security@t3.codes](mailto:security@t3.codes).
