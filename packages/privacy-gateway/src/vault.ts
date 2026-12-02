@@ -10,6 +10,7 @@ import {
   mayHoldPlaceholder,
   placeholderPattern,
 } from "./placeholders.ts";
+import { makeValueMatcher, type ValueMatcher, writtenAfter } from "./valueMatch.ts";
 
 export interface VaultEntry {
   readonly token: string;
@@ -32,11 +33,18 @@ export interface VaultEntry {
    * never given a stand-in again; the entry stays so that its old stand-in still restores.
    */
   readonly releasedAt?: string;
+  /**
+   * When the person asked for this value to be hidden wherever it stands (see `Vault.pin`). It
+   * is found in any case, and listed as theirs.
+   */
+  readonly pinnedAt?: string;
 }
 
 interface StoredVault {
   readonly version: 1;
   readonly entries: ReadonlyArray<VaultEntry>;
+  /** How many times the person changed what is hidden and what is not (see `rulesRevision`). */
+  readonly rules?: number;
 }
 
 const ARABIC_MARKS = /[ً-ْٰـ]/g;
@@ -51,27 +59,8 @@ export const normalizeForVault = (value: string): string =>
     .trim()
     .toLowerCase();
 
-const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** Shorter values match too much ordinary text to be replaced wherever they appear. */
-const MIN_SURFACE_LENGTH = 3;
-
-/**
- * An Arabic letter word attached in front of a known value: و ف ب ل ك, or و/ف before ب/ل/ك.
- * The letter stays in the text, outside the stand-in.
- */
-const ATTACHED_PREFIX = "(?:[وف]?[بلك]|[وف])(?=\\p{Script=Arabic})";
-/** One-word values this short are often the tail of an ordinary word ("فعلي" is not ف + علي). */
-const MIN_PREFIXED_WORD_LENGTH = 4;
-
-const takesPrefix = (surface: string): boolean =>
-  /\s/u.test(surface) || surface.length >= MIN_PREFIXED_WORD_LENGTH;
-
-/** The values to look for in a text, and the token of each. */
-interface Known {
-  readonly pattern: RegExp;
-  readonly tokens: ReadonlyMap<string, string>;
-}
+/** Words a caller leaves alone for one text, by their keys: see `Vault.findKnown`. */
+export type ValuesLeftAlone = ReadonlySet<string>;
 
 /**
  * The table that turns real values into placeholders and back. It never leaves the machine.
@@ -92,8 +81,10 @@ export class Vault {
   /** Every spelling in the order it became known, for `spellingsSince`. */
   readonly #spellings: Array<{ readonly surface: string; readonly kind: EntityKind }> = [];
   #epoch = 0;
-  #known: Known | undefined | null = null;
-  #knownWithSealed: Known | undefined | null = null;
+  #rules = 0;
+  #known: ValueMatcher | undefined | null = null;
+  #knownWithSealed: ValueMatcher | undefined | null = null;
+  #releasedValues: ValueMatcher | undefined | null = null;
   #saveTimer: NodeJS.Timeout | undefined;
 
   constructor(filePath?: string) {
@@ -107,6 +98,14 @@ export class Vault {
    */
   get epoch(): number {
     return this.#epoch;
+  }
+
+  /**
+   * Changes when the person pins a value, or stops or resumes masking one, and is kept with the
+   * vault. What was found in a file before the change is looked for again (see `deidentifyFile`).
+   */
+  get rulesRevision(): number {
+    return this.#rules;
   }
 
   get spellingCount(): number {
@@ -157,8 +156,66 @@ export class Vault {
       this.#releasedByKey.set(key, token);
     }
     this.#epoch += 1;
+    this.#rules += 1;
     this.#changed();
     return released;
+  }
+
+  /**
+   * Stops masking a value by its spelling, whether or not it was ever masked: a word the person
+   * says is not personal data before a detector takes it for a name. Undefined, and nothing
+   * changed, for a value of a sealed document and for one already released.
+   */
+  releaseValue(kind: EntityKind, surface: string): VaultEntry | undefined {
+    const key = normalizeForVault(surface);
+    if (this.#sealedByKey.has(key) || this.#releasedByKey.has(key)) return undefined;
+    return this.release(this.tokenFor(kind, surface));
+  }
+
+  /** The entry of a value the person stopped masking, in any spelling that normalizes the same. */
+  releasedEntry(surface: string): VaultEntry | undefined {
+    const token = this.#releasedByKey.get(normalizeForVault(surface));
+    return token === undefined ? undefined : this.#byToken.get(token);
+  }
+
+  /**
+   * Hides a value wherever it stands from now on, because the person said so: it is searched for
+   * in every file and message like any value masked before, and in any case. A value they had
+   * stopped masking is masked again. Returns its stand-in.
+   */
+  pin(kind: EntityKind, surface: string): string {
+    const released = this.#releasedByKey.get(normalizeForVault(surface));
+    if (released !== undefined) this.restore(released);
+    const token = this.tokenFor(kind, surface);
+    const entry = this.#byToken.get(token);
+    if (entry !== undefined && entry.pinnedAt === undefined) {
+      this.#byToken.set(token, { ...entry, pinnedAt: new Date().toISOString() });
+    }
+    this.#rules += 1;
+    this.#changed();
+    return token;
+  }
+
+  /** Takes a value off the person's own list. It stays masked like any value found before. */
+  unpin(token: string): boolean {
+    const entry = this.#byToken.get(token);
+    if (entry?.pinnedAt === undefined) return false;
+    const { pinnedAt: _pinnedAt, ...plain } = entry;
+    this.#byToken.set(token, plain);
+    this.#rules += 1;
+    this.#changed();
+    return true;
+  }
+
+  /** True for a value of a sealed document, by its spelling. */
+  isSealedValue(surface: string): boolean {
+    return this.#sealedByKey.has(normalizeForVault(surface));
+  }
+
+  /** True when the person asked for this value to be hidden wherever it stands. */
+  isPinned(surface: string): boolean {
+    const token = this.#tokenByKey.get(normalizeForVault(surface));
+    return token !== undefined && this.#byToken.get(token)?.pinnedAt !== undefined;
   }
 
   /** Masks a released value again, under the stand-in it had. False when it was not released. */
@@ -172,6 +229,7 @@ export class Vault {
       this.#tokenByKey.set(key, token);
     }
     this.#epoch += 1;
+    this.#rules += 1;
     this.#changed();
     return true;
   }
@@ -263,20 +321,17 @@ export class Vault {
    * Replaces every known value in `text`, leaving existing placeholders alone. The values of
    * sealed documents are looked for only with `sealed`. That is never set for what a tool
    * returned: a model could write its guesses to a file, read it back, and see which one became
-   * a stand-in.
+   * a stand-in. `except`: values left as written in this text, by `normalizeForVault`.
    */
-  maskKnown(written: string, sealed = false): string {
+  maskKnown(written: string, sealed = false, except?: ValuesLeftAlone): string {
     const text = this.fileLabels.write(written);
-    const known = this.#knownValues(sealed);
-    if (known === undefined) return text;
-    const placeholders = placeholderPattern();
-    let result = "";
+    let masked = "";
     let cursor = 0;
-    for (const match of text.matchAll(placeholders)) {
-      result += this.#maskSegment(text.slice(cursor, match.index), known) + match[0];
-      cursor = match.index + match[0].length;
+    for (const known of this.findKnown(text, sealed, except)) {
+      masked += text.slice(cursor, known.start) + known.token;
+      cursor = known.end;
     }
-    return result + this.#maskSegment(text.slice(cursor), known);
+    return cursor === 0 ? text : masked + text.slice(cursor);
   }
 
   /**
@@ -286,29 +341,59 @@ export class Vault {
   findKnown(
     text: string,
     sealed = false,
+    except?: ValuesLeftAlone,
+    /** Only in a spelling the vault holds: for a text that is not prose (see `ValueMatcher`). */
+    exact = false,
   ): ReadonlyArray<{ readonly start: number; readonly end: number; readonly token: string }> {
-    const known = this.#knownValues(sealed);
-    if (known === undefined) return [];
-    const { pattern, tokens } = known;
+    return this.#findWith(this.#knownValues(sealed), text, except, exact);
+  }
+
+  /**
+   * Where the values the person stopped masking stand in `text`, with the stand-in each one
+   * had: what is sent as written because they said so, for showing it to them.
+   */
+  findReleased(
+    text: string,
+  ): ReadonlyArray<{ readonly start: number; readonly end: number; readonly token: string }> {
+    if (this.#releasedValues === null) {
+      this.#releasedValues = makeValueMatcher(
+        this.released().flatMap((entry) =>
+          entry.surfaces.map((surface) => ({ surface, id: entry.token, anyCase: true })),
+        ),
+      );
+    }
+    return this.#findWith(this.#releasedValues, text);
+  }
+
+  #findWith(
+    matcher: ValueMatcher | undefined,
+    text: string,
+    except?: ValuesLeftAlone,
+    exact = false,
+  ): ReadonlyArray<{ readonly start: number; readonly end: number; readonly token: string }> {
+    if (matcher === undefined) return [];
     const found: Array<{ start: number; end: number; token: string }> = [];
     const scan = (segment: string, offset: number) => {
-      if (segment.length < MIN_SURFACE_LENGTH) return;
-      pattern.lastIndex = 0;
-      for (const match of segment.matchAll(pattern)) {
-        const prefix = match[1] ?? "";
-        const surface = match[2] ?? "";
-        const token = tokens.get(surface);
-        if (token === undefined || (prefix !== "" && !takesPrefix(surface))) continue;
-        const start = offset + match.index + prefix.length;
-        found.push({ start, end: start + surface.length, token });
+      for (const match of matcher.find(segment, exact)) {
+        if (
+          except !== undefined &&
+          except.size > 0 &&
+          except.has(normalizeForVault(segment.slice(match.start, match.end)))
+        ) {
+          continue;
+        }
+        found.push({ start: offset + match.start, end: offset + match.end, token: match.id });
       }
     };
+    // A stand-in written out in the text is not searched: it is not the person's value.
     let cursor = 0;
-    for (const match of text.matchAll(placeholderPattern())) {
-      scan(text.slice(cursor, match.index), cursor);
-      cursor = match.index + match[0].length;
+    if (mayHoldPlaceholder(text)) {
+      for (const match of text.matchAll(placeholderPattern())) {
+        scan(text.slice(cursor, match.index), cursor);
+        cursor = match.index + match[0].length;
+      }
     }
-    scan(text.slice(cursor), cursor);
+    scan(cursor === 0 ? text : text.slice(cursor), cursor);
     return found;
   }
 
@@ -337,11 +422,11 @@ export class Vault {
       const inName = this.fileLabels.spelling(token, leading + before, after);
       if (entry.sealed === true && !sealed && inName === undefined) return token;
       restored?.add(token);
+      // After ل a value that starts with ال is written without its ا: «للمنصوري».
+      const whole = writtenAfter(entry.value, before);
       const value =
         inName ??
-        (jsonFragment || written === undefined
-          ? entry.value
-          : written(token, entry.value, before, after));
+        (jsonFragment || written === undefined ? whole : written(token, whole, before, after));
       return jsonFragment ? JSON.stringify(value).slice(1, -1) : value;
     });
   }
@@ -370,44 +455,20 @@ export class Vault {
     this.#save();
   }
 
-  #maskSegment(segment: string, known: Known): string {
-    if (segment.length < MIN_SURFACE_LENGTH) return segment;
-    known.pattern.lastIndex = 0;
-    return segment.replace(known.pattern, (whole, prefix: string | undefined, surface: string) => {
-      const token = known.tokens.get(surface);
-      if (token === undefined || (prefix !== undefined && !takesPrefix(surface))) return whole;
-      return (prefix ?? "") + token;
-    });
-  }
-
-  #knownValues(withSealed: boolean): Known | undefined {
+  #knownValues(withSealed: boolean): ValueMatcher | undefined {
     const cached = withSealed ? this.#knownWithSealed : this.#known;
     if (cached !== null) return cached;
-    const tokens = new Map<string, string>();
+    const values: Array<{ surface: string; id: string; anyCase: boolean }> = [];
     // Sealed first, so that a value held both ways keeps its ordinary token.
     for (const sealed of withSealed ? [true, false] : [false]) {
       for (const entry of this.#byToken.values()) {
         if ((entry.sealed === true) !== sealed || entry.releasedAt !== undefined) continue;
         for (const surface of entry.surfaces) {
-          if (surface.length >= MIN_SURFACE_LENGTH) tokens.set(surface, entry.token);
+          values.push({ surface, id: entry.token, anyCase: entry.pinnedAt !== undefined });
         }
       }
     }
-    // Longest first, so a full name wins over the first name it contains.
-    const alternation = [...tokens.keys()]
-      .toSorted((left, right) => right.length - left.length)
-      .map(escapeRegExp)
-      .join("|");
-    const known =
-      tokens.size === 0
-        ? undefined
-        : {
-            tokens,
-            pattern: new RegExp(
-              `(?<![\\p{L}\\p{N}])(${ATTACHED_PREFIX})?(${alternation})(?![\\p{L}\\p{N}])`,
-              "gu",
-            ),
-          };
+    const known = makeValueMatcher(values);
     if (withSealed) this.#knownWithSealed = known;
     else this.#known = known;
     return known;
@@ -416,6 +477,7 @@ export class Vault {
   #changed(): void {
     this.#known = null;
     this.#knownWithSealed = null;
+    this.#releasedValues = null;
     if (this.#filePath === undefined || this.#saveTimer !== undefined) return;
     this.#saveTimer = setTimeout(() => {
       this.#saveTimer = undefined;
@@ -426,7 +488,11 @@ export class Vault {
 
   #save(): void {
     if (this.#filePath === undefined) return;
-    const stored: StoredVault = { version: 1, entries: [...this.#byToken.values()] };
+    const stored: StoredVault = {
+      version: 1,
+      entries: [...this.#byToken.values()],
+      ...(this.#rules === 0 ? {} : { rules: this.#rules }),
+    };
     NodeFS.mkdirSync(NodePath.dirname(this.#filePath), { recursive: true, mode: 0o700 });
     const temporary = `${this.#filePath}.${process.pid}.tmp`;
     NodeFS.writeFileSync(temporary, JSON.stringify(stored), { mode: 0o600 });
@@ -441,6 +507,7 @@ export class Vault {
       return;
     }
     const parsed = JSON.parse(raw) as Partial<StoredVault>;
+    if (typeof parsed.rules === "number") this.#rules = parsed.rules;
     for (const entry of parsed.entries ?? []) {
       if (typeof entry.token !== "string" || !isEntityKind(entry.kind)) continue;
       if (typeof entry.value !== "string" || !Array.isArray(entry.surfaces)) continue;

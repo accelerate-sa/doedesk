@@ -3,6 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { type Detector, type DetectorProblem, DetectorUnavailableError } from "./detect.ts";
+import { type NeverHideRefusal, neverHideRefusal } from "./rules.ts";
 import {
   type BrowserChatMode,
   type BrowserDeidentifier,
@@ -425,6 +426,8 @@ export interface PrivacyKnownValues {
     readonly surfaces: ReadonlyArray<string>;
     /** A spelling held both ways is found under the stand-in that is not sealed. */
     readonly sealed: boolean;
+    /** True for a value the person asked to be hidden wherever it stands. */
+    readonly pinned?: boolean;
   }>;
   readonly turns: ReadonlyArray<{ readonly runId: string; readonly tokens: ReadonlyArray<string> }>;
 }
@@ -567,6 +570,8 @@ export interface PrivacyController {
     readonly value: string;
     /** False for a value of a sealed document, which is never sent as written. */
     readonly removable: boolean;
+    /** True for a value the person asked to be hidden wherever it stands. */
+    readonly pinned: boolean;
   }>;
   /** The values the person stopped masking, each with the stand-in it had. */
   readonly unmaskedValues: () => ReadonlyArray<{
@@ -579,6 +584,17 @@ export interface PrivacyController {
    * exists or it belongs to a sealed document.
    */
   readonly setValueMasked: (token: string, masked: boolean) => boolean;
+  /**
+   * Stops masking words by their spelling, masked before or not (see `Vault.releaseValue`). The
+   * refusal says why words may not be sent as written (see `neverHideRefusal`).
+   */
+  readonly stopMaskingValue: (
+    value: string,
+  ) => Promise<{ readonly ok: boolean; readonly reason?: NeverHideRefusal | "unavailable" }>;
+  /** Masks again words the person had stopped masking, by their spelling. */
+  readonly maskValueAgain: (value: string) => boolean;
+  /** Takes a value off the person's list of what is hidden wherever it stands. */
+  readonly unpinValue: (token: string) => boolean;
   /**
    * What the app did for this chat since it was last asked, or undefined when it did nothing.
    * The stand-ins are kept under `id` for `turnValues`.
@@ -2678,6 +2694,7 @@ export const startPrivacyController = async (
           token: entry.token,
           surfaces: entry.surfaces,
           sealed: entry.sealed === true,
+          ...(entry.pinnedAt === undefined ? {} : { pinned: true }),
         }));
       return { values, turns: kept };
     },
@@ -2756,6 +2773,7 @@ export const startPrivacyController = async (
         kind: entry.kind,
         value: entry.value,
         removable: entry.sealed !== true,
+        pinned: entry.pinnedAt !== undefined,
       })),
     unmaskedValues: () =>
       (gateway?.vault.released() ?? []).map((entry) => ({
@@ -2768,6 +2786,32 @@ export const startPrivacyController = async (
       if (vault === undefined) return false;
       const changed = masked ? vault.restore(token) : vault.release(token) !== undefined;
       // Written at once: a restart must not bring the stand-in back.
+      if (changed) vault.flush();
+      return changed;
+    },
+    stopMaskingValue: async (value) => {
+      const vault = gateway?.vault;
+      if (vault === undefined) return { ok: false, reason: "unavailable" };
+      const words = value.trim();
+      if (vault.isReleased(words)) return { ok: true };
+      const reason = await neverHideRefusal(vault, words);
+      if (reason !== undefined) return { ok: false, reason };
+      const released = vault.releaseValue("OTHER", words);
+      if (released !== undefined) vault.flush();
+      return { ok: released !== undefined };
+    },
+    maskValueAgain: (value) => {
+      const vault = gateway?.vault;
+      const entry = vault?.releasedEntry(value.trim());
+      if (vault === undefined || entry === undefined) return false;
+      const changed = vault.restore(entry.token);
+      if (changed) vault.flush();
+      return changed;
+    },
+    unpinValue: (token) => {
+      const vault = gateway?.vault;
+      if (vault === undefined) return false;
+      const changed = vault.unpin(token);
       if (changed) vault.flush();
       return changed;
     },

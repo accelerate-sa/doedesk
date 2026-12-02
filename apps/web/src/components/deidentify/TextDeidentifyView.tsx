@@ -1,6 +1,6 @@
 import type { DeidentifyLayer, DeidentifyLayerChange } from "@t3tools/contracts";
 
-import { occurrencesOf, spansIn } from "./deidentifyModel";
+import { hideEverywhere, spansIn } from "./deidentifyModel";
 import { MarkedText } from "./MarkedText";
 
 /** A text or Markdown file as it is written, with what is marked in it. */
@@ -29,26 +29,25 @@ export function TextDeidentifyView({
           className="font-mono text-sm leading-6"
           onAction={(id, action) => onChanges([{ type: "setItemAction", id, action }])}
           onMark={(range, action, everywhere) => {
-            const places = everywhere
-              ? occurrencesOf(text, text.slice(range.start, range.end))
-              : [range];
-            onChanges(
-              places
-                .filter(
-                  (place) =>
-                    !spans.some(
-                      (span) =>
-                        span.item.source === "manual" &&
-                        span.start === place.start &&
-                        span.end === place.end,
-                    ),
-                )
-                .map((place) => ({
-                  type: "addItem" as const,
-                  action,
-                  target: { type: "text" as const, start: place.start, end: place.end },
-                })),
+            const everyPlace = everywhere ? hideEverywhere(text, range, action) : null;
+            if (everyPlace !== null) {
+              onChanges([everyPlace]);
+              return;
+            }
+            const marked = spans.some(
+              (span) =>
+                span.item.source === "manual" &&
+                span.start === range.start &&
+                span.end === range.end,
             );
+            if (marked) return;
+            onChanges([
+              {
+                type: "addItem",
+                action,
+                target: { type: "text", start: range.start, end: range.end },
+              },
+            ]);
           }}
           onRemove={(id) => onChanges([{ type: "removeItem", id }])}
           onSelect={onSelect}

@@ -239,10 +239,11 @@ export function MarkedText({
             worded
             action={null}
             actions={SELECTION_ACTIONS}
-            onAction={(action) => mark(action, false)}
+            // The words are hidden wherever they stand: a choice about a value, not a place.
+            onAction={(action) => mark(action, true)}
           />
-          <Button onClick={() => mark("mask", true)} size="xs" variant="ghost">
-            <T>Mask all</T>
+          <Button onClick={() => mark("mask", false)} size="xs" variant="ghost">
+            <T>Only here</T>
           </Button>
         </span>
       ) : null}

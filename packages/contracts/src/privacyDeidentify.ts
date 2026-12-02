@@ -123,6 +123,16 @@ export const DeidentifyItem = Schema.Struct({
       host: Schema.optional(Schema.String),
     }),
   ),
+  /**
+   * What the value is, whatever its spelling at this place: items with the same `value` are
+   * mentions of one value, and one choice can decide them all (`setValueAction`).
+   */
+  value: Schema.optional(Schema.String),
+  /**
+   * Set where one of the person's own lists decides the item: `keep` for a value they said is
+   * never hidden, `hide` for one they asked to be hidden wherever it stands.
+   */
+  rule: Schema.optional(Schema.Literals(["hide", "keep"])),
   target: DeidentifyTarget,
 });
 export type DeidentifyItem = typeof DeidentifyItem.Type;
@@ -155,11 +165,14 @@ export const DeidentifyFileRef = Schema.Union([
     kind: Schema.Literal("attachment"),
     attachmentId: Schema.String,
     name: Schema.optional(Schema.String),
+    /** The folder of the chat the file is for: the words never hidden there are kept in it. */
+    projectId: Schema.optional(Schema.String),
   }),
   Schema.Struct({
     kind: Schema.Literal("staged"),
     stagedId: Schema.String,
     name: Schema.optional(Schema.String),
+    projectId: Schema.optional(Schema.String),
   }),
 ]);
 export type DeidentifyFileRef = typeof DeidentifyFileRef.Type;
@@ -706,8 +719,26 @@ export type DeidentifyFoundResult = typeof DeidentifyFoundResult.Type;
 export const DeidentifyWorkspaceRequest = Schema.Struct({ projectId: Schema.String });
 export type DeidentifyWorkspaceRequest = typeof DeidentifyWorkspaceRequest.Type;
 
+/** A word or a few words a person names, to hide or to stop hiding wherever they stand. */
+const DeidentifyPhrase = Schema.String.check(Schema.isMaxLength(200));
+
 export const DeidentifyLayerChange = Schema.Union([
   Schema.Struct({ type: Schema.Literal("setDefaultMode"), mode: DeidentifyMode }),
+  /** One choice for every mention of a value in the file: the items that share its `value`. */
+  Schema.Struct({
+    type: Schema.Literal("setValueAction"),
+    value: Schema.String,
+    action: DeidentifyAction,
+  }),
+  /**
+   * Hides words wherever they stand, found by a detector or not: in this file now, and in every
+   * file and message from now on. The words go to the vault on this computer as the person's own.
+   */
+  Schema.Struct({
+    type: Schema.Literal("hideValue"),
+    phrase: DeidentifyPhrase,
+    action: DeidentifyMode,
+  }),
   Schema.Struct({
     type: Schema.Literal("setItemAction"),
     id: Schema.String,
@@ -767,12 +798,52 @@ export const DeidentifyPolicyRequest = Schema.Struct({
 });
 export type DeidentifyPolicyRequest = typeof DeidentifyPolicyRequest.Type;
 
+/** Why words cannot be put on a list of the person's. */
+export const DeidentifyRuleRefusal = Schema.Literals([
+  /** Fewer than three characters, or no letter at all: it would match too much. */
+  "tooShort",
+  /** An ID, IBAN, phone number, email or the like: a detail of that form is always hidden. */
+  "fixedFormat",
+  /** A value of a sealed file. */
+  "sealed",
+  /** Privacy is not set up or not running. */
+  "unavailable",
+  /** The folder is not known. */
+  "missing",
+]);
+export type DeidentifyRuleRefusal = typeof DeidentifyRuleRefusal.Type;
+
+/**
+ * The words that are never hidden in one folder: sent as written in its files and in the
+ * messages of its chats, and nowhere else. Left out `change` reads the list. `neverHide` adds
+ * words; `hideAgain` takes them off. The list of this whole computer is the vault's
+ * (`PrivacyVaultRequest`), which asks for the right to change settings.
+ */
+export const DeidentifyRulesRequest = Schema.Struct({
+  projectId: Schema.String,
+  change: Schema.optional(
+    Schema.Struct({
+      type: Schema.Literals(["neverHide", "hideAgain"]),
+      phrase: DeidentifyPhrase,
+    }),
+  ),
+});
+export type DeidentifyRulesRequest = typeof DeidentifyRulesRequest.Type;
+
+export const DeidentifyRulesResult = Schema.Union([
+  Schema.Struct({ ok: Schema.Literal(true), neverHide: Schema.Array(Schema.String) }),
+  Schema.Struct({ ok: Schema.Literal(false), reason: DeidentifyRuleRefusal }),
+]);
+export type DeidentifyRulesResult = typeof DeidentifyRulesResult.Type;
+
 export const DeidentifyWorkspaceFile = Schema.Struct({
   /** From the project's folder, with `/` between its parts. */
   path: Schema.String,
   family: DeidentifyFamily,
   status: DeidentifyFileStatus,
   itemCount: Schema.Number,
+  /** How many places are sent as written because a list of the person's says so. */
+  listKept: Schema.optional(Schema.Number),
   defaultMode: Schema.NullOr(DeidentifyMode),
 });
 export type DeidentifyWorkspaceFile = typeof DeidentifyWorkspaceFile.Type;

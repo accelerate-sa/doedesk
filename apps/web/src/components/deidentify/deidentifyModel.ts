@@ -5,8 +5,11 @@ import type {
   DeidentifyItem,
   DeidentifyLayer,
   DeidentifyLayerChange,
+  DeidentifyMode,
   DeidentifyPoint,
+  DeidentifyPreview,
 } from "@t3tools/contracts";
+import { makeKnownValueMatcher, valueKey as formKey } from "@t3tools/shared/privacyKnownValues";
 
 /** What the views of the studio share: where items are, and how a layer looks after a change. */
 
@@ -112,6 +115,16 @@ export const applyChangeLocally = (
         ...layer,
         items: layer.items.filter((item) => item.id !== change.id || item.source !== "manual"),
       };
+    case "setValueAction":
+      return {
+        ...layer,
+        items: layer.items.map((item) =>
+          item.value === change.value ? { ...item, action: change.action } : item,
+        ),
+      };
+    case "hideValue":
+      // Where the words stand is for the server to say: its answer brings the items.
+      return layer;
     case "setReviewState":
       return { ...layer, reviewState: change.state };
     case "setDefaultMode":
@@ -195,19 +208,22 @@ export const segmentsOf = (
   return segments;
 };
 
-/** Every place a stretch of words stands in a text. */
-export const occurrencesOf = (
+/**
+ * The change that hides the words selected in `text` wherever they stand, or nothing where they
+ * can only be hidden at the place itself: part of a word, more than a line, too few letters.
+ */
+export const hideEverywhere = (
   text: string,
-  words: string,
-): ReadonlyArray<{ readonly start: number; readonly end: number }> => {
-  if (words.trim() === "") return [];
-  const found: Array<{ readonly start: number; readonly end: number }> = [];
-  let from = text.indexOf(words);
-  while (from !== -1) {
-    found.push({ start: from, end: from + words.length });
-    from = text.indexOf(words, from + words.length);
+  range: { readonly start: number; readonly end: number },
+  action: DeidentifyAction,
+): DeidentifyLayerChange | null => {
+  const words = text.slice(range.start, range.end);
+  const joined = (letter: string | undefined) => /[\p{L}\p{N}]/u.test(letter ?? "");
+  if (action === "keep" || words.trim().length < 3 || /[\r\n]/u.test(words)) return null;
+  if (words !== words.trim() || joined(text[range.start - 1]) || joined(text[range.end])) {
+    return null;
   }
-  return found;
+  return { type: "hideValue", phrase: words, action };
 };
 
 /** The stand-in the last copy wrote for a masked value, when there has been one. */
@@ -425,7 +441,7 @@ export type ItemPlace =
   | { readonly type: "part"; readonly name: string }
   | { readonly type: "file" };
 
-const placeOf = (item: DeidentifyItem, pageCount: number): ItemPlace => {
+export const placeOf = (item: DeidentifyItem, pageCount: number): ItemPlace => {
   const { target } = item;
   switch (target.type) {
     case "region":
@@ -474,6 +490,183 @@ export const groupItems = (
         : 0,
     );
 };
+
+/** The mentions of one value in a file: what a person decides about together. */
+export interface ValueGroup {
+  readonly key: string;
+  /** What the items share, where one choice can decide them all. */
+  readonly value: string | undefined;
+  readonly items: ReadonlyArray<DeidentifyItem>;
+  /** The action every mention has, or null where they differ. */
+  readonly action: DeidentifyAction | null;
+  /**
+   * `keep`: sent as written because the person's list says the value is never hidden. `hide`:
+   * on their list of what is hidden wherever it stands.
+   */
+  readonly rule: "hide" | "keep" | undefined;
+}
+
+/** Items by the value they mention, in the order the file first holds each value. */
+export const valueGroups = (items: ReadonlyArray<DeidentifyItem>): ReadonlyArray<ValueGroup> => {
+  const groups = new Map<string, Array<DeidentifyItem>>();
+  for (const item of items) {
+    const key = item.value === undefined ? `item:${item.id}` : `value:${item.value}`;
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [item]);
+    else group.push(item);
+  }
+  return [...groups].map(([key, group]) => {
+    const [first] = group;
+    const action = first?.action ?? null;
+    return {
+      key,
+      value: first?.value,
+      items: group,
+      action: group.every((item) => item.action === action) ? action : null,
+      rule: group.every((item) => item.rule === "keep" && item.action === "keep")
+        ? "keep"
+        : group.some((item) => item.rule === "hide")
+          ? "hide"
+          : undefined,
+    };
+  });
+};
+
+/** What a choice at one place became when it was made for every mention of the value. */
+export interface WidenedChoice {
+  /** The item the person chose at. */
+  readonly id: string;
+  readonly action: DeidentifyAction;
+  readonly preview: string;
+  /** How many places the value stands at. */
+  readonly places: number;
+  /** The other mentions as they were: what "only here" puts back. */
+  readonly others: ReadonlyArray<{ readonly id: string; readonly action: DeidentifyAction }>;
+}
+
+/**
+ * A choice made at one mention is a choice about its value: it is carried out at every place
+ * the value stands. Answers with the changes to make, and what was widened so that the person
+ * can take it back to the one place.
+ */
+export const widenToValues = (
+  layer: DeidentifyLayer,
+  changes: ReadonlyArray<DeidentifyLayerChange>,
+): {
+  readonly changes: ReadonlyArray<DeidentifyLayerChange>;
+  readonly widened: ReadonlyArray<WidenedChoice>;
+} => {
+  const widened: Array<WidenedChoice> = [];
+  const next = changes.map((change): DeidentifyLayerChange => {
+    if (change.type !== "setItemAction") return change;
+    const item = layer.items.find((candidate) => candidate.id === change.id);
+    if (item?.value === undefined) return change;
+    const mentions = layer.items.filter((candidate) => candidate.value === item.value);
+    const others = mentions.filter((candidate) => candidate.id !== item.id);
+    if (others.every((other) => other.action === change.action)) return change;
+    widened.push({
+      id: item.id,
+      action: change.action,
+      preview: item.preview ?? "",
+      places: mentions.length,
+      others: others.map((other) => ({ id: other.id, action: other.action })),
+    });
+    return { type: "setValueAction", value: item.value, action: change.action };
+  });
+  return { changes: next, widened };
+};
+
+/** The words a file's text is searched in, where the app holds the text: not a scanned page. */
+export const searchableTexts = (preview: DeidentifyPreview): ReadonlyArray<string> | null => {
+  switch (preview.type) {
+    case "text":
+      return [preview.text];
+    case "office":
+      return preview.parts.map((part) => part.text);
+    case "sheets":
+      return [
+        ...preview.sheets.map((sheet) => sheet.rows.map((row) => row.cells.join("\n")).join("\n")),
+        ...(preview.parts ?? []).map((part) => part.text),
+      ];
+    case "pages":
+      return null;
+  }
+};
+
+/** How many places words stand at in a file's text, in any spelling taken for the same words. */
+export const placesOf = (texts: ReadonlyArray<string>, words: string): number => {
+  const matcher = makeKnownValueMatcher([{ token: "words", surfaces: [words], pinned: true }]);
+  if (matcher === null) return 0;
+  return texts.reduce((count, text) => count + matcher.find(text).length, 0);
+};
+
+/** Words that start or join many names and name nobody alone. */
+const NO_NAME_ALONE = new Set(
+  [
+    "the and for bin bint ibn abu abd mrs miss sheikh company bank group holding ministry",
+    "university authority limited ltd llc inc corp",
+    "بن بنت ابن ابو أبو عبد ال آل شركة مؤسسة بنك مصرف وزارة مجموعة جامعة هيئة السيد السيدة",
+  ].flatMap((line) => line.split(" ")),
+);
+
+/** A form of a hidden value that stands on its own in the file and is not hidden. */
+export interface OtherForm {
+  readonly words: string;
+  readonly places: number;
+  /** What its value is hidden with: the form is offered the same. */
+  readonly action: DeidentifyMode;
+}
+
+/**
+ * The parts of hidden names that the file also writes alone, where nothing hides them: the
+ * family name after a full name, a first name. They are offered, never hidden unasked: a part
+ * of one name can be an ordinary word, or another person.
+ */
+export const otherFormsOf = (
+  items: ReadonlyArray<DeidentifyItem>,
+  texts: ReadonlyArray<string>,
+  most = 6,
+): ReadonlyArray<OtherForm> => {
+  const known = new Set(items.flatMap((item) => (item.value === undefined ? [] : [item.value])));
+  const candidates = new Map<string, { readonly words: string; readonly action: DeidentifyMode }>();
+  for (const item of items) {
+    if (item.action === "keep" || (item.kind !== "PERSON" && item.kind !== "ORG")) continue;
+    const parts = (item.preview ?? "").split(/\s+/u);
+    if (parts.length < 2) continue;
+    for (const part of parts) {
+      const words = part.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+      const key = formKey(words);
+      if (words.length < 3 || !/\p{L}/u.test(words) || NO_NAME_ALONE.has(key)) continue;
+      if (known.has(key) || candidates.has(key)) continue;
+      candidates.set(key, { words, action: item.action });
+    }
+  }
+  if (candidates.size === 0) return [];
+  const matcher = makeKnownValueMatcher(
+    [...candidates].map(([key, candidate]) => ({ token: key, surfaces: [candidate.words] })),
+  );
+  if (matcher === null) return [];
+  const counts = new Map<string, number>();
+  const count = (text: string, by: number) => {
+    for (const found of matcher.find(text)) {
+      counts.set(found.token, (counts.get(found.token) ?? 0) + by);
+    }
+  };
+  for (const text of texts) count(text, 1);
+  // Inside a value that is marked, the part is already decided with it.
+  for (const item of items) if (item.preview !== undefined) count(item.preview, -1);
+  return [...candidates]
+    .flatMap(([key, candidate]) => {
+      const places = counts.get(key) ?? 0;
+      return places > 0 ? [{ ...candidate, places }] : [];
+    })
+    .toSorted((left, right) => right.places - left.places)
+    .slice(0, most);
+};
+
+/** How many places are sent as written because a list of the person's says so. */
+export const listKeptCount = (items: ReadonlyArray<DeidentifyItem>): number =>
+  items.filter((item) => item.rule === "keep" && item.action === "keep").length;
 
 /** How many items the copy will hide. */
 export const hiddenCount = (items: ReadonlyArray<DeidentifyItem>): number =>

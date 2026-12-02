@@ -25,6 +25,7 @@ import type {
   PrivacyStatus,
   PrivacyTurnValues,
   PrivacyVault,
+  PrivacyVaultRefusal,
   PrivacyVaultRequest,
   PrivacyWorkerRequest,
   UsageDataRequest,
@@ -393,6 +394,31 @@ export const changePrivacyVault = async (payload: PrivacyVaultRequest): Promise<
   appAtomRegistry.set(changedVaultAtom, result.vault);
   setPrivacyStatus(result.status);
   return result.ok;
+};
+
+/**
+ * Stops masking words on this whole computer, masked before or not, or masks them again. The
+ * answer says why words may not be sent as written: a detail of a fixed form, a sealed value,
+ * too short. `forbidden`: this device may not change settings.
+ */
+export const changeMaskedWords = async (
+  action: "stopMaskingValue" | "maskAgainValue",
+  value: string,
+): Promise<{ readonly ok: boolean; readonly reason?: PrivacyVaultRefusal | "forbidden" }> => {
+  try {
+    const result = await runPrimaryHttp(
+      PrimaryEnvironmentHttpClient.pipe(
+        Effect.flatMap((client) =>
+          client.privacy.changeVault({ headers: {}, payload: { action, value } }),
+        ),
+      ),
+    );
+    appAtomRegistry.set(changedVaultAtom, result.vault);
+    setPrivacyStatus(result.status);
+    return { ok: result.ok, ...(result.reason === undefined ? {} : { reason: result.reason }) };
+  } catch {
+    return { ok: false, reason: "forbidden" };
+  }
 };
 
 /**

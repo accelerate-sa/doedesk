@@ -10,7 +10,7 @@ import { T, useMessages } from "gt-react";
 import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 
 import { partRoleLabel } from "../deidentifyLabels";
-import { occurrencesOf } from "../deidentifyModel";
+import { hideEverywhere } from "../deidentifyModel";
 import { OfficeChart } from "./OfficeChart";
 import { OfficeMarkSurface, OfficeMarksProvider, OfficePart, OfficeText } from "./OfficeMarks";
 import { FULL_SCALE } from "./officeStyle";
@@ -56,22 +56,16 @@ export default function WorkbookBeside({
     action: DeidentifyAction,
     everywhere: boolean,
   ) => {
-    const words = parts
-      .find((part) => part.name === range.part)
-      ?.text.slice(range.start, range.end);
-    if (words === undefined) return;
-    const places = everywhere
-      ? parts.flatMap((part) =>
-          occurrencesOf(part.text, words).map((place) => ({ part: part.name, ...place })),
-        )
-      : [range];
-    onChanges(
-      places.map((place) => ({
-        type: "addItem" as const,
+    const text = parts.find((part) => part.name === range.part)?.text;
+    if (text === undefined) return;
+    const everyPlace = everywhere ? hideEverywhere(text, range, action) : null;
+    onChanges([
+      everyPlace ?? {
+        type: "addItem",
         action,
-        target: { type: "xml" as const, part: place.part, start: place.start, end: place.end },
-      })),
-    );
+        target: { type: "xml", part: range.part, start: range.start, end: range.end },
+      },
+    ]);
   };
 
   return (

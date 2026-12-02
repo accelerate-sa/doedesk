@@ -10,6 +10,7 @@ import {
   type DeidentifyContext,
   extensionOf,
   type FormatHandler,
+  isNeverHidden,
   type SourceFile,
 } from "./formats/shared.ts";
 import { csvHandler, xlsxHandler } from "./formats/spreadsheet.ts";
@@ -19,7 +20,10 @@ import {
   hashOfFile,
   type LayerItem,
   reconcileLayerOnFileChange,
+  refreshLayerItems,
+  withValues,
 } from "./layer.ts";
+import { normalizeForVault } from "../vault.ts";
 
 /**
  * De-identification of files, in two steps a person stands between: `deidentifyFile` returns a
@@ -87,9 +91,35 @@ export interface DeidentifyFileOptions {
 }
 
 /**
- * Finds what is in a file and returns its layer. With a layer from before: the same content
- * gives the same layer back without looking again; changed content, or a layer from before this
- * kind of file was read as it is now, is searched again and the layer reconciled (see `reconcileLayerOnFileChange`). Nothing is written to the vault.
+ * The person's lists as a stamp: the vault's own count of their changes, and the words that are
+ * never hidden in this file's folder. Nothing while they have no list: a layer made before
+ * there were lists is as good as one made now.
+ */
+export const rulesStamp = (context: DeidentifyContext): string | undefined => {
+  const words = (context.neverMask ?? []).map(normalizeForVault).toSorted();
+  const revision = context.pseudonymizer.vault.rulesRevision;
+  if (revision === 0 && words.length === 0) return undefined;
+  return `${revision}:${hashOfFile(Buffer.from(words.join("\n"), "utf8")).slice(0, 16)}`;
+};
+
+/**
+ * What was found, as the person's lists decide it: a value they said is never hidden is kept
+ * and says so, and a value they asked to be hidden everywhere says that it is theirs.
+ */
+const withRules = (
+  items: ReadonlyArray<LayerItem>,
+  context: DeidentifyContext,
+): ReadonlyArray<LayerItem> =>
+  withValues(items).map((item): LayerItem => {
+    if (item.source !== "auto" || item.preview === undefined) return item;
+    if (isNeverHidden(context, item.preview)) return { ...item, action: "keep", rule: "keep" };
+    return context.pseudonymizer.vault.isPinned(item.preview) ? { ...item, rule: "hide" } : item;
+  });
+
+/**
+ * Finds what is in a file and returns its layer. A layer from before is given back as it is
+ * unless the file changed, its kind is read in a newer way, or the person's lists changed: then
+ * the file is searched again and their choices kept. Nothing is written to the vault.
  */
 export const deidentifyFile = async (
   file: SourceFile,
@@ -102,11 +132,19 @@ export const deidentifyFile = async (
   const { existing } = options;
   const scan = handler.revision ?? 1;
   const reread = existing !== undefined && (existing.scan ?? 1) !== scan;
+  const rules = rulesStamp(context);
   if (existing !== undefined && existing.fileHash === fileHash && !reread) {
-    return reconcileLayerOnFileChange(existing, { fileHash, fileMtimeMs, items: [] }).layer;
+    const same = reconcileLayerOnFileChange(existing, { fileHash, fileMtimeMs, items: [] }).layer;
+    if (same.rules === rules) return same;
+    const again = await handler.detect(file, context, same.defaultMode);
+    return {
+      ...refreshLayerItems(same, withRules(again.items, context), again.warnings),
+      rules,
+    };
   }
   const defaultMode = options.defaultMode ?? existing?.defaultMode ?? "mask";
   const detection = await handler.detect(file, context, defaultMode);
+  const items = withRules(detection.items, context);
   if (existing === undefined) {
     return {
       version: 1,
@@ -118,8 +156,9 @@ export const deidentifyFile = async (
       ...(scan === 1 ? {} : { scan }),
       defaultMode,
       reviewState: "unreviewed",
-      items: detection.items,
+      items,
       warnings: detection.warnings,
+      ...(rules === undefined ? {} : { rules }),
       updatedAt: new Date().toISOString(),
     };
   }
@@ -127,14 +166,15 @@ export const deidentifyFile = async (
     file,
     existing.items.filter((item) => item.source === "manual"),
   );
-  return reconcileLayerOnFileChange(existing, {
+  const reconciled = reconcileLayerOnFileChange(existing, {
     fileHash,
     fileMtimeMs,
-    items: detection.items,
+    items,
     warnings: detection.warnings,
     ...(reread ? { scan } : {}),
     reanchor: (item) => anchors.get(item.id),
   }).layer;
+  return { ...reconciled, rules };
 };
 
 export interface AppliedLayer {
@@ -225,6 +265,9 @@ export {
   setDefaultMode,
   setItemAction,
   setReviewState,
+  setValueAction,
+  valueOfItem,
+  withValues,
 } from "./layer.ts";
 export type {
   CellsTarget,

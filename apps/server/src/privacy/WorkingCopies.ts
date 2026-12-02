@@ -122,6 +122,8 @@ export class WorkingCopySources extends Context.Service<
      * changes when their decisions do and starts with `reviewed:` for a confirmed review.
      */
     readonly decisions?: (projectId: string) => Effect.Effect<(path: string) => string | undefined>;
+    /** The words the person said are never hidden in a folder: sent as written in its chats. */
+    readonly neverHidden?: (projectId: string) => Effect.Effect<ReadonlyArray<string>>;
     /** The folder of a project, for a chat that has not been sent yet. */
     readonly projectRoot?: (projectId: string) => Effect.Effect<string | undefined>;
     /** Counts, for the turn's record, what was done for a chat. */
@@ -908,13 +910,19 @@ const make = Effect.gen(function* () {
     },
   );
 
+  /** The words the person said are never hidden in a folder: kept in its files and messages. */
+  const neverHiddenIn = (projectId: string): Effect.Effect<ReadonlyArray<string>> =>
+    sources.neverHidden === undefined ? Effect.succeed([]) : sources.neverHidden(projectId);
+
   /** Brings a chat's copy up to its selection. Called with the chat's lock held. */
   const sync = Effect.fn("WorkingCopies.sync")(function* (given: CopyState) {
     let state = given;
     const copy = copyOf(state);
     if (copy === undefined) return undefined;
-    const context = yield* sources.context;
-    if (context === undefined) return yield* fail(state.threadId, "notReady");
+    const gateway = yield* sources.context;
+    if (gateway === undefined) return yield* fail(state.threadId, "notReady");
+    const words = yield* neverHiddenIn(state.projectId);
+    const context = words.length === 0 ? gateway : { ...gateway, neverMask: words };
     // A write-back that was stopped is finished first: the copy is compared with the folder as
     // the manifest says it was left.
     state = yield* settleInterrupted(state, context);
@@ -1070,7 +1078,7 @@ const make = Effect.gen(function* () {
           text = `${text.slice(0, token.start)}\`${named}\`${text.slice(token.end)}`;
         }
         const masked = yield* Effect.tryPromise({
-          try: () => maskForCopy(context.pseudonymizer, copy.mode, text),
+          try: () => maskForCopy(context.pseudonymizer, copy.mode, text, context.neverMask),
           catch: (cause) =>
             fail(
               state.threadId,
@@ -1126,12 +1134,14 @@ const make = Effect.gen(function* () {
 
   const maskText: WorkingCopies["Service"]["maskText"] = Effect.fn("WorkingCopies.maskText")(
     function* (threadId, text) {
-      const copy = copyOf(states.get(threadId));
+      const state = states.get(threadId);
+      const copy = copyOf(state);
       if (copy === undefined || text === "") return text;
       const context = yield* sources.context;
       if (context === undefined) return yield* fail(threadId, "notReady");
+      const words = state === undefined ? [] : yield* neverHiddenIn(state.projectId);
       const masked = yield* Effect.tryPromise({
-        try: () => maskForCopy(context.pseudonymizer, copy.mode, text),
+        try: () => maskForCopy(context.pseudonymizer, copy.mode, text, words),
         catch: (cause) => fail(threadId, "unavailable", cause),
       });
       yield* sources.noteTurn(threadId, { replaced: masked.standIns });
@@ -1654,7 +1664,12 @@ export const layerSources = Layer.effect(
         onNone: () => () => Effect.undefined,
         onSome: reviewedBy,
       }),
-      ...(Option.isSome(deidentification) ? { decisions: deidentification.value.decisions } : {}),
+      ...(Option.isSome(deidentification)
+        ? {
+            decisions: deidentification.value.decisions,
+            neverHidden: deidentification.value.neverHidden,
+          }
+        : {}),
       projectRoot: Effect.fn("WorkingCopySources.projectRoot")(function* (projectId: string) {
         const found = yield* projects
           .get(ProjectId.make(projectId))

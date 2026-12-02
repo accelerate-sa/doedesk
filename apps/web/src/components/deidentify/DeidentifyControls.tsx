@@ -228,6 +228,25 @@ export function FoundCount({ count }: { readonly count: number }) {
   );
 }
 
+/**
+ * How many places of a file are sent as written because a list of the person's says so. Said
+ * wherever a file is about to be given to an AI: a list made for one matter must not send
+ * another's words unseen.
+ */
+export function ListKeptCount({ count }: { readonly count: number }) {
+  const gt = useGT();
+  return (
+    <span
+      className="shrink-0 rounded-full border border-dashed px-1.5 text-muted-foreground text-xs tabular-nums"
+      data-slot="deidentify-list-kept-count"
+    >
+      {gt("{count, plural, one {{count} kept by your list} other {{count} kept by your list}}", {
+        count,
+      })}
+    </span>
+  );
+}
+
 /** What stands in an item's place where the copy is shown. A kept item is shown as it is. */
 export function StandIn({ item, className }: { item: DeidentifyItem; className?: string }) {
   const m = useMessages();

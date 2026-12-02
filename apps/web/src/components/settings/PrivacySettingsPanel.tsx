@@ -152,6 +152,9 @@ function VaultSection() {
   const [shown, setShown] = useState(false);
   const visible = shown ? vault : null;
   const unmasked = visible?.unmasked ?? [];
+  // What the person asked to be hidden wherever it stands, apart from what detection found.
+  const pinned = visible?.entries.filter((entry) => entry.pinned === true) ?? [];
+  const found = visible?.entries.filter((entry) => entry.pinned !== true) ?? [];
   // The entry whose masking the person asked to stop, until they confirm or cancel.
   const [stopping, setStopping] = useState<PrivacyVaultEntry | null>(null);
   return (
@@ -175,9 +178,26 @@ function VaultSection() {
     >
       {visible === null ? null : (
         <div className="px-4 py-2">
+          {pinned.length === 0 ? null : (
+            <>
+              <h4 className="pt-2 pb-1 text-xs font-medium text-muted-foreground">
+                {gt("Always hidden, added by you")}
+              </h4>
+              <p className="pb-1 text-xs text-muted-foreground">
+                {gt(
+                  "Words you asked to hide wherever they stand, in any capital letters. Taken off this list, a word stays hidden like any value found before.",
+                )}
+              </p>
+              <ul className="max-h-48 divide-y divide-border/60 overflow-y-auto" data-vault-pinned>
+                {pinned.map((entry) => (
+                  <VaultRow key={entry.token} entry={entry} action="unpin" />
+                ))}
+              </ul>
+            </>
+          )}
           {visible.entries.length === 0 ? (
             <p className="py-2 text-sm text-muted-foreground">{gt("Nothing masked yet.")}</p>
-          ) : (
+          ) : found.length === 0 ? null : (
             <>
               <p className="py-2 text-xs text-muted-foreground">
                 {gt(
@@ -185,7 +205,7 @@ function VaultSection() {
                 )}
               </p>
               <ul className="max-h-96 divide-y divide-border/60 overflow-y-auto">
-                {visible.entries.map((entry) => (
+                {found.map((entry) => (
                   <VaultRow
                     key={entry.token}
                     entry={entry}
@@ -281,7 +301,7 @@ function VaultRow({
 }: {
   readonly entry: PrivacyVaultEntry;
   /** Null for a value of a sealed document, which stays masked. */
-  readonly action: "stopMasking" | "maskAgain" | null;
+  readonly action: "stopMasking" | "maskAgain" | "unpin" | null;
   /** Stopping asks first; masking again does not. */
   readonly onStopMasking?: (entry: PrivacyVaultEntry) => void;
 }) {
@@ -309,7 +329,11 @@ function VaultRow({
             void changePrivacyVault({ action, token: entry.token }).finally(() => setBusy(false));
           }}
         >
-          {action === "stopMasking" ? gt("Stop masking") : gt("Mask again")}
+          {action === "stopMasking"
+            ? gt("Stop masking")
+            : action === "unpin"
+              ? gt("Take off my list")
+              : gt("Mask again")}
         </Button>
       )}
     </li>

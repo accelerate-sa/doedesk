@@ -13,6 +13,7 @@ import type {
   DeidentifyPreview,
   DeidentifyWorkspaceFile,
 } from "@t3tools/contracts";
+import { makeKnownValueMatcher, valueKey } from "@t3tools/shared/privacyKnownValues";
 import { getTranslationsSnapshot, GTProvider } from "gt-react";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vite-plus/test";
@@ -431,6 +432,32 @@ const fakeClient = (files: Readonly<Record<string, FakeFile>>) => {
   const pictures: Array<string> = [];
   const asked: Array<DeidentifyOfficeLayoutWant> = [];
   let made = 0;
+  /** The text of the file a change is being made to, where it is a text file. */
+  let written = LETTER;
+  /** The words the person said are never hidden, as the folder's list and the computer's. */
+  const neverHidden = { folder: [] as Array<string>, computer: [] as Array<string> };
+  // As the server says it: items that mention one value share its `value`.
+  const valued = (item: DeidentifyItem): DeidentifyItem =>
+    item.preview === undefined || item.value !== undefined
+      ? item
+      : { ...item, value: valueKey(item.preview) };
+  /** Every layer as the lists decide it: a word on one is kept, and says so. */
+  const listsChanged = () => {
+    const kept = new Set([...neverHidden.folder, ...neverHidden.computer].map(valueKey));
+    for (const [key, layer] of layers) {
+      layers.set(key, {
+        ...layer,
+        revision: String(Number(layer.revision) + 1),
+        items: layer.items.map((item): DeidentifyItem => {
+          const listed = item.value !== undefined && kept.has(item.value);
+          if (listed) return { ...item, action: "keep", rule: "keep" };
+          if (item.rule !== "keep") return item;
+          const { rule: _rule, ...plain } = item;
+          return { ...plain, action: layer.defaultMode };
+        }),
+      });
+    }
+  };
   const layerOf = (key: string): DeidentifyLayer => {
     const file = files[key];
     if (file === undefined) throw new Error(`No such file: ${key}`);
@@ -440,7 +467,7 @@ const fakeClient = (files: Readonly<Record<string, FakeFile>>) => {
       family: file.family,
       defaultMode: "mask",
       reviewState: "unreviewed",
-      items: file.items,
+      items: file.items.map(valued),
       unchecked: false,
       fileRevision: key,
       revision: "0",
@@ -467,11 +494,55 @@ const fakeClient = (files: Readonly<Record<string, FakeFile>>) => {
             item.id === change.id ? { ...item, action: change.action } : item,
           ),
         };
+      case "setValueAction":
+        return {
+          ...layer,
+          items: layer.items.map((item) =>
+            item.value === change.value ? { ...item, action: change.action } : item,
+          ),
+        };
+      case "hideValue": {
+        // Found in the letter's text wherever it stands, in any case, as the server finds it.
+        const value = valueKey(change.phrase);
+        const matcher = makeKnownValueMatcher([
+          { token: "words", surfaces: [change.phrase], pinned: true },
+        ]);
+        const taken = layer.items.flatMap((item) =>
+          item.target.type === "text" ? [item.target] : [],
+        );
+        const found = (layer.family === "text" ? (matcher?.find(written) ?? []) : [])
+          .filter((span) =>
+            taken.every((other) => span.end <= other.start || span.start >= other.end),
+          )
+          .map((span): DeidentifyItem => {
+            made += 1;
+            return {
+              id: `hidden-${made}`,
+              source: "auto",
+              action: change.action,
+              kind: "OTHER",
+              label: "Other",
+              preview: written.slice(span.start, span.end),
+              value,
+              rule: "hide",
+              target: { type: "text", start: span.start, end: span.end },
+            };
+          });
+        return {
+          ...layer,
+          items: [
+            ...layer.items.map((item) =>
+              item.value === value ? { ...item, action: change.action } : item,
+            ),
+            ...found,
+          ],
+        };
+      }
       case "addItem": {
         made += 1;
         const preview =
           change.target.type === "text"
-            ? LETTER.slice(change.target.start, change.target.end)
+            ? written.slice(change.target.start, change.target.end)
             : undefined;
         return {
           ...layer,
@@ -483,7 +554,7 @@ const fakeClient = (files: Readonly<Record<string, FakeFile>>) => {
               action: change.action,
               kind: "OTHER",
               label: "Marked by hand",
-              ...(preview === undefined ? {} : { preview }),
+              ...(preview === undefined ? {} : { preview, value: valueKey(preview) }),
               target: change.target,
             },
           ],
@@ -532,6 +603,8 @@ const fakeClient = (files: Readonly<Record<string, FakeFile>>) => {
     update: async (file, changes) => {
       const key = keyOf(file);
       const before = layerOf(key);
+      const shown = files[key]?.preview;
+      written = shown?.type === "text" ? shown.text : LETTER;
       const layer = {
         ...changes.reduce(changed, before),
         revision: String(Number(before.revision) + 1),
@@ -557,8 +630,27 @@ const fakeClient = (files: Readonly<Record<string, FakeFile>>) => {
       return { ok: true, policy, files: listing(), truncated: false };
     },
     policy: async () => policy,
+    rules: async ({ change }) => {
+      if (change !== undefined) {
+        const value = valueKey(change.phrase);
+        if (change.type === "neverHide" && /^[A-Z]{2}\d{10,}$/u.test(change.phrase)) {
+          return { ok: false, reason: "fixedFormat" };
+        }
+        neverHidden.folder = neverHidden.folder.filter((words) => valueKey(words) !== value);
+        if (change.type === "neverHide") neverHidden.folder.push(change.phrase);
+        listsChanged();
+      }
+      return { ok: true, neverHide: neverHidden.folder };
+    },
+    everywhere: async (action, words) => {
+      const value = valueKey(words);
+      neverHidden.computer = neverHidden.computer.filter((entry) => valueKey(entry) !== value);
+      if (action === "neverHide") neverHidden.computer.push(words);
+      listsChanged();
+      return { ok: true };
+    },
   };
-  return { client, layers, pictures, asked };
+  return { client, layers, pictures, asked, neverHidden };
 };
 
 const workspaceFile = (path: string): DeidentifyFileRef => ({
@@ -887,21 +979,35 @@ describe("de-identification studio", () => {
       node.parentElement?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     });
 
+    // Only here: one mark, made by hand, where the words were selected.
     await page
       .getByTestId("deidentify-selection-actions")
-      .getByRole("button", { name: "Mask all" })
+      .getByRole("button", { name: "Only here" })
+      .click();
+    const byHand = () => layers.get("letter.txt")?.items.filter((item) => item.source === "manual");
+    await expect.poll(() => byHand()?.map((item) => item.preview)).toEqual(["Huda"]);
+    await page.getByRole("button", { name: "Delete" }).first().click();
+    await expect.poll(() => byHand()).toEqual([]);
+
+    // Mask: the words are hidden wherever they stand in the file.
+    await act(() => {
+      window.getSelection()?.setBaseAndExtent(node, start, node, start + 4);
+      node.parentElement?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+    await page
+      .getByTestId("deidentify-selection-actions")
+      .getByRole("button", { name: "Mask", exact: true })
       .click();
     await expect
       .poll(() =>
         layers
           .get("letter.txt")
-          ?.items.filter((item) => item.source === "manual")
-          .map((item) => item.preview),
+          ?.items.filter((item) => item.rule === "hide")
+          .map((item) => `${item.preview}:${item.action}`),
       )
-      .toEqual(["Huda", "Huda"]);
-    await expect
-      .element(page.getByRole("button", { name: "Marked by hand" }).first())
-      .toHaveAttribute("data-action", "mask");
+      .toEqual(["Huda:mask", "Huda:mask"]);
+    const row = () => document.querySelector('[data-slot=deidentify-value][data-rule="hide"]');
+    await expect.poll(() => row()?.getAttribute("data-places")).toBe("2");
 
     // What was found is switched from the stretch itself.
     await page
@@ -984,6 +1090,180 @@ describe("de-identification studio", () => {
   });
 });
 
+// Made-up people and places, each written more than once and in more than one way.
+const NOTE =
+  "Sami Alharbi wrote from Riyadh. SAMI ALHARBI signed in Riyadh. Alharbi asked about Project Sidr; project sidr is late.";
+const at = (words: string, nth = 0): DeidentifyItem["target"] => {
+  let start = -1;
+  for (let seen = 0; seen <= nth; seen += 1) start = NOTE.indexOf(words, start + 1);
+  return { type: "text", start, end: start + words.length };
+};
+const NOTE_FILE: FakeFile = {
+  family: "text",
+  preview: { type: "text", text: NOTE },
+  items: [
+    { ...found("name-1", "Sami Alharbi", at("Sami Alharbi")), kind: "PERSON", label: "Name" },
+    { ...found("city-1", "Riyadh", at("Riyadh")), kind: "LOCATION", label: "Place" },
+    { ...found("name-2", "SAMI ALHARBI", at("SAMI ALHARBI")), kind: "PERSON", label: "Name" },
+    { ...found("city-2", "Riyadh", at("Riyadh", 1)), kind: "LOCATION", label: "Place" },
+  ],
+};
+
+describe("deciding by value in the studio", () => {
+  const openNote = async () => {
+    const opened = await openStudio("note.txt", { "note.txt": NOTE_FILE });
+    const rail = page.getByRole("complementary", { name: "Items" });
+    const rowOf = (id: string) =>
+      rail
+        .element()
+        .querySelector<HTMLElement>(`[data-slot=deidentify-value][data-item-id="${id}"]`);
+    const actions = () =>
+      opened.layers.get("note.txt")?.items.map((item) => `${item.id}:${item.action}`);
+    return { ...opened, rail, rowOf, actions };
+  };
+
+  it("lists a value once with its places, and decides them with one choice or one by one", async () => {
+    const { screen, rail, rowOf, actions } = await openNote();
+    await using _screen = screen;
+    await expect.poll(() => rowOf("name-1")?.getAttribute("data-places")).toBe("2");
+    expect(rowOf("name-2")).toBeNull();
+    expect(rowOf("name-1")?.textContent).toContain("2 places");
+    expect(rail.element().querySelectorAll("[data-slot=deidentify-value]")).toHaveLength(2);
+
+    // One choice for the value: every place it stands at, in whatever case.
+    await userEvent.click(
+      (rowOf("name-1") as HTMLElement).querySelector('[aria-label="Keep"]') as HTMLElement,
+    );
+    await expect
+      .poll(actions)
+      .toEqual(["name-1:keep", "city-1:mask", "name-2:keep", "city-2:mask"]);
+    // No notice: the choice was made on the value itself.
+    expect(document.querySelector("[data-testid=deidentify-notice]")).toBeNull();
+
+    // Opened, each place can be decided on its own, and the value says its places differ.
+    await userEvent.click(
+      (rowOf("name-1") as HTMLElement).querySelector('[aria-label="Show places"]') as HTMLElement,
+    );
+    const second = rail.element().querySelector<HTMLElement>('[data-place-of="name-2"]');
+    await userEvent.click(second?.querySelector('[aria-label="Redact"]') as HTMLElement);
+    await expect
+      .poll(actions)
+      .toEqual(["name-1:keep", "city-1:mask", "name-2:redact", "city-2:mask"]);
+    await expect.poll(() => rowOf("name-1")?.getAttribute("data-action")).toBe("mixed");
+  });
+
+  it("makes a choice at one mark for every mention, and takes it back to the one place", async () => {
+    const { screen, actions } = await openNote();
+    await using _screen = screen;
+    const mark = () => document.querySelector<HTMLElement>('mark[data-item-id="city-2"]');
+    await expect.poll(mark).not.toBeNull();
+    await act(() => mark()?.click());
+    await page
+      .getByTestId("deidentify-span-actions")
+      .getByRole("button", { name: "Redact" })
+      .click();
+    await expect
+      .poll(actions)
+      .toEqual(["name-1:mask", "city-1:redact", "name-2:mask", "city-2:redact"]);
+    const notice = page.getByTestId("deidentify-notice");
+    const said = (testId: string) => document.querySelector(`[data-testid=${testId}]`)?.textContent;
+    await expect
+      .poll(() => said("deidentify-notice"))
+      .toContain("Changed at all 2 places of “Riyadh”.");
+
+    await notice.getByRole("button", { name: "Only here" }).click();
+    await expect
+      .poll(actions)
+      .toEqual(["name-1:mask", "city-1:mask", "name-2:mask", "city-2:redact"]);
+    await expect.poll(() => document.querySelector("[data-testid=deidentify-notice]")).toBeNull();
+  });
+
+  it("hides words nothing found from the find box, and offers a name's part that stands alone", async () => {
+    const { screen, layers, rail } = await openNote();
+    await using _screen = screen;
+    const hidden = () =>
+      layers
+        .get("note.txt")
+        ?.items.filter((item) => item.rule === "hide")
+        .map((item) => item.preview);
+    const box = rail.getByRole("textbox", { name: "Find and hide" });
+    await box.fill("Project Sidr");
+    // Counted before anything is hidden, in whatever case the file writes it.
+    await expect
+      .poll(() => document.querySelector("[data-slot=deidentify-find-count]")?.textContent)
+      .toContain("2 places in this file.");
+    await rail.getByRole("button", { name: "Mask all" }).click();
+    await expect.poll(hidden).toEqual(["Project Sidr", "project sidr"]);
+    await expect
+      .poll(() => document.querySelector("[data-testid=deidentify-notice]")?.textContent)
+      .toContain("“Project Sidr” is hidden at 2 places here");
+    await expect.element(box).toHaveValue("");
+
+    // The family name written alone is offered, and hidden only when asked.
+    const offered = rail.getByRole("button", { name: "Hide Alharbi too, 1 place" });
+    await expect.element(offered).toBeVisible();
+    await offered.click();
+    await expect.poll(hidden).toEqual(["Project Sidr", "project sidr", "Alharbi"]);
+    await expect
+      .poll(() => rail.getByRole("button", { name: /^Hide Alharbi too/u }).query())
+      .toBeNull();
+
+    // Too few letters name too much: nothing is offered to hide.
+    await box.fill("Sa");
+    await expect.element(rail.getByRole("button", { name: "Mask all" })).toBeDisabled();
+  });
+
+  it("asks before words are never hidden, shows what the list keeps, and hides them again", async () => {
+    const { screen, rail, rowOf, actions, neverHidden } = await openNote();
+    await using _screen = screen;
+    await expect.poll(() => rowOf("city-1")).not.toBeNull();
+    // Kept in this file first: only then is a list offered.
+    expect(rail.getByRole("button", { name: "Never hide these words…" }).query()).toBeNull();
+    await userEvent.click(
+      (rowOf("city-1") as HTMLElement).querySelector('[aria-label="Keep"]') as HTMLElement,
+    );
+    await rail.getByRole("button", { name: "Never hide these words…" }).click();
+    const asked = page.getByTestId("deidentify-never-hide");
+    const question = () =>
+      document.querySelector("[data-testid=deidentify-never-hide]")?.textContent;
+    await expect.poll(question).toContain("Riyadh");
+    expect(question()).toContain("sent to your AI as written");
+    await asked.getByRole("button", { name: "In this folder" }).click();
+    await expect.poll(() => neverHidden.folder).toEqual(["Riyadh"]);
+    expect(neverHidden.computer).toEqual([]);
+
+    // The list decides it now, and the file says so where the value is listed.
+    await expect.poll(() => rowOf("city-1")?.getAttribute("data-rule")).toBe("keep");
+    expect(rowOf("city-1")?.textContent).toContain("Sent as written: on your list.");
+    expect(rail.element().textContent).toContain("Never hidden, by your list");
+
+    await rail.getByRole("button", { name: "Hide again" }).click();
+    await expect.poll(() => neverHidden.folder).toEqual([]);
+    await expect
+      .poll(actions)
+      .toEqual(["name-1:mask", "city-1:mask", "name-2:mask", "city-2:mask"]);
+  });
+
+  it("refuses to stop hiding a detail of a fixed form, and says why", async () => {
+    const { screen } = await openStudio("letter.txt", { "letter.txt": TEXT_FILE });
+    await using _screen = screen;
+    const rail = page.getByRole("complementary", { name: "Items" });
+    await rail.getByRole("button", { name: "Keep" }).click();
+    await rail.getByRole("button", { name: "Never hide these words…" }).click();
+    const asked = page.getByTestId("deidentify-never-hide");
+    await asked.getByRole("button", { name: "In this folder" }).click();
+    await expect
+      .poll(
+        () =>
+          document.querySelector("[data-testid=deidentify-never-hide] [role=alert]")?.textContent,
+      )
+      .toContain("always hidden");
+    // Nothing changed: the detail is on no list.
+    await asked.getByRole("button", { name: "Cancel" }).click();
+    expect(rail.element().textContent).not.toContain("Never hidden, by your list");
+  });
+});
+
 describe("Word and PowerPoint files in the studio", () => {
   const actions = () => page.getByTestId("deidentify-span-actions");
   const markOf = (id: string, within: ParentNode = document) =>
@@ -1045,7 +1325,7 @@ describe("Word and PowerPoint files in the studio", () => {
     });
     await page
       .getByTestId("deidentify-selection-actions")
-      .getByRole("button", { name: "Mask", exact: true })
+      .getByRole("button", { name: "Only here" })
       .click();
     const written = (contract as unknown as OfficeFixture).parts.find((part) => part.name === BODY);
     const at = written?.text.indexOf("Jubail") ?? -1;
@@ -1158,7 +1438,8 @@ describe("Word and PowerPoint files in the studio", () => {
       "redact",
       "keep",
       "mask",
-      "mask",
+      // The same name on another slide: a choice is made for the value, wherever it stands.
+      "redact",
     ]);
 
     // An item chosen from the list brings its slide up: here, a name in a table's cell.
@@ -1271,7 +1552,7 @@ describe("Word and PowerPoint files in the studio", () => {
     });
     await page
       .getByTestId("deidentify-selection-actions")
-      .getByRole("button", { name: "Mask", exact: true })
+      .getByRole("button", { name: "Only here" })
       .click();
     const chartText =
       (deck as unknown as OfficeFixture).parts.find((part) => part.name === DECK_CHART)?.text ?? "";
@@ -1925,6 +2206,7 @@ describe.each(INTERFACES)("right-to-left content in the $language interface", (s
       name,
       status: "ready",
       itemCount,
+      listKept: 0,
       openStudio: () => undefined,
     });
     const controller: PreSendController = {

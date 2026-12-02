@@ -148,6 +148,13 @@ export class PrivacyGateway extends Context.Service<
     readonly unmaskedValues: Effect.Effect<ReturnType<PrivacyController["unmaskedValues"]>>;
     /** Stops masking one value, or masks it again. False when there is no such entry. */
     readonly setValueMasked: (token: string, masked: boolean) => Effect.Effect<boolean>;
+    /** Stops masking words by their spelling, where they may be sent as written. */
+    readonly stopMaskingValue: (
+      value: string,
+    ) => Effect.Effect<Awaited<ReturnType<PrivacyController["stopMaskingValue"]>>>;
+    readonly maskValueAgain: (value: string) => Effect.Effect<boolean>;
+    /** Takes a value off the person's list of what is hidden wherever it stands. */
+    readonly unpinValue: (token: string) => Effect.Effect<boolean>;
     /**
      * The service chosen for reading, for detection and for the worker, with the providers each
      * can be. A secret is only said to be set or not.
@@ -579,6 +586,15 @@ export const serviceOver = (
     unmaskedValues: Effect.sync(() => controller.unmaskedValues()),
     setValueMasked: Effect.fn("PrivacyGateway.setValueMasked")((token: string, masked: boolean) =>
       Effect.sync(() => controller.setValueMasked(token, masked)),
+    ),
+    stopMaskingValue: Effect.fn("PrivacyGateway.stopMaskingValue")((value: string) =>
+      Effect.promise(() => controller.stopMaskingValue(value)),
+    ),
+    maskValueAgain: Effect.fn("PrivacyGateway.maskValueAgain")((value: string) =>
+      Effect.sync(() => controller.maskValueAgain(value)),
+    ),
+    unpinValue: Effect.fn("PrivacyGateway.unpinValue")((token: string) =>
+      Effect.sync(() => controller.unpinValue(token)),
     ),
     configureWorker: Effect.fn("PrivacyGateway.configureWorker")((input: PrivacyWorkerInput) =>
       Effect.promise(() => controller.configureWorker(input)),

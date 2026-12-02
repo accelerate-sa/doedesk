@@ -8,18 +8,22 @@ import {
   columnLetter,
   columnTargetOf,
   groupItems,
+  hideEverywhere,
   isLocalItem,
   manualMarksOn,
   markAt,
   matchesFilter,
   moveBox,
-  occurrencesOf,
+  otherFormsOf,
+  placesOf,
   polygonOfBox,
   resizeBox,
   segmentsOf,
   sheetMarksOf,
   spansIn,
   stretchesAt,
+  valueGroups,
+  widenToValues,
 } from "./deidentifyModel";
 
 const item = (
@@ -79,11 +83,98 @@ describe("marked text", () => {
       [14, 16],
       [16, 20],
     ]);
-    expect(occurrencesOf("Huda met Huda", "Huda")).toEqual([
-      { start: 0, end: 4 },
-      { start: 9, end: 13 },
+  });
+});
+
+describe("values", () => {
+  const at = (start: number, end: number): DeidentifyItem["target"] => ({
+    type: "text",
+    start,
+    end,
+  });
+  // Made-up names: one written twice, one place name written once.
+  const items = [
+    item("a", at(0, 12), { kind: "PERSON", preview: "Sami Alharbi", value: "sami alharbi" }),
+    item("b", at(20, 26), { kind: "LOCATION", preview: "Riyadh", value: "riyadh" }),
+    item("c", at(30, 42), { kind: "PERSON", preview: "SAMI ALHARBI", value: "sami alharbi" }),
+    item("box", { type: "region", page: 0, polygon: [] }),
+  ];
+
+  it("groups the mentions of one value, and says where they are not treated alike", () => {
+    const groups = valueGroups(items);
+    expect(groups.map((group) => [group.items.map((each) => each.id), group.action])).toEqual([
+      [["a", "c"], "mask"],
+      [["b"], "mask"],
+      [["box"], "mask"],
     ]);
-    expect(occurrencesOf("Huda", " ")).toEqual([]);
+    const mixed = valueGroups(
+      items.map((each) => (each.id === "c" ? { ...each, action: "keep" } : each)),
+    );
+    expect(mixed[0]?.action).toBeNull();
+    const listed = valueGroups(
+      items.map((each) => (each.id === "b" ? { ...each, action: "keep", rule: "keep" } : each)),
+    );
+    expect(listed.map((group) => group.rule)).toEqual([undefined, "keep", undefined]);
+  });
+
+  it("makes a choice at one mention for the value, and remembers the others as they were", () => {
+    const layer = layerOf(items);
+    const { changes, widened } = widenToValues(layer, [
+      { type: "setItemAction", id: "a", action: "redact" },
+      { type: "setItemAction", id: "b", action: "keep" },
+      { type: "setReviewState", state: "reviewed" },
+    ]);
+    expect(changes).toEqual([
+      { type: "setValueAction", value: "sami alharbi", action: "redact" },
+      { type: "setItemAction", id: "b", action: "keep" },
+      { type: "setReviewState", state: "reviewed" },
+    ]);
+    expect(widened).toEqual([
+      {
+        id: "a",
+        action: "redact",
+        preview: "Sami Alharbi",
+        places: 2,
+        others: [{ id: "c", action: "mask" }],
+      },
+    ]);
+    const applied = changes.reduce(applyChangeLocally, layer);
+    expect(applied.items.map((each) => each.action)).toEqual(["redact", "keep", "redact", "mask"]);
+    // Nothing is widened where every mention already has the action.
+    expect(
+      widenToValues(applied, [{ type: "setItemAction", id: "c", action: "redact" }]).widened,
+    ).toEqual([]);
+  });
+
+  it("hides selected words everywhere only where they are whole words on one line", () => {
+    const text = "Project Sidr closes.\nSidra is a name";
+    expect(hideEverywhere(text, { start: 0, end: 12 }, "mask")).toEqual({
+      type: "hideValue",
+      phrase: "Project Sidr",
+      action: "mask",
+    });
+    // Part of a word, across a line, too short, or kept: marked at the place only.
+    expect(hideEverywhere(text, { start: 21, end: 25 }, "mask")).toBeNull();
+    expect(hideEverywhere(text, { start: 8, end: 26 }, "mask")).toBeNull();
+    expect(hideEverywhere(text, { start: 27, end: 29 }, "redact")).toBeNull();
+    expect(hideEverywhere(text, { start: 0, end: 12 }, "keep")).toBeNull();
+  });
+
+  it("counts where words stand in any case, and offers a hidden name's parts that stand alone", () => {
+    const texts = [
+      "Sami Alharbi wrote from Riyadh. SAMI ALHARBI signed. Alharbi called, and alharbi again.",
+    ];
+    expect(placesOf(texts, "sami alharbi")).toBe(2);
+    expect(placesOf(texts, "Riyadh Bank")).toBe(0);
+    // Inside the full name the part is already hidden; in lower case it is not taken for it.
+    expect(otherFormsOf(items, texts)).toEqual([{ words: "Alharbi", places: 1, action: "mask" }]);
+    // A kept name offers nothing, and neither does a name of one word.
+    expect(
+      otherFormsOf(
+        items.map((each) => ({ ...each, action: "keep" as const })),
+        texts,
+      ),
+    ).toEqual([]);
   });
 });
 

@@ -18,7 +18,7 @@ import { type DeidentifyClient, liveDeidentifyClient } from "~/privacy/deidentif
 import { rememberDeidentifyPolicy, useKnownDeidentifyPolicy } from "~/privacy/deidentifyPolicy";
 
 import type { StudioQueue } from "./DeidentifyStudioDialog";
-import { canDeidentify, hiddenCount } from "./deidentifyModel";
+import { canDeidentify, hiddenCount, listKeptCount } from "./deidentifyModel";
 import { useDeidentificationPlace } from "./useDeidentificationOffered";
 
 /** A file attached to a message that has not been sent: its bytes, or where they were uploaded. */
@@ -41,6 +41,7 @@ interface Checked {
   readonly ref: DeidentifyFileRef | null;
   readonly status: AttachmentStatus;
   readonly itemCount: number;
+  readonly listKept: number;
 }
 
 export interface PreSendEntry {
@@ -49,6 +50,8 @@ export interface PreSendEntry {
   readonly status: PreSendStatus;
   /** How many values the copy would hide. */
   readonly itemCount: number;
+  /** How many places are sent as written because a list of the person's says so. */
+  readonly listKept: number;
   readonly openStudio: () => void;
 }
 
@@ -129,7 +132,7 @@ interface Held {
   readonly elsewhere: boolean;
 }
 
-const SCANNING: Checked = { ref: null, status: "scanning", itemCount: 0 };
+const SCANNING: Checked = { ref: null, status: "scanning", itemCount: 0, listKept: 0 };
 
 const NONE_GIVEN: ReadonlyArray<string> = [];
 
@@ -203,20 +206,25 @@ export function usePreSendDeidentification({
     known: DeidentifyFileRef | null,
   ): Promise<Checked> => {
     let ref = known;
+    // The chat's folder: the words never hidden there are kept in what is attached to it.
+    const inFolder = projectId === null || projectId === undefined ? {} : { projectId };
     if (ref === null && attachment.uploadedAttachmentId !== undefined) {
       ref = {
         kind: "attachment",
         attachmentId: attachment.uploadedAttachmentId,
         name: attachment.name,
+        ...inFolder,
       };
     }
     if (ref === null && attachment.file !== null && attachment.file !== undefined) {
       const staged = await client.stage(attachment.file);
-      if (staged.ok) ref = { kind: "staged", stagedId: staged.stagedId, name: attachment.name };
+      if (staged.ok) {
+        ref = { kind: "staged", stagedId: staged.stagedId, name: attachment.name, ...inFolder };
+      }
     }
     const result = ref === null ? null : await client.inspect(ref);
     return result === null || !result.ok
-      ? { ref, status: "failed", itemCount: 0 }
+      ? { ref, status: "failed", itemCount: 0, listKept: 0 }
       : {
           ref,
           status:
@@ -226,6 +234,7 @@ export function usePreSendDeidentification({
                 ? "stale"
                 : "ready",
           itemCount: hiddenCount(result.layer.items),
+          listKept: listKeptCount(result.layer.items),
         };
   };
 
@@ -325,6 +334,7 @@ export function usePreSendDeidentification({
       name: attachment.name,
       status: state.status,
       itemCount: state.itemCount,
+      listKept: state.listKept,
       openStudio: () => openStudio(attachmentFiles, attachment.id),
     };
   });
@@ -400,6 +410,7 @@ export function usePreSendDeidentification({
                 name: attachment.name,
                 status: "plain",
                 itemCount: 0,
+                listKept: 0,
                 openStudio: () => {},
               }))
             : unreviewed),
@@ -426,6 +437,7 @@ export function usePreSendDeidentification({
               name: fileBasename(path),
               status,
               itemCount: file?.itemCount ?? 0,
+              listKept: file?.listKept ?? 0,
               openStudio: () => openStudio(reviewable, id),
             };
           }),

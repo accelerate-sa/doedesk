@@ -23,10 +23,23 @@ const CASES: ReadonlyArray<{
     marked: ["Khalid Al-Otaibi", "Khalid"],
   },
   {
-    name: "only the spelling the vault holds, letter for letter",
-    known: [["ORG", "Najd Trading"]],
-    text: "Najd Trading, NAJD TRADING and najd trading",
-    marked: ["Najd Trading"],
+    name: "a name of several words in any case, and a one-word name in capitals only",
+    known: [
+      ["ORG", "Najd Trading"],
+      ["PERSON", "Will"],
+    ],
+    text: "Najd Trading, NAJD TRADING and najd trading will write to WILL, not WILL_LIMIT",
+    marked: ["Najd Trading", "NAJD TRADING", "najd trading", "WILL"],
+  },
+  {
+    name: "an Arabic value with or without its marks, after ل, and with ه for ة where it is long",
+    known: [
+      ["PERSON", "المنصوري"],
+      ["PERSON", "فاطمة الزهراني"],
+      ["PERSON", "علي"],
+    ],
+    text: "دفعت للمنصوري والمَنصوري، وراجعت فاطمه الزهراني الخطاب على الطاولة.",
+    marked: ["لمنصوري", "المَنصوري", "فاطمه الزهراني"],
   },
   {
     name: "an Arabic value with a letter word attached in front, the letter left outside",

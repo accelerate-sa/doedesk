@@ -99,5 +99,10 @@ export function useDeidentifyStudio(
     setScanning(false);
   };
 
-  return { state, scanning, change, rescan };
+  /** Reads the layer again without searching the file: after one of the person's lists changed. */
+  const reload = async (): Promise<void> => {
+    setState(stateOf(await client.inspect(opened)));
+  };
+
+  return { state, scanning, change, rescan, reload };
 }

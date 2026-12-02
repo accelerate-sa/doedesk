@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import { type EntityKind, isEntityKind } from "../placeholders.ts";
 import type { DeidentificationAction, DeidentificationMode } from "../pseudonymizer.ts";
 import type { CodeHolds } from "../redaction/barcodes.ts";
+import { valueKey } from "../valueMatch.ts";
 
 /**
  * The de-identification layer of one file: what was found in it and what a person added, each
@@ -96,6 +97,16 @@ export interface LayerItem {
   readonly origin?: "value" | "unreadable" | "ink" | "code" | undefined;
   /** What a QR code or barcode holds, for an app to say in its own language. */
   readonly code?: CodeSaid | undefined;
+  /**
+   * What the value is, whatever its spelling here: items with the same `value` are mentions of
+   * one value, and a person decides them together (see `valueOfItem`).
+   */
+  readonly value?: string | undefined;
+  /**
+   * Set where one of the person's own lists decides the item: `keep` for a value they said is
+   * never hidden, `hide` for one they asked to be hidden wherever it stands.
+   */
+  readonly rule?: "hide" | "keep" | undefined;
   readonly target: ItemTarget;
 }
 
@@ -114,6 +125,11 @@ export interface DeidentificationLayer {
   readonly items: ReadonlyArray<LayerItem>;
   /** What could not be checked, for a person to be told: "no-reader", "unscanned-media:…". */
   readonly warnings: ReadonlyArray<string>;
+  /**
+   * The person's lists as they stood when the items were found (`DeidentifyFileOptions.rules`).
+   * Absent while they have none. When it is not the lists' stamp now, the file is searched again.
+   */
+  readonly rules?: string | undefined;
   readonly updatedAt: string;
 }
 
@@ -236,6 +252,38 @@ export const addLayerItem = (
 export const removeLayerItem = (layer: DeidentificationLayer, id: string): DeidentificationLayer =>
   touched(layer, { items: layer.items.filter((item) => item.id !== id) });
 
+/** The value an item is a mention of, or nothing for a box drawn over something not read. */
+export const valueOfItem = (item: LayerItem): string | undefined =>
+  item.value ?? (item.preview === undefined ? undefined : valueKey(item.preview));
+
+/**
+ * Says of each item which value it mentions. A value that starts with ال stands without its ا
+ * after an attached ل («للمنصوري»): where the file holds the whole value too, the two are one.
+ */
+export const withValues = (items: ReadonlyArray<LayerItem>): ReadonlyArray<LayerItem> => {
+  const keys = new Set(
+    items.flatMap((item) => (item.preview === undefined ? [] : [valueKey(item.preview)])),
+  );
+  return items.map((item) => {
+    if (item.preview === undefined) return item;
+    const key = valueKey(item.preview);
+    const value = key.startsWith("ل") && keys.has(`ا${key}`) ? `ا${key}` : key;
+    return item.value === value ? item : { ...item, value };
+  });
+};
+
+/** Every mention of one value takes the action: the person decided about the value. */
+export const setValueAction = (
+  layer: DeidentificationLayer,
+  value: string,
+  action: DeidentificationAction,
+): DeidentificationLayer =>
+  touched(layer, {
+    items: layer.items.map((item) =>
+      valueOfItem(item) === value ? { ...item, action, overridden: true } : item,
+    ),
+  });
+
 /** One item's own action: Mask, Redact or Keep, whatever the document's mode is. */
 export const setItemAction = (
   layer: DeidentificationLayer,
@@ -292,8 +340,25 @@ export interface Reconciled {
   readonly dropped: ReadonlyArray<LayerItem>;
 }
 
-const choiceKey = (item: LayerItem): string | undefined =>
-  item.preview === undefined ? undefined : `${item.kind}\u0000${item.preview}`;
+/**
+ * What the person chose for each value, where they chose one thing for every mention of it. A
+ * value they decided place by place has no one choice: a new mention of it is hidden.
+ */
+const choicesOf = (
+  items: ReadonlyArray<LayerItem>,
+): ReadonlyMap<string, DeidentificationAction> => {
+  const chosen = new Map<string, DeidentificationAction | null>();
+  for (const item of items) {
+    const value = item.source === "auto" ? valueOfItem(item) : undefined;
+    if (value === undefined) continue;
+    const before = chosen.get(value);
+    const action = item.overridden === true ? item.action : null;
+    chosen.set(value, before === undefined || before === action ? action : null);
+  }
+  return new Map(
+    [...chosen].flatMap(([value, action]) => (action === null ? [] : [[value, action] as const])),
+  );
+};
 
 const marksAPlace = (target: ItemTarget): boolean =>
   target.type === "region" || target.type === "media" || target.type === "cells";
@@ -315,15 +380,9 @@ export const reconcileLayerOnFileChange = (
       dropped: [],
     };
   }
-  const chosen = new Map<string, DeidentificationAction>();
-  for (const item of layer.items) {
-    const key = choiceKey(item);
-    if (item.source === "auto" && item.overridden === true && key !== undefined) {
-      chosen.set(key, item.action);
-    }
-  }
+  const chosen = choicesOf(layer.items);
   const found = current.items.map((item): LayerItem => {
-    const action = chosen.get(choiceKey(item) ?? "");
+    const action = chosen.get(valueOfItem(item) ?? "");
     if (action !== undefined) return { ...item, action, overridden: true };
     return item.action === "keep" ? item : { ...item, action: layer.defaultMode };
   });
@@ -352,6 +411,42 @@ export const reconcileLayerOnFileChange = (
     changed: true,
     dropped,
   };
+};
+
+/**
+ * Brings a layer up to the person's lists after they changed, the file being as it was: what is
+ * found now replaces what was found before, every choice made at a place stays at that place,
+ * and a new mention takes the choice made for its value. The review stands: the lists are the
+ * person's own decisions.
+ */
+export const refreshLayerItems = (
+  layer: DeidentificationLayer,
+  found: ReadonlyArray<LayerItem>,
+  warnings: ReadonlyArray<string>,
+): DeidentificationLayer => {
+  // By its place and words, not its id: a list can change what kind a value is taken for.
+  const placeOf = (item: LayerItem): string =>
+    `${JSON.stringify(item.target)}\u0000${item.preview}`;
+  const before = new Map(
+    layer.items.flatMap((item) => (item.source === "auto" ? [[placeOf(item), item] as const] : [])),
+  );
+  const chosen = choicesOf(layer.items);
+  const items = found.map((item): LayerItem => {
+    const was = before.get(placeOf(item));
+    if (was?.overridden === true) {
+      return { ...item, action: was.action, overridden: true, replacement: was.replacement };
+    }
+    const action = chosen.get(valueOfItem(item) ?? "");
+    if (action !== undefined) return { ...item, action, overridden: true };
+    const decided = item.action === "keep" ? item : { ...item, action: layer.defaultMode };
+    return was?.replacement === undefined || was.action !== decided.action
+      ? decided
+      : { ...decided, replacement: was.replacement };
+  });
+  return touched(layer, {
+    items: [...items, ...layer.items.filter((item) => item.source === "manual")],
+    warnings,
+  });
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

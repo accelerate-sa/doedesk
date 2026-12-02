@@ -1,12 +1,13 @@
-import type { EntityKind } from "../../placeholders.ts";
+import { type EntityKind, kindOfPlaceholder } from "../../placeholders.ts";
 import {
   type DeidentificationMode,
   type FoundSpan,
-  otherOccurrences,
+  occurrenceFinder,
   type Pseudonymizer,
   REDACTED_LABEL,
 } from "../../pseudonymizer.ts";
 import type { LayoutReader, RedactionPolicy } from "../../redaction/redactImage.ts";
+import { normalizeForVault } from "../../vault.ts";
 import { autoItemId, type FormatFamily, type ItemTarget, type LayerItem } from "../layer.ts";
 import type { PdfRenderOptions } from "../pdfPages.ts";
 
@@ -108,7 +109,9 @@ export const findInTexts = async (
   texts: ReadonlyArray<string>,
   names: ReadonlyArray<{ readonly surface: string; readonly kind: EntityKind }> = [],
 ): Promise<ReadonlyArray<ReadonlyArray<FoundSpan>>> => {
-  const found = await context.pseudonymizer.find(texts, context.neverMask ?? []);
+  const neverMask = context.neverMask ?? [];
+  const { vault } = context.pseudonymizer;
+  const found = await context.pseudonymizer.find(texts, neverMask);
   const values = [
     ...texts.flatMap((text, index) =>
       (found[index] ?? []).map((span) => ({
@@ -117,16 +120,40 @@ export const findInTexts = async (
       })),
     ),
     // Last: what the file says a value is stands before what a detector took it for elsewhere.
-    ...names,
+    ...names.filter((name) => !isNeverHidden(context, name.surface)),
   ];
+  const repeatedIn = occurrenceFinder(values);
+  // What the person said is never hidden is listed where it stands, so that they see it is sent.
+  const keptIn = occurrenceFinder(neverMask.map((surface) => ({ surface, kind: "OTHER" })));
   return texts.map((text, index) => {
     const spans = found[index] ?? [];
-    const repeated = otherOccurrences(text, values, spans).map((span): FoundSpan => ({
-      ...span,
-      known: false,
-    }));
-    return [...spans, ...repeated].toSorted((left, right) => left.start - right.start);
+    const repeated = repeatedIn(text, spans).map((span): FoundSpan => ({ ...span, known: false }));
+    const hidden = [...spans, ...repeated];
+    const kept = [
+      ...vault.findReleased(text).map((span) => ({ ...span, kind: kindOfPlaceholder(span.token) })),
+      ...keptIn(text, []),
+    ]
+      .filter((span) => hidden.every((other) => span.end <= other.start || span.start >= other.end))
+      .map((span): FoundSpan => ({
+        start: span.start,
+        end: span.end,
+        kind: span.kind,
+        known: false,
+        kept: true,
+      }));
+    const apart = kept.filter(
+      (span, at) =>
+        kept.findIndex((other) => span.start < other.end && span.end > other.start) === at,
+    );
+    return [...hidden, ...apart].toSorted((left, right) => left.start - right.start);
   });
+};
+
+/** True for a value the person said is never hidden: on this computer, or in this file's folder. */
+export const isNeverHidden = (context: DeidentifyContext, surface: string): boolean => {
+  if (context.pseudonymizer.vault.isReleased(surface)) return true;
+  const key = normalizeForVault(surface);
+  return (context.neverMask ?? []).some((word) => normalizeForVault(word) === key);
 };
 
 /** The automatic item for a value found at a place. */

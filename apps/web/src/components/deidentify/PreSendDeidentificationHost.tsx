@@ -15,7 +15,7 @@ import {
 } from "~/components/ui/dialog";
 import { Spinner } from "~/components/ui/spinner";
 
-import { FoundCount } from "./DeidentifyControls";
+import { FoundCount, ListKeptCount } from "./DeidentifyControls";
 import { DeidentifyStudioDialog } from "./DeidentifyStudioDialog";
 import type {
   PreSendController,
@@ -35,6 +35,7 @@ function WaitingRow({ entry }: { entry: PreSendEntry }) {
         <TriangleAlertIcon className="size-4 text-warning-foreground" />
       ) : null}
       {entry.status === "reviewed" ? <CheckIcon className="size-4 text-success" /> : null}
+      {entry.listKept > 0 ? <ListKeptCount count={entry.listKept} /> : null}
       {entry.itemCount > 0 && entry.status !== "reviewed" ? (
         <FoundCount count={entry.itemCount} />
       ) : null}

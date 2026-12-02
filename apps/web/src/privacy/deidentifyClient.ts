@@ -7,13 +7,18 @@ import {
   type DeidentifyOfficeLayoutWant,
   type DeidentifyPolicy,
   type DeidentifyPolicyRequest,
+  type DeidentifyRulesRequest,
+  type DeidentifyRulesResult,
   type DeidentifyStageResult,
   type DeidentifyUpdateResult,
   type DeidentifyWorkspace,
+  type PrivacyVaultRefusal,
 } from "@t3tools/contracts";
 
 import { readDesktopPrimaryBearerToken } from "~/environments/primary/desktopAuth";
 import { resolvePrimaryEnvironmentHttpUrl } from "~/environments/primary/target";
+
+import { changeMaskedWords } from "./privacyClient";
 
 /**
  * De-identification, as the app asks the server for it. Every view takes one of these, so a
@@ -42,6 +47,16 @@ export interface DeidentifyClient {
   readonly workspace: (projectId: string) => Promise<DeidentifyWorkspace>;
   readonly scan: (projectId: string, paths?: ReadonlyArray<string>) => Promise<DeidentifyWorkspace>;
   readonly policy: (request: DeidentifyPolicyRequest) => Promise<DeidentifyPolicy | null>;
+  /** The words never hidden in a folder: read, added to, or taken from. */
+  readonly rules: (request: DeidentifyRulesRequest) => Promise<DeidentifyRulesResult>;
+  /**
+   * Stops hiding words on this whole computer, or hides them again. `forbidden`: this device
+   * may not change settings.
+   */
+  readonly everywhere: (
+    action: "neverHide" | "hideAgain",
+    words: string,
+  ) => Promise<{ readonly ok: boolean; readonly reason?: PrivacyVaultRefusal | "forbidden" }>;
 }
 
 const FAILED = { ok: false, reason: "unavailable" } as const;
@@ -150,4 +165,7 @@ export const liveDeidentifyClient: DeidentifyClient = {
       FAILED,
     ),
   policy: (request) => answerOf<DeidentifyPolicy | null>(post("/workspace/policy", request), null),
+  rules: (request) => answerOf<DeidentifyRulesResult>(post("/workspace/rules", request), FAILED),
+  everywhere: (action, words) =>
+    changeMaskedWords(action === "neverHide" ? "stopMaskingValue" : "maskAgainValue", words),
 };

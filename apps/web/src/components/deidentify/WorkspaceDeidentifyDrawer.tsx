@@ -128,6 +128,7 @@ function DrawerBody({
   const m = useMessages();
   const stopLabelId = useId();
   const [listing, setListing] = useState<DeidentifyWorkspace | null>(null);
+  const [neverHidden, setNeverHidden] = useState<ReadonlyArray<string>>([]);
   const [filter, setFilter] = useState<QueueFilter>("needsReview");
   const [query, setQuery] = useState("");
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -143,12 +144,24 @@ function DrawerBody({
     void client.workspace(projectId).then((result) => {
       if (live) setListing(result);
     });
+    void client.rules({ projectId }).then((result) => {
+      if (live && result.ok) setNeverHidden(result.neverHide);
+    });
     return () => {
       live = false;
     };
   }, [client, projectId]);
 
-  const refresh = async () => setListing(await client.workspace(projectId));
+  const refresh = async () => {
+    setListing(await client.workspace(projectId));
+    const words = await client.rules({ projectId });
+    if (words.ok) setNeverHidden(words.neverHide);
+  };
+
+  const hideAgain = async (words: string) => {
+    const result = await client.rules({ projectId, change: { type: "hideAgain", phrase: words } });
+    if (result.ok) setNeverHidden(result.neverHide);
+  };
 
   const scanAll = async (current: Listing) => {
     const paths = current.files
@@ -284,6 +297,31 @@ function DrawerBody({
           ))}
         </RadioGroup>
       </div>
+      {neverHidden.length === 0 ? null : (
+        <div
+          className="flex max-h-40 shrink-0 flex-col gap-1 overflow-y-auto border-t px-4 py-3 text-xs"
+          data-never-hidden-in-folder
+        >
+          <p className="font-medium">
+            <T>Never hidden in this folder</T>
+          </p>
+          <p className="text-muted-foreground">
+            <T>These words are sent to your AI as written, in this folder's files and chats.</T>
+          </p>
+          <ul>
+            {neverHidden.map((words) => (
+              <li className="flex items-center gap-2 py-0.5" key={words}>
+                <span className="min-w-0 flex-1 truncate" dir="auto">
+                  {words}
+                </span>
+                <Button onClick={() => void hideAgain(words)} size="xs" variant="ghost">
+                  <T>Hide again</T>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <DeidentifyStudioDialog
         client={client}
         file={openPath === undefined ? null : { kind: "workspace", projectId, path: openPath }}

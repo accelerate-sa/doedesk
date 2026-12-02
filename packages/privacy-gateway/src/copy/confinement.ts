@@ -469,11 +469,13 @@ export const maskForCopy = async (
   pseudonymizer: Pseudonymizer,
   mode: CopyMode,
   text: string,
+  /** Words the person said are never hidden in this chat's folder. */
+  neverMask: ReadonlyArray<string> = [],
 ): Promise<{ readonly text: string; readonly standIns: ReadonlyArray<string> }> => {
   if (text === "") return { text, standIns: [] };
   let masked: string;
   try {
-    masked = (await pseudonymizer.mask([{ text, mode: "detect" }])).texts[0] ?? text;
+    masked = (await pseudonymizer.mask([{ text, mode: "detect" }], neverMask)).texts[0] ?? text;
   } catch (cause) {
     throw new MaskingRefusedError(`DoeDesk did not send this. ${describeMaskingFailure(cause)}`);
   }

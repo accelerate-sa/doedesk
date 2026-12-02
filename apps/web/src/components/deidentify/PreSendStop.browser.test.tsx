@@ -134,6 +134,8 @@ const fakeServer = (
       }
       return state.policy;
     },
+    rules: async () => ({ ok: true, neverHide: [] }),
+    everywhere: async () => ({ ok: true }),
   };
   studio.reviewed = (file) => {
     const ref = file as DeidentifyFileRef;

@@ -18,6 +18,7 @@ import {
   placeholderPattern,
 } from "./placeholders.ts";
 import { type JoinedText, joinSeparated, originalSpan, Printed } from "./separated.ts";
+import { makeValueMatcher } from "./valueMatch.ts";
 import { normalizeForVault, type Vault } from "./vault.ts";
 import type { WorkspaceFiles } from "./workspaceFiles.ts";
 
@@ -60,6 +61,8 @@ export interface FoundSpan extends DetectedEntity {
   readonly known: boolean;
   /** The stand-in the vault already holds for the value. None is ever made by `find`. */
   readonly token?: string;
+  /** Sent as written because the person said this value is never hidden: shown, not replaced. */
+  readonly kept?: true;
 }
 
 /** A span `deidentify` acted on, with what was written in its place. */
@@ -81,6 +84,33 @@ export interface DeidentifyOptions {
 }
 
 /**
+ * Finds where the given values stand in any text, whole: in the spellings `makeValueMatcher`
+ * takes for the same value, so «والمنصوري» and "DUNECREST" are found for «المنصوري» and
+ * "Dunecrest". Made once for a file's values and asked about each of its texts.
+ */
+export const occurrenceFinder = (
+  values: ReadonlyArray<{ readonly surface: string; readonly kind: EntityKind }>,
+): ((
+  text: string,
+  taken: ReadonlyArray<{ readonly start: number; readonly end: number }>,
+) => ReadonlyArray<DetectedEntity>) => {
+  const kinds: Array<EntityKind> = [];
+  const matcher = makeValueMatcher(
+    [...new Map(values.map((value) => [value.surface, value.kind]))].map(([surface, kind]) => {
+      kinds.push(kind);
+      return { surface, id: String(kinds.length - 1) };
+    }),
+  );
+  if (matcher === undefined) return () => [];
+  return (text, taken) =>
+    matcher.find(text).flatMap((match) => {
+      const kind = kinds[Number(match.id)];
+      const free = taken.every((other) => match.end <= other.start || match.start >= other.end);
+      return kind === undefined || !free ? [] : [{ start: match.start, end: match.end, kind }];
+    });
+};
+
+/**
  * Where else the given values stand in a text, whole and outside the spans already taken. A
  * detector that found a name once may miss it three lines on; a value is hidden everywhere or
  * it is not hidden.
@@ -89,27 +119,7 @@ export const otherOccurrences = (
   text: string,
   values: ReadonlyArray<{ readonly surface: string; readonly kind: EntityKind }>,
   taken: ReadonlyArray<{ readonly start: number; readonly end: number }>,
-): ReadonlyArray<DetectedEntity> => {
-  const found: Array<DetectedEntity> = [];
-  const free = (start: number, end: number): boolean =>
-    [...taken, ...found].every((other) => end <= other.start || start >= other.end);
-  // The longest first: a full name before the given name inside it.
-  const distinct = new Map(values.map((value) => [value.surface, value.kind]));
-  for (const [surface, kind] of [...distinct].toSorted(
-    ([left], [right]) => right.length - left.length,
-  )) {
-    if (surface.trim().length < 3) continue;
-    let from = text.indexOf(surface);
-    while (from !== -1) {
-      const end = from + surface.length;
-      const joined =
-        /[\p{L}\p{N}]/u.test(text[from - 1] ?? "") || /[\p{L}\p{N}]/u.test(text[end] ?? "");
-      if (!joined && free(from, end)) found.push({ start: from, end, kind });
-      from = text.indexOf(surface, end);
-    }
-  }
-  return found.toSorted((left, right) => left.start - right.start);
-};
+): ReadonlyArray<DetectedEntity> => occurrenceFinder(values)(text, taken);
 
 /** Names of the tools themselves. A detector that flags these would confuse the agent. */
 const DEFAULT_NEVER_MASK = [
@@ -517,6 +527,7 @@ export class Pseudonymizer {
       const text = this.vault.maskKnown(
         cursor === 0 ? item.text : rewritten + item.text.slice(cursor),
         sealed,
+        batchNeverMask,
       );
       const count = Math.max(0, placeholdersIn(text).length - placeholdersIn(item.text).length);
       masked += count;
@@ -602,7 +613,7 @@ export class Pseudonymizer {
         token: this.vault.tokenFor(entity.kind, text.slice(entity.start, entity.end)),
       }));
       const known = this.vault
-        .findKnown(text)
+        .findKnown(text, false, batchNeverMask, true)
         .filter((span) =>
           spans.every((other) => span.end <= other.start || span.start >= other.end),
         );
@@ -812,7 +823,7 @@ export class Pseudonymizer {
     return texts.map((text, index) => {
       const spans = spansByText.get(index) ?? [];
       const known = this.vault
-        .findKnown(text)
+        .findKnown(text, false, batchNeverMask)
         .filter((span) =>
           spans.every((other) => span.end <= other.start || span.start >= other.end),
         )
@@ -859,7 +870,7 @@ export class Pseudonymizer {
         return { ...entity, known: false, ...(held === undefined ? {} : { token: held.token }) };
       });
       const known = this.vault
-        .findKnown(text)
+        .findKnown(text, false, batchNeverMask)
         .filter((span) =>
           spans.every((other) => span.end <= other.start || span.start >= other.end),
         )

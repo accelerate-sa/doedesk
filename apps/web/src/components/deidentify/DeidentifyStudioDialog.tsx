@@ -5,6 +5,7 @@ import type {
   DeidentifyLayerChange,
   DeidentifyMode,
 } from "@t3tools/contracts";
+import { valueKey } from "@t3tools/shared/privacyKnownValues";
 import { T, useGT, useMessages } from "gt-react";
 import {
   CheckIcon,
@@ -35,7 +36,14 @@ import { type DeidentifyClient, liveDeidentifyClient } from "~/privacy/deidentif
 import { StandInNumbers } from "./DeidentifyControls";
 import { DeidentifyItemRail } from "./DeidentifyItemRail";
 import { FAILURE_LABELS, FAMILY_ICONS, partRoleLabel } from "./deidentifyLabels";
-import type { ItemPlace } from "./deidentifyModel";
+import {
+  type ItemPlace,
+  otherFormsOf,
+  searchableTexts,
+  type WidenedChoice,
+  widenToValues,
+} from "./deidentifyModel";
+import { NeverHideDialog } from "./NeverHideDialog";
 import { OfficeDeidentifyView } from "./OfficeDeidentifyView";
 import { SpreadsheetDeidentifyView } from "./SpreadsheetDeidentifyView";
 import { TextDeidentifyView } from "./TextDeidentifyView";
@@ -130,7 +138,14 @@ function StudioBody({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { state, scanning, change, rescan } = useDeidentifyStudio(client, file, chatMode);
+  const { state, scanning, change, rescan, reload } = useDeidentifyStudio(client, file, chatMode);
+  const [neverHide, setNeverHide] = useState<string | null>(null);
+  // What the last change did beyond the place it was made at, said until the next change.
+  const [notice, setNotice] = useState<
+    | { readonly kind: "widened"; readonly choice: WidenedChoice }
+    | { readonly kind: "hidden"; readonly words: string; readonly places: number }
+    | null
+  >(null);
   const [view, setView] = useState<View>("original");
   // Beside the file where there is room for both; a narrow window opens on the file alone.
   const [railOpen, setRailOpen] = useState(
@@ -143,7 +158,18 @@ function StudioBody({
   const name = inspection?.name ?? nameOf(file);
   const reviewed = layer?.reviewState === "reviewed";
 
-  const apply = (changes: ReadonlyArray<DeidentifyLayerChange>) => {
+  /**
+   * Makes changes. A choice made at one mention of a value is made for every mention of it,
+   * unless it is made `here`: where the person opened the value to decide one place.
+   */
+  const apply = (
+    requested: ReadonlyArray<DeidentifyLayerChange>,
+    options?: { readonly here?: boolean },
+  ) => {
+    const { changes, widened } =
+      layer === null || options?.here === true
+        ? { changes: requested, widened: [] }
+        : widenToValues(layer, requested);
     const adding = changes.length === 1 && changes[0]?.type === "addItem";
     const known = new Set(layer?.items.map((item) => item.id));
     void change(changes).then((next) => {
@@ -151,6 +177,57 @@ function StudioBody({
       const added = adding ? next?.items.find((item) => !known.has(item.id)) : undefined;
       if (added !== undefined && added.target.type !== "cells") onSelectedId(added.id);
     });
+    // Said with the way back to the one place.
+    setNotice(widened[0] === undefined ? null : { kind: "widened", choice: widened[0] });
+  };
+
+  const onlyHere = (choice: WidenedChoice) => {
+    setNotice(null);
+    void change(
+      choice.others.map((other) => ({
+        type: "setItemAction" as const,
+        id: other.id,
+        action: other.action,
+      })),
+    );
+  };
+
+  /** Hides words wherever they stand: here now, and in every file and message from now on. */
+  const hide = (words: string, action: DeidentifyMode) => {
+    void change([{ type: "hideValue", phrase: words, action }]).then((next) => {
+      if (next === null) {
+        toastManager.add(
+          stackedThreadToast({ type: "error", title: gt("The words could not be hidden.") }),
+        );
+        return;
+      }
+      const value = valueKey(words);
+      const places = next.items.filter((item) => item.value === value);
+      const [first] = places;
+      if (first !== undefined) onSelectedId(first.id);
+      setNotice({ kind: "hidden", words, places: places.length });
+    });
+  };
+
+  const projectId = file.projectId ?? null;
+
+  /** Takes words off whichever list keeps them: the folder's first, then this computer's. */
+  const hideAgain = async (words: string) => {
+    const value = valueKey(words);
+    const folder = projectId === null ? null : await client.rules({ projectId });
+    const inFolder =
+      folder?.ok === true && folder.neverHide.some((entry) => valueKey(entry) === value);
+    const done =
+      inFolder && projectId !== null
+        ? (await client.rules({ projectId, change: { type: "hideAgain", phrase: words } })).ok
+        : (await client.everywhere("hideAgain", words)).ok;
+    if (done) {
+      await reload();
+      return;
+    }
+    toastManager.add(
+      stackedThreadToast({ type: "error", title: gt("The list could not be changed.") }),
+    );
   };
 
   const markReviewed = () => {
@@ -242,6 +319,8 @@ function StudioBody({
     return () => window.removeEventListener("keydown", onShortcut);
   }, [onShortcut]);
 
+  const texts = preview === null ? null : searchableTexts(preview);
+  const otherForms = layer === null || texts === null ? [] : otherFormsOf(layer.items, texts);
   const FamilyIcon = layer === null ? FileIcon : FAMILY_ICONS[layer.family];
   const pageCount = preview?.type === "pages" ? preview.pages.length : 1;
   const platform = typeof navigator === "undefined" ? "" : navigator.platform;
@@ -253,7 +332,7 @@ function StudioBody({
   const stale = layer?.reviewState === "stale";
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col">
       <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-2 py-1.5">
         {queue === undefined ? null : (
           <div className="flex items-center">
@@ -489,16 +568,61 @@ function StudioBody({
             {railOpen ? (
               <DeidentifyItemRail
                 items={layer.items}
+                mode={layer.defaultMode}
                 onChanges={apply}
+                onHide={hide}
+                onHideAgain={(words) => void hideAgain(words)}
+                onNeverHide={setNeverHide}
                 onSelect={show}
+                otherForms={otherForms}
                 pageCount={pageCount}
                 placeLabel={placeLabel}
                 selectedId={selectedId}
+                texts={texts}
               />
             ) : null}
           </StandInNumbers>
         ) : null}
       </div>
+      {notice === null ? null : (
+        <div
+          className="absolute inset-x-0 bottom-3 z-20 mx-auto flex w-fit max-w-[90%] items-center gap-2 rounded-lg border bg-popover py-1.5 ps-3 pe-1.5 text-xs shadow-md"
+          data-testid="deidentify-notice"
+          role="status"
+        >
+          <span className="min-w-0 truncate">
+            {notice.kind === "widened"
+              ? gt(
+                  "{count, plural, one {Changed at {count} place of “{words}”.} other {Changed at all {count} places of “{words}”.}}",
+                  { count: notice.choice.places, words: notice.choice.preview },
+                )
+              : gt(
+                  "{count, plural, =0 {“{words}” is hidden in every file and message from now on.} one {“{words}” is hidden at {count} place here, and in every file and message from now on.} other {“{words}” is hidden at {count} places here, and in every file and message from now on.}}",
+                  { count: notice.places, words: notice.words },
+                )}
+          </span>
+          {notice.kind === "widened" ? (
+            <Button onClick={() => onlyHere(notice.choice)} size="xs" variant="outline">
+              {gt("Only here", { $context: "button, limits a choice to one place" })}
+            </Button>
+          ) : null}
+          <Button
+            aria-label={gt("Dismiss", { $context: "button, closes a notice" })}
+            onClick={() => setNotice(null)}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <XIcon />
+          </Button>
+        </div>
+      )}
+      <NeverHideDialog
+        client={client}
+        onChanged={() => void reload()}
+        onClose={() => setNeverHide(null)}
+        projectId={projectId}
+        words={neverHide}
+      />
     </div>
   );
 }

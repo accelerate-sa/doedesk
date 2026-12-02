@@ -19,7 +19,7 @@ import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 
 import { useDeidentifyPicture } from "./DeidentifyControls";
 import { isShownPartRole, partRoleLabel } from "./deidentifyLabels";
-import { hiddenCount, occurrencesOf, spansIn } from "./deidentifyModel";
+import { hiddenCount, hideEverywhere, spansIn } from "./deidentifyModel";
 import { MarkedText } from "./MarkedText";
 import { mediaPicture, VisualDeidentifyCanvas } from "./VisualDeidentifyCanvas";
 
@@ -154,31 +154,27 @@ export function OfficeDeidentifyView({
   ) => {
     const part = parts.find((candidate) => candidate.name === partName);
     if (part === undefined) return;
-    const words = part.text.slice(range.start, range.end);
-    const places = everywhere
-      ? parts.flatMap((other) =>
-          occurrencesOf(other.text, words).map((place) => ({ part: other.name, ...place })),
-        )
-      : [{ part: part.name, ...range }];
-    onChanges(
-      places
-        .filter(
-          (place) =>
-            !layer.items.some(
-              (item) =>
-                item.source === "manual" &&
-                item.target.type === "xml" &&
-                item.target.part === place.part &&
-                item.target.start === place.start &&
-                item.target.end === place.end,
-            ),
-        )
-        .map((place) => ({
-          type: "addItem" as const,
-          action,
-          target: { type: "xml" as const, part: place.part, start: place.start, end: place.end },
-        })),
+    const everyPlace = everywhere ? hideEverywhere(part.text, range, action) : null;
+    if (everyPlace !== null) {
+      onChanges([everyPlace]);
+      return;
+    }
+    const marked = layer.items.some(
+      (item) =>
+        item.source === "manual" &&
+        item.target.type === "xml" &&
+        item.target.part === part.name &&
+        item.target.start === range.start &&
+        item.target.end === range.end,
     );
+    if (marked) return;
+    onChanges([
+      {
+        type: "addItem",
+        action,
+        target: { type: "xml", part: part.name, start: range.start, end: range.end },
+      },
+    ]);
   };
 
   const partCard = (part: DeidentifyOfficePart) => {

@@ -469,6 +469,8 @@ export const PrivacyVaultEntry = Schema.Struct({
   value: Schema.String,
   /** False for a value of a sealed document: masking it cannot be stopped. */
   removable: Schema.optionalKey(Schema.Boolean),
+  /** True for a value the person asked to be hidden wherever it stands. */
+  pinned: Schema.optionalKey(Schema.Boolean),
 });
 export type PrivacyVaultEntry = typeof PrivacyVaultEntry.Type;
 
@@ -483,19 +485,40 @@ export const PrivacyVault = Schema.Struct({
 export type PrivacyVault = typeof PrivacyVault.Type;
 
 /**
- * Stops masking one value, for a word that is not personal data, or masks it again. From the next
- * request on the value is sent as written, or replaced again, in every conversation.
+ * Stops masking one value, or masks it again, in every conversation from the next request on.
+ * `unpin` takes a value off the person's list of what is hidden wherever it stands. The
+ * `…Value` actions name the words themselves, masked before or not.
  */
-export const PrivacyVaultRequest = Schema.Struct({
-  action: Schema.Literals(["stopMasking", "maskAgain"]),
-  /** The stand-in of the entry, such as `DOE_ORG_PGCQH`. */
-  token: Schema.String.check(Schema.isMaxLength(32)),
-});
+export const PrivacyVaultRequest = Schema.Union([
+  Schema.Struct({
+    action: Schema.Literals(["stopMasking", "maskAgain", "unpin"]),
+    /** The stand-in of the entry, such as `DOE_ORG_PGCQH`. */
+    token: Schema.String.check(Schema.isMaxLength(32)),
+  }),
+  Schema.Struct({
+    action: Schema.Literals(["stopMaskingValue", "maskAgainValue"]),
+    value: Schema.String.check(Schema.isMaxLength(200)),
+  }),
+]);
 export type PrivacyVaultRequest = typeof PrivacyVaultRequest.Type;
+
+/** Why words may not be sent as written (`stopMaskingValue`). */
+export const PrivacyVaultRefusal = Schema.Literals([
+  /** Fewer than three characters, or no letter at all: it would match too much. */
+  "tooShort",
+  /** An ID, IBAN, phone number, email or the like: a detail of that form is always hidden. */
+  "fixedFormat",
+  /** A value of a sealed file. */
+  "sealed",
+  "unavailable",
+]);
+export type PrivacyVaultRefusal = typeof PrivacyVaultRefusal.Type;
 
 export const PrivacyVaultResult = Schema.Struct({
   /** False when no such entry exists, or it belongs to a sealed document. */
   ok: Schema.Boolean,
+  /** Why the words named were not released, when that is the reason `ok` is false. */
+  reason: Schema.optionalKey(PrivacyVaultRefusal),
   vault: PrivacyVault,
   status: PrivacyStatus,
 });
@@ -1146,6 +1169,8 @@ export const PrivacyKnownValues = Schema.Struct({
       surfaces: Schema.Array(Schema.String),
       /** The value comes from a sealed document. */
       sealed: Schema.Boolean,
+      /** The person asked for the value to be hidden wherever it stands: found in any case. */
+      pinned: Schema.optionalKey(Schema.Boolean),
     }),
   ),
   /** `turns` only: the turns still kept, each with its stand-ins. */

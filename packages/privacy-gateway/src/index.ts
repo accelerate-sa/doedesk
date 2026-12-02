@@ -183,6 +183,9 @@ export type {
 export type { LayoutReader, RedactedRegion } from "./redaction/redactImage.ts";
 export { findLabelledValues } from "./labelDetector.ts";
 export { Vault } from "./vault.ts";
+export { neverHideRefusal } from "./rules.ts";
+export type { NeverHideRefusal } from "./rules.ts";
+export { valueKey } from "./valueMatch.ts";
 export type { VaultEntry } from "./vault.ts";
 export { makeRemoteReader } from "./reader.ts";
 export type { Reader } from "./reader.ts";

@@ -6,6 +6,7 @@ import {
   DeidentifyInspectRequest,
   DeidentifyOfficeLayoutRequest,
   DeidentifyPolicyRequest,
+  DeidentifyRulesRequest,
   DeidentifyScanRequest,
   DeidentifyUpdateRequest,
 } from "@t3tools/contracts";
@@ -238,7 +239,18 @@ const routesOf = (service: Deidentification.DeidentificationService["Service"]) 
     }),
   );
 
+  const rulesRoute = route(
+    "POST",
+    "/workspace/rules",
+    Effect.gen(function* () {
+      const body = yield* bodyAs(DeidentifyRulesRequest);
+      if (Option.isNone(body)) return invalid;
+      return json(yield* service.rules(body.value));
+    }),
+  );
+
   return Layer.mergeAll(
+    rulesRoute,
     inspectRoute,
     updateRoute,
     layoutRoute,

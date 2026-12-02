@@ -154,12 +154,26 @@ export const layer = HttpApiBuilder.group(
           yield* annotateEnvironmentRequest(args.endpoint.name);
           // Stopping the masking of a value sends it to the provider: the right of a settings change.
           yield* requireEnvironmentScope(AuthSettingsWriteScope);
-          const ok = yield* privacy.setValueMasked(
-            args.payload.token,
-            args.payload.action === "maskAgain",
-          );
+          const { payload } = args;
+          const changed =
+            payload.action === "stopMaskingValue"
+              ? yield* privacy.stopMaskingValue(payload.value)
+              : payload.action === "maskAgainValue"
+                ? { ok: yield* privacy.maskValueAgain(payload.value) }
+                : {
+                    ok:
+                      payload.action === "unpin"
+                        ? yield* privacy.unpinValue(payload.token)
+                        : yield* privacy.setValueMasked(
+                            payload.token,
+                            payload.action === "maskAgain",
+                          ),
+                  };
           return {
-            ok,
+            ok: changed.ok,
+            ...("reason" in changed && changed.reason !== undefined
+              ? { reason: changed.reason }
+              : {}),
             vault: { entries: yield* privacy.vault, unmasked: yield* privacy.unmaskedValues },
             status: yield* privacy.status,
           };
