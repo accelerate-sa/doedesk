@@ -88,6 +88,7 @@ import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import {
   compactDynamicToolOutput,
   htmlRenderFromToolItem,
+  sealedOutputFromToolItem,
   sentMessageFromToolItem,
   mcpAppFromToolItem,
 } from "@t3tools/shared/toolOutput";
@@ -207,6 +208,14 @@ type RawThreadFeedEntry =
       readonly text: string;
     }
   | {
+      /** A file the agent finished with sealed values put in: named here, read on request. */
+      readonly type: "sealed-output";
+      readonly id: string;
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly name: string;
+    }
+  | {
       readonly type: "mcp-app";
       readonly id: string;
       readonly createdAt: string;
@@ -223,7 +232,10 @@ export type ThreadFeedEntry = ThreadFeedEntryContent & {
 };
 
 type ThreadFeedEntryContent =
-  | Extract<RawThreadFeedEntry, { type: "message" | "html-render" | "sent-message" | "mcp-app" }>
+  | Extract<
+      RawThreadFeedEntry,
+      { type: "message" | "html-render" | "sent-message" | "sealed-output" | "mcp-app" }
+    >
   | {
       readonly type: "activity-group";
       readonly id: string;
@@ -1216,6 +1228,7 @@ function feedEntryFoldRunId(entry: ThreadFeedEntry, runlessKey: RunId | null): R
   return entry.type === "activity-group" ||
     entry.type === "html-render" ||
     entry.type === "sent-message" ||
+    entry.type === "sealed-output" ||
     entry.type === "mcp-app"
     ? (entry.runId ?? runlessKey)
     : null;
@@ -1527,6 +1540,7 @@ function staysOutOfFold(entry: ThreadFeedEntry): boolean {
   return (
     entry.type === "html-render" ||
     entry.type === "sent-message" ||
+    entry.type === "sealed-output" ||
     entry.type === "mcp-app" ||
     (entry.type === "activity-group" &&
       entry.activities.some(
@@ -2674,6 +2688,23 @@ export function buildThreadFeed(
         createdAt,
         runId: item.runId,
         text: sentMessage,
+      };
+      projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
+      entries.push(entry);
+      entryRows.push(index);
+      continue;
+    }
+    const sealedOutput =
+      item.type === "dynamic_tool" && item.status === "completed"
+        ? sealedOutputFromToolItem(item)
+        : undefined;
+    if (sealedOutput !== undefined) {
+      const entry: RawThreadFeedEntry = {
+        type: "sealed-output",
+        id: `sealed-output:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
+        createdAt,
+        runId: item.runId,
+        name: sealedOutput.name,
       };
       projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
       entries.push(entry);

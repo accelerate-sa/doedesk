@@ -127,3 +127,41 @@ export function useSettleHeldChanges(threadRef: ScopedThreadRef): {
     },
   };
 }
+
+export type FilesUpdateOutcome =
+  | { readonly ok: true }
+  /** `failure`: what the computer refused with, for `copyRefusalSentence`. */
+  | { readonly ok: false; readonly failure: unknown };
+
+/** Gives a chat files of its folder, or takes them back, from this device. */
+export function useChatFilesUpdate(threadRef: ScopedThreadRef): {
+  /** False where this connection may only read the chat. */
+  readonly allowed: boolean;
+  readonly add: (paths: ReadonlyArray<string>) => Promise<FilesUpdateOutcome>;
+  readonly remove: (paths: ReadonlyArray<string>) => Promise<FilesUpdateOutcome>;
+} {
+  // The failure is said where the person acted, in their language.
+  const update = useAtomCommand(serverEnvironment.updatePrivacyWorkingCopy, {
+    reportFailure: false,
+  });
+  const allowed = useAtomValue(
+    serverEnvironment.updatePrivacyWorkingCopy.permissionAtom(threadRef.environmentId),
+  );
+  const change = async (
+    action: "add" | "remove",
+    paths: ReadonlyArray<string>,
+  ): Promise<FilesUpdateOutcome> => {
+    const result = await update({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId, action, paths: [...paths] },
+    });
+    return result._tag === "Success"
+      ? { ok: true }
+      : { ok: false, failure: squashAtomCommandFailure(result) };
+  };
+  return {
+    allowed,
+    add: (paths) => change("add", paths),
+    remove: (paths) => change("remove", paths),
+  };
+}

@@ -69,6 +69,12 @@ describe("project thread title", () => {
     expect(relaunched.titleSeed).toBe(title);
     expect(relaunched.message.text).toBe(wire.text);
     expect(relaunched.message.attachments).toEqual(uploadedAttachments);
+    // A chat is created in the mode the person chose; unsaid, its computer starts it masked.
+    expect("privacyMode" in input.bootstrap.createThread).toBe(false);
+    expect(
+      buildProjectThreadStartTurnInput({ ...spec, privacyMode: "redacted" }).bootstrap.createThread
+        .privacyMode,
+    ).toBe("redacted");
   });
 
   it("starts a worktree of a plain project folder from each repository's default branch", () => {

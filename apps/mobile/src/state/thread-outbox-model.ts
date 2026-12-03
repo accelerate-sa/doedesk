@@ -8,6 +8,8 @@ import {
 import type { EnvironmentShellStatus } from "@t3tools/client-runtime/state/shell";
 import type { ThreadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import {
+  ChatPrivacyMode,
+  type ChatPrivacyMode as ChatPrivacyModeType,
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   EnvironmentId,
@@ -49,6 +51,7 @@ const QueuedThreadCreationSchema = Schema.Struct({
   pullRequestReference: Schema.optional(Schema.String),
   repositories: Schema.optional(Schema.Array(Schema.String)),
   startsFromRepositoryDefaults: Schema.optional(Schema.Boolean),
+  privacyMode: Schema.optional(ChatPrivacyMode),
 });
 
 export const QueuedThreadMessageSchema = Schema.Struct({
@@ -87,6 +90,8 @@ export interface QueuedThreadCreation {
   readonly repositories?: ReadonlyArray<string>;
   /** The project folder is no Git repository, so a new worktree needs no base branch. */
   readonly startsFromRepositoryDefaults?: boolean;
+  /** The mode the person chose for the chat. Absent: its computer starts it masked. */
+  readonly privacyMode?: ChatPrivacyModeType;
 }
 
 export interface QueuedThreadMessage {

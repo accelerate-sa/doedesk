@@ -73,6 +73,10 @@ import { LinkedThreadSheet } from "./features/threads/LinkedThreadSheet";
 import { ThreadGuestShareSheet } from "./features/threads/ThreadGuestShareSheet";
 import { ThreadBackgroundWorkSheet } from "./features/threads/ThreadBackgroundWorkSheet";
 import { ThreadPrivacySheet } from "./features/threads/ThreadPrivacySheet";
+import { ChatModeSheet } from "./features/privacy/ChatModeSection";
+import { SealedOutputViewerSheet } from "./features/privacy/SealedOutputViewerSheet";
+import { TermsAcceptanceSheet } from "./features/privacy/TermsAcceptanceSheet";
+import { TurnPrivacySheet } from "./features/privacy/TurnPrivacySheet";
 import { ThreadReviewStopSheet } from "./features/threads/ThreadReviewStopSheet";
 import { ThreadQueueSheet } from "./features/threads/ThreadQueueControl";
 import {
@@ -137,6 +141,8 @@ import {
   SettingsOpenSourceLicenseRouteScreen,
   SettingsOpenSourceLicensesRouteScreen,
 } from "./features/settings/SettingsOpenSourceLicensesRouteScreen";
+import { SettingsPrivacyRouteScreen } from "./features/settings/SettingsPrivacyRouteScreen";
+import { SettingsPrivacySealedRouteScreen } from "./features/settings/SettingsPrivacySealedRouteScreen";
 import { SettingsProjectGroupingRouteScreen } from "./features/settings/SettingsProjectGroupingRouteScreen";
 import { SettingsProjectOverviewRouteScreen } from "./features/settings/SettingsProjectOverviewRouteScreen";
 import { UsageLimitAccountScreen } from "./features/usage/UsageLimitsPooled";
@@ -169,21 +175,23 @@ const { title: _compactBrandTitle, ...compactBrandHeaderOptions } = getCompactBr
 // route options stay plain objects because registerPresentedRoutes reads them at load.
 const ROUTE_TITLES: Readonly<Record<string, string>> = {
   Settings: msg("Settings"),
-  SettingsEnvironments: msg("Environments"),
-  SettingsEnvironmentDetail: msg("Environment"),
-  SettingsEnvironmentNewThreads: msg("Threads"),
+  SettingsEnvironments: msg("Computers"),
+  SettingsEnvironmentDetail: msg("Computer"),
+  SettingsEnvironmentNewThreads: msg("Chats"),
   SettingsEnvironmentSourceControl: msg("Source control & issues"),
   SettingsSourceControlProvider: msg("Provider", {
     $context: "settings page of one source control provider",
   }),
   SettingsIssueTracker: msg("Issue tracker"),
-  SettingsEnvironmentAgentBehavior: msg("Threads"),
+  SettingsEnvironmentAgentBehavior: msg("Chats"),
   SettingsWorktrees: msg("Worktrees"),
   SettingsLabs: msg("Labs"),
   SettingsProviderAccounts: msg("Providers"),
   SettingsEnvironmentMaintenance: msg("Maintenance"),
   SettingsNotifications: msg("Notifications"),
-  SettingsThreads: msg("Threads"),
+  SettingsThreads: msg("Chats"),
+  SettingsPrivacy: msg("Privacy"),
+  SettingsPrivacySealed: msg("Sealed files"),
   SettingsAbout: msg("About"),
   SettingsEnvironmentNew: msg("Add Computer"),
   SettingsArchive: msg("Archive", { $context: "noun, settings page of archived threads" }),
@@ -192,7 +200,7 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsProjectGrouping: msg("General"),
   SettingsOrganization: msg("General"),
   SettingsLanguage: msg("Language"),
-  SettingsProjectOverview: msg("Projects"),
+  SettingsProjectOverview: msg("Folders"),
   SettingsKeyboard: msg("Keyboard"),
   SettingsVoice: msg("Voice"),
   SettingsFollowUp: msg("Chat", { $context: "noun, settings page title" }),
@@ -209,7 +217,7 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsUsage: msg("Usage"),
   ComponentCatalog: msg("UI components"),
   NewTaskProject: msg("Choose folder"),
-  NewTaskEnvironment: msg("Environment"),
+  NewTaskEnvironment: msg("Computer"),
   NewTaskBranch: msg("Branch"),
   NewTaskRepositories: msg("Repositories"),
   AddProject: msg("Add folder"),
@@ -217,7 +225,7 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   WorkflowRun: msg("Run", { $context: "noun, page title for one workflow run" }),
   SettingsLegal: msg("Legal"),
   ConnectOnboarding: msg("Set up {product}", { product: "T3 Connect" }),
-  Connections: msg("Environments"),
+  Connections: msg("Computers"),
   ConnectionsNew: msg("Add Computer"),
 };
 
@@ -305,6 +313,16 @@ const SETTINGS_SCREENS = {
   SettingsThreads: createNativeStackScreen({
     screen: SettingsThreadsRouteScreen,
     linking: "settings/thread-preferences",
+    options: settingsPage(),
+  }),
+  SettingsPrivacy: createNativeStackScreen({
+    screen: SettingsPrivacyRouteScreen,
+    linking: "settings/privacy",
+    options: settingsPage(),
+  }),
+  // The folder is named by ids; a link would carry them as text that outlives the folder.
+  SettingsPrivacySealed: createNativeStackScreen({
+    screen: SettingsPrivacySealedRouteScreen,
     options: settingsPage(),
   }),
   SettingsAbout: createNativeStackScreen({
@@ -809,6 +827,22 @@ const RootStackConfig = createWorkspaceStackNavigator({
     ThreadReviewStop: createNativeStackScreen({
       screen: ThreadReviewStopSheet,
       options: sheetRoute({ detent: 0.75, androidMaxDetent: 0.95 }),
+    }),
+    ThreadTurnPrivacy: createNativeStackScreen({
+      screen: TurnPrivacySheet,
+      options: sheetRoute({ detent: 0.6, androidMaxDetent: 0.95 }),
+    }),
+    ChatMode: createNativeStackScreen({
+      screen: ChatModeSheet,
+      options: sheetRoute({ detent: 0.5, androidMaxDetent: 0.9 }),
+    }),
+    SealedOutputViewer: createNativeStackScreen({
+      screen: SealedOutputViewerSheet,
+      options: sheetRoute({ detent: 0.9, androidMaxDetent: 0.95 }),
+    }),
+    PrivacyTerms: createNativeStackScreen({
+      screen: TermsAcceptanceSheet,
+      options: sheetRoute({ detent: 0.6, androidMaxDetent: 0.95 }),
     }),
     ThreadAgents: createNativeStackScreen({
       screen: ThreadAgentsSheet,

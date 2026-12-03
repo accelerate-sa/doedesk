@@ -9,17 +9,38 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
 // The computer the chat runs on, as this phone asks it, and the sheet's place in the stack.
-const { Slot, computer, stack } = vi.hoisted(() => ({
+const { Slot, computer, stack, alerts } = vi.hoisted(() => ({
   Slot: ({ children }: { children?: ReactNode }) => children,
   computer: {
     scan: vi.fn(),
     found: vi.fn(),
     update: vi.fn(),
+    // The never-hide lists: a folder's own, and the whole computer's.
+    rules: vi.fn(),
+    changeVault: vi.fn(),
   },
   stack: { removed: [] as Array<() => void>, back: vi.fn() },
+  alerts: [] as Array<{
+    title: string;
+    message: string;
+    buttons: ReadonlyArray<{ text: string; onPress?: () => void }>;
+  }>,
 }));
 
-vi.mock("react-native", () => ({ ScrollView: Slot, View: Slot }));
+vi.mock("react-native", () => ({
+  ScrollView: Slot,
+  View: Slot,
+  Alert: {
+    alert: (
+      title: string,
+      message: string,
+      buttons: ReadonlyArray<{ text: string; onPress?: () => void }>,
+    ) => alerts.push({ title, message, buttons }),
+  },
+}));
+vi.mock("../../state/privacy", () => ({
+  usePrivacyActions: () => ({ rules: computer.rules, changeVault: computer.changeVault }),
+}));
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({
     goBack: stack.back,
@@ -46,7 +67,20 @@ vi.mock("../../state/use-atom-command", () => ({
       value: await computer[command](request.input),
     }),
 }));
-vi.mock("../../components/ui/AppText", () => ({ AppText: Slot }));
+vi.mock("../../components/ui/AppText", () => ({
+  AppText: Slot,
+  AppTextInput: (props: {
+    accessibilityLabel: string;
+    value: string;
+    onChangeText: (value: string) => void;
+  }) => (
+    <input
+      aria-label={props.accessibilityLabel}
+      value={props.value}
+      onChange={(event) => props.onChangeText(event.target.value)}
+    />
+  ),
+}));
 vi.mock("../../components/ui/AppSymbol", () => ({
   SymbolView: (props: { name: string }) => (props.name === "checkmark" ? "[reviewed]" : null),
 }));
@@ -147,11 +181,20 @@ const mount = async (request: ReviewStopRequest) => {
     if (button === undefined) throw new Error(`no button "${label}"`);
     await act(async () => button.click());
   };
+  const type = async (label: string, text: string) => {
+    const input = container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
+    if (input === null) throw new Error(`no field "${label}"`);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, text);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
   return {
     container,
     decided: held.decided,
     labels: () => buttons().map((button) => button.textContent),
     press,
+    type,
     /** The person swipes the sheet away, or the stack removes it. */
     remove: () => stack.removed.forEach((listener) => listener()),
     [Symbol.dispose]: () => {
@@ -165,6 +208,9 @@ const reset = () => {
   computer.scan.mockReset();
   computer.found.mockReset();
   computer.update.mockReset();
+  computer.rules.mockReset();
+  computer.changeVault.mockReset();
+  alerts.length = 0;
 };
 
 it("lists what a message gives, checks what nothing has looked at, and sends when told to", async () => {
@@ -300,4 +346,66 @@ it("lets the message go when the sheet is closed, and says so for a file it cann
 
   view.remove();
   expect(await view.decided).toBe(false);
+});
+
+it("stops hiding words only after the person confirms, and hides words the check missed", async () => {
+  reset();
+  const letter = layerOf([value("o1", "ORG", "Acme Trading")]);
+  computer.found.mockResolvedValue({ ok: true, name: "letter.txt", layer: letter });
+  using view = await mount(
+    requestOf({
+      items: [{ path: "letter.txt", kind: "file" }],
+      files: [listed("letter.txt", "unreviewed", 1)],
+    }),
+  );
+  await view.press("Review");
+  const file = { kind: "workspace", projectId: "project-1", path: "letter.txt" };
+
+  // Sending words as written is the person's own decision: nothing is asked of the computer yet.
+  await view.press("Never hide in this folder");
+  expect(alerts.at(-1)?.title).toBe("Never hide “Acme Trading”?");
+  expect(alerts.at(-1)?.message).toContain("in this folder's files");
+  expect(computer.rules).not.toHaveBeenCalled();
+  const kept = layerOf([{ ...value("o1", "ORG", "Acme Trading"), action: "keep", rule: "keep" }]);
+  computer.rules.mockResolvedValue({ ok: true, neverHide: ["Acme Trading"] });
+  computer.found.mockResolvedValue({ ok: true, name: "letter.txt", layer: kept });
+  await act(async () => alerts.at(-1)?.buttons[1]?.onPress?.());
+  expect(computer.rules).toHaveBeenCalledExactlyOnceWith({
+    projectId: "project-1",
+    change: { type: "neverHide", phrase: "Acme Trading" },
+  });
+  // The file is read again, and says the words are now sent as written.
+  expect(view.container.textContent).toContain(
+    "Sent as written: on your list of what is never hidden.",
+  );
+
+  // The whole computer's list is a setting: what the computer refuses is said, not passed over.
+  computer.found.mockResolvedValue({ ok: true, name: "letter.txt", layer: letter });
+  await view.press("Close the sheet");
+  await view.press("Review");
+  await view.press("Never hide everywhere");
+  expect(alerts.at(-1)?.message).toContain("in every chat on this computer");
+  computer.changeVault.mockResolvedValue({ ok: false, reason: "sealed" });
+  await act(async () => alerts.at(-1)?.buttons[1]?.onPress?.());
+  expect(computer.changeVault).toHaveBeenCalledExactlyOnceWith({
+    action: "stopMaskingValue",
+    value: "Acme Trading",
+  });
+  expect(view.container.textContent).toContain(
+    "This is a value of a sealed file, which is always hidden.",
+  );
+
+  // Words the check missed are hidden the way the chat sends everything else.
+  const hidden = layerOf([
+    value("o1", "ORG", "Acme Trading"),
+    value("x1", "OTHER", "Project Falcon"),
+  ]);
+  computer.update.mockResolvedValueOnce({ ok: true, layer: hidden });
+  await view.type("Words to always hide", "  Project Falcon ");
+  await view.press("Always hide");
+  expect(computer.update).toHaveBeenLastCalledWith({
+    file,
+    changes: [{ type: "hideValue", phrase: "Project Falcon", action: "mask" }],
+  });
+  expect(view.container.textContent).toContain("Project Falcon");
 });

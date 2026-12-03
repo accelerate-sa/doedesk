@@ -35,6 +35,7 @@ import { filterSettingsSections } from "./settings-search";
 import { usePaneRole } from "../../components/ui/Pane";
 import { useGT, useMessages } from "gt-react-native";
 import { useDeveloperMode } from "../../doedesk/product";
+import { LOCK_SYMBOL } from "../privacy/privacySymbols";
 
 export function SettingsRouteScreen() {
   const list = useSettingsListPlacement();
@@ -133,7 +134,7 @@ function ConfiguredSettingsRouteScreen() {
           disabled: !isLoaded,
           onPress: () => navigation.navigate("SettingsAuth"),
         },
-        environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length),
+        environmentsRow(gt("Computers"), Object.keys(savedConnectionsById).length),
         {
           id: "SettingsNotifications",
           icon: "bell.badge",
@@ -150,7 +151,7 @@ function LocalSettingsRouteScreen() {
   const { savedConnectionsById } = useSavedRemoteConnections();
   return (
     <SettingsList
-      connections={[environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length)]}
+      connections={[environmentsRow(gt("Computers"), Object.keys(savedConnectionsById).length)]}
     />
   );
 }
@@ -261,7 +262,7 @@ function useSettingsIndexSections(): SettingsListSection[] {
       page(
         "SettingsProjectOverview",
         "folder",
-        gt("Projects"),
+        gt("Folders"),
         selectedProjectKey !== null ? { value: projectLabel } : undefined,
       ),
       serverPage(
@@ -290,8 +291,13 @@ function useSettingsIndexSections(): SettingsListSection[] {
       title: gt("AI"),
       rows: [
         serverPage("SettingsProviderAccounts", "person.crop.circle", gt("AI accounts")),
-        serverPage("SettingsThreads", "text.bubble", gt("Threads")),
+        serverPage("SettingsThreads", "text.bubble", gt("Chats")),
         page("SettingsScheduledTasks", "clock", gt("Scheduled tasks")),
+      ],
+    },
+    {
+      rows: [
+        serverPage("SettingsPrivacy", LOCK_SYMBOL, gt("Privacy", { $context: "settings page" })),
       ],
     },
     // Folders, source control and worktrees are settings for source code.
