@@ -15,6 +15,7 @@ import type {
 } from "@t3tools/contracts";
 import {
   isManagedDriverAllowed,
+  isOfferedProviderDriver,
   isProviderDriverKind,
   resolveProjectProviderInstanceEnabled,
 } from "@t3tools/contracts";
@@ -24,6 +25,28 @@ import {
 } from "@t3tools/shared/model";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
+
+/**
+ * The AI tools the phone lists: the ones DoeDesk offers, and a registry agent, which a computer
+ * reports only once one is added (today the dev replay provider). A computer on other software
+ * can report more drivers; they stay out of pickers and Settings.
+ */
+export function isListedProviderDriver(driver: string): boolean {
+  return isOfferedProviderDriver(driver) || driver === "acpRegistry";
+}
+
+/** The listed AI tools a computer's managed policy allows; the rest cannot run or sign in. */
+export function listedProviders<Provider extends { readonly driver: string }>(
+  providers: ReadonlyArray<Provider>,
+  policy: T3ServerConfig["managedPolicy"],
+): ReadonlyArray<Provider> {
+  return providers.filter(
+    (provider) =>
+      isListedProviderDriver(provider.driver) &&
+      isProviderDriverKind(provider.driver) &&
+      isManagedDriverAllowed(policy, provider.driver),
+  );
+}
 
 /** The contracts `disallowedProviderMessage` English, as translatable sentences. */
 function disallowedProviderText(organization: string | undefined, label: string): string {
@@ -388,6 +411,7 @@ export function buildModelOptions(
   for (const provider of config?.providers ?? []) {
     if (
       !matchesLockedProvider(provider) ||
+      !isListedProviderDriver(provider.driver) ||
       isDriverDisallowed(config, provider.driver) ||
       !isProviderEnabledForProject(config, provider, projectId) ||
       !provider.installed ||
@@ -510,6 +534,27 @@ export function buildModelOptions(
   }
 
   return [...options.values()];
+}
+
+/**
+ * Whether a computer has an AI tool that can take a message. `checking` covers the time before
+ * its config arrives and while an offered tool has not been looked for yet, so nothing is
+ * reported missing on a first, incomplete status.
+ */
+export function aiToolReadiness(
+  config: T3ServerConfig | null | undefined,
+): "ready" | "checking" | "missing" {
+  if (!config) return "checking";
+  if (buildModelOptions(config, null, undefined, null).length > 0) return "ready";
+  const checking = config.providers.some(
+    (provider) =>
+      isOfferedProviderDriver(provider.driver) &&
+      provider.enabled &&
+      !provider.installed &&
+      provider.status === "warning" &&
+      provider.auth.status === "unknown",
+  );
+  return checking ? "checking" : "missing";
 }
 
 export function groupByProvider(options: ReadonlyArray<ModelOption>): ReadonlyArray<ProviderGroup> {

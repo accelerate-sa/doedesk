@@ -9,7 +9,7 @@ import {
   type StaticScreenProps,
 } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
-import { type ComponentProps, type ReactNode, useId, useMemo, useState } from "react";
+import { type ComponentProps, type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { useAtomValue } from "@effect/atom-react";
@@ -37,7 +37,9 @@ import { AudioFilePreview } from "./AudioFilePreview";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { LoadingScreen } from "../../components/LoadingScreen";
+import { PdfPreview } from "../../components/PdfPreview";
 import { attachmentTextAtom, noAttachmentText } from "../../lib/attachmentDocument";
+import { nativeViewerErrorMessage } from "../../lib/attachmentDownload";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { isPdfFile } from "../../lib/filePreview";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
@@ -82,8 +84,12 @@ import {
   isMarkdownPreviewFile,
   isSvgImagePreviewFile,
   isVideoPreviewFile,
-  needsWorkspaceFileContents,
 } from "./filePath";
+import {
+  nativeDocumentMimeType,
+  needsWorkspaceTextContents,
+  workspaceFileViewer,
+} from "./workspaceFileRoute";
 import { useWorkspaceFileAssetUrlState } from "./workspaceFileAssetUrl";
 import { MOBILE_FULL_FILE_MAX_BYTES, useFullFileText } from "./useFullFileText";
 
@@ -330,6 +336,17 @@ function FileContent(props: {
     );
   }
 
+  if (props.activeMode === "preview" && workspaceFileViewer(props.relativePath) === "pdf") {
+    // Android's web view renders no PDF, so a PDF never reaches WorkspaceFileWebPreview.
+    return props.previewUri === null ? (
+      <FilePreviewLoading message={gt("Preparing preview...")} background="card" />
+    ) : (
+      <View className="flex-1" style={{ paddingTop: barOverlap }}>
+        <PdfPreview key={props.previewUri} uri={props.previewUri} />
+      </View>
+    );
+  }
+
   if (props.activeMode === "preview" && isBrowserFile) {
     return <WorkspaceFileWebPreview uri={props.previewUri} />;
   }
@@ -561,7 +578,8 @@ export function ThreadFilesTreeScreen(props: ThreadFilesRouteScreenProps) {
       />
     ) : null;
   const handlePreviewFile = (relativePath: string) => {
-    if (environmentId === null || cwd === null) {
+    // An Office document has no text to preload; the server would answer `binary_file`.
+    if (environmentId === null || cwd === null || nativeDocumentMimeType(relativePath) !== null) {
       return;
     }
     preloadWorkspaceFileContents({
@@ -696,6 +714,14 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   const [previewRevision, setPreviewRevision] = useState(0);
   const previewKey = JSON.stringify([environmentId, cwd, relativePath, previewRevision]);
   const [fullScreenPreview, setFullScreenPreview] = useState<FilePreviewSource | null>(null);
+  // The Office document handed to the phone's viewer: open, closed again, or refused by it.
+  const [nativeDocument, setNativeDocument] = useState<{
+    readonly path: string;
+    readonly phase: "open" | "closed" | "unavailable";
+    readonly error: string | null;
+  } | null>(null);
+  const nativeDocumentOpenError = useRef<string | null>(null);
+  const nativeDocumentMime = relativePath === null ? null : nativeDocumentMimeType(relativePath);
   const isVideoFile = relativePath !== null && isVideoPreviewFile(relativePath);
   const isAudioFile = relativePath !== null && !isVideoFile && isAudioPreviewFile(relativePath);
   const isBrowserFile =
@@ -719,7 +745,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   const resolvedActiveMode =
     isVideoFile || isAudioFile ? "preview" : canPreview ? activeMode : "source";
   // Metadata is needed only to distinguish directories; file contents can load concurrently.
-  const needsFileContents = needsWorkspaceFileContents({
+  const needsFileContents = needsWorkspaceTextContents({
     relativePath,
     metadataKind: metadata.data?.kind,
     activeMode: resolvedActiveMode,
@@ -765,15 +791,18 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   // which covers GBK/GB18030; mobile never saves, so the decoded text cannot rewrite the file.
   const needsDecodedText =
     isProjectReadFileError(fileQuery.failure) && fileQuery.failure.failure === "binary_file";
-  const decodedTextResource = useMemo<AssetResource | null>(() => {
-    if (!needsDecodedText || targetPath === null || relativePath === null) return null;
+  // The file's own bytes, for decoding here or for the phone's document viewer to download.
+  const needsFileBytes = needsDecodedText || nativeDocumentMime !== null;
+  const fileBytesResource = useMemo<AssetResource | null>(() => {
+    if (!needsFileBytes || targetPath === null || relativePath === null) return null;
     if (threadId !== null) {
       return { _tag: "media-file", threadId, path: targetPath, disposition: "attachment" };
     }
     return cwd === null
       ? null
       : { _tag: "draft-workspace-file", cwd, path: relativePath, disposition: "attachment" };
-  }, [needsDecodedText, targetPath, relativePath, threadId, cwd]);
+  }, [needsFileBytes, targetPath, relativePath, threadId, cwd]);
+  const decodedTextResource = needsDecodedText ? fileBytesResource : null;
   const decodedTextUrlResult = useFreshAssetUrl(environmentId, decodedTextResource, 0);
   const decodedTextUrl =
     AsyncResult.isSuccess(decodedTextUrlResult) && !decodedTextUrlResult.waiting
@@ -801,22 +830,28 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   const fileContents = fullText ?? fileData?.contents ?? decodedText?.text ?? null;
   const fileTruncated =
     (fileData?.truncated === true && fullText === null) || decodedText?.truncated === true;
+  const mediaResource =
+    nativeDocumentMime !== null
+      ? fileBytesResource
+      : isImageFile || isVideoFile
+        ? assetPreview.resource
+        : null;
   const mediaSource: MediaActionsSource | undefined =
     environmentId !== null &&
     relativePath !== null &&
-    assetPreview.resource !== null &&
-    "path" in assetPreview.resource &&
-    typeof assetPreview.resource.path === "string" &&
-    (isImageFile || isVideoFile)
+    mediaResource !== null &&
+    "path" in mediaResource &&
+    typeof mediaResource.path === "string"
       ? {
-          reference: mediaFileReference(assetPreview.resource.path, cwd),
+          reference: mediaFileReference(mediaResource.path, cwd),
           name: basename(relativePath),
           mimeType:
+            nativeDocumentMime ??
             mediaMimeTypeFromExtension(relativePath.slice(relativePath.lastIndexOf("."))) ??
             "application/octet-stream",
           environmentId,
           ...(threadId === null ? {} : { threadId }),
-          resource: assetPreview.resource,
+          resource: mediaResource,
         }
       : undefined;
   const mediaActions = useMediaActions(mediaSource);
@@ -850,6 +885,35 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     // One selectable view lays out the whole text; past the 1 MB preview that stalls.
     fileContents.length <= 1024 * 1024;
   const selectingText = canSelectText && textSelectionPath === relativePath;
+  const nativeDocumentSource: FilePreviewSource | null =
+    environmentId !== null &&
+    relativePath !== null &&
+    nativeDocumentMime !== null &&
+    fileBytesResource !== null
+      ? {
+          kind: "document",
+          name: basename(relativePath),
+          mimeType: nativeDocumentMime,
+          environmentId,
+          resource: fileBytesResource,
+        }
+      : null;
+  const openNativeDocument = () => {
+    if (nativeDocumentSource === null || relativePath === null) return;
+    setNativeDocument({ path: relativePath, phase: "open", error: null });
+    setFullScreenPreview(nativeDocumentSource);
+  };
+  // An Office document has no page of its own here: it opens in the viewer once the file is known.
+  if (
+    nativeDocumentSource !== null &&
+    nativeDocument?.path !== relativePath &&
+    canReadFiles &&
+    !metadataPending &&
+    directoryPath === null &&
+    (threadId === null || selectedThread !== null)
+  ) {
+    openNativeDocument();
+  }
 
   const handleSelectFile = (path: string) => {
     const targetPath =
@@ -931,7 +995,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
             onPress: () => setModeOverride({ path: relativePath, mode: "source" }),
           } as const)
         : null,
-      resolvedActiveMode === "source"
+      resolvedActiveMode === "source" && nativeDocumentMime === null
         ? ({
             id: "word-wrap",
             title: appearance.codeWordBreak ? gt("Disable word wrap") : gt("Enable word wrap"),
@@ -975,6 +1039,15 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
                 ),
             } as const,
           ]),
+      nativeDocumentSource !== null
+        ? ({
+            id: "open-viewer",
+            title: gt("Open in file viewer"),
+            icon: "arrow.up.left.and.arrow.down.right",
+            inline: false,
+            onPress: openNativeDocument,
+          } as const)
+        : null,
       fileContents !== null
         ? ({
             id: "copy-contents",
@@ -1049,6 +1122,20 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
       return;
     }
     handleReturnToThread();
+  };
+  const handleClosePreview = () => {
+    setFullScreenPreview(null);
+    const message = nativeDocumentOpenError.current;
+    nativeDocumentOpenError.current = null;
+    if (nativeDocument?.phase !== "open") return;
+    if (message !== null) {
+      setNativeDocument({ ...nativeDocument, phase: "unavailable", error: message });
+      return;
+    }
+    setNativeDocument({ ...nativeDocument, phase: "closed" });
+    // Beside the file navigator the page stays, so the next file is one tap away. Alone on screen
+    // it has nothing left to show, so closing the viewer returns to the file list.
+    if (!fileInspector.supported && navigation.isFocused()) handleBack();
   };
 
   if (environmentId === null || (threadId !== null && selectedThread === null)) {
@@ -1141,33 +1228,65 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
         actions={fileMenuActions}
       />
       <ScreenContent>
-        <FileContent
-          key={previewKey}
-          activeMode={resolvedActiveMode}
-          cwd={cwd}
-          environmentId={environmentId}
-          previewUri={previewUri}
-          previewFailure={assetPreview._tag === "Failure" ? assetPreview.reason : null}
-          onRetryPreview={handleRetryPreview}
-          videoSource={videoSource}
-          mediaSource={mediaSource}
-          resolveVideoUri={assetPreview.refresh}
-          fileContents={fileContents}
-          fileError={decodedTextPending ? null : fileQuery.error}
-          initialLine={targetLine}
-          relativePath={relativePath}
-          threadId={threadId}
-          truncated={fileTruncated}
-          selectable={selectingText}
-          onRefresh={() => {
-            setFileRefreshCount((count) => count + 1);
-            return fileQuery.refresh();
-          }}
-        />
+        {nativeDocumentMime !== null ? (
+          nativeDocument?.path === relativePath && nativeDocument.phase !== "open" ? (
+            <View className="flex-1 items-center justify-center bg-sheet px-6">
+              <EmptyState
+                title={
+                  nativeDocument.phase === "unavailable"
+                    ? gt("No preview for this file")
+                    : basename(relativePath)
+                }
+                detail={
+                  nativeDocument.error ?? gt("This document opens in your device's file viewer.")
+                }
+                actionLabel={
+                  nativeDocument.phase === "unavailable"
+                    ? gt("Try again")
+                    : gt("Open in file viewer")
+                }
+                onAction={openNativeDocument}
+              />
+            </View>
+          ) : (
+            <FilePreviewLoading message={gt("Opening in file viewer...")} />
+          )
+        ) : (
+          <FileContent
+            key={previewKey}
+            activeMode={resolvedActiveMode}
+            cwd={cwd}
+            environmentId={environmentId}
+            previewUri={previewUri}
+            previewFailure={assetPreview._tag === "Failure" ? assetPreview.reason : null}
+            onRetryPreview={handleRetryPreview}
+            videoSource={videoSource}
+            mediaSource={mediaSource}
+            resolveVideoUri={assetPreview.refresh}
+            fileContents={fileContents}
+            fileError={decodedTextPending ? null : fileQuery.error}
+            initialLine={targetLine}
+            relativePath={relativePath}
+            threadId={threadId}
+            truncated={fileTruncated}
+            selectable={selectingText}
+            onRefresh={() => {
+              setFileRefreshCount((count) => count + 1);
+              return fileQuery.refresh();
+            }}
+          />
+        )}
       </ScreenContent>
       <FilePreviewModal
         source={fullScreenPreview}
-        onRequestClose={() => setFullScreenPreview(null)}
+        onRequestClose={handleClosePreview}
+        {...(nativeDocument?.phase === "open"
+          ? {
+              onOpenError: (error: unknown) => {
+                nativeDocumentOpenError.current = nativeViewerErrorMessage(error);
+              },
+            }
+          : {})}
       />
     </View>,
   );
