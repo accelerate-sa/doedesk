@@ -1,4 +1,5 @@
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import JSZip from "jszip";
@@ -11,6 +12,7 @@ import { paintPage, plantedReader, pngOf } from "../redaction/testkit.ts";
 import { baselinePath, newCopyPlace, readManifest, sweepCopyPlaces } from "./copy.ts";
 import { mergeOfficeEdit } from "./office.ts";
 import { NAME, PHONE, world } from "./testkit.ts";
+import { windowsFileSystem } from "./windowsFiles.ts";
 import { heldChanges, previewHeld, recoverWriteBack, SAVED_BESIDE } from "./writeBack.ts";
 
 const personOf = (w: ReturnType<typeof world>): string =>
@@ -370,7 +372,9 @@ describe("a real file that is not what the agent was given", () => {
       }),
     );
     w.edit("locked.txt", "two\n");
-    w.edit("closed/new.txt", "new\n");
+    // Windows has no read-only folder: only an access list closes one there.
+    const closedFolder = !windowsFileSystem;
+    if (closedFolder) w.edit("closed/new.txt", "new\n");
     // Word leaves a small file beside one it has open.
     w.put("~$open.docx", "lock");
     NodeFS.chmodSync(NodePath.join(w.real, "locked.txt"), 0o444);
@@ -382,7 +386,7 @@ describe("a real file that is not what the agent was given", () => {
     expect(reasons(held)).toEqual({
       "open.docx": "openElsewhere",
       "locked.txt": "unwritable",
-      "closed/new.txt": "unwritable",
+      ...(closedFolder ? { "closed/new.txt": "unwritable" } : {}),
     });
     expect(held.every((change) => change.appliable)).toBe(true);
     expect(w.inReal("locked.txt")).toBe("one\n");
@@ -399,9 +403,57 @@ describe("a real file that is not what the agent was given", () => {
     );
     expect(settled.held).toEqual([]);
     expect(w.inReal("locked.txt")).toBe("two\n");
-    expect(w.inReal("closed/new.txt")).toBe("new\n");
+    if (closedFolder) expect(w.inReal("closed/new.txt")).toBe("new\n");
     expect(await bodyOf("open.docx", w.bytesInReal("open.docx"))).toContain("tightened");
   });
+
+  // On Windows a program may hold a file open for itself alone, and then no other can read it:
+  // `copy.test.ts` opens one so for real. A file nobody may read stands in for it here.
+  it.skipIf(windowsFileSystem || NodeOS.userInfo().uid === 0)(
+    "waits on a file that cannot be read, and carries the rest",
+    async () => {
+      using w = world();
+      for (const name of ["edit.txt", "delete.txt", "rename.txt", "free.txt"]) w.put(name, "one\n");
+      w.put("rename.txt", "to be renamed\n");
+      await w.sync();
+      w.edit("edit.txt", "two\n");
+      w.edit("free.txt", "two\n");
+      NodeFS.rmSync(NodePath.join(w.copy, "delete.txt"));
+      NodeFS.renameSync(NodePath.join(w.copy, "rename.txt"), NodePath.join(w.copy, "renamed.txt"));
+      const inUse = ["edit.txt", "delete.txt", "rename.txt"];
+      for (const name of inUse) NodeFS.chmodSync(NodePath.join(w.real, name), 0o000);
+
+      const { applied, held } = await w.back();
+
+      expect(applied).toEqual([{ kind: "edited", real: "free.txt" }]);
+      expect(held.map(({ kind, reason, appliable }) => ({ kind, reason, appliable }))).toEqual([
+        { kind: "edited", reason: "unwritable", appliable: true },
+        { kind: "renamed", reason: "unwritable", appliable: true },
+        { kind: "deleted", reason: "unwritable", appliable: true },
+      ]);
+      expect(NodeFS.readdirSync(w.real).toSorted()).toEqual([
+        "delete.txt",
+        "edit.txt",
+        "free.txt",
+        "rename.txt",
+      ]);
+
+      // The other program closes them, and the person applies.
+      for (const name of inUse) NodeFS.chmodSync(NodePath.join(w.real, name), 0o644);
+      const settled = await w.settle(
+        held.map((change) => change.id),
+        "apply",
+      );
+      expect(settled.held).toEqual([]);
+      expect(NodeFS.readdirSync(w.real).toSorted()).toEqual([
+        "edit.txt",
+        "free.txt",
+        "renamed.txt",
+      ]);
+      expect(w.inReal("edit.txt")).toBe("two\n");
+      expect(w.inReal("renamed.txt")).toBe("to be renamed\n");
+    },
+  );
 
   it("holds everything while the folder is away, and loses nothing when it is back", async () => {
     using w = world();

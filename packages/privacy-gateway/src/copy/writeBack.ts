@@ -332,7 +332,9 @@ type RealState =
   | { readonly kind: "missing" }
   | { readonly kind: "file"; readonly bytes: Buffer; readonly hash: string; readonly mode: number }
   /** A folder, a link or anything else that is not a file of its own. A link is never followed. */
-  | { readonly kind: "other" };
+  | { readonly kind: "other" }
+  /** A file that cannot be read now: on Windows, one another program holds open for itself. */
+  | { readonly kind: "inUse" };
 
 const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackReport> => {
   const { copyRoot, realRoot, vault } = options;
@@ -413,7 +415,12 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
     const stats = NodeFS.lstatSync(path, { throwIfNoEntry: false });
     if (stats === undefined) return { kind: "missing" };
     if (!stats.isFile()) return { kind: "other" };
-    const bytes = NodeFS.readFileSync(path);
+    let bytes: Buffer;
+    try {
+      bytes = NodeFS.readFileSync(path);
+    } catch {
+      return { kind: "inUse" };
+    }
     return { kind: "file", bytes, hash: hashOfFile(bytes), mode: stats.mode & 0o777 };
   };
   /**
@@ -549,6 +556,10 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
       if (now.kind === "other") {
         conflicts.add(real);
         record("edited", file.copy, "replacedUnderneath", { real, savable: true });
+        continue;
+      }
+      if (now.kind === "inUse") {
+        record("edited", file.copy, "unwritable", { real, savable: true, appliable: true });
         continue;
       }
       // True once the person chose the agent's version over a file of theirs that changed or
@@ -700,6 +711,12 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
       (candidate) => candidate.copyHash === copyHash && !renamedFrom.has(candidate.real),
     );
     const from = moved === undefined ? undefined : stateOf(moved.real);
+    if (moved !== undefined && from?.kind === "inUse") {
+      // The rename waits with its file: neither a second file is written nor the first deleted.
+      renamedFrom.add(moved.real);
+      record("renamed", file.copy, "unwritable", { real, from: moved.real, appliable: true });
+      continue;
+    }
     if (moved !== undefined && from?.kind === "file" && from.hash === moved.realHash) {
       renamedFrom.add(moved.real);
       const detail = { real, from: moved.real };
@@ -804,6 +821,10 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
     const now = stateOf(entry.real);
     if (now.kind === "missing") {
       entries.delete(entry.real);
+      continue;
+    }
+    if (now.kind === "inUse") {
+      record("deleted", entry.copy, "unwritable", { ...detail, appliable: true });
       continue;
     }
     if (now.kind === "other" || now.hash !== entry.realHash) {

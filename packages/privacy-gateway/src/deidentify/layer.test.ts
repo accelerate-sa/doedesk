@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
+import { windowsFileSystem } from "../copy/windowsFiles.ts";
 import {
   addLayerItem,
   boxRegion,
@@ -240,7 +241,10 @@ describe("layers on disk", () => {
       expect(files).toHaveLength(2);
       for (const file of files) {
         expect(file).not.toContain("letter");
-        expect(NodeFS.statSync(NodePath.join(folder, "layers", file)).mode & 0o777).toBe(0o600);
+        // Windows keeps no mode for a file: who reads it is its folder's own access list.
+        if (!windowsFileSystem) {
+          expect(NodeFS.statSync(NodePath.join(folder, "layers", file)).mode & 0o777).toBe(0o600);
+        }
       }
       NodeFS.writeFileSync(NodePath.join(folder, "layers", files[0] ?? ""), '{"version":2}');
       NodeFS.writeFileSync(NodePath.join(folder, "layers", files[1] ?? ""), "not json");

@@ -6,6 +6,7 @@ import sharp from "sharp";
 import { describe, expect, it } from "vite-plus/test";
 
 import { combineDetectors, patternDetector } from "../detect.ts";
+import { windowsFileSystem } from "../copy/windowsFiles.ts";
 import { Pseudonymizer } from "../pseudonymizer.ts";
 import {
   codePixels,
@@ -182,7 +183,8 @@ describe("text and Markdown", () => {
         path: outputPath,
       });
       expect(NodeFS.readFileSync(outputPath, "utf8")).not.toContain(NAME);
-      expect(NodeFS.statSync(outputPath).mode & 0o777).toBe(0o600);
+      // Windows keeps no mode for a file: who reads it is its folder's own access list.
+      if (!windowsFileSystem) expect(NodeFS.statSync(outputPath).mode & 0o777).toBe(0o600);
       await expect(
         exportDeidentified(onDisk, layer, context, { outputPath: source }),
       ).rejects.toThrow(/over the file/);

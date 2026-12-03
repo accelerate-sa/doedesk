@@ -34,6 +34,26 @@ const STAGE_MAX_BODY_BYTES = 50 * 1024 * 1024;
 const json = (body: unknown, status = 200) =>
   HttpServerResponse.jsonUnsafe(body, { status, headers: NO_STORE });
 
+/**
+ * A failure and every failure under it, by name and message, outermost first. The log kept on
+ * disk writes an error as its name and message alone, and the outermost says "could not be
+ * opened" of every cause alike. A message is a library's or DoeDesk's own words about the
+ * file's structure, never its text.
+ */
+export const causeChain = (cause: unknown): ReadonlyArray<string> => {
+  const chain: Array<string> = [];
+  let current = cause;
+  while (current !== undefined && chain.length < 8) {
+    if (!(current instanceof Error)) {
+      chain.push(typeof current);
+      break;
+    }
+    chain.push(`${current.name}: ${current.message.slice(0, 500)}`);
+    current = current.cause;
+  }
+  return chain;
+};
+
 /** A refusal the app shows in its own words: the reason, and nothing of the file. */
 const refused =
   /* Request instrumentation already owns the span; keep this helper in that context. */
@@ -42,6 +62,7 @@ const refused =
       yield* Effect.logWarning("de-identification request failed", {
         reason: error.reason,
         cause: error.cause,
+        causes: causeChain(error.cause),
       });
     }
     return json({ ok: false, reason: error.reason });

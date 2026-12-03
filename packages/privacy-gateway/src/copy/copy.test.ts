@@ -720,8 +720,9 @@ describe("what the person reads of a chat in a copy", () => {
       restoreStandIns: true,
     });
 
+    // The person's paths are given back as their system writes them, however the tool wrote its own.
     expect(display.text(`Read ${w.copy}/${person}/notes.txt and ${w.copy}/plain.txt`)).toBe(
-      `Read ${w.real}/${NAME}/notes.txt and ${w.real}/plain.txt`,
+      `Read ${NodePath.join(w.real, NAME, "notes.txt")} and ${NodePath.join(w.real, "plain.txt")}`,
     );
     expect(display.deep({ path: `${person}/notes.txt`, lines: [`Dear ${person},`] })).toEqual({
       path: `${NAME}/notes.txt`,
@@ -820,7 +821,7 @@ describe("what the person reads of a chat in a copy", () => {
       restoreStandIns: false,
     });
     expect(display.text(`Edited ${w.copy}/REDACTED.txt (REDACTED.txt), DOE_PERSON_ABCDE`)).toBe(
-      `Edited ${w.real}/${NAME}.txt (${NAME}.txt), DOE_PERSON_ABCDE`,
+      `Edited ${NodePath.join(w.real, `${NAME}.txt`)} (${NAME}.txt), DOE_PERSON_ABCDE`,
     );
   });
 

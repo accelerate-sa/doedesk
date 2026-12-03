@@ -197,6 +197,8 @@
         "scripts/isolation/windowsStandIn.ts",
         // Run on a Windows computer by path; it starts the stand-in program by path.
         "scripts/confinement-windows.mjs",
+        // Run by path with an installed app's own program, on the system it was built for.
+        "scripts/packaged-formats.mjs",
         "scripts/windows-stand-in-tool/tool.mjs",
         "scripts/copy-live-tool.ts",
         "scripts/copy-bench.ts",

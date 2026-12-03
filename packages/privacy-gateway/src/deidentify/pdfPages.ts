@@ -68,6 +68,17 @@ const loadLibrary = (): Promise<{ readonly pdfjs: PdfJs; readonly root: string }
   return library;
 };
 
+/**
+ * Where the library reads its own fonts, character maps and decoders from. It refuses a folder
+ * that does not end in "/", whatever the system, and the system's own separator on Windows is a
+ * backslash: the "/" is written here, and Windows reads a path that has one.
+ */
+export const libraryFolders = (root: string) => ({
+  standardFontDataUrl: `${root}/standard_fonts/`,
+  cMapUrl: `${root}/cmaps/`,
+  wasmUrl: `${root}/wasm/`,
+});
+
 interface PageCanvas {
   readonly canvas: { readonly width: number; readonly height: number };
   readonly context: {
@@ -102,10 +113,8 @@ export const openPdf = async (
     task = pdfjs.getDocument({
       // A copy: the library takes the buffer it is given for its own.
       data: new Uint8Array(bytes),
-      standardFontDataUrl: `${NodePath.join(root, "standard_fonts")}${NodePath.sep}`,
-      cMapUrl: `${NodePath.join(root, "cmaps")}${NodePath.sep}`,
+      ...libraryFolders(root),
       cMapPacked: true,
-      wasmUrl: `${NodePath.join(root, "wasm")}${NodePath.sep}`,
       useSystemFonts: false,
       enableXfa: false,
       verbosity: 0,

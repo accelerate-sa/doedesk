@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { paintPage } from "../redaction/testkit.ts";
-import { openPdf, PagePdfBuilder, UnreadablePdfError } from "./pdfPages.ts";
+import { libraryFolders, openPdf, PagePdfBuilder, UnreadablePdfError } from "./pdfPages.ts";
 import { rawPdf, streamObject } from "./testkit.ts";
 
 /** A page of real text in a standard font, with a filled-in annotation beside it. */
@@ -15,6 +15,12 @@ const PAGE_WITH_ANNOTATION = rawPdf([
   "<< /Type /Annot /Subtype /Stamp /Rect [150 20 250 80] /F 4 /AP << /N 7 0 R >> >>",
   streamObject("/Type /XObject /Subtype /Form /BBox [0 0 100 60]", "0.5 g 0 0 100 60 re f"),
 ]);
+
+const PAGE_WITHOUT_TEXT = [
+  "<< /Type /Catalog /Pages 2 0 R >>",
+  "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+  "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] >>",
+];
 
 const pixel = (raster: { width: number; data: Buffer }, x: number, y: number): number =>
   raster.data[(y * raster.width + x) * 3] as number;
@@ -40,6 +46,27 @@ describe("a PDF drawn as pictures", () => {
       expect(pixel(page.raster, 560, 40)).toBe(255);
     } finally {
       await pdf.close();
+    }
+  });
+
+  // In the Windows app of 2026.12.4 no PDF opened: the folders ended in a backslash, and the
+  // library refuses one that does not end in "/" before it reads a byte of the file.
+  it("names its library's folders so the library takes them from a Windows path", async () => {
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const folders = libraryFolders(
+      "C:\\Users\\Huda\\AppData\\Local\\Programs\\doedesk\\resources\\server.asar\\node_modules\\pdfjs-dist",
+    );
+    expect(Object.keys(folders).toSorted()).toEqual(["cMapUrl", "standardFontDataUrl", "wasmUrl"]);
+    // The library's own check, not a copy of it: a file with no font reads none of the folders.
+    const task = pdfjs.getDocument({
+      data: new Uint8Array(rawPdf(PAGE_WITHOUT_TEXT)),
+      ...folders,
+      verbosity: 0,
+    });
+    try {
+      expect((await task.promise).numPages).toBe(1);
+    } finally {
+      await task.destroy();
     }
   });
 

@@ -11,7 +11,8 @@ A release, top to bottom:
 1. Pick the commit on `doedesk` and run [CI](#ci) on it.
 2. Build the [Windows and Linux apps](#windows-and-linux-apps) and the [Mac app](#mac-app) from
    that commit.
-3. Install the Windows installer on a real Windows machine and run a chat.
+3. Install the Windows installer on a real Windows machine, run the [file check](#file-check)
+   with it, and run a chat.
 4. Run the [isolation check](#isolation-check) on macOS, Windows and Linux.
 5. Put the files in one folder, check them, tag, and upload
    ([The GitHub release](#the-github-release)).
@@ -123,6 +124,30 @@ On Windows the cells need what the PC cannot build: copy `doedesk-readtest.exe` 
 They find Claude Code, Codex and Antigravity where the app installs them, or by `CLAUDE_BIN`,
 `CODEX_BIN` and `AGY_BIN`. A checkout with its dependencies takes about 9 GB there.
 
+## File check
+
+`packages/privacy-gateway/scripts/packaged-formats.mjs` puts a file of every kind DoeDesk
+de-identifies through an installed app's own server: text, Markdown, CSV, Excel, Word,
+PowerPoint, PNG, JPEG, WebP, a printed PDF, a scanned one, and a PDF in a project folder under
+an Arabic name. Each is searched, has one value redacted, is drawn, and is written out as a
+copy that is opened again. No test shows this: an installed app's libraries are packed in an
+archive, the ones for pictures, PDF pages and barcodes are native or WebAssembly, and paths are
+the system's own. `2026.12.4` opened no PDF on Windows while every test passed.
+
+Copy the script to the computer and run it with the installed app's own program:
+
+```bat
+set ELECTRON_RUN_AS_NODE=1
+"%LOCALAPPDATA%\Programs\doedesk\DoeDesk.exe" packaged-formats.mjs
+```
+
+On macOS and Linux the same, with the program inside the app (`--server <bin.mjs>` names the
+server where the script does not find it beside the program). It needs no checkout, account or
+network: the server runs on a home of its own under the temporary folder, and reading and
+detection are stood in for on that computer. It prints one row per file and exits non-zero when
+one failed, with the server's own words for the failure. `--samples <folder>` puts your own
+files through as well, and `--out <folder>` keeps the pages drawn, to look at.
+
 ## Windows and Linux apps
 
 The same runner builds them, following the steps of `doedesk-release.yml` and
@@ -145,9 +170,9 @@ They carry the licensed brand fonts, which the runner reads from a folder on the
 README), so do not commit or share the `builds` folder.
 
 No Windows program runs in these builds. So the Windows installer is checked on a real Windows
-machine before every release: install it, open DoeDesk, and run a chat to its end. A Masked chat
-with Claude Code also runs `doedesk-confine.exe`. This is the only check that the installed app
-and its native programs work on Windows.
+machine before every release: install it, run the [file check](#file-check), open DoeDesk, and
+run a chat to its end. A Masked chat with Claude Code also runs `doedesk-confine.exe`. These are
+the only checks that the installed app and its native programs work on Windows.
 
 The Windows installer is **not code-signed**: there is no certificate yet, and SmartScreen warns
 on first run ("More info", "Run anyway"). The place to add signing is marked `WINDOWS CODE

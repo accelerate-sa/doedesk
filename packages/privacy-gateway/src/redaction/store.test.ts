@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
+import { windowsFileSystem } from "../copy/windowsFiles.ts";
 import { RedactionStore } from "./store.ts";
 
 const folder = () => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "doedesk-redactions-"));
@@ -24,12 +25,13 @@ describe("what was sent in place of an attachment", () => {
       height: 600,
       valueBoxes: 1,
     });
-    expect(NodeFS.statSync(directory).mode & 0o777).toBe(0o700);
+    // Windows keeps no mode for a file or folder: who reads it is the folder's own access list.
+    if (!windowsFileSystem) expect(NodeFS.statSync(directory).mode & 0o777).toBe(0o700);
     const names = NodeFS.readdirSync(directory).toSorted();
     expect(names).toEqual([`${record.id}.image`, `${record.id}.json`, `${record.id}.txt`]);
     for (const name of names) {
       const path = NodePath.join(directory, name);
-      expect(NodeFS.statSync(path).mode & 0o777, name).toBe(0o600);
+      if (!windowsFileSystem) expect(NodeFS.statSync(path).mode & 0o777, name).toBe(0o600);
       expect(NodeFS.readFileSync(path).includes("Khalid"), name).toBe(false);
     }
     expect(store.read(record.id, "image")).toMatchObject({
