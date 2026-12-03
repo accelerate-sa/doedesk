@@ -285,7 +285,7 @@ export const readCloudLinkState: (input: {
     );
   });
 
-/** Runs the environment's T3 Connect reachability check now; the link state then reports it. */
+/** Runs the environment's DoeDesk Connect reachability check now; the link state then reports it. */
 export const checkCloudReachability: (input: {
   readonly target: CloudLinkTarget;
 }) => Effect.Effect<EnvironmentConnectReachability, CloudEnvironmentLinkError, CloudLinkServices> =
@@ -300,8 +300,8 @@ export const checkCloudReachability: (input: {
         request: ({ client, headers }) => client.checkReachability({ headers }),
       },
       {
-        message: msg("Could not check T3 Connect."),
-        withDetail: msg("Could not check T3 Connect: {detail}"),
+        message: msg("Could not check DoeDesk Connect."),
+        withDetail: msg("Could not check DoeDesk Connect: {detail}"),
       },
     );
   });
@@ -367,7 +367,11 @@ export const unlinkEnvironmentFromCloud: (input: {
       .pipe(
         Effect.mapError(
           decodedRelayClientError(
-            m(msg("Disconnected locally, but T3 Connect did not confirm it removed this computer")),
+            m(
+              msg(
+                "Disconnected locally, but DoeDesk Connect did not confirm it removed this computer",
+              ),
+            ),
           ),
         ),
       );

@@ -23,7 +23,7 @@ sends no account or device identifier. Do not add one; the Privacy Policy says t
   server-global "current client". Keep client and server dimensions separate, and leave missing
   client metadata unknown rather than backfilling from server properties.
 - Active-use reports count `client.turn.requested` (deduplicated by command ID), not connections
-  (T3 Connect sessions renew hourly).
+  (DoeDesk Connect sessions renew hourly).
 
 ## Collection boundary and delivery
 

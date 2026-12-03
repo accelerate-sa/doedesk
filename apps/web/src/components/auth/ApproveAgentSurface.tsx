@@ -1,4 +1,3 @@
-import { useAuth, useClerk } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
 import { managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
 import {
@@ -13,10 +12,13 @@ import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "rea
 
 import { m } from "../../i18n/messages";
 
-import { isElectron } from "../../env";
+import {
+  cloudAccountIsOwnSession,
+  openCloudSignIn,
+  signOutOfCloudAccount,
+  useCloudAuth,
+} from "../../cloud/cloudAccount";
 import { runConnectMcpApproval } from "../../state/connectMcpApproval";
-import { resolveClerkSignInProps } from "../clerk/authRedirect";
-import { retryClerkLoad, useClerkLoadFailed } from "../clerk/clerkLoadFailure";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
@@ -34,7 +36,7 @@ function readEnvironmentId(): EnvironmentId | null {
   return value ? EnvironmentId.make(value) : null;
 }
 
-/** Sends each call with the owner's T3 Connect session and remembers where the environment is. */
+/** Sends each call with the owner's DoeDesk Connect session and remembers where the environment is. */
 function connectTransport(
   environmentId: EnvironmentId,
   onEnvironment: (environment: { readonly url: string; readonly label: string }) => void,
@@ -73,8 +75,8 @@ function connectTransport(
 }
 
 /**
- * The consent screen for an agent sign-in on a T3 Connect environment: the owner signs in to
- * T3 Connect here and approves with that session, so no sign-in code is needed.
+ * The consent screen for an agent sign-in on a DoeDesk Connect environment: the owner signs in to
+ * DoeDesk Connect here and approves with that session, so no sign-in code is needed.
  */
 export function ApproveAgentSurface() {
   const gt = useGT();
@@ -89,17 +91,14 @@ export function ApproveAgentSurface() {
   const [transport] = useState(() =>
     environmentId === null ? null : connectTransport(environmentId, setEnvironment),
   );
-  const clerk = useClerk();
-  const { isLoaded, isSignedIn } = useAuth();
-  const loadFailed = useClerkLoadFailed();
+  const { isLoaded, isSignedIn } = useCloudAuth();
   const session = useAtomValue(managedRelaySessionAtom);
   const signInOpened = useRef(false);
 
-  const openSignIn = () =>
-    clerk.openSignIn(resolveClerkSignInProps(window.location.href, isElectron));
+  const openSignIn = openCloudSignIn;
   const openSignInOnLoad = useEffectEvent(openSignIn);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens Clerk sign-in once Clerk has loaded and nobody is signed in
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the sign-in dialog once the account has been read and nobody is signed in
   useEffect(() => {
     if (!isLoaded || isSignedIn || signInOpened.current || framed) return;
     signInOpened.current = true;
@@ -124,27 +123,12 @@ export function ApproveAgentSurface() {
     );
   }
 
-  if (loadFailed) {
-    return (
-      <Message
-        title={gt("Could not load sign-in")}
-        description={gt("T3 Connect sign-in did not load. Check your connection, then try again.")}
-      >
-        <div className="mt-6">
-          <Button type="button" onClick={retryClerkLoad}>
-            <T>Retry sign-in</T>
-          </Button>
-        </div>
-      </Message>
-    );
-  }
-
   if (!isLoaded || (isSignedIn && session === null)) {
     return (
       <StandalonePage>
         <StandalonePageHeader
           context={gt("Agent sign-in")}
-          title={gt("Connecting to T3 Connect")}
+          title={gt("Connecting to DoeDesk Connect")}
           description={gt("One moment while your account loads.")}
         />
         <Spinner className="mt-6" size="lg" tone="muted" />
@@ -156,7 +140,7 @@ export function ApproveAgentSurface() {
     return (
       <Message
         title={gt("Sign in to approve")}
-        description={gt("Sign in to T3 Connect with the account this computer is linked to.")}
+        description={gt("Sign in to DoeDesk Connect with the account this computer is linked to.")}
       >
         <div className="mt-6">
           <Button type="button" onClick={openSignIn}>
@@ -188,14 +172,19 @@ export function ApproveAgentSurface() {
               <T>Use a sign-in code instead</T>
             </Button>
           ) : null}
-          <Button
-            size="sm"
-            variant="link"
-            onClick={() => void clerk.signOut({ redirectUrl: window.location.href })}
-            type="button"
-          >
-            <T>Use another account</T>
-          </Button>
+          {cloudAccountIsOwnSession() ? (
+            <Button
+              size="sm"
+              variant="link"
+              onClick={() => {
+                signInOpened.current = false;
+                void signOutOfCloudAccount();
+              }}
+              type="button"
+            >
+              <T>Use another account</T>
+            </Button>
+          ) : null}
         </div>
       }
     />

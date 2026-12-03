@@ -1,10 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { getTableName, type SQL, type Table } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
-import * as Mac from "effect/crypto/Mac";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
-import * as Base64 from "effect/encoding/Base64";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
@@ -19,72 +16,63 @@ import * as HookInbox from "../hooks/HookInbox.ts";
 import * as T3ChatAccounts from "../t3chat/T3ChatAccounts.ts";
 import * as AccountDeletion from "./AccountDeletion.ts";
 
-const signingKey = new TextEncoder().encode("clerk-webhook-test-signing-key");
-const signingSecret = `whsec_${Base64.encode(signingKey)}`;
+const ADMIN_SECRET = "relay-admin-test-secret";
 
 const config = {
-  clerkWebhookSigningSecret: Redacted.make(signingSecret),
+  adminSecret: Redacted.make(ADMIN_SECRET),
   managedEndpointNamespace: "dev",
 } as unknown as RelayConfiguration.RelayConfiguration["Service"];
 
-const SIGNED_AT_SECONDS = 1_800_000_000;
 const OWN_TUNNEL = "t3coderelay-managedendpoint-dev-0123456789abcdef";
 
-const clerkRequest = Effect.fn(function* (
-  event: unknown,
-  options: { readonly key?: Uint8Array } = {},
-) {
-  const body = JSON.stringify(event);
-  const id = "msg_test";
-  const timestamp = String(SIGNED_AT_SECONDS);
-  const mac = yield* Mac.Mac;
-  const key = yield* Mac.key(Mac.hmacSha256, options.key ?? signingKey);
-  const signature = yield* mac.sign(key, new TextEncoder().encode(`${id}.${timestamp}.${body}`));
-  return HttpServerRequest.fromWeb(
-    new Request("https://relay.test/v1/webhooks/clerk", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "svix-id": id,
-        "svix-timestamp": timestamp,
-        "svix-signature": `v1,${Base64.encode(signature)}`,
-      },
-      body,
+const adminRequest = (
+  path: string,
+  options: { readonly secret?: string | null; readonly method?: string } = {},
+) =>
+  HttpServerRequest.fromWeb(
+    new Request(`https://relay.test${path}`, {
+      method: options.method ?? "DELETE",
+      headers:
+        options.secret === null
+          ? {}
+          : { authorization: `Bearer ${options.secret ?? ADMIN_SECRET}` },
     }),
   );
-});
 
-describe("Clerk webhook", () => {
-  it.effect("records a deletion only for a signed user.deleted event", () => {
+describe("account deletion request", () => {
+  it.effect("records a deletion only for a caller that holds the admin secret", () => {
     const requested: Array<string> = [];
-    const respond = (request: ReturnType<typeof clerkRequest>) =>
-      request.pipe(
-        Effect.flatMap(AccountDeletion.handleClerkWebhook),
+    const respond = (
+      request: HttpServerRequest.HttpServerRequest,
+      settings: RelayConfiguration.RelayConfiguration["Service"] = config,
+    ) =>
+      AccountDeletion.handleAccountDeletionRequest(request).pipe(
         Effect.map((response) => response.status),
+        Effect.provideService(RelayConfiguration.RelayConfiguration, settings),
       );
     return Effect.gen(function* () {
-      yield* TestClock.setTime(SIGNED_AT_SECONDS * 1_000);
-      const userDeleted = { type: "user.deleted", data: { id: "user_1", deleted: true } };
+      expect(yield* respond(adminRequest("/internal/accounts/user_1", { secret: null }))).toBe(401);
       expect(
-        yield* respond(
-          clerkRequest(userDeleted, { key: new TextEncoder().encode("some-other-signing-key") }),
-        ),
+        yield* respond(adminRequest("/internal/accounts/user_1", { secret: "another-secret" })),
       ).toBe(401);
-      expect(yield* respond(clerkRequest({ type: "user.created", data: { id: "user_2" } }))).toBe(
-        204,
-      );
+      expect(yield* respond(adminRequest("/internal/accounts/a%2Fb"))).toBe(400);
+      expect(yield* respond(adminRequest("/internal/accounts/%E0%A4%A"))).toBe(400);
       expect(requested).toEqual([]);
-      expect(yield* respond(clerkRequest(userDeleted))).toBe(200);
+      // Without a configured secret the route is off, whatever the caller sends.
+      expect(
+        yield* respond(adminRequest("/internal/accounts/user_1"), {
+          ...config,
+          adminSecret: undefined,
+        } as unknown as RelayConfiguration.RelayConfiguration["Service"]),
+      ).toBe(404);
+      expect(requested).toEqual([]);
+      expect(yield* respond(adminRequest("/internal/accounts/user_1"))).toBe(202);
       expect(requested).toEqual(["user_1"]);
     }).pipe(
-      Effect.provideService(RelayConfiguration.RelayConfiguration, config),
       Effect.provide(
-        Layer.mergeAll(
-          Layer.mock(AccountDeletion.AccountDeletion, {
-            request: ({ userId }) => Effect.sync(() => void requested.push(userId)),
-          }),
-          Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto)),
-        ),
+        Layer.mock(AccountDeletion.AccountDeletion, {
+          request: ({ userId }) => Effect.sync(() => void requested.push(userId)),
+        }),
       ),
     );
   });

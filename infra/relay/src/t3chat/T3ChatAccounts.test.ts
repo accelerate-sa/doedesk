@@ -111,7 +111,7 @@ describe("T3ChatAccounts", () => {
     Effect.gen(function* () {
       const accounts = yield* T3ChatAccounts.T3ChatAccounts;
       const error = yield* Effect.flip(accounts.createLinkUrl({ userId: "u" }));
-      expect(error._tag).toBe("ClerkUserLookupFailed");
+      expect(error._tag).toBe("AccountEmailLookupFailed");
     }).pipe(provide(fakeT3Chat({}).client)),
   );
 

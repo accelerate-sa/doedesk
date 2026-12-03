@@ -73,9 +73,9 @@ export function RelayClientInstallDialog() {
           </DialogTitle>
           <DialogDescription>
             {isInstalling
-              ? gt("DoeDesk is preparing this computer for secure access through T3 Connect.")
+              ? gt("DoeDesk is preparing this computer for secure access through DoeDesk Connect.")
               : gt(
-                  "DoeDesk needs the relay client to make this computer available through T3 Connect.",
+                  "DoeDesk needs the relay client to make this computer available through DoeDesk Connect.",
                 )}
           </DialogDescription>
         </DialogHeader>

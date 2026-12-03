@@ -6,6 +6,8 @@ import type {
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
+import { GENERIC_PUSH_TITLE, genericAlertBody } from "./agentActivityPayloads.ts";
+
 export interface AgentActivityAlert {
   readonly title: string;
   readonly body: string;
@@ -118,13 +120,14 @@ export function alertForActivityRows(
 ): AgentActivityAlert | null {
   const first = rows[0];
   if (!first) return null;
-  if (rows.length === 1) {
-    return { title: first.threadTitle, body: `${first.status}: ${first.projectTitle}` };
-  }
-  return {
-    title: `${rows.length} agents ${isAttentionPhase(first.phase) ? "need attention" : "finished"}`,
-    body: rows.map((row) => row.threadTitle).join(", "),
-  };
+  // Rows alerted together share a kind: all need attention, or all ended.
+  const samePhase = rows.every((row) => row.phase === first.phase);
+  const body = samePhase
+    ? genericAlertBody(first.phase, rows.length)
+    : isAttentionPhase(first.phase)
+      ? `${rows.length} chats need your attention.`
+      : `${rows.length} chats ended.`;
+  return { title: GENERIC_PUSH_TITLE, body };
 }
 
 export function alertForAttentionTransition(input: TransitionInput): AgentActivityAlert | null {

@@ -211,6 +211,11 @@ const RELAY_AGENT_ACTIVITY_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000
 // Nothing else re-queues a thread when the network returns, so a lost terminal state is retried until it lands.
 const RELAY_AGENT_ACTIVITY_STEADY_RETRY_DELAY_MS = 60_000;
 
+// A chat's title and its project's name can name a client or a matter. The relay passes what it
+// is given to Apple's and Google's push services, so neither leaves this computer.
+const RELAY_AGENT_ACTIVITY_THREAD_TITLE = "Chat";
+const RELAY_AGENT_ACTIVITY_PROJECT_TITLE = "DoeDesk";
+
 function sanitizeRelayAgentActivityState(
   state: RelayAgentActivityState | null,
 ): RelayAgentActivityState | null {
@@ -218,11 +223,16 @@ function sanitizeRelayAgentActivityState(
     return null;
   }
   const { detail: _detail, ...rest } = state;
+  const generic = {
+    ...rest,
+    threadTitle: RELAY_AGENT_ACTIVITY_THREAD_TITLE,
+    projectTitle: RELAY_AGENT_ACTIVITY_PROJECT_TITLE,
+  };
   const detail = (state.phase === "failed" ? REDACTED_RELAY_AGENT_FAILURE_DETAIL : state.detail)
     ?.trim()
     .slice(0, RELAY_AGENT_ACTIVITY_DETAIL_MAX_LENGTH)
     .trim();
-  return detail ? { ...rest, detail } : rest;
+  return detail ? { ...generic, detail } : generic;
 }
 
 function relayEnvironmentClient(token: string) {
@@ -964,11 +974,13 @@ export const make = Effect.gen(function* () {
       switch (startupState) {
         case "waiting-for-link":
           yield* Effect.logInfo(
-            "agent activity publishing standby; waiting for T3 Connect link reconciliation",
+            "agent activity publishing standby; waiting for DoeDesk Connect link reconciliation",
           );
           break;
         case "disabled":
-          yield* Effect.logInfo("agent activity publishing disabled by T3 Connect configuration");
+          yield* Effect.logInfo(
+            "agent activity publishing disabled by DoeDesk Connect configuration",
+          );
           break;
         case "enabled":
           yield* Effect.logInfo("agent activity publishing enabled", {

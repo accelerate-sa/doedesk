@@ -1,4 +1,3 @@
-import { useAuth } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import {
@@ -19,6 +18,8 @@ import {
 } from "~/cloud/connectOnboarding";
 import { useManagedTunnelUsage } from "~/cloud/managedRelayState";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
+import { useCloudAuth } from "~/cloud/cloudAccount";
+import { ConnectTransitNotice } from "./ConnectTransitNotice";
 import { useCloudLinkController } from "~/cloud/useCloudLinkController";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useUpdatePrimarySettings } from "~/hooks/useSettings";
@@ -39,7 +40,7 @@ import {
 import {
   type T3ConnectAccountPageUrl,
   useT3ConnectAccountPage,
-} from "../clerk/T3ConnectAccountPages";
+} from "../connectAccount/T3ConnectAccountPages";
 import { CloudEnvironmentConnectRows } from "./CloudEnvironmentConnectList";
 import { TunnelLimitAlert } from "./TunnelUsage";
 import { Button } from "../ui/button";
@@ -69,8 +70,8 @@ function canPublishOnEnvironment(id: EnvironmentId | null): boolean {
 }
 
 function ConfiguredConnectOnboardingDialog() {
-  // Pending Clerk sessions must not look signed out or activation would look like a new sign-in.
-  const { isLoaded, isSignedIn, userId } = useAuth({ treatPendingAsSignedOut: false });
+  // An account not read yet must not look signed out, or reading it would look like a new sign-in.
+  const { isLoaded, isSignedIn, userId } = useCloudAuth();
   const gt = useGT();
   const m = useMessages();
   const [optOutState, setOptOutState] = useLocalStorage(
@@ -225,16 +226,16 @@ function ConfiguredConnectOnboardingDialog() {
     if (!ok) return;
     toastManager.add({
       type: "success",
-      title: gt("T3 Connect enabled"),
+      title: gt("DoeDesk Connect enabled"),
       description: exposeEnvironment
-        ? gt("This computer is available to your other devices through T3 Connect.")
+        ? gt("This computer is available to your other devices through DoeDesk Connect.")
         : gt("This computer publishes agent activity to your mobile clients."),
     });
     setStep("devices");
   };
 
   const openAccountPage = accountPage.open;
-  // The account page is a Clerk modal, so close this dialog before it opens.
+  // The account page is its own dialog, so close this one before it opens.
   const leaveForAccountPage = openAccountPage
     ? (page: T3ConnectAccountPageUrl) => {
         complete();
@@ -251,7 +252,7 @@ function ConfiguredConnectOnboardingDialog() {
     >
       <WizardPopup>
         <WizardHeader
-          title={gt("Set up T3 Connect")}
+          title={gt("Set up DoeDesk Connect")}
           description={
             <T>
               Mesh your devices together. Publish this computer and connect the rest, all in one
@@ -328,7 +329,6 @@ function ConfiguredConnectOnboardingDialog() {
         </WizardFooter>
       </WizardPopup>
       {/* Base UI renders Root children while closed, so this keeps the account page mounted. */}
-      {accountPage.portals}
     </Dialog>
   );
 }
@@ -370,7 +370,9 @@ function PublishStep({
       <div className="rounded-lg border">
         <OnboardingToggleRow
           title={gt("Publish this computer")}
-          description={gt("Make this computer available to your other devices through T3 Connect.")}
+          description={gt(
+            "Make this computer available to your other devices through DoeDesk Connect.",
+          )}
           checked={exposeEnvironment}
           disabled={disabled}
           onCheckedChange={onExposeEnvironmentChange}
@@ -388,7 +390,7 @@ function PublishStep({
           <OnboardingToggleRow
             title={gt("Require approval for new devices")}
             description={gt(
-              "Devices that sign in to your T3 Connect account wait until someone already connected here approves them.",
+              "Devices that sign in to your DoeDesk Connect account wait until someone already connected here approves them.",
             )}
             checked={requireDeviceApproval}
             disabled={disabled || requireDeviceApprovalLocked}
@@ -396,6 +398,7 @@ function PublishStep({
           />
         ) : null}
       </div>
+      <ConnectTransitNotice />
       {operationError ? <p className="text-xs text-destructive">{operationError}</p> : null}
       {tunnelLimit !== null ? (
         <OnboardingTunnelLimitAlert onOpenAccountPage={onOpenAccountPage} />
@@ -413,7 +416,7 @@ function OnboardingTunnelLimitAlert({
   return (
     <TunnelLimitAlert
       upgrade={upgrade}
-      onLinkT3Chat={onOpenAccountPage ? () => onOpenAccountPage("t3-chat") : null}
+      onLinkT3Chat={null}
       onManageTunnels={onOpenAccountPage ? () => onOpenAccountPage("t3-connect") : null}
     />
   );

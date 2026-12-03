@@ -178,13 +178,14 @@ describe("ApnsClient", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("shortens multibyte row titles so Live Activity updates fit within 4096 bytes", () =>
+  it.effect("never sends a chat's or a project's name in a Live Activity update", () =>
     Effect.gen(function* () {
       const apns = yield* ApnsClient.ApnsClient;
+      const ids = ["a", "b", "c", "d", "e"];
       const longState = sanitizeAgentActivityAggregateState({
         ...state,
         activeCount: 5,
-        activities: ["a", "b", "c", "d", "e"].map((id) => ({
+        activities: ids.map((id) => ({
           ...state.activities[0]!,
           threadId: ThreadId.make(id),
           projectTitle: "界".repeat(200),
@@ -195,7 +196,7 @@ describe("ApnsClient", () => {
         event: "update",
         token: "token",
         state: longState,
-        alert: { title: "界".repeat(120), body: "界".repeat(120) },
+        alert: { title: "DoeDesk", body: "A chat finished." },
         nowEpochSeconds: Math.floor(now.epochMilliseconds / 1_000),
         nowIso: DateTime.formatIso(now),
       });
@@ -205,8 +206,11 @@ describe("ApnsClient", () => {
       ).toBeLessThanOrEqual(4096);
       const payload = request.payload as { aps: { "content-state": { props: string } } };
       const sent = JSON.parse(payload.aps["content-state"].props) as typeof longState;
-      expect(sent.activities.map((row) => row.threadId)).toEqual(["a", "b", "c", "d", "e"]);
-      expect(sent.activities[0]?.threadTitle).toMatch(/^界+\.\.\.$/);
+      expect(sent.activities.map((row) => row.threadId)).toEqual(ids);
+      expect(sent.activities.map((row) => [row.threadTitle, row.projectTitle])).toEqual(
+        ids.map(() => ["Chat", "DoeDesk"]),
+      );
+      expect(payload.aps["content-state"].props).not.toContain("界");
     }).pipe(Effect.provide(layerTest)),
   );
 

@@ -55,7 +55,9 @@ import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useT3ConnectTurnOn } from "~/cloud/useT3ConnectTurnOn";
 import { useCloudLinkController } from "~/cloud/useCloudLinkController";
 import { useManagedTunnelUsage } from "~/cloud/managedRelayState";
-import { useT3ConnectAccountPage } from "../clerk/T3ConnectAccountPages";
+import { openCloudSignIn } from "~/cloud/cloudAccount";
+import { ConnectTransitNotice } from "../cloud/ConnectTransitNotice";
+import { useT3ConnectAccountPage } from "../connectAccount/T3ConnectAccountPages";
 import { TunnelLimitAlert, TunnelUsageMeter, TunnelUsageMeterSkeleton } from "../cloud/TunnelUsage";
 import { environmentCatalog } from "~/connection/catalog";
 import { readEnvironmentScope } from "~/state/session";
@@ -71,7 +73,6 @@ import {
   ServerUpdateProgress,
 } from "../ServerUpdateAction";
 import { CloudEnvironmentConnectRows } from "../cloud/CloudEnvironmentConnectList";
-import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 
 type SavedBackendListRowProps = {
   environment: EnvironmentPresentation;
@@ -491,7 +492,7 @@ function CloudLinkSwitch({
   const gt = useGT();
   const control = (
     <Switch
-      aria-label={ariaLabel ?? gt("Enable T3 Connect")}
+      aria-label={ariaLabel ?? gt("Enable DoeDesk Connect")}
       checked={checked}
       disabled={disabled}
       {...(onCheckedChange ? { onCheckedChange } : {})}
@@ -532,7 +533,7 @@ function T3ConnectTunnelUsage({ tunnelLimit }: { readonly tunnelLimit: number | 
         action={
           // At the cap the alert below carries the same actions.
           !openAccountPage || showLimitAlert ? null : usage.upgrade ? (
-            <InlineButton onClick={() => openAccountPage("t3-chat")}>
+            <InlineButton onClick={() => openAccountPage("t3-connect")}>
               <T>Get more tunnels</T>
             </InlineButton>
           ) : usage.used >= usage.limit ? (
@@ -553,14 +554,12 @@ function T3ConnectTunnelUsage({ tunnelLimit }: { readonly tunnelLimit: number | 
           {showLimitAlert ? (
             <TunnelLimitAlert
               upgrade={usage.upgrade}
-              onLinkT3Chat={openAccountPage ? () => openAccountPage("t3-chat") : null}
+              onLinkT3Chat={null}
               onManageTunnels={openAccountPage ? () => openAccountPage("t3-connect") : null}
             />
           ) : null}
         </div>
       ) : null}
-      {/* Kept outside the conditional so an open account page does not remount. */}
-      {accountPage.portals}
     </>
   );
 }
@@ -590,7 +589,6 @@ function ConfiguredCloudLinkRow({
     needsRelayConfiguration,
     reconcileCloudState,
   } = useCloudLinkController(environmentId);
-  const { openAuthPrompt } = useT3ConnectAuthPrompt();
   // The server unlinks and refuses relay changes under such a policy; unlinking stays possible.
   const messages = useMessages();
   const connectDenial = managedCapabilityDenial(
@@ -606,7 +604,7 @@ function ConfiguredCloudLinkRow({
 
   const disabledReason = canManageRelay
     ? null
-    : gt("Your session does not have permission to manage T3 Connect access.");
+    : gt("Your session does not have permission to manage DoeDesk Connect access.");
   const isBusy = isUpdating || isUpdatingPreference;
   const switchDisabled =
     !canManageRelay ||
@@ -615,7 +613,7 @@ function ConfiguredCloudLinkRow({
     cloudLinkState.isPending ||
     isBusy;
   const configureReason = gt(
-    "This connection needs the relay configuration permission to configure T3 Connect.",
+    "This connection needs the relay configuration permission to configure DoeDesk Connect.",
   );
   const tunnelNeedsConfigure = needsRelayConfiguration({
     managedTunnel: !managedTunnelActive,
@@ -625,12 +623,12 @@ function ConfiguredCloudLinkRow({
     managedTunnel: managedTunnelActive,
     publish: !publishAgentActivity,
   });
-  // `isSignedIn` is undefined until Clerk loads. Signed out, one row shows a
+  // `isSignedIn` is undefined until the account has been read. Signed out, one row shows a
   // sign-in button instead of its switch; the onboarding dialog that opens after
   // a fresh sign-in offers both linking and publishing.
   const signedOut = isSignedIn === false;
   const signInButton = (
-    <Button size="sm" variant="outline" onClick={openAuthPrompt}>
+    <Button size="sm" variant="outline" onClick={openCloudSignIn}>
       <T>Sign in</T>
     </Button>
   );
@@ -670,15 +668,15 @@ function ConfiguredCloudLinkRow({
       toastManager.add({
         type: "success",
         title: enabled
-          ? gt("T3 Connect linked")
+          ? gt("DoeDesk Connect linked")
           : publishAgentActivity
-            ? gt("T3 Connect tunnel disabled")
-            : gt("T3 Connect unlinked"),
+            ? gt("DoeDesk Connect tunnel disabled")
+            : gt("DoeDesk Connect unlinked"),
         description: enabled
-          ? gt("This computer is available through T3 Connect.")
+          ? gt("This computer is available through DoeDesk Connect.")
           : publishAgentActivity
             ? gt("The managed tunnel was removed. Agent activity publishing stays on.")
-            : gt("This computer is no longer available through T3 Connect."),
+            : gt("This computer is no longer available through DoeDesk Connect."),
       });
     }
     setIsUpdating(false);
@@ -713,7 +711,7 @@ function ConfiguredCloudLinkRow({
         title: enabled ? gt("Webhooks held while offline") : gt("Webhooks no longer held"),
         description: enabled
           ? gt(
-              "T3 Connect keeps webhook requests for up to 24 hours while this computer is offline.",
+              "DoeDesk Connect keeps webhook requests for up to 24 hours while this computer is offline.",
             )
           : gt(
               "Requests to an offline computer now fail. Anything already held is still delivered.",
@@ -733,21 +731,27 @@ function ConfiguredCloudLinkRow({
               ? connectDenial
               : signedOut
                 ? gt(
-                    "Sign in to make this computer available to your other devices through T3 Connect.",
+                    "Sign in to make this computer available to your other devices through DoeDesk Connect.",
                   )
                 : linkRevoked
-                  ? gt("This computer was removed from T3 Connect. Turn it on to link it again.")
+                  ? gt(
+                      "This computer was removed from DoeDesk Connect. Turn it on to link it again.",
+                    )
                   : managedTunnelActive
                     ? reachability?.status === "unreachable"
-                      ? gt("T3 Connect is on, but other devices cannot reach this computer.")
+                      ? gt("DoeDesk Connect is on, but other devices cannot reach this computer.")
                       : reachability?.status === "reachable"
-                        ? gt("This computer is available to your other devices through T3 Connect.")
-                        : gt("T3 Connect is on. Reachability has not been checked yet.")
+                        ? gt(
+                            "This computer is available to your other devices through DoeDesk Connect.",
+                          )
+                        : gt("DoeDesk Connect is on. Reachability has not been checked yet.")
                     : managedTunnelOutOfSync
                       ? gt(
-                          "T3 Connect is out of sync. This computer is linked only to publish agent activity, so other devices cannot connect. Turn T3 Connect on to repair it.",
+                          "DoeDesk Connect is out of sync. This computer is linked only to publish agent activity, so other devices cannot connect. Turn DoeDesk Connect on to repair it.",
                         )
-                      : gt("Make this computer available to your other devices through T3 Connect.")
+                      : gt(
+                          "Make this computer available to your other devices through DoeDesk Connect.",
+                        )
           }
           status={operationError ?? cloudLinkState.error ?? reachabilityStatus}
           managed={managedTunnelActive ? undefined : connectDenial}
@@ -764,6 +768,7 @@ function ConfiguredCloudLinkRow({
             )
           }
         >
+          <ConnectTransitNotice className="mt-2" />
           {signedOut || connectDenial !== undefined ? null : (
             <T3ConnectTunnelUsage tunnelLimit={tunnelLimit} />
           )}
@@ -772,7 +777,7 @@ function ConfiguredCloudLinkRow({
         <SettingsRow
           title={setting("t3-connect").title}
           description={gt(
-            "This computer was removed from T3 Connect. Run `doedesk connect link` on the host to link it again.",
+            "This computer was removed from DoeDesk Connect. Run `doedesk connect link` on the host to link it again.",
           )}
         />
       ) : (
@@ -787,7 +792,9 @@ function ConfiguredCloudLinkRow({
           description={
             signedOut
               ? gt("Sign in to send activity to mobile notifications and Live Activities.")
-              : gt("Send activity to mobile notifications and Live Activities without T3 Connect.")
+              : gt(
+                  "Send activity to mobile notifications and Live Activities without DoeDesk Connect.",
+                )
           }
           managed={connectDenial}
           control={
@@ -809,7 +816,7 @@ function ConfiguredCloudLinkRow({
         <SettingsRow
           title={setting("hold-webhooks-while-offline").title}
           description={gt(
-            "Keep webhook requests for up to 24 hours while this computer is offline, then deliver them. Off: T3 Connect only forwards requests and stores nothing.",
+            "Keep webhook requests for up to 24 hours while this computer is offline, then deliver them. Off: DoeDesk Connect only forwards requests and stores nothing.",
           )}
           managed={connectDenial}
           control={
@@ -827,12 +834,12 @@ function ConfiguredCloudLinkRow({
         <SettingsRow
           title={setting("connect-device-approval").title}
           description={gt(
-            "Devices that sign in to your T3 Connect account wait until someone already connected here approves them.",
+            "Devices that sign in to your DoeDesk Connect account wait until someone already connected here approves them.",
           )}
           managed={connectDenial}
           control={
             <CloudLinkSwitch
-              ariaLabel={gt("Require approval for new T3 Connect devices")}
+              ariaLabel={gt("Require approval for new DoeDesk Connect devices")}
               checked={connectDeviceApproval.required}
               disabled={!connectDeviceApproval.canManage}
               disabledReason={
@@ -873,7 +880,7 @@ export function CloudLinkRow({
   if (!canReadRelay) {
     return (
       <SettingsRow
-        title={gt("T3 Connect")}
+        title={gt("DoeDesk Connect")}
         description={gt(
           "To edit these settings, pair this connection with both View relay and Manage relay permissions.",
         )}
@@ -902,7 +909,9 @@ function EmptyRemoteEnvironments({ cloudEnabled = true }: { readonly cloudEnable
         </EmptyTitle>
         <EmptyDescription>
           {cloudEnabled
-            ? gt("Click “Add computer” to pair another computer, or connect one from T3 Connect.")
+            ? gt(
+                "Click “Add computer” to pair another computer, or connect one from DoeDesk Connect.",
+              )
             : gt("Click “Add computer” to pair another computer.")}
         </EmptyDescription>
       </EmptyHeader>

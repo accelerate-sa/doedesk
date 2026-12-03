@@ -1,4 +1,3 @@
-import { useAuth } from "@clerk/react";
 import {
   configurePrivacy,
   isPrivacyDecided,
@@ -75,11 +74,10 @@ import {
   usePersistEnvironmentProviderInstanceMutation,
 } from "../../hooks/useSettings";
 import { useCloudLinkState } from "../../cloud/cloudLinkState";
+import { openCloudSignIn, useCloudAuth } from "../../cloud/cloudAccount";
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
-import { retryClerkLoad, useClerkLoadFailed } from "../clerk/clerkLoadFailure";
-import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { completeOnboarding } from "../../onboarding/firstRun";
 import {
   groupOnboardingProjects,
@@ -1444,10 +1442,8 @@ function PhoneStep({ step, children }: { readonly step: number; readonly childre
 }
 
 function PhoneConnectLink({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const { isLoaded, isSignedIn, userId } = useAuth({ treatPendingAsSignedOut: false });
+  const { isLoaded, isSignedIn, userId } = useCloudAuth();
   const gt = useGT();
-  const loadFailed = useClerkLoadFailed();
-  const { openAuthPrompt } = useT3ConnectAuthPrompt();
   const linkState = useCloudLinkState(environmentId);
   const refreshLinkState = useEffectEvent(linkState.refresh);
   // The server rechecks the tunnel every 30 s; read its latest result while this panel is open.
@@ -1472,13 +1468,13 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
     </Button>
   );
   if (isSignedIn && link === null && linkState.isPending) {
-    return <p className="text-sm text-muted-foreground">{gt("Checking T3 Connect…")}</p>;
+    return <p className="text-sm text-muted-foreground">{gt("Checking DoeDesk Connect…")}</p>;
   }
   if (isSignedIn && linkState.error !== null) {
     return (
       <>
-        <p className="text-sm text-foreground">{gt("Could not check T3 Connect.")}</p>
-        {settingsLink(gt("Check T3 Connect"))}
+        <p className="text-sm text-foreground">{gt("Could not check DoeDesk Connect.")}</p>
+        {settingsLink(gt("Check DoeDesk Connect"))}
       </>
     );
   }
@@ -1493,7 +1489,9 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
   if (isSignedIn && shared && reachability === undefined) {
     return (
       <p className="text-sm text-foreground">
-        {gt("T3 Connect is on for this computer. Sign in to the mobile app with the same account.")}
+        {gt(
+          "DoeDesk Connect is on for this computer. Sign in to the mobile app with the same account.",
+        )}
       </p>
     );
   }
@@ -1503,10 +1501,10 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
       <>
         <p className="text-sm text-foreground">
           {shared
-            ? gt("T3 Connect is on, but the mobile app cannot reach this computer.")
+            ? gt("DoeDesk Connect is on, but the mobile app cannot reach this computer.")
             : gt("Signed in. Share this computer so the mobile app can reach it.")}
         </p>
-        {settingsLink(shared ? gt("Check T3 Connect") : gt("Set up T3 Connect"))}
+        {settingsLink(shared ? gt("Check DoeDesk Connect") : gt("Set up DoeDesk Connect"))}
       </>
     );
   }
@@ -1514,18 +1512,12 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
     <>
       <p className="text-sm text-foreground">
         {gt(
-          "T3 Connect uses a separate account from your DoeDesk account. Sign in to T3 Connect here, then sign in to the mobile app with that same account.",
+          "DoeDesk Connect uses your DoeDesk account. Sign in here, then sign in to the mobile app with the same account.",
         )}
       </p>
-      {loadFailed ? (
-        <Button variant="outline" size="xs" onClick={retryClerkLoad}>
-          {gt("Retry sign-in")}
-        </Button>
-      ) : (
-        <Button variant="outline" size="xs" disabled={!isLoaded} onClick={openAuthPrompt}>
-          {gt("Sign in to T3 Connect")}
-        </Button>
-      )}
+      <Button variant="outline" size="xs" disabled={!isLoaded} onClick={openCloudSignIn}>
+        {gt("Sign in to DoeDesk Connect")}
+      </Button>
     </>
   );
 }

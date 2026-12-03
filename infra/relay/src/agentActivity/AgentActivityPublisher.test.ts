@@ -348,8 +348,16 @@ describe("AgentActivityPublisher", () => {
   });
 
   it.effect.each([
-    { phase: "waiting_for_input", pushToStartToken: null, body: "Input: Project" },
-    { phase: "waiting_for_approval", pushToStartToken: "start-token", body: "Approval: Project" },
+    {
+      phase: "waiting_for_input",
+      pushToStartToken: null,
+      body: "A chat is waiting for your answer.",
+    },
+    {
+      phase: "waiting_for_approval",
+      pushToStartToken: "start-token",
+      body: "A chat is waiting for your approval.",
+    },
   ] as const)(
     "queues $phase notifications for notification-only links and respects link opt-out",
     ({ phase, pushToStartToken, body }) => {

@@ -1024,6 +1024,34 @@ const readConfig = (filePath: string): StoredConfig => {
   return { mode: "unconfigured" };
 };
 
+/** The DoeDesk Cloud address this computer talks to. */
+export const resolveDoeDeskCloudUrl = (override?: string): string =>
+  (override ?? (process.env.DOEDESK_CLOUD_URL?.trim() || DEFAULT_DOEDESK_CLOUD_URL)).replace(
+    /\/+$/,
+    "",
+  );
+
+export interface StoredCloudAccount {
+  /** The account's session at DoeDesk Cloud. Never leaves this computer except to DoeDesk Cloud. */
+  readonly token: string;
+  readonly accountId: string | null;
+  readonly label: string | null;
+}
+
+/**
+ * The DoeDesk Cloud account signed in on this computer, as last stored under `dataDirectory`.
+ * For a process that runs beside the server, such as the command line, and so has no controller.
+ */
+export const readStoredCloudAccount = (dataDirectory: string): StoredCloudAccount | null => {
+  const config = readConfig(NodePath.join(dataDirectory, "config.json"));
+  if (config.mode !== "cloud" || config.token === undefined) return null;
+  return {
+    token: config.token,
+    accountId: config.accountId ?? null,
+    label: config.accountLabel ?? null,
+  };
+};
+
 /**
  * Owns masking for one DoeDesk server: which detection service it uses, the account it is
  * signed in with, the vault, and the record of what was done for each turn.
@@ -1035,10 +1063,7 @@ export const startPrivacyController = async (
   const fetchImpl =
     options.fetch ?? fetchThrough(readHostNetwork(options.hostEnvironment ?? process.env));
   const configPath = NodePath.join(options.dataDirectory, "config.json");
-  const cloudUrl = (
-    options.cloudUrl ??
-    (process.env.DOEDESK_CLOUD_URL?.trim() || DEFAULT_DOEDESK_CLOUD_URL)
-  ).replace(/\/+$/, "");
+  const cloudUrl = resolveDoeDeskCloudUrl(options.cloudUrl);
   let config = readConfig(configPath);
   let problem: string | null = null;
   // Stand-ins and counts of recent turns, never a value. See turns.ts.

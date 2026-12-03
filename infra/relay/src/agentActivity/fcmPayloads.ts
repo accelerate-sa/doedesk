@@ -6,7 +6,10 @@ import {
   activityPhasePriority,
   TERMINAL_AGENT_ACTIVITY_DISPLAY_TTL_MS,
 } from "./agentActivityAggregate.ts";
-import { agentActivityExpiresAt } from "./agentActivityPayloads.ts";
+import {
+  agentActivityExpiresAt,
+  sanitizeAgentActivityAggregateRow,
+} from "./agentActivityPayloads.ts";
 
 // SHA-256 in hex, as the Android app computes it for the account it holds.
 const recipientHash = (value: string): string =>
@@ -29,9 +32,9 @@ export function androidRecipientData(userId: string, deviceId: string, appVersio
 }
 
 export function androidActivityData(aggregate: RelayAgentActivityAggregateState | null) {
-  const rows = [...(aggregate?.activities ?? [])].sort(
-    (a, b) => activityPhasePriority(a.phase) - activityPhasePriority(b.phase),
-  );
+  const rows = (aggregate?.activities ?? [])
+    .map(sanitizeAgentActivityAggregateRow)
+    .sort((a, b) => activityPhasePriority(a.phase) - activityPhasePriority(b.phase));
   const activeCount = aggregate?.activeCount ?? 0;
   const attentionCount = rows.filter((row) => activityPhasePriority(row.phase) === 0).length;
   const failed = rows.some((row) => row.phase === "failed");

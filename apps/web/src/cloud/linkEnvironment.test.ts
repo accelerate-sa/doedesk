@@ -268,7 +268,7 @@ describe("web cloud link environment client", () => {
       const error = yield* withServices(
         unlinkEnvironmentFromCloud({
           target: { environmentId: EnvironmentId.make(TARGET.environmentId) },
-          clerkToken: "clerk-token",
+          clerkToken: "account-token",
         }),
       ).pipe(Effect.flip);
 
@@ -279,7 +279,7 @@ describe("web cloud link environment client", () => {
       expect(error).toMatchObject({
         _tag: "CloudEnvironmentLinkError",
         message:
-          "Disconnected locally, but T3 Connect did not confirm it removed this computer: Relay encountered an internal error (upstream_unavailable).",
+          "Disconnected locally, but DoeDesk Connect did not confirm it removed this computer: Relay encountered an internal error (upstream_unavailable).",
         traceId: "trace-unlink",
       });
     }),

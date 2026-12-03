@@ -28,7 +28,7 @@ export interface ConnectionDiagnosis {
   readonly hops: ReadonlyArray<ConnectionDiagnosisHop>;
   readonly steps: ReadonlyArray<string>;
   readonly facts: ReadonlyArray<readonly [label: string, value: string]>;
-  /** The troubleshooting guide section for this failure. Null for direct routes, except a pending T3 Connect sign-in. */
+  /** The troubleshooting guide section for this failure. Null for direct routes, except a pending DoeDesk Connect sign-in. */
   readonly moreInfoUrl: string | null;
 }
 
@@ -107,7 +107,7 @@ function headline(
     case "offline":
       return resolve(msg("This device is offline"));
     case "session_pending":
-      return resolve(msg("This device is still loading its T3 Connect sign-in"));
+      return resolve(msg("This device is still loading its DoeDesk Connect sign-in"));
     case "approval_pending":
       return resolve(msg("{host} is waiting for someone to approve this device", { host }));
     case "outdated":
@@ -115,13 +115,13 @@ function headline(
     case "clock_skew":
       return resolve(msg("This device's clock is off"));
     case "not_linked":
-      return resolve(msg("{host} is not linked to your T3 Connect account", { host }));
+      return resolve(msg("{host} is not linked to your DoeDesk Connect account", { host }));
     case "relay_error":
-      return resolve(msg("T3 Connect returned an error"));
+      return resolve(msg("DoeDesk Connect returned an error"));
     case "tunnel_pending":
       return resolve(msg("{host}'s tunnel is still being set up", { host }));
     case "tunnel_not_enabled":
-      return resolve(msg("T3 Connect is not turned on for {host}", { host }));
+      return resolve(msg("DoeDesk Connect is not turned on for {host}", { host }));
     case "released":
     case "tunnel_down":
       return resolve(msg("{host}'s tunnel is offline", { host }));
@@ -146,15 +146,15 @@ function headline(
       return resolve(msg("This device could not prepare the connection"));
     case "relay":
       return failure?.reason === "authentication"
-        ? resolve(msg("T3 Connect did not accept this device's sign-in"))
-        : resolve(msg("This device can't reach T3 Connect"));
+        ? resolve(msg("DoeDesk Connect did not accept this device's sign-in"))
+        : resolve(msg("This device can't reach DoeDesk Connect"));
     case "tunnel":
       // The relay already reached the host when this device fails on its own.
       return failure?.reason === "network" ||
         failure?.reason === "transport" ||
         failure?.reason === "timeout"
         ? resolve(msg("This device can't reach {host}'s tunnel", { host }))
-        : resolve(msg("T3 Connect could not reach {host}'s tunnel", { host }));
+        : resolve(msg("DoeDesk Connect could not reach {host}'s tunnel", { host }));
     case "server":
       return failure?.reason === "authentication" || failure?.reason === "permission"
         ? resolve(msg("DoeDesk on {host} did not accept this device", { host }))
@@ -217,10 +217,12 @@ function steps(
     case "not_linked":
       return [
         resolve(
-          msg("Check that this device is signed in to the same T3 Connect account as the host."),
+          msg(
+            "Check that this device is signed in to the same DoeDesk Connect account as the host.",
+          ),
         ),
         resolve(
-          msg("On {host}, open Settings > Sharing & access and turn T3 Connect on.", { host }),
+          msg("On {host}, open Settings > Sharing & access and turn DoeDesk Connect on.", { host }),
         ),
       ];
     case "tunnel_pending":
@@ -233,7 +235,7 @@ function steps(
     case "tunnel_not_enabled":
       return [
         resolve(
-          msg("On {host}, open Settings > Sharing & access and turn T3 Connect on.", { host }),
+          msg("On {host}, open Settings > Sharing & access and turn DoeDesk Connect on.", { host }),
         ),
       ];
     case "released":
@@ -271,10 +273,12 @@ function steps(
       ];
     case "relay":
       return failure?.reason === "authentication"
-        ? [resolve(msg("Sign out of T3 Connect and sign in again."))]
+        ? [resolve(msg("Sign out of DoeDesk Connect and sign in again."))]
         : [
             resolve(msg("Check this device's internet connection.")),
-            resolve(msg("A VPN, firewall, or ad blocker on this device can block T3 Connect.")),
+            resolve(
+              msg("A VPN, firewall, or ad blocker on this device can block DoeDesk Connect."),
+            ),
           ];
     case "tunnel":
       return failure?.reason === "network" ||
@@ -308,7 +312,7 @@ function helpSection(
 ): T3ConnectTroubleshootingSection {
   switch (located.cause) {
     case "offline":
-      return "this-device-cant-reach-t3-connect";
+      return "this-device-cant-reach-doedesk-connect";
     case "outdated":
       return "the-host-runs-an-older-doedesk";
     case "clock_skew":
@@ -319,7 +323,7 @@ function helpSection(
     case "tunnel_not_enabled":
       return "sign-in-account-or-link-problems";
     case "relay_error":
-      return "t3-connect-returned-an-error";
+      return "doedesk-connect-returned-an-error";
     case "released":
     case "tunnel_down":
     case "tunnel_pending":
@@ -332,7 +336,7 @@ function helpSection(
     case "refused":
     case "timeout":
     case "unknown":
-      return "the-t3-connect-address-does-not-resolve-or-answer";
+      return "the-doedesk-connect-address-does-not-resolve-or-answer";
     case null:
       break;
   }
@@ -342,13 +346,15 @@ function helpSection(
     failure?.reason === "timeout";
   switch (located.hop) {
     case "device":
-      return "this-device-cant-reach-t3-connect";
+      return "this-device-cant-reach-doedesk-connect";
     case "relay":
       return failure?.reason === "authentication"
         ? "sign-in-account-or-link-problems"
-        : "this-device-cant-reach-t3-connect";
+        : "this-device-cant-reach-doedesk-connect";
     case "tunnel":
-      return onThisDevice ? "this-device-cant-reach-t3-connect" : "the-hosts-tunnel-is-offline";
+      return onThisDevice
+        ? "this-device-cant-reach-doedesk-connect"
+        : "the-hosts-tunnel-is-offline";
     case "server":
       return failure?.reason === "authentication" || failure?.reason === "permission"
         ? "sign-in-account-or-link-problems"
@@ -356,7 +362,7 @@ function helpSection(
   }
 }
 
-const T3_CONNECT_NAME = "T3 Connect";
+const T3_CONNECT_NAME = "DoeDesk Connect";
 
 const HOP_ORDER = {
   relay: ["device", "relay", "tunnel", "server"],
@@ -429,7 +435,7 @@ export function presentConnectionDiagnosis(
   );
   add(
     resolve(msg("Route", { $context: "diagnostics field label" })),
-    relayPath ? "T3 Connect" : resolve(msg("Direct", { $context: "connection route" })),
+    relayPath ? "DoeDesk Connect" : resolve(msg("Direct", { $context: "connection route" })),
   );
   add(resolve(msg("App version")), input.clientVersion);
   add(resolve(msg("Host version")), input.serverVersion);

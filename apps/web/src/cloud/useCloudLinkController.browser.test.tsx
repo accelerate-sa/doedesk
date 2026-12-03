@@ -47,9 +47,10 @@ vi.mock(import("@effect/atom-react"), async (original) => ({
     ),
   })) as never,
 }));
-vi.mock(import("@clerk/react"), async (original) => ({
+vi.mock(import("./cloudAccount"), async (original) => ({
   ...(await original()),
-  useAuth: (() => ({ getToken: testState.getToken, isSignedIn: true })) as never,
+  useCloudAuth: (() => ({ isLoaded: true, isSignedIn: true, userId: "user_1" })) as never,
+  readCloudRelayToken: (() => testState.getToken()) as never,
 }));
 vi.mock(import("../components/ui/toast"), async (original) => {
   const actual = await original();
@@ -91,11 +92,6 @@ vi.mock(import("./cloudLinkState"), async (original) => ({
     refresh: testState.refreshLink,
   })) as never,
 }));
-vi.mock(import("./publicConfig"), async (original) => ({
-  ...(await original()),
-  resolveRelayClerkTokenOptions: () => ({}) as never,
-}));
-
 import { CloudEnvironmentLinkError } from "./linkEnvironment";
 import { useCloudLinkController, type CloudLinkDesiredState } from "./useCloudLinkController";
 
@@ -153,7 +149,7 @@ function setup() {
   testState.snapshot = linkedState;
   testState.renderedSnapshot = linkedState;
   testState.relayProviderKind = null;
-  testState.getToken.mockReset().mockResolvedValue("clerk-token");
+  testState.getToken.mockReset().mockResolvedValue("account-token");
   for (const command of [
     testState.link,
     testState.unlink,
@@ -198,7 +194,7 @@ describe("useCloudLinkController", () => {
       await using screen = await mountController();
       testState.getToken.mockImplementationOnce(async () => {
         testState.scopes.delete(scope);
-        return "clerk-token";
+        return "account-token";
       });
 
       expect(await screen.reconcile({ managedTunnel: false, publish: false })).toBe(false);
@@ -211,7 +207,7 @@ describe("useCloudLinkController", () => {
     await using screen = await mountController();
     testState.getToken.mockImplementationOnce(async () => {
       testState.snapshot = null;
-      return "clerk-token";
+      return "account-token";
     });
 
     expect(await screen.reconcile({ managedTunnel: true, publish: true })).toBe(false);

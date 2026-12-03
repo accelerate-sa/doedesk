@@ -1,15 +1,13 @@
 import type { PgClient } from "@effect/sql-pg/PgClient";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Drizzle from "@alchemy.run/drizzle";
-import * as Planetscale from "@alchemy.run/planetscale";
-import * as Alchemy from "alchemy";
-import * as RemovalPolicy from "alchemy/RemovalPolicy";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
+import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-
-import { relayDatabaseMode } from "./dbConfig.ts";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 
 export class RelayDb extends Context.Service<
   RelayDb,
@@ -35,48 +33,62 @@ export class RelayTransactions extends Context.Service<
   );
 }
 
-export const PlanetscaleDatabase = Effect.gen(function* () {
-  const { stage } = yield* Alchemy.Stack;
-  const schema = yield* Drizzle.Schema("RelaySchema", {
-    schema: "./src/persistence/schema.ts",
-    out: "./migrations/postgres",
-    dialect: "postgres",
-  });
-
-  const mode = relayDatabaseMode(stage);
-  const database =
-    mode === "shared-database"
-      ? yield* Planetscale.PostgresDatabase("RelayPostgresDatabase", {
-          name: "t3coderelay",
-          region: { slug: "us-west" },
-          clusterSize: "PS_160",
-          migrations: { dir: schema.out, table: "relay_migrations" },
-          replicas: 2,
-        }).pipe(RemovalPolicy.retain())
-      : yield* Planetscale.PostgresDatabase.ref("RelayPostgresDatabase", {
-          stage: "prod",
-        });
-  const branch =
-    mode === "stage-branch"
-      ? yield* Planetscale.PostgresBranch("RelayPostgresBranch", {
-          database,
-          migrations: { dir: schema.out, table: "relay_migrations" },
-        })
-      : undefined;
-
-  const runtimeRole = yield* Planetscale.PostgresRole("RelayPostgresRuntimeRole", {
-    database,
-    ...(branch ? { branch } : {}),
-    inheritedRoles: ["pg_read_all_data", "pg_write_all_data"],
-  });
-
-  return { branch, database, runtimeRole };
+/** Generates the migrations `scripts/migrate.ts` applies; the stack itself changes no table. */
+export const RelaySchema = Drizzle.Schema("RelaySchema", {
+  schema: "./src/persistence/schema.ts",
+  out: "./migrations/postgres",
+  dialect: "postgres",
 });
 
+export class DatabaseUrlInvalidError extends Schema.TaggedError<DatabaseUrlInvalidError>()(
+  "DatabaseUrlInvalidError",
+  {
+    reason: Schema.Literals(["not-a-url", "not-postgres", "missing-host", "missing-database"]),
+  },
+) {
+  override get message(): string {
+    return `DATABASE_URL is not a usable Postgres address (${this.reason}). Expected postgres://user:password@host:5432/database.`;
+  }
+}
+
+/**
+ * The origin Hyperdrive connects to, read from a `postgres://` address. Hyperdrive always
+ * connects over TLS, so the address's own `sslmode` is not carried over.
+ */
+export const databaseOriginFromUrl = (value: string) => {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new DatabaseUrlInvalidError({ reason: "not-a-url" });
+  }
+  const scheme = url.protocol.replace(/:$/, "");
+  if (scheme !== "postgres" && scheme !== "postgresql") {
+    throw new DatabaseUrlInvalidError({ reason: "not-postgres" });
+  }
+  if (url.hostname === "") throw new DatabaseUrlInvalidError({ reason: "missing-host" });
+  const database = decodeURIComponent(url.pathname.replace(/^\//, ""));
+  if (database === "") throw new DatabaseUrlInvalidError({ reason: "missing-database" });
+  return {
+    scheme,
+    host: url.hostname,
+    port: url.port === "" ? 5432 : Number(url.port),
+    database,
+    user: decodeURIComponent(url.username),
+    password: Redacted.make(decodeURIComponent(url.password)),
+  } as const;
+};
+
+/**
+ * The relay's Postgres, reached through Hyperdrive. The database is one the operator runs;
+ * each stage is given its own in `DATABASE_URL`.
+ */
 export const RelayHyperdrive = Effect.gen(function* () {
-  const { runtimeRole } = yield* PlanetscaleDatabase;
+  const databaseUrl = yield* Config.Redacted("DATABASE_URL");
+  // A deploy with an unusable address stops here with the reason; there is nothing to recover.
+  const origin = yield* Effect.sync(() => databaseOriginFromUrl(Redacted.value(databaseUrl)));
   return yield* Cloudflare.Hyperdrive.Connection("RelayHyperdrive", {
-    origin: runtimeRole.origin,
+    origin,
     caching: {
       disabled: true,
     },

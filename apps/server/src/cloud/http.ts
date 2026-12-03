@@ -18,6 +18,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { requireEnvironmentScope } from "../auth/http.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
+import * as CliTokenManager from "./CliTokenManager.ts";
 import * as CloudLink from "./CloudLink.ts";
 import * as ConnectReachability from "./ConnectReachability.ts";
 import type { RelayRequestError } from "./relayResponse.ts";
@@ -114,7 +115,20 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const cloudLink = yield* CloudLink.CloudLink;
     const reachability = yield* ConnectReachability.ConnectReachability;
+    const accountTokens = yield* CliTokenManager.CloudCliTokenManager;
     return handlers
+      .handle("accountToken", () =>
+        Effect.gen(function* () {
+          // Standard pairings never hold this scope, so a paired device cannot take the
+          // owner's account to their other computers.
+          yield* requireEnvironmentScope(AuthRelayConfigureScope);
+          const access = yield* accountTokens.access.pipe(
+            Effect.catch((error) => internalServerError(error, error.cause)),
+          );
+          yield* appendCloudCredentialResponseHeaders;
+          return access;
+        }),
+      )
       .handle("linkProof", ({ payload }) =>
         Effect.gen(function* () {
           yield* requireEnvironmentScope(AuthRelayConfigureScope);

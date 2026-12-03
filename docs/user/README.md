@@ -98,7 +98,7 @@ them:
 ### Other computers and the phone
 
 - [Remote access](./remote-access.md) and
-  [T3 Connect troubleshooting](./t3-connect-troubleshooting.md).
+  [DoeDesk Connect troubleshooting](./t3-connect-troubleshooting.md).
 - [Mobile notifications](./mobile-notifications.md), [guest links](./guest-links.md),
   [outside agents](./outside-agents.md).
 - [Running in the background](./background-service.md),

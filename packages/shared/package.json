@@ -267,6 +267,10 @@
       "types": "./src/cliArgs.ts",
       "import": "./src/cliArgs.ts"
     },
+    "./cloudAccount": {
+      "types": "./src/cloudAccount.ts",
+      "import": "./src/cloudAccount.ts"
+    },
     "./connectAuth": {
       "types": "./src/connectAuth.ts",
       "import": "./src/connectAuth.ts"

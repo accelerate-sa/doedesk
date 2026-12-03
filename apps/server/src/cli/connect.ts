@@ -7,11 +7,11 @@ import {
   type RelayClientInstallProgressStage,
 } from "@t3tools/contracts";
 import { RelayOkResponse } from "@t3tools/contracts/relay";
+import type { CloudAccountClient, CloudAccountFailure } from "@t3tools/shared/cloudAccount";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
-import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
@@ -22,7 +22,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as References from "effect/References";
-import * as Schema from "effect/Schema";
 import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
@@ -48,7 +47,6 @@ import { relayUrlConfig } from "../cloud/publicConfig.ts";
 import * as RelayTracing from "../cloud/relayTracing.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import * as ExternalLauncher from "../process/externalLauncher.ts";
 import {
   isProcessAlive,
   readLiveServerRuntimeState,
@@ -64,77 +62,113 @@ const jsonFlag = Flag.Boolean("json").pipe(
   Flag.withDefault(false),
 );
 
-const isCloudCliTokenManagerError = Schema.is(CliTokenManager.CloudCliTokenManagerError);
+const interactiveTerminal = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);
 
-export const headlessFlag = Flag.Boolean("headless").pipe(
-  Flag.withDescription(
-    "Sign in with a URL and code on any device. Automatic without a terminal or over SSH.",
-  ),
-  Flag.withDefault(false),
-);
+// An emailed link is confirmed on any device, so the wait covers finding the message.
+const EMAIL_LINK_WAIT = Duration.minutes(15);
+const EMAIL_LINK_POLL = Duration.seconds(3);
+const PHONE_CODE_ATTEMPTS = 3;
+
+const signInRefused = (failure: CloudAccountFailure) =>
+  new CliTokenManager.CloudCliAuthorizationError({
+    cause: failure.code ?? failure.message,
+    reason:
+      failure.code === "terms_required"
+        ? "This account has not accepted DoeDesk's Terms of Use yet. Sign in once in the DoeDesk app, then run this again."
+        : failure.message,
+  });
+
+const ask = (message: string) =>
+  Prompt.run(Prompt.String({ message })).pipe(Effect.map((value) => value.trim()));
 
 /**
- * Inside an SSH session there is no local browser to complete the loopback
- * OAuth callback, so the device authorization grant is the only flow that
- * can work.
+ * Signs in to DoeDesk Cloud from the terminal, with a code sent to a phone or a link sent by
+ * email. Nothing opens a browser on this computer, so it works over SSH as it does at a desk.
  */
-const headlessSessionConfig = Config.all({
-  sshConnection: Config.String("SSH_CONNECTION").pipe(Config.option),
-  sshTty: Config.String("SSH_TTY").pipe(Config.option),
-}).pipe(
-  Config.map(({ sshConnection, sshTty }) => Option.isSome(sshConnection) || Option.isSome(sshTty)),
-);
-
-const showDeviceAuthorizationPrompt = (prompt: CliTokenManager.DeviceAuthorizationPrompt) =>
-  Console.log(formatDeviceAuthorizationPrompt(prompt));
-
-function formatDeviceAuthorizationPrompt(
-  prompt: CliTokenManager.DeviceAuthorizationPrompt,
-): string {
-  const minutes = Math.max(1, Math.round(Duration.toMinutes(prompt.expiresIn)));
-  return [
-    "Sign in to T3 Connect. Open on any device:",
-    `  ${prompt.verificationUriComplete ?? prompt.verificationUri}`,
-    `Code: ${prompt.userCode}`,
-    `Waiting for approval. Expires in ${minutes} min. Ctrl+C cancels.`,
-  ].join("\n");
-}
-
-const authorizeCli = Effect.fn("cloud.cli.authorize")(function* (options: {
-  readonly headless: boolean;
-}) {
-  const tokens = yield* CliTokenManager.CloudCliTokenManager;
-  // Without a terminal, no key press can open a browser, so sign in with a code.
-  const useOutOfBandOAuth =
-    options.headless ||
-    (yield* headlessSessionConfig) ||
-    !(process.stdin.isTTY && process.stdout.isTTY);
-  if (!useOutOfBandOAuth) {
-    const authorization = yield* tokens.get;
-    if (authorization._tag === "Authorized") {
-      return authorization.token.identity ?? null;
+const signInFromTerminal = Effect.fn("cloud.cli.sign_in_from_terminal")(function* (
+  client: CloudAccountClient,
+) {
+  const identifier = yield* ask("Email or phone number for your DoeDesk account:");
+  if (identifier.length === 0) {
+    return yield* new CliTokenManager.CloudCliAuthorizationError({
+      cause: "empty",
+      reason: "No email or phone number was entered.",
+    });
+  }
+  if (!identifier.includes("@")) {
+    const started = yield* Effect.promise(() => client.startPhone({ phone: identifier }));
+    if (!started.ok) return yield* signInRefused(started);
+    for (let attempt = 1; ; attempt += 1) {
+      const code = yield* ask("Code sent to your phone:");
+      const verified = yield* Effect.promise(() =>
+        client.verifyPhone({ requestId: started.value.requestId, code }),
+      );
+      if (verified.ok) return verified.value;
+      if (attempt >= PHONE_CODE_ATTEMPTS || verified.code !== "invalid_code") {
+        return yield* signInRefused(verified);
+      }
+      yield* Console.log("That code did not match. Try again.");
     }
   }
+  const started = yield* Effect.promise(() => client.startEmail({ email: identifier }));
+  if (!started.ok) return yield* signInRefused(started);
+  yield* Console.log(
+    `We sent a link to ${identifier}. Open it on any device to finish signing in.\nWaiting. Ctrl+C cancels.`,
+  );
+  const deadline = (yield* Clock.currentTimeMillis) + Duration.toMillis(EMAIL_LINK_WAIT);
+  while ((yield* Clock.currentTimeMillis) < deadline) {
+    yield* Effect.sleep(EMAIL_LINK_POLL);
+    const polled = yield* Effect.promise(() => client.pollEmail(started.value));
+    if (!polled.ok) {
+      // A dropped connection is waited out; an answer from DoeDesk Cloud ends the attempt.
+      if (polled.status === null) continue;
+      return yield* signInRefused(polled);
+    }
+    if (polled.value !== null) return polled.value;
+  }
+  return yield* new CliTokenManager.CloudCliAuthorizationTimeoutError({ cause: "email link" });
+});
+
+/**
+ * Makes sure this computer is signed in to DoeDesk Cloud, and says as whom. A computer already
+ * signed in, in the app or from an earlier run, is asked nothing.
+ */
+const authorizeCli = Effect.fn("cloud.cli.authorize")(function* () {
+  const tokens = yield* CliTokenManager.CloudCliTokenManager;
   const existing = yield* tokens.getExisting.pipe(
     Effect.catchTags({
-      CloudCliCredentialRefreshError: () =>
-        Console.log("T3 Connect sign-in expired. Sign in again.").pipe(Effect.as(Option.none())),
+      CloudCliCredentialRefreshError: (error) =>
+        error.requiresLogin
+          ? Console.log("This computer's DoeDesk Cloud sign-in has ended. Sign in again.").pipe(
+              Effect.as(Option.none<CliTokenManager.CloudAccountToken>()),
+            )
+          : Effect.fail(error),
     }),
   );
   if (Option.isSome(existing)) {
     return existing.value.identity ?? null;
   }
-  const { token, identity } = yield* CliTokenManager.deviceAuthorizationLogin(
-    showDeviceAuthorizationPrompt,
-  ).pipe(
-    Effect.mapError((cause) =>
-      isCloudCliTokenManagerError(cause)
-        ? cause
-        : new CliTokenManager.CloudCliAuthorizationError({ cause }),
-    ),
+  if (!interactiveTerminal()) {
+    return yield* new CliTokenManager.CloudCliAuthorizationError({
+      cause: "no terminal",
+      reason:
+        "Nobody is signed in to DoeDesk Cloud on this computer. Run `doedesk connect login` in a terminal first.",
+    });
+  }
+  yield* Console.log("Sign in to DoeDesk Cloud.");
+  const session = yield* signInFromTerminal(yield* tokens.signInClient).pipe(
+    Effect.catchTags({
+      QuitError: () =>
+        Effect.fail(
+          new CliTokenManager.CloudCliAuthorizationError({
+            cause: "cancelled",
+            reason: "Sign-in cancelled.",
+          }),
+        ),
+    }),
   );
-  yield* tokens.store(token);
-  return identity;
+  yield* tokens.store(session);
+  return session.label;
 });
 
 function bytesToString(value: Uint8Array): string {
@@ -194,7 +228,7 @@ function formatCloudStatus(
   }
 
   const provisioned = status.revoked
-    ? "removed from T3 Connect"
+    ? "removed from DoeDesk Connect"
     : status.linked
       ? "provisioned"
       : status.desired && status.authenticated
@@ -206,17 +240,17 @@ function formatCloudStatus(
     status.desired && status.linked && !status.revoked
       ? undefined
       : !status.authenticated
-        ? `Run \`${commands.link}\` to authorize and enable T3 Connect.`
+        ? `Run \`${commands.link}\` to authorize and enable DoeDesk Connect.`
         : status.revoked
           ? `Run \`${commands.link}\` to link this environment again.`
           : !status.desired
-            ? `Run \`${commands.link}\` to enable T3 Connect.`
+            ? `Run \`${commands.link}\` to enable DoeDesk Connect.`
             : publishOnly
-              ? "Start T3 to provision the environment link."
-              : "Start T3 to provision the environment link and launch its managed tunnel.";
+              ? "Start DoeDesk to provision the environment link."
+              : "Start DoeDesk to provision the environment link and launch its managed tunnel.";
 
   return [
-    "T3 Connect",
+    "DoeDesk Connect",
     `  Exposure: ${publishOnly ? "publish-only" : status.desired ? "enabled" : "disabled"}`,
     `  Authorization: ${status.authenticated ? "stored credential" : "missing"}`,
     `  Environment link: ${provisioned}`,
@@ -228,7 +262,7 @@ function formatCloudStatus(
       : publishOnly
         ? [
             "",
-            "This link only publishes agent activity. Remote access through T3 Connect is off, so other devices need their own route to this machine, such as LAN or Tailscale.",
+            "This link only publishes agent activity. Remote access through DoeDesk Connect is off, so other devices need their own route to this machine, such as LAN or Tailscale.",
           ]
         : status.reachability === null
           ? [
@@ -250,7 +284,7 @@ const CLOUD_CLI_LIVE_SERVER_TIMEOUT = Duration.seconds(5);
 const confirmRelayClientInstall = (version: string) =>
   Prompt.run(
     Prompt.Confirm({
-      message: `The T3 relay client is required for T3 Connect. Download and install version ${version}?`,
+      message: `The relay client (cloudflared) is required for DoeDesk Connect. Download and install version ${version}?`,
       initial: false,
     }),
   );
@@ -333,7 +367,7 @@ const CLOUD_CLI_REACHABILITY_TIMEOUT = Duration.seconds(30);
 const CLOUD_CLI_REACHABILITY_WAIT = Duration.seconds(60);
 const CLOUD_CLI_REACHABILITY_RETRY = Duration.seconds(5);
 
-/** Asks the running server to check T3 Connect now. `null` when no server answers. */
+/** Asks the running server to check DoeDesk Connect now. `null` when no server answers. */
 const checkLiveReachability = Effect.fn("cloud.cli.check_live_reachability")(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const runtimeState = yield* readLiveServerRuntimeState(config.serverRuntimeStatePath);
@@ -365,14 +399,14 @@ function formatAlertBox(text: string): string {
  * can reach it, so a broken tunnel fails setup instead of looking green.
  */
 export const waitForReachability = Effect.fn("cloud.cli.wait_for_reachability")(function* () {
-  yield* Console.log("Checking T3 Connect...");
+  yield* Console.log("Checking DoeDesk Connect...");
   const deadline =
     (yield* Clock.currentTimeMillis) + Duration.toMillis(CLOUD_CLI_REACHABILITY_WAIT);
   let last: EnvironmentConnectReachability | null = null;
   while (true) {
     last = (yield* checkLiveReachability()) ?? last;
     if (last?.status === "reachable") {
-      yield* Console.log("✓ T3 Connect is reachable.");
+      yield* Console.log("✓ DoeDesk Connect is reachable.");
       return;
     }
     if ((yield* Clock.currentTimeMillis) >= deadline) break;
@@ -381,7 +415,7 @@ export const waitForReachability = Effect.fn("cloud.cli.wait_for_reachability")(
   yield* Console.error(
     formatAlertBox(
       last === null
-        ? "✕ Could not check T3 Connect\n  The T3 server on this machine did not answer.\n  Fix: run `doedesk service status`, then `doedesk connect status`."
+        ? "✕ Could not check DoeDesk Connect\n  The DoeDesk server on this machine did not answer.\n  Fix: run `doedesk service status`, then `doedesk connect status`."
         : formatReachabilityFailure(last),
     ),
   );
@@ -402,7 +436,7 @@ const logCloudDisconnectFailure = (
   clearAuthorization: boolean,
   cause: Cause.Cause<unknown>,
 ) =>
-  Effect.logWarning("T3 Connect disconnect operation failed.").pipe(
+  Effect.logWarning("DoeDesk Connect disconnect operation failed.").pipe(
     Effect.annotateLogs({
       operation,
       clearAuthorization,
@@ -438,7 +472,7 @@ const unlinkRelayEnvironment = Effect.fn("cloud.cli.unlink_relay_environment")(f
 /**
  * Prints the local disconnect outcome, then whether the relay record was revoked.
  * A missing CLI login or a failed relay DELETE leaves that record registered, so
- * those outcomes warn to deregister it from the T3 Connect account page.
+ * those outcomes warn to deregister it from the DoeDesk Connect account page.
  */
 const reportCloudDisconnectResults = Effect.fn("cloud.cli.report_disconnect_results")(
   function* (input: {
@@ -453,14 +487,14 @@ const reportCloudDisconnectResults = Effect.fn("cloud.cli.report_disconnect_resu
         input.liveResult.cause,
       );
       yield* Console.warn(
-        "T3 Connect is disabled, but the running server could not stop its tunnel.\nRestart that server to stop the connector.",
+        "DoeDesk Connect is disabled, but the running server could not stop its tunnel.\nRestart that server to stop the connector.",
       );
     } else {
-      yield* Console.log("T3 Connect is disabled locally.");
+      yield* Console.log("DoeDesk Connect is disabled locally.");
       // A killed server cannot stop the connector it started, and nothing adopts it on restart.
       if (input.liveResult.status === "server-gone") {
         yield* Console.warn(
-          "The server that ran T3 Connect is gone, but its cloudflared process may still be running.\nStop that process if it is.",
+          "The server that ran DoeDesk Connect is gone, but its cloudflared process may still be running.\nStop that process if it is.",
         );
       }
     }
@@ -473,12 +507,12 @@ const reportCloudDisconnectResults = Effect.fn("cloud.cli.report_disconnect_resu
       );
       yield* Console.warn(
         input.clearAuthorization
-          ? "Could not revoke the relay-side environment record before signing out.\nThe stored CLI authorization was still removed locally."
-          : "Could not revoke the relay-side environment record yet.\nRun `doedesk connect unlink` again when the relay is reachable, or deregister it from the T3 Connect page of your T3 account.",
+          ? "Could not revoke the relay-side environment record before signing out.\nThe command line was still signed out on this computer."
+          : "Could not revoke the relay-side environment record yet.\nRun `doedesk connect unlink` again when the relay is reachable, or remove it from the DoeDesk Connect page of your DoeDesk account.",
       );
     } else if (input.relayResult.value.status === "not-authenticated") {
       yield* Console.warn(
-        "The relay-side environment record was not revoked.\nDeregister it from the T3 Connect page of your T3 account, or run `doedesk connect login` and retry.",
+        "The relay-side environment record was not revoked.\nRemove it from the DoeDesk Connect page of your DoeDesk account, or run `doedesk connect login` and retry.",
       );
     } else if (input.relayResult.value.status === "revoked") {
       yield* Console.log("Revoked the relay-side environment record.");
@@ -506,8 +540,12 @@ export const disconnectCloud = Effect.fn("cloud.cli.disconnect")(function* (opti
   });
 
   if (options.clearAuthorization) {
+    const tokens = yield* CliTokenManager.CloudCliTokenManager;
+    const remaining = yield* tokens.account.pipe(Effect.orElseSucceed(() => Option.none()));
     yield* Console.log(
-      "Signed out of T3 Connect locally.\nThe background service is managed separately with `doedesk service`.",
+      Option.isSome(remaining)
+        ? "DoeDesk Connect is off on this computer. The app is still signed in to DoeDesk Cloud; sign out there, under Settings, to end that too.\nThe background service is managed separately with `doedesk service`."
+        : "Signed out of DoeDesk Connect on this computer.\nThe background service is managed separately with `doedesk service`.",
     );
   }
   return liveResult;
@@ -541,10 +579,7 @@ export const runCloudCommand = Effect.fn("cloud.cli.run_cloud_command")(function
   const minimumLogLevel = options?.quietLogs ? "Error" : config.logLevel;
   const layerRuntime = Layer.mergeAll(
     ServerSecretStore.layer,
-    CliTokenManager.layer.pipe(
-      Layer.provide(ServerSecretStore.layer),
-      Layer.provide(ExternalLauncher.layer),
-    ),
+    CliTokenManager.layer.pipe(Layer.provide(ServerSecretStore.layer)),
     RelayClient.layerCloudflared({ baseDir: config.baseDir }),
     EnvironmentAuth.layerRuntime,
     CliService.layer(config),
@@ -572,9 +607,8 @@ function formatRelayClientReady(version: string): string {
 }
 
 const linkEnvironmentForConnect = Effect.fn("cloud.cli.link_environment")(function* (options: {
-  readonly headless: boolean;
   readonly publishOnly?: boolean;
-  /** For `doedesk up`, where the user already chose T3 Connect: install it quietly, without asking. */
+  /** For `doedesk up`, where the user already chose DoeDesk Connect: install it quietly, without asking. */
   readonly installRelayClient?: boolean;
 }) {
   const publishOnly = options.publishOnly ?? false;
@@ -586,12 +620,12 @@ const linkEnvironmentForConnect = Effect.fn("cloud.cli.link_environment")(functi
       options.installRelayClient === true
         ? (event) =>
             event.type === "progress" && event.stage === "downloading"
-              ? Console.log("Installing the T3 Connect relay client...")
+              ? Console.log("Installing the DoeDesk Connect relay client...")
               : Effect.void
         : reportRelayClientInstallProgress,
     );
     if (Option.isNone(installed)) {
-      yield* Console.log("T3 Connect setup cancelled. The relay client was not installed.");
+      yield* Console.log("DoeDesk Connect setup cancelled. The relay client was not installed.");
       return null;
     }
     if (options.installRelayClient !== true) {
@@ -599,10 +633,10 @@ const linkEnvironmentForConnect = Effect.fn("cloud.cli.link_environment")(functi
     }
   }
 
-  const identity = yield* authorizeCli(options);
+  const identity = yield* authorizeCli();
   yield* CliState.setCliDesiredCloudLink(true, publishOnly ? "publish_only" : "managed");
   if (yield* CliState.dropRevokedCloudLink) {
-    yield* Console.log("Replacing the link T3 Connect revoked.");
+    yield* Console.log("Replacing the link DoeDesk Connect revoked.");
   }
   if (publishOnly) {
     const secrets = yield* ServerSecretStore.ServerSecretStore;
@@ -614,16 +648,17 @@ export { linkEnvironmentForConnect };
 
 const connectLoginCommand = Command.make("login", {
   ...projectLocationFlags,
-  headless: headlessFlag,
 }).pipe(
-  Command.withDescription("Authorize the T3 Connect CLI without enabling remote access."),
+  Command.withDescription(
+    "Sign in to DoeDesk Cloud for DoeDesk Connect without enabling remote access.",
+  ),
   Command.withHandler((flags) =>
     runCloudCommand(
       flags,
       Effect.gen(function* () {
         yield* requireConnectAllowed;
-        yield* Console.log("T3 Connect\n");
-        const identity = yield* authorizeCli(flags);
+        yield* Console.log("DoeDesk Connect\n");
+        const identity = yield* authorizeCli();
         yield* Console.log(`✓ Signed in${connectedAs(identity)}`);
       }),
     ),
@@ -632,7 +667,6 @@ const connectLoginCommand = Command.make("login", {
 
 const connectLinkCommand = Command.make("link", {
   ...projectLocationFlags,
-  headless: headlessFlag,
   publishOnly: Flag.Boolean("publish-only").pipe(
     Flag.withDescription(
       "Link to publish agent activity only, with no managed tunnel. Reach this environment out of band (e.g. Tailscale).",
@@ -640,13 +674,13 @@ const connectLinkCommand = Command.make("link", {
     Flag.withDefault(false),
   ),
 }).pipe(
-  Command.withDescription("Authorize this environment for T3 Connect on next start."),
+  Command.withDescription("Authorize this environment for DoeDesk Connect on next start."),
   Command.withHandler((flags) =>
     runCloudCommand(
       flags,
       Effect.gen(function* () {
         yield* requireConnectAllowed;
-        yield* Console.log("T3 Connect\n");
+        yield* Console.log("DoeDesk Connect\n");
         const linked = yield* linkEnvironmentForConnect(flags);
         if (linked) {
           const config = yield* ServerConfig.ServerConfig;
@@ -657,7 +691,7 @@ const connectLinkCommand = Command.make("link", {
           const next = Option.isSome(running)
             ? `A DoeDesk server is already running. Restart it to ${purpose}: run \`${yield* resolveHostCliHint("service restart", flags.baseDir)}\` for the background service, or stop the server and start it again.`
             : flags.publishOnly
-              ? `Start T3 to ${purpose}.`
+              ? `Start DoeDesk to ${purpose}.`
               : `Start the server with \`${yield* resolveHostCliHint("serve", flags.baseDir)}\` to ${purpose}.`;
           yield* Console.log(`✓ Authorized${connectedAs(linked.identity)}\n\nNext\n  ${next}`);
         }
@@ -671,7 +705,7 @@ const connectStatusCommand = Command.make("status", {
   json: jsonFlag,
 }).pipe(
   Command.withDescription(
-    "Show T3 Connect setup and check that other devices can reach this machine.",
+    "Show DoeDesk Connect setup and check that other devices can reach this machine.",
   ),
   Command.withHandler((flags) =>
     runCloudCommand(
@@ -768,7 +802,7 @@ const connectPublishCommand = Command.make("publish", {
           const linkedNow = Option.isSome(yield* secrets.get(CLOUD_LINKED_USER_ID));
           if (!linkedNow && (yield* CliState.readCliDesiredLinkMode) === "publish_only") {
             yield* CliState.setCliDesiredCloudLink(false);
-            yield* Console.log("Cancelled the pending publish-only T3 Connect link.");
+            yield* Console.log("Cancelled the pending publish-only DoeDesk Connect link.");
           }
           yield* Console.log("Publishing agent activity disabled.");
           return;
@@ -790,13 +824,13 @@ const connectPublishCommand = Command.make("publish", {
         // A desired managed link already covers publishing and must not be downgraded.
         if (yield* CliState.readCliDesiredCloudLink) {
           yield* Console.log(
-            "A T3 Connect link is already pending. Start T3 to finish provisioning it; publishing starts once it links.",
+            "A DoeDesk Connect link is already pending. Start DoeDesk to finish provisioning it; publishing starts once it links.",
           );
           return;
         }
         yield* CliState.setCliDesiredCloudLink(true, "publish_only");
         yield* Console.log(
-          "Restart T3 to finish authorizing this environment to publish (no managed tunnel is created).",
+          "Restart DoeDesk to finish authorizing this environment to publish (no managed tunnel is created).",
         );
       }),
     ),
@@ -806,7 +840,7 @@ const connectPublishCommand = Command.make("publish", {
 const connectUnlinkCommand = Command.make("unlink", {
   ...projectLocationFlags,
 }).pipe(
-  Command.withDescription("Disable T3 Connect while retaining the stored authorization."),
+  Command.withDescription("Disable DoeDesk Connect and stay signed in."),
   Command.withHandler((flags) =>
     runCloudCommand(flags, disconnectCloud({ clearAuthorization: false })),
   ),
@@ -815,7 +849,9 @@ const connectUnlinkCommand = Command.make("unlink", {
 const connectLogoutCommand = Command.make("logout", {
   ...projectLocationFlags,
 }).pipe(
-  Command.withDescription("Disable T3 Connect and clear the stored CLI authorization."),
+  Command.withDescription(
+    "Disable DoeDesk Connect and sign the command line out of DoeDesk Cloud.",
+  ),
   Command.withHandler((flags) =>
     runCloudCommand(flags, disconnectCloud({ clearAuthorization: true })),
   ),

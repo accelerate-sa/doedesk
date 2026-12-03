@@ -5,6 +5,7 @@ import type {
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import {
+  GENERIC_PUSH_TITLE,
   isExpiredAgentActivityState,
   isTerminalPhase,
   MAX_ACTIVITY_ROWS,
@@ -47,7 +48,7 @@ function aggregateRowForState(state: RelayAgentActivityState) {
 
 function terminalAggregateState(state: RelayAgentActivityState): RelayAgentActivityAggregateState {
   return sanitizeAgentActivityAggregateState({
-    title: "T3 Code",
+    title: GENERIC_PUSH_TITLE,
     subtitle: state.phase === "failed" ? "Agent work failed" : "Agent work completed",
     activeCount: 0,
     updatedAt: state.updatedAt,
@@ -92,7 +93,7 @@ export function makeAggregateState(input: {
       return null;
     }
     return sanitizeAgentActivityAggregateState({
-      title: "T3 Code",
+      title: GENERIC_PUSH_TITLE,
       subtitle: newest.phase === "failed" ? "Agent work failed" : "Agent work completed",
       activeCount: 0,
       updatedAt: newest.updatedAt,
@@ -112,7 +113,7 @@ export function makeAggregateState(input: {
     state.updatedAt.localeCompare(latest.updatedAt) > 0 ? state : latest,
   ).updatedAt;
   return sanitizeAgentActivityAggregateState({
-    title: "T3 Code",
+    title: GENERIC_PUSH_TITLE,
     subtitle: "Agent work in progress",
     activeCount: activeStates.length,
     updatedAt,

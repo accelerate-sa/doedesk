@@ -1,347 +1,195 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import * as ConfigProvider from "effect/ConfigProvider";
-import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Base64Url from "effect/encoding/Base64Url";
-import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
+import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import * as ExternalLauncher from "../process/externalLauncher.ts";
+import * as ServerConfig from "../config.ts";
 import * as CliTokenManager from "./CliTokenManager.ts";
 
-const TEST_ENV = {
-  T3CODE_CLERK_PUBLISHABLE_KEY: "pk_test_Y2xlcmsuZXhhbXBsZS50ZXN0JA==",
-  T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: "oauth_client_test",
-  T3CODE_HOSTED_APP_URL: "https://hosted.example.test",
-};
+const CLI_SESSION = { token: "cli-session", accountId: "acct-cli", label: "cli@example.sa" };
 
-interface RecordedTokenRequest {
-  readonly url: string;
-  readonly params: URLSearchParams;
+interface Cloud {
+  /** Session tokens DoeDesk Cloud still accepts. */
+  readonly standing: Set<string>;
+  readonly minted: Array<string>;
+  readonly signedOut: Array<string>;
+  offline: boolean;
 }
 
-const TestIdTokenHeaderJson = Schema.fromJsonString(Schema.Struct({ alg: Schema.Literal("none") }));
-const TestIdTokenPayloadJson = Schema.fromJsonString(Schema.Struct({ email: Schema.String }));
-const encodeTestIdTokenHeader = Schema.encodeSync(TestIdTokenHeaderJson);
-const encodeTestIdTokenPayload = Schema.encodeSync(TestIdTokenPayloadJson);
-const idTokenWithEmail = (() => {
-  const header = Base64Url.encode(encodeTestIdTokenHeader({ alg: "none" }));
-  const payload = Base64Url.encode(encodeTestIdTokenPayload({ email: "theo@example.test" }));
-  return `${header}.${payload}.`;
-})();
-
-const TestTokenResponseJson = Schema.fromJsonString(
-  Schema.Struct({
-    access_token: Schema.String,
-    refresh_token: Schema.String,
-    id_token: Schema.String,
-    expires_in: Schema.Number,
-    token_type: Schema.String,
-  }),
-);
-const encodeTestTokenResponse = Schema.encodeSync(TestTokenResponseJson);
-
-const provideTestEnv = Effect.provide(
-  ConfigProvider.layer(ConfigProvider.fromEnv({ env: TEST_ENV })),
-);
-
-interface DeviceFlowServer {
-  readonly requests: Array<RecordedTokenRequest>;
-  readonly tokenReplies: Array<{ readonly status: number; readonly body: string } | "stall">;
-}
-
-const DEVICE_AUTHORIZATION_BODY = JSON.stringify({
-  device_code: "device-code-1",
-  user_code: "BCDF-GHJK",
-  verification_uri: "https://accounts.example.test/device",
-  verification_uri_complete: "https://accounts.example.test/device?user_code=BCDF-GHJK",
-  expires_in: 600,
-  interval: 5,
+const makeCloud = (standing: ReadonlyArray<string>): Cloud => ({
+  standing: new Set(standing),
+  minted: [],
+  signedOut: [],
+  offline: false,
 });
 
-const oauthError = (error: string) => ({ status: 400, body: JSON.stringify({ error }) });
-const tokenGranted = {
-  status: 200,
-  body: encodeTestTokenResponse({
-    access_token: "access-token-1",
-    refresh_token: "refresh-token-1",
-    id_token: idTokenWithEmail,
-    expires_in: 3600,
-    token_type: "bearer",
-  }),
-};
+const cloudFetch =
+  (cloud: Cloud): typeof fetch =>
+  async (input, init) => {
+    if (cloud.offline) throw new Error("offline");
+    const session = new Headers(init?.headers).get("authorization")?.replace(/^Bearer /, "") ?? "";
+    const url = String(input);
+    if (url.endsWith("/v1/auth/sign-out")) {
+      cloud.signedOut.push(session);
+      return Response.json({ ok: true });
+    }
+    if (!cloud.standing.has(session)) {
+      return Response.json({ error: { code: "unauthenticated" } }, { status: 401 });
+    }
+    cloud.minted.push(session);
+    return Response.json({
+      token: `relay-for-${session}-${cloud.minted.length}`,
+      // The test clock starts at zero, and a relay token lives five minutes.
+      expiresAt: 300 * cloud.minted.length,
+    });
+  };
 
-const layerDeviceFlow = (server: DeviceFlowServer) =>
-  Layer.succeed(
-    HttpClient.HttpClient,
-    HttpClient.make((request) =>
-      Effect.suspend(() => {
-        const body =
-          request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
-        server.requests.push({ url: request.url, params: new URLSearchParams(body) });
-        const reply = request.url.endsWith("/oauth/device_authorization")
-          ? { status: 200, body: DEVICE_AUTHORIZATION_BODY }
-          : ((server.tokenReplies.length > 1
-              ? server.tokenReplies.shift()
-              : server.tokenReplies[0]) ?? oauthError("invalid_grant"));
-        if (reply === "stall") return Effect.never;
-        return Effect.succeed(
-          HttpClientResponse.fromWeb(
-            request,
-            new Response(reply.body, {
-              status: reply.status,
-              headers: { "content-type": "application/json" },
-            }),
-          ),
-        );
-      }),
-    ),
-  );
-
-const tokenRequests = (requests: ReadonlyArray<RecordedTokenRequest>) =>
-  requests.filter((request) => request.url.endsWith("/oauth/token"));
-
-const expiredStoredToken = new TextEncoder().encode(
-  JSON.stringify({ accessToken: "expired", refreshToken: "refresh-token-1", expiresAtEpochMs: 0 }),
-);
-
-const provideRefreshManager = (
-  httpClient: HttpClient.HttpClient,
-  secrets = Layer.mock(ServerSecretStore.ServerSecretStore)({
-    get: () => Effect.succeedSome(expiredStoredToken),
-  }),
-) =>
-  Effect.provide(
-    CliTokenManager.layer.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          Layer.succeed(HttpClient.HttpClient, httpClient),
-          secrets,
-          Layer.mock(ExternalLauncher.ExternalLauncher)({}),
-          NodeServices.layer,
-          NodeCrypto.layer,
-        ),
-      ),
-      Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromEnv({ env: TEST_ENV }))),
-    ),
-  );
-
-it.effect(
-  "persists rotated credentials under the lock despite shutdown, while queued callers can cancel",
-  () =>
-    Effect.gen(function* () {
-      const requestStarted = yield* Deferred.make<void>();
-      const releaseRequest = yield* Deferred.make<void>();
-      const persistStarted = yield* Deferred.make<void>();
-      const releasePersist = yield* Deferred.make<void>();
-      let stored = expiredStoredToken;
-      let reads = 0;
-      const httpClient = HttpClient.make((request) =>
-        Effect.gen(function* () {
-          yield* Deferred.succeed(requestStarted, undefined);
-          yield* Deferred.await(releaseRequest);
-          return HttpClientResponse.fromWeb(
-            request,
-            Response.json({
-              access_token: "rotated-access",
-              refresh_token: "rotated-refresh",
-              expires_in: 3600,
-              token_type: "bearer",
-            }),
-          );
+const run = <A, E>(
+  cloud: Cloud,
+  options: { readonly appSession?: string; readonly cliSession?: typeof CLI_SESSION },
+  body: (
+    tokens: CliTokenManager.CloudCliTokenManager["Service"],
+  ) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig>,
+) => {
+  const secrets = new Map<string, Uint8Array>();
+  return Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const config = yield* ServerConfig.ServerConfig;
+    if (options.appSession !== undefined) {
+      const directory = path.join(config.stateDir, "privacy");
+      yield* fs.makeDirectory(directory, { recursive: true });
+      yield* fs.writeFileString(
+        path.join(directory, "config.json"),
+        JSON.stringify({
+          mode: "cloud",
+          token: options.appSession,
+          accountId: "acct-app",
+          accountLabel: "app@example.sa",
         }),
       );
-      const secrets = Layer.mock(ServerSecretStore.ServerSecretStore)({
-        get: () =>
-          Effect.sync(() => {
-            reads++;
-            return Option.some(stored);
-          }),
-        set: (_name, value) =>
-          Effect.gen(function* () {
-            yield* Deferred.succeed(persistStarted, undefined);
-            yield* Deferred.await(releasePersist);
-            stored = new Uint8Array(value);
-          }),
-      });
+    }
+    const tokens = yield* CliTokenManager.make({
+      fetch: cloudFetch(cloud),
+      cloudUrl: "https://cloud.test",
+    });
+    if (options.cliSession !== undefined) yield* tokens.store(options.cliSession);
+    return yield* body(tokens);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.mock(ServerSecretStore.ServerSecretStore)({
+          get: (name) => Effect.sync(() => Option.fromNullishOr(secrets.get(name))),
+          set: (name, value) => Effect.sync(() => void secrets.set(name, value)),
+          remove: (name) => Effect.sync(() => void secrets.delete(name)),
+        }),
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-cloud-account-" }),
+      ).pipe(Layer.provideMerge(NodeServices.layer)),
+    ),
+  );
+};
 
-      yield* Effect.gen(function* () {
-        const manager = yield* CliTokenManager.CloudCliTokenManager;
-        const refresh = yield* manager.getExisting.pipe(Effect.forkChild);
-        assert.isTrue(
-          yield* Effect.raceFirst(
-            Deferred.await(requestStarted).pipe(Effect.as(true)),
-            Fiber.await(refresh).pipe(Effect.as(false)),
-          ),
-          "refresh failed before reaching the endpoint",
-        );
-        const waiter = yield* manager.getExisting.pipe(
-          Effect.forkChild({ startImmediately: true }),
-        );
-        yield* Fiber.interrupt(waiter);
-        assert.equal(reads, 1, "queued caller must not read credentials during refresh");
-        const interruption = yield* Fiber.interrupt(refresh).pipe(
-          Effect.forkChild({ startImmediately: true }),
-        );
-        yield* Deferred.succeed(releaseRequest, undefined);
-        const reachedPersist = yield* Effect.raceFirst(
-          Deferred.await(persistStarted).pipe(Effect.as(true)),
-          Fiber.await(refresh).pipe(Effect.as(false)),
-        );
-        assert.isTrue(reachedPersist, "shutdown discarded the rotated credential");
-        const reader = yield* manager.getExisting.pipe(
-          Effect.forkChild({ startImmediately: true }),
-        );
-        assert.equal(reads, 1, "credential lock must cover persistence");
-        yield* Deferred.succeed(releasePersist, undefined);
-        yield* Fiber.join(interruption);
-        const token = Option.getOrThrow(yield* Fiber.join(reader));
-        assert.equal(token.refreshToken, "rotated-refresh");
-        assert.equal(token.accessToken, "rotated-access");
-      }).pipe(
-        Effect.ensuring(Deferred.succeed(releaseRequest, undefined)),
-        Effect.ensuring(Deferred.succeed(releasePersist, undefined)),
-        provideRefreshManager(httpClient, secrets),
+it.effect("uses the app's DoeDesk Cloud sign-in, so DoeDesk Connect asks for no second one", () => {
+  const cloud = makeCloud(["app-session"]);
+  return run(cloud, { appSession: "app-session" }, (tokens) =>
+    Effect.gen(function* () {
+      assert.deepEqual(
+        yield* tokens.account,
+        Option.some({ label: "app@example.sa", source: "app" }),
+      );
+      assert.deepEqual(
+        yield* tokens.getExisting,
+        Option.some({ accessToken: "relay-for-app-session-1", identity: "app@example.sa" }),
+      );
+      // A token that still has minutes left is reused rather than minted again.
+      yield* tokens.getExisting;
+      assert.deepEqual(cloud.minted, ["app-session"]);
+      yield* TestClock.adjust("5 minutes");
+      assert.deepEqual(
+        yield* tokens.getExisting,
+        Option.some({ accessToken: "relay-for-app-session-2", identity: "app@example.sa" }),
       );
     }),
-);
+  );
+});
 
-it.effect.each([
-  { status: 400, code: "invalid_grant", requiresLogin: true, diagnostic: true },
-  { status: 403, code: "private-provider-secret", requiresLogin: true, diagnostic: false },
-  { status: 429, code: "invalid_grant", requiresLogin: false, diagnostic: false },
-])(
-  "refresh HTTP $status exposes only a safe login diagnostic",
-  ({ status, code, requiresLogin, diagnostic }) =>
+it.effect("has nothing to offer when nobody is signed in", () => {
+  const cloud = makeCloud([]);
+  return run(cloud, {}, (tokens) =>
     Effect.gen(function* () {
-      const manager = yield* CliTokenManager.CloudCliTokenManager;
-      const error = yield* manager.getExisting.pipe(Effect.flip);
-      assert.instanceOf(error, CliTokenManager.CloudCliCredentialRefreshError);
-      assert.equal(error.requiresLogin, requiresLogin);
-      assert.equal(error.message.includes("doedesk connect login"), requiresLogin);
-      assert.equal(error.message.includes("OAuth error: invalid_grant"), diagnostic);
-      assert.notInclude(error.message, "private");
-      assert.equal(error.message.includes("OAuth error:"), diagnostic);
-      assert.isTrue(yield* manager.hasCredential);
-    }).pipe(
-      provideRefreshManager(
-        HttpClient.make((request) =>
-          Effect.succeed(
-            HttpClientResponse.fromWeb(
-              request,
-              Response.json(
-                {
-                  error: code,
-                  error_description: "private-description",
-                  refresh_token: "private-refresh-token",
-                },
-                { status },
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-);
+      assert.isTrue(Option.isNone(yield* tokens.getExisting));
+      assert.isFalse(yield* tokens.hasCredential);
+      assert.deepEqual(yield* tokens.access, { signedIn: false, accountLabel: null, token: null });
+      assert.deepEqual(cloud.minted, []);
+    }),
+  );
+});
 
-it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
-  "CliTokenManager.deviceAuthorizationLogin",
-  (it) => {
-    it.effect("requests a device code, shows it, and polls until Clerk grants the token", () =>
+it.effect("falls back to the command-line sign-in when the app's has ended", () => {
+  const cloud = makeCloud(["cli-session"]);
+  return run(cloud, { appSession: "ended-app-session", cliSession: CLI_SESSION }, (tokens) =>
+    Effect.gen(function* () {
+      assert.deepEqual(
+        yield* tokens.getExisting,
+        Option.some({ accessToken: "relay-for-cli-session-1", identity: "cli@example.sa" }),
+      );
+    }),
+  );
+});
+
+it.effect(
+  "says the sign-in has ended, and reads as signed out, once DoeDesk Cloud refuses it",
+  () => {
+    const cloud = makeCloud([]);
+    return run(cloud, { cliSession: CLI_SESSION }, (tokens) =>
       Effect.gen(function* () {
-        const server: DeviceFlowServer = {
-          requests: [],
-          tokenReplies: [oauthError("authorization_pending"), tokenGranted],
-        };
-        const prompts: Array<CliTokenManager.DeviceAuthorizationPrompt> = [];
-
-        const fiber = yield* CliTokenManager.deviceAuthorizationLogin((prompt) =>
-          Effect.sync(() => {
-            prompts.push(prompt);
-          }),
-        ).pipe(Effect.provide(layerDeviceFlow(server)), provideTestEnv, Effect.forkChild);
-
-        yield* TestClock.adjust(Duration.seconds(10));
-        const { token, identity } = yield* Fiber.join(fiber);
-
-        assert.deepEqual(prompts, [
-          {
-            verificationUri: "https://accounts.example.test/device",
-            verificationUriComplete: "https://accounts.example.test/device?user_code=BCDF-GHJK",
-            userCode: "BCDF-GHJK",
-            expiresIn: Duration.seconds(600),
-          },
-        ]);
-        assert.equal(token.accessToken, "access-token-1");
-        assert.equal(token.refreshToken, "refresh-token-1");
-        assert.equal(token.identity, "theo@example.test");
-        assert.equal(identity, "theo@example.test");
-
-        const authorization = server.requests[0]!;
-        assert.equal(authorization.url, "https://clerk.example.test/oauth/device_authorization");
-        assert.equal(authorization.params.get("client_id"), "oauth_client_test");
-        assert.equal(authorization.params.get("scope"), "openid profile email offline_access");
-
-        const polls = tokenRequests(server.requests);
-        assert.lengthOf(polls, 2);
-        for (const poll of polls) {
-          assert.equal(poll.url, "https://clerk.example.test/oauth/token");
-          assert.equal(
-            poll.params.get("grant_type"),
-            "urn:ietf:params:oauth:grant-type:device_code",
-          );
-          assert.equal(poll.params.get("device_code"), "device-code-1");
-          assert.equal(poll.params.get("client_id"), "oauth_client_test");
-        }
-      }),
-    );
-
-    it.effect("retries a poll that never answers instead of waiting out the device code", () =>
-      Effect.gen(function* () {
-        const server: DeviceFlowServer = { requests: [], tokenReplies: ["stall", tokenGranted] };
-
-        const fiber = yield* CliTokenManager.deviceAuthorizationLogin(() => Effect.void).pipe(
-          Effect.provide(layerDeviceFlow(server)),
-          provideTestEnv,
-          Effect.forkChild,
+        const error = yield* Effect.flip(tokens.getExisting);
+        assert.equal(error._tag, "CloudCliCredentialRefreshError");
+        assert.isTrue(
+          CliTokenManager.isCloudCliCredentialRefreshError(error) && error.requiresLogin,
         );
-        // 5 s interval, a 10 s request timeout, then the 10 s slowed-down interval.
-        yield* TestClock.adjust(Duration.seconds(25));
-
-        assert.lengthOf(tokenRequests(server.requests), 2);
-        const { token } = yield* Fiber.join(fiber);
-        assert.equal(token.accessToken, "access-token-1");
-      }),
-    );
-
-    it.effect("fails with a denied error when the user rejects the request", () =>
-      Effect.gen(function* () {
-        const server: DeviceFlowServer = {
-          requests: [],
-          tokenReplies: [oauthError("access_denied")],
-        };
-
-        const fiber = yield* CliTokenManager.deviceAuthorizationLogin(() => Effect.void).pipe(
-          Effect.provide(layerDeviceFlow(server)),
-          provideTestEnv,
-          Effect.flip,
-          Effect.forkChild,
-        );
-        yield* TestClock.adjust(Duration.seconds(5));
-        const result = yield* Fiber.join(fiber);
-
-        assert.instanceOf(result, CliTokenManager.CloudCliAuthorizationDeniedError);
-        assert.lengthOf(tokenRequests(server.requests), 1);
+        assert.deepEqual(yield* tokens.access, {
+          signedIn: false,
+          accountLabel: "cli@example.sa",
+          token: null,
+        });
       }),
     );
   },
 );
+
+it.effect("stays signed in while DoeDesk Cloud cannot be reached", () => {
+  const cloud = makeCloud(["cli-session"]);
+  cloud.offline = true;
+  return run(cloud, { cliSession: CLI_SESSION }, (tokens) =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(tokens.getExisting);
+      assert.isTrue(
+        CliTokenManager.isCloudCliCredentialRefreshError(error) && !error.requiresLogin,
+      );
+      assert.deepEqual(yield* tokens.access, {
+        signedIn: true,
+        accountLabel: "cli@example.sa",
+        token: null,
+      });
+    }),
+  );
+});
+
+it.effect("signing out forgets the command-line session and tells DoeDesk Cloud", () => {
+  const cloud = makeCloud(["cli-session"]);
+  return run(cloud, { cliSession: CLI_SESSION }, (tokens) =>
+    Effect.gen(function* () {
+      yield* tokens.getExisting;
+      yield* tokens.clear;
+      assert.deepEqual(cloud.signedOut, ["cli-session"]);
+      assert.isFalse(yield* tokens.hasCredential);
+      assert.isTrue(Option.isNone(yield* tokens.getExisting));
+    }),
+  );
+});

@@ -23,11 +23,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collaps
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { toastManager } from "../ui/toast";
 import { stackedThreadToast } from "../ui/toastHelpers";
-import {
-  ClerkUserProfilePage,
-  ClerkUserProfileRefreshButton,
-  ClerkUserProfileRow,
-} from "./ClerkUserProfilePage";
+import { AccountPage, AccountPageRefreshButton, AccountPageRow } from "./AccountPage";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { useT3ChatLink } from "./useT3ChatLink";
 import { formatDateTimeWith } from "~/timestampFormat";
@@ -63,7 +59,7 @@ function T3ConnectEnvironmentRow(props: {
   const gt = useGT();
   const m = useMessages();
   return (
-    <ClerkUserProfileRow icon={<ServerIcon className="size-4" />}>
+    <AccountPageRow icon={<ServerIcon className="size-4" />}>
       <Collapsible open={props.confirmationOpen} onOpenChange={props.onConfirmationChange}>
         <div className="flex items-start gap-4">
           <div className="min-w-0 flex-1">
@@ -102,8 +98,9 @@ function T3ConnectEnvironmentRow(props: {
               </p>
               <p className="mt-4 max-w-xl text-xs leading-4.5 text-muted-foreground">
                 <T>
-                  T3 Connect access will be revoked, any managed tunnel will be removed, and a host
-                  space will become available. Local connections on your devices are not changed.
+                  DoeDesk Connect access will be revoked, any managed tunnel will be removed, and a
+                  host space will become available. Local connections on your devices are not
+                  changed.
                 </T>
               </p>
               <div className="mt-4 flex justify-end gap-2">
@@ -128,7 +125,7 @@ function T3ConnectEnvironmentRow(props: {
           </div>
         </CollapsiblePanel>
       </Collapsible>
-    </ClerkUserProfileRow>
+    </AccountPageRow>
   );
 }
 
@@ -226,7 +223,7 @@ export function T3ConnectUserProfilePage() {
       toastManager.add({
         type: "success",
         title: gt("Server deregistered"),
-        description: gt("T3 Connect access was revoked and a host space is now available."),
+        description: gt("DoeDesk Connect access was revoked and a host space is now available."),
       });
       return;
     }
@@ -276,13 +273,13 @@ export function T3ConnectUserProfilePage() {
     !environmentsState.accountId || (environmentsState.data === null && !environmentsState.error);
 
   return (
-    <ClerkUserProfilePage
-      title="T3 Connect"
+    <AccountPage
+      title="DoeDesk Connect"
       description={gt(
         "Computers registered to your account. Connections on this device are managed in Settings.",
       )}
       action={
-        <ClerkUserProfileRefreshButton
+        <AccountPageRefreshButton
           disabled={deregisteringEnvironmentId !== null}
           isPending={environmentsState.isPending}
           onClick={refreshAll}
@@ -294,7 +291,7 @@ export function T3ConnectUserProfilePage() {
         {environmentsState.error ? (
           <div className="mb-4 border-t border-destructive/35 py-3 text-xs" role="alert">
             <p className="font-medium text-destructive-foreground">
-              <T>Could not load T3 Connect computers</T>
+              <T>Could not load DoeDesk Connect computers</T>
             </p>
             <p className="mt-1 text-xs text-muted-foreground">{environmentsState.error}</p>
           </div>
@@ -327,11 +324,12 @@ export function T3ConnectUserProfilePage() {
               </EmptyMedia>
               <EmptyHeader>
                 <EmptyTitle>
-                  <T>No T3 Connect computers</T>
+                  <T>No DoeDesk Connect computers</T>
                 </EmptyTitle>
                 <EmptyDescription>
                   <T>
-                    Link a computer from its local Settings to make it available through T3 Connect.
+                    Link a computer from its local Settings to make it available through DoeDesk
+                    Connect.
                   </T>
                 </EmptyDescription>
               </EmptyHeader>
@@ -339,6 +337,6 @@ export function T3ConnectUserProfilePage() {
           </div>
         )}
       </div>
-    </ClerkUserProfilePage>
+    </AccountPage>
   );
 }

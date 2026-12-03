@@ -16,8 +16,8 @@ another account, sign out in **Settings → Privacy**.
 To see the page again, go to **Settings → About → Welcome page** and select
 **Open**. Direct links, such as Settings, open normally before setup is done.
 
-The hosted app at app.t3.codes does not open the page. With no computer connected,
-it asks you to sign in to T3 Connect, then to install DoeDesk and run
+The hosted app at app.doedesk.com does not open the page. With no computer connected,
+it asks you to sign in to DoeDesk Connect, then to install DoeDesk and run
 `doedesk connect` on your computer. From home, it adds compatible computers linked to your account and
 opens the app. To add more computers later, use **Settings → Computers**.
 
@@ -83,12 +83,12 @@ program** is also at the bottom of the list in **Settings → AI accounts**.
 ## Phone
 
 Scan the code with your phone to open the App Store on an iPhone or Google Play
-on Android. Then select **Sign in to T3 Connect** (a separate account from your
-DoeDesk account) and allow this computer when DoeDesk asks, so the app can reach
-it. Sign in to the mobile app with that same T3 Connect account. If you are
-signed in but this computer is not shared yet, select **Set up T3 Connect**. If T3 Connect is on but the app cannot reach this computer,
-select **Check T3 Connect** to see why. The page leaves the phone out on builds
-without T3 Connect, or when your organization turns it off. You can still pair the
+on Android. Then select **Sign in to DoeDesk Connect**, which uses your DoeDesk
+account, and allow this computer when DoeDesk asks, so the app can reach
+it. Sign in to the mobile app with that same DoeDesk account. If you are
+signed in but this computer is not shared yet, select **Set up DoeDesk Connect**. If DoeDesk Connect is on but the app cannot reach this computer,
+select **Check DoeDesk Connect** to see why. The page leaves the phone out on builds
+without DoeDesk Connect, or when your organization turns it off. You can still pair the
 app with a code from **Settings → Sharing & access**.
 
 ## Projects

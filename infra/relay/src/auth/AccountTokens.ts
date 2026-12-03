@@ -84,18 +84,57 @@ const fetchKeys = async (issuer: string): Promise<CachedKeys["keys"]> => {
   return body.keys as CachedKeys["keys"];
 };
 
+type AccountKey = CachedKeys["keys"][number];
+
+/**
+ * The keys a token may have been signed with. A token that names a key is checked against that
+ * key alone; one that names none, or an issuer whose keys carry no `kid`, is checked against every
+ * key the issuer publishes.
+ */
+export const candidateKeys = (
+  keys: ReadonlyArray<AccountKey>,
+  kid: string | undefined,
+): ReadonlyArray<AccountKey> => {
+  const usable = keys.filter((key) => key.kty === "EC" && key.crv === "P-256");
+  if (kid === undefined) return usable;
+  const named = usable.filter((key) => key.kid === kid);
+  return named.length > 0 ? named : usable.filter((key) => key.kid === undefined);
+};
+
 const keysFor = async (
   settings: AccountTokenSettings,
   kid: string | undefined,
   now: number,
-): Promise<CachedKeys["keys"]> => {
-  if (settings.keys !== undefined) return settings.keys;
+): Promise<ReadonlyArray<AccountKey>> => {
+  if (settings.keys !== undefined) return candidateKeys(settings.keys, kid);
   const cached = jwksCache.get(settings.issuer);
-  const knowsKey = cached?.keys.some((key) => kid === undefined || key.kid === kid) ?? false;
-  if (cached !== undefined && knowsKey && now - cached.fetchedAt < JWKS_TTL_MS) return cached.keys;
+  if (cached !== undefined && now - cached.fetchedAt < JWKS_TTL_MS) {
+    const known = candidateKeys(cached.keys, kid);
+    if (known.length > 0) return known;
+  }
   const keys = await fetchKeys(settings.issuer);
   jwksCache.set(settings.issuer, { fetchedAt: now, keys });
-  return keys;
+  return candidateKeys(keys, kid);
+};
+
+const verifySignature = async (
+  jwk: AccountKey,
+  signature: Uint8Array<ArrayBuffer>,
+  signed: Uint8Array<ArrayBuffer>,
+): Promise<boolean> => {
+  try {
+    const key = await crypto.subtle.importKey(
+      "jwk",
+      { kty: "EC", crv: "P-256", x: jwk.x ?? "", y: jwk.y ?? "" },
+      { name: "ECDSA", namedCurve: "P-256" },
+      false,
+      ["verify"],
+    );
+    return await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, signature, signed);
+  } catch {
+    // A key that cannot be imported is not the one that signed this token.
+    return false;
+  }
 };
 
 const hasAudience = (audience: unknown, expected: string): boolean =>
@@ -132,26 +171,14 @@ export const verifyAccountToken = Effect.fn("AccountTokens.verify")(function* (
     try: () => keysFor(settings, kid, nowMillis),
     catch: () => new AccountTokenInvalid({ reason: "keys_unavailable" }),
   });
-  const jwk = keys.find((key) => (kid === undefined ? true : key.kid === kid));
-  if (jwk === undefined) return yield* new AccountTokenInvalid({ reason: "unknown_key" });
+  if (keys.length === 0) return yield* new AccountTokenInvalid({ reason: "unknown_key" });
 
-  const valid = yield* Effect.tryPromise({
-    try: async () => {
-      const key = await crypto.subtle.importKey(
-        "jwk",
-        { kty: "EC", crv: "P-256", x: jwk.x ?? "", y: jwk.y ?? "" },
-        { name: "ECDSA", namedCurve: "P-256" },
-        false,
-        ["verify"],
-      );
-      return crypto.subtle.verify(
-        { name: "ECDSA", hash: "SHA-256" },
-        key,
-        signature,
-        new TextEncoder().encode(`${headerSegment}.${payloadSegment}`),
-      );
-    },
-    catch: () => new AccountTokenInvalid({ reason: "bad_signature" }),
+  const signed = new TextEncoder().encode(`${headerSegment}.${payloadSegment}`);
+  const valid = yield* Effect.promise(async () => {
+    for (const jwk of keys) {
+      if (await verifySignature(jwk, signature, signed)) return true;
+    }
+    return false;
   });
   if (!valid) return yield* new AccountTokenInvalid({ reason: "bad_signature" });
 

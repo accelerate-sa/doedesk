@@ -1,28 +1,28 @@
-# T3 Connect Relay
+# DoeDesk Connect Relay
 
 > [!NOTE]
-> Sign in to T3 Connect from the app under Settings > Sharing & access.
+> Turn DoeDesk Connect on from the app under Settings > Sharing & access. It uses your DoeDesk account.
 
-The relay is the hosted control plane for T3 Connect. It helps clients discover and connect to
+The relay is the hosted control plane for DoeDesk Connect. It helps clients discover and connect to
 remote environments, manages the cloud-side records needed for those connections, and delivers
 optional mobile notifications and Live Activities.
 
-The relay is intentionally not in the hot path for normal T3 Code traffic. After a client connects,
+The relay is intentionally not in the hot path for normal DoeDesk traffic. After a client connects,
 regular API and WebSocket traffic goes directly between that client and the selected environment.
-See the [T3 Connect architecture note](../../docs/internals/06_t3-connect.md) for the larger system
+See the [DoeDesk Connect architecture note](../../docs/internals/06_t3-connect.md) for the larger system
 design.
 
 ## Responsibilities
 
 The relay currently owns:
 
-- Linking T3 Code environments to a cloud account.
+- Linking DoeDesk environments to a DoeDesk Cloud account.
 - Provisioning and tracking managed environment endpoints.
 - Issuing short-lived credentials used to connect clients to linked environments.
 - Listing linked environments and registered mobile devices for an account.
 - Registering mobile notification preferences and APNs or FCM tokens.
 - Receiving published agent activity and delivering notifications or Live Activity updates.
-- Persisting relay state and exposing relay-specific traces for diagnostics.
+- Persisting relay state.
 
 The environment server and relay have separate credentials and trust boundaries. Read
 [Environment Authentication Profile](../../docs/internals/04_environment-auth.md) before changing token,
@@ -38,7 +38,7 @@ credential, or authorization behavior.
   provisioning, and connection flows.
 - [`src/agentActivity`](./src/agentActivity) contains mobile device registration, activity state,
   APNs and FCM delivery, and queue processing.
-- [`src/auth`](./src/auth) contains relay token and DPoP proof handling.
+- [`src/auth`](./src/auth) checks DoeDesk Cloud account tokens and handles relay tokens and DPoP proofs.
 - [`src/persistence/schema.ts`](./src/persistence/schema.ts) defines persisted relay state. Keep
   schema and migration changes together.
 
@@ -76,102 +76,68 @@ dependencies represented at their boundary rather than mocking internal behavior
 
 ## Deployment
 
-The relay deploys with the Alchemy CLI (`vp run --filter t3code-relay deploy` is `alchemy deploy`
-in this directory):
+The relay deploys with the Alchemy CLI from a maintainer's machine (`vp run --filter t3code-relay deploy` is `alchemy deploy` in this directory):
 
 ```sh
-vp run --filter t3code-relay deploy
-```
-
-The stack provisions the Cloudflare Worker and queues, managed endpoint resources, database
-connectivity, and relay tracing resources. Copy [`infra/relay/.env.example`](./.env.example) to
-`infra/relay/.env` and fill in the deployment-specific values before deploying. Alchemy loads that
-file from the relay directory. Runtime secrets include Clerk, APNs, and optional FCM credentials. Set
-`APNS_ENABLED=false` for an Android-only development deployment without Apple credentials. Production adopts
-the configured API and tunnel DNS zones as retained Cloudflare resources. Personal stages reference
-the production-owned zones.
-
-The `prod` Alchemy stage owns the retained PlanetScale database and is the shared hosted relay for
-stable and nightly clients. Every other stage references that database and provisions an isolated
-PlanetScale branch and runtime role for local development, so deploy `prod` before creating
-developer stages:
-
-```sh
+vp run --filter t3code-relay migrate
 vp run --filter t3code-relay deploy -- --stage prod
-vp run --filter t3code-relay deploy -- --env-file .env.local
 ```
+
+The stack provisions the Cloudflare Worker and queues, the Hyperdrive configuration, and the
+managed endpoint resources. Copy [`infra/relay/.env.example`](./.env.example) to `infra/relay/.env`
+and fill in the deployment's values first; Alchemy loads that file from this directory. Production
+adopts the configured API and tunnel DNS zones as retained Cloudflare resources. Personal stages
+reference the production-owned zones.
+
+### Database
+
+The relay keeps its state in a Postgres database the operator runs, reached through Cloudflare
+Hyperdrive. Give each stage its own database in `DATABASE_URL`; the stack creates none.
+
+`vp run --filter t3code-relay migrate` applies the migrations in `migrations/postgres` to that
+database and records them in `relay_migrations`. Run it before a deploy that changes the schema.
+The database must accept TLS connections from Cloudflare.
+
+### Values
+
+Alchemy reads these from `infra/relay/.env` or the environment:
+
+| Name                                                                                                 | Needed             | What it is                                                                                                                                    |
+| ---------------------------------------------------------------------------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`                                                      | yes                | The account the stack deploys to. Used by Alchemy only, never bound into the Worker.                                                          |
+| `RELAY_API_ZONE_NAME`                                                                                | yes                | Zone of the relay API: `doedesk.com` serves `relay.doedesk.com`.                                                                              |
+| `RELAY_TUNNEL_ZONE_NAME`                                                                             | yes                | Zone managed tunnels are created under: `doedesk.link`.                                                                                       |
+| `DATABASE_URL`                                                                                       | yes, secret        | `postgres://user:password@host:port/database` for this stage.                                                                                 |
+| `RELAY_ADMIN_SECRET`                                                                                 | production, secret | Lets DoeDesk Cloud delete an account's relay data. Unset disables that route.                                                                 |
+| `DOEDESK_ACCOUNT_ISSUER`, `DOEDESK_ACCOUNT_AUDIENCE`                                                 | no                 | Default to `https://api.doedesk.com` and `doedesk-relay`.                                                                                     |
+| `RELAY_DOMAIN`                                                                                       | no                 | Overrides the derived relay hostname.                                                                                                         |
+| `RELAY_TUNNEL_CLEANUP_MODE`, `RELAY_LEGACY_TUNNEL_CLEANUP_MODE`, `RELAY_LEGACY_TUNNEL_GRACE_MINUTES` | no                 | Inactive tunnel cleanup. See [`.env.example`](./.env.example).                                                                                |
+| `APNS_ENABLED`                                                                                       | no                 | Defaults to `false`. `true` also needs `APNS_ENVIRONMENT`, `APNS_TEAM_ID`, `APNS_KEY_ID`, `APNS_BUNDLE_ID` and the secret `APNS_PRIVATE_KEY`. |
+| `FCM_SERVICE_ACCOUNT`                                                                                | no, secret         | Turns Android push on.                                                                                                                        |
+| `T3CHAT_LINK_SECRET`, `T3CHAT_URL`                                                                   | no                 | The T3 Chat plan link inherited from T3 Code. Leave unset.                                                                                    |
+
+The stack makes two secrets itself and keeps them in its state: the key pair that signs
+bootstrap-credential requests to environments, and the secret that signs queued APNs jobs.
 
 Alchemy defaults personal deployments to the `dev_$USER` stage. Relay custom domains apply the same
 DNS-safe sanitization as Alchemy physical resource names, so `prod` uses
-`relay.<RELAY_API_ZONE_NAME>` and `dev_julius` uses
-`relay-dev-julius.<RELAY_API_ZONE_NAME>`. Managed environment endpoints are provisioned below
-`RELAY_TUNNEL_ZONE_NAME`, which may be a different Cloudflare zone. Production tunnel hostnames use
-`prod-<digest>.<RELAY_TUNNEL_ZONE_NAME>`; personal stages use
-`<stage>-<digest>.<RELAY_TUNNEL_ZONE_NAME>`. `RELAY_DOMAIN` remains available as an explicit API
-domain override.
+`relay.<RELAY_API_ZONE_NAME>` and `dev_fawaz` uses `relay-dev-fawaz.<RELAY_API_ZONE_NAME>`. Managed
+environment endpoints are provisioned below `RELAY_TUNNEL_ZONE_NAME`, which may be a different
+Cloudflare zone. Production tunnel hostnames use `prod-<digest>.<RELAY_TUNNEL_ZONE_NAME>`; personal
+stages use `<stage>-<digest>.<RELAY_TUNNEL_ZONE_NAME>`.
 
 The stack's `PublishClientConfig` action ([`src/clientConfig.ts`](./src/clientConfig.ts)) writes the
-deployed relay URL and tracing configuration into the repository-root `.env`, so subsequent source
-builds point at the relay that was just deployed without copying values manually. It runs only when
-one of those outputs changed, and `T3CODE_RELAY_CLIENT_CONFIG_ENV` redirects it to another file.
+deployed relay URL into the repository-root `.env`, so subsequent source builds point at the relay
+that was just deployed. It runs only when that URL changed, and `T3CODE_RELAY_CLIENT_CONFIG_ENV`
+redirects it to another file.
 
-### Deployment CI
+### What the relay does not keep
 
-The relay is versioned separately from client releases. `.github/workflows/deploy-relay.yml` deploys
-the shared Alchemy `prod` stage on every push to `main`. Stable and nightly release builds both
-resolve their static public config from the same
-`production` GitHub environment. Labeling a same-repository PR `relay:preview` deploys a `pr-<number>`
-stage, and the cleanup workflow tears it down; see
-[`relay-preview.yml`](../../.github/workflows/relay-preview.yml). Developers can
-deploy personal non-production stages locally with any stage name other than `prod`.
-
-The repository must define these Actions variables shared by relay deployments:
-
-- `CLOUDFLARE_ACCOUNT_ID`
-- `PLANETSCALE_ORGANIZATION`
-- `AXIOM_ORG_ID`
-
-The repository must define these Actions secrets shared by relay deployments:
-
-- `CLOUDFLARE_API_TOKEN`
-- `PLANETSCALE_API_TOKEN_ID`
-- `PLANETSCALE_API_TOKEN`
-- `AXIOM_TOKEN`
-
-The `production` GitHub environment must define these Actions variables:
-
-- `RELAY_API_ZONE_NAME`
-- `RELAY_TUNNEL_ZONE_NAME`
-- `RELAY_DOMAIN` if overriding the derived production relay domain
-- `RELAY_ALERT_NOTIFIER_ID`, the Axiom notifier that relay alerts page. Without it the deployment
-  creates no monitors or health dashboard. See
-  [Relay alerts](../../docs/operations/05_relay-observability.md#alerts).
-- `RELAY_WARNING_NOTIFIER_ID`, optional, the Axiom notifier for relay warnings
-- `CLERK_PUBLISHABLE_KEY`
-- `CLERK_JWT_AUDIENCE`
-- `CLERK_JWT_TEMPLATE`
-- `APNS_ENVIRONMENT`
-- `APNS_TEAM_ID`
-- `APNS_KEY_ID`
-- `APNS_BUNDLE_ID`
-
-The `production` GitHub environment must define these Actions secrets:
-
-- `CLERK_SECRET_KEY`
-- `APNS_PRIVATE_KEY`
-- `FCM_SERVICE_ACCOUNT` when Android push is enabled
-- `T3CHAT_LINK_SECRET`, optional, shared with T3 Chat's `T3CODE_LINK_SECRET`. Without it the
-  T3 Chat account link is off. Local and preview stages can set `T3CHAT_URL` to point
-  at another T3 Chat deployment; production uses `https://t3.chat`.
-
-The account-scoped repository credentials are consumed by Alchemy while provisioning relay stages; they
-are not bound into the relay Worker. The production deployment uses an Axiom personal access token,
-so `AXIOM_ORG_ID` must accompany `AXIOM_TOKEN`. The release workflow reads the production relay's
-derived public URL and Clerk publishable key from the same environment for downstream desktop, CLI,
-and hosted web builds.
+The relay sends its request spans to no tracing service and forwards no app telemetry. It keeps
+Cloudflare's own sampled Worker logs and nothing else; see
+[Relay Observability](../../docs/operations/05_relay-observability.md).
 
 See:
 
-- [T3 Connect setup](../../docs/operations/02_connect-setup.md) for Clerk keys, JWT templates, and sign-up restrictions.
-- [Relay Observability](../../docs/operations/05_relay-observability.md) for deployment tracing and diagnostics.
-- [T3 Connect architecture](../../docs/internals/06_t3-connect.md) for environment linking and trust boundaries.
+- [DoeDesk Connect setup](../../docs/operations/02_connect-setup.md) for accounts, account deletion and push.
+- [DoeDesk Connect architecture](../../docs/internals/06_t3-connect.md) for environment linking and trust boundaries.

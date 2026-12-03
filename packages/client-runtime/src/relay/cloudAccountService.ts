@@ -1,9 +1,9 @@
 import { reportAtomCommandResult, settlePromise } from "../state/runtime.ts";
 
 /**
- * The slice of a Clerk instance the account service needs. Clerk emits on
- * every resource change (token refreshes, profile edits), so the service
- * dedupes emissions down to account changes.
+ * What the account service needs from whatever holds the sign-in: on the web and in the phone
+ * app, a `CloudAccountSessionSource` for DoeDesk Cloud. A source may emit on any change, so the
+ * service dedupes emissions down to account changes.
  */
 export interface CloudAccountSource {
   readonly addListener: (
@@ -15,11 +15,10 @@ export interface CloudAccountSource {
 }
 
 /**
- * Clerk's load status cannot prove its API answered: offline it emits an
- * id-less client, and a failed launch fetch emits a "client_init" placeholder
- * built from the session cookie. Only a real /v1/client response has an id.
+ * A source that could not confirm its state emits no client id, or a "client_init" placeholder.
+ * Only a confirmed state carries a real one.
  */
-const isClientFromClerkApi = (
+const isConfirmedClient = (
   client: { readonly id?: string | null | undefined } | null | undefined,
 ) => Boolean(client?.id) && client?.id !== "client_init";
 
@@ -42,10 +41,10 @@ export type CloudAccountStep =
   | CloudAccountSignIn;
 
 /**
- * `previous` is undefined until Clerk's first emission. A first emission that
+ * `previous` is undefined until the source's first emission. A first emission that
  * is signed out still cleans up, so data left by an account that signed out
  * while the app was closed does not linger. The service only plans that step
- * once Clerk's API has confirmed the sign-out.
+ * once the source has confirmed the sign-out.
  */
 export function planCloudAccountStep(
   previous: string | null | undefined,
@@ -85,7 +84,7 @@ export interface CloudAccountHandlers<S extends CloudAccountSource> {
     readonly isAccountTransition: boolean;
   }) => void;
   readonly onSignOutTransition?: () => void;
-  /** Releases credentials when the service stops observing a Clerk instance. */
+  /** Releases credentials when the service stops observing a source. */
   readonly detach: () => void;
 }
 
@@ -96,8 +95,8 @@ export type CloudAccountState =
   | { readonly _tag: "Active"; readonly accountId: string }
   /**
    * Activation rejected. The next emission for the same account retries the
-   * original step, so a transient failure recovers on Clerk's next resource
-   * change (token refreshes emit regularly) without re-requesting onboarding.
+   * original step, so a transient failure recovers on the source's next
+   * emission without re-requesting onboarding.
    */
   | {
       readonly _tag: "Failed";
@@ -210,16 +209,15 @@ export function createCloudAccountService<S extends CloudAccountSource>(
       const current = {
         source,
         unsubscribe: source.addListener((resources) => {
-          // Clerk reports `user: undefined` until it loads; pending sessions
-          // still carry a user and count as signed in.
+          // A source reports `user: undefined` until it has loaded.
           if (resources.user === undefined) return;
           const next = resources.user?.id ?? null;
-          // An unreachable Clerk API at launch looks signed out; stay unobserved
-          // until Clerk confirms it, so saved environments survive offline starts.
+          // An unconfirmed state at launch looks signed out; stay unobserved
+          // until the source confirms it, so saved environments survive offline starts.
           if (
             next === null &&
             state._tag === "Unobserved" &&
-            !isClientFromClerkApi(resources.client)
+            !isConfirmedClient(resources.client)
           ) {
             return;
           }

@@ -219,13 +219,13 @@ describe("Android delivery routing", () => {
     {
       firstPhase: "waiting_for_approval",
       secondPhase: "waiting_for_input",
-      title: "2 agents need attention",
+      body: "2 chats need your attention.",
       active: "true",
     },
-    { firstPhase: "completed", secondPhase: "failed", title: "2 agents finished", active: "false" },
+    { firstPhase: "completed", secondPhase: "failed", body: "2 chats ended.", active: "false" },
   ] as const)(
     "routes grouped $firstPhase and $secondPhase to the overview once across their queued jobs",
-    ({ firstPhase, secondPhase, title, active }) => {
+    ({ firstPhase, secondPhase, body, active }) => {
       const h = harness();
       h.current.otherStates = [secondState];
       return Effect.gen(function* () {
@@ -239,8 +239,8 @@ describe("Android delivery routing", () => {
         const alerts = h.sent.filter((message) => message.alert);
         expect(alerts).toHaveLength(1);
         expect(alerts[0]?.data).toMatchObject({
-          alert_title: title,
-          alert_body: "Fix notifications, Second thread",
+          alert_title: "DoeDesk",
+          alert_body: body,
           alert_path: "/",
           active,
         });
@@ -259,8 +259,8 @@ describe("Android delivery routing", () => {
       const delivery = yield* FcmDeliveries.FcmDeliveries;
       yield* delivery.process({ ...h.job, state: h.current.state });
       expect(h.sent[0]?.data).toMatchObject({
-        alert_title: "Second thread",
-        alert_body: "Input: Project",
+        alert_title: "DoeDesk",
+        alert_body: "A chat is waiting for your answer.",
         alert_path: "/threads/env/second-thread",
       });
     }).pipe(Effect.provide(h.layer));
@@ -289,8 +289,8 @@ describe("Android delivery routing", () => {
       const delivery = yield* FcmDeliveries.FcmDeliveries;
       yield* delivery.process({ ...h.job, state: h.current.state });
       expect(h.sent[0]?.data).toMatchObject({
-        alert_title: "Second thread",
-        alert_body: "Input: Project",
+        alert_title: "DoeDesk",
+        alert_body: "A chat is waiting for your answer.",
       });
       yield* delivery.process({ ...h.job, state: h.current.otherStates[0] });
       expect(h.sent.filter((message) => message.alert)).toHaveLength(1);
@@ -345,8 +345,8 @@ describe("Android delivery routing", () => {
         const delivery = yield* FcmDeliveries.FcmDeliveries;
         yield* delivery.process({ ...h.job, state: h.current.state });
         expect(h.sent[0]?.data).toMatchObject({
-          alert_title: "Fix notifications",
-          alert_body: "Approval: Project",
+          alert_title: "DoeDesk",
+          alert_body: "A chat is waiting for your approval.",
         });
       }).pipe(Effect.provide(h.layer));
     },
@@ -368,7 +368,7 @@ describe("Android delivery routing", () => {
       nowMs: 0,
     };
     const alert = FcmDeliveries.androidAlertForAggregate(input);
-    expect(alert?.alert_title).toBe("2 agents finished");
+    expect(alert?.alert_body).toBe("2 chats ended.");
     expect(
       FcmDeliveries.androidAlertForAggregate({
         ...input,
@@ -406,7 +406,7 @@ describe("Android delivery routing", () => {
         preferences,
         nowMs: 0,
       }),
-    ).toMatchObject({ alert_title: "Second thread", alert_body: "Input: Project" });
+    ).toMatchObject({ alert_title: "DoeDesk", alert_body: "A chat is waiting for your answer." });
   });
 
   it("keeps notification groups distinct when identifiers contain slashes", () => {
@@ -446,8 +446,8 @@ describe("Android delivery routing", () => {
         yield* delivery.process({ ...h.job, state: h.current.state });
         expect(h.sent[0]?.data).toMatchObject({
           active: "false",
-          alert_title: "Fix notifications",
-          alert_body: "Done: Project",
+          alert_title: "DoeDesk",
+          alert_body: "A chat finished.",
           alert_path: "/threads/env/thread",
         });
       }).pipe(Effect.provide(h.layer));
@@ -466,8 +466,8 @@ describe("Android delivery routing", () => {
       yield* delivery.process({ ...h.job, state: h.current.state });
       expect(h.sent[0]?.data).toMatchObject({
         active: "false",
-        alert_title: "Fix notifications",
-        alert_body: "Done: Project",
+        alert_title: "DoeDesk",
+        alert_body: "A chat finished.",
       });
       expect(h.sent[0]?.data.user_id).toBe("user");
     }).pipe(Effect.provide(h.layer));

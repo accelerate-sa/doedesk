@@ -112,6 +112,17 @@ const changedStatusAtom = Atom.make<PrivacyStatus | null>(null).pipe(
   Atom.withLabel("privacy:changed-status"),
 );
 
+/**
+ * Changes when the DoeDesk Cloud account signed in on this server changes. Reading it reads the
+ * status, so only something that needs the account reads it.
+ */
+export const privacyAccountKeyAtom = Atom.make((get) => {
+  const changed = get(changedStatusAtom);
+  const fetched = get(fetchedStatusAtom);
+  const status = changed ?? (AsyncResult.isSuccess(fetched) ? fetched.value : null);
+  return status === null ? null : `${status.accountId ?? ""}\u0000${status.accountLabel ?? ""}`;
+}).pipe(Atom.withLabel("privacy:account-key"));
+
 export type PrivacyStatusState =
   | { readonly kind: "loading" }
   | { readonly kind: "error" }

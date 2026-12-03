@@ -8,8 +8,9 @@ import {
   deactivateManagedRelayAuthentication,
 } from "./managedAuth";
 
-vi.mock("@clerk/react", () => ({
-  useClerk: vi.fn(),
+vi.mock("./cloudAccount", () => ({
+  readCloudRelayToken: vi.fn(),
+  startCloudAccount: vi.fn(),
 }));
 
 vi.mock("../lib/runtime", () => ({

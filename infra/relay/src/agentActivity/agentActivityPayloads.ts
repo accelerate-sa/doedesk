@@ -68,13 +68,42 @@ function sanitizeDeepLink(value: string): string {
   return truncateText(trimmed, MAX_DEEP_LINK_LENGTH);
 }
 
-function sanitizeAgentActivityAggregateRow(
+// What a push provider carries reaches a lock screen and that provider's logs, so it never names
+// a chat or a project, whatever the computer sent.
+export const GENERIC_PUSH_TITLE = "DoeDesk";
+const GENERIC_THREAD_TITLE = "Chat";
+
+/** The words of an alert for chats in one phase. They say what happened, never where or to what. */
+export function genericAlertBody(
+  phase: RelayAgentActivityAggregateRow["phase"],
+  count = 1,
+): string {
+  const many = count > 1;
+  switch (phase) {
+    case "waiting_for_approval":
+      return many
+        ? `${count} chats are waiting for your approval.`
+        : "A chat is waiting for your approval.";
+    case "waiting_for_input":
+      return many
+        ? `${count} chats are waiting for your answer.`
+        : "A chat is waiting for your answer.";
+    case "completed":
+      return many ? `${count} chats finished.` : "A chat finished.";
+    case "failed":
+      return many ? `${count} chats stopped with an error.` : "A chat stopped with an error.";
+    default:
+      return many ? `${count} chats are working.` : "A chat is working.";
+  }
+}
+
+export function sanitizeAgentActivityAggregateRow(
   row: RelayAgentActivityAggregateRow,
 ): RelayAgentActivityAggregateRow {
   return {
     ...row,
-    projectTitle: truncateText(row.projectTitle, MAX_SUMMARY_TEXT_LENGTH),
-    threadTitle: truncateText(row.threadTitle, MAX_SUMMARY_TEXT_LENGTH),
+    projectTitle: GENERIC_PUSH_TITLE,
+    threadTitle: GENERIC_THREAD_TITLE,
     modelTitle: truncateText(row.modelTitle, MAX_SUMMARY_TEXT_LENGTH),
     status: truncateText(row.status, MAX_STATUS_TEXT_LENGTH),
     deepLink: sanitizeDeepLink(row.deepLink),
@@ -110,8 +139,8 @@ export function notificationForActivity(
 ): ApnsNotificationPayload {
   const activity = sanitizeAgentActivityAggregateRow(row);
   return sanitizeApnsNotificationPayload({
-    title: activity.threadTitle,
-    body: `${activity.status}: ${activity.projectTitle}`,
+    title: GENERIC_PUSH_TITLE,
+    body: genericAlertBody(activity.phase),
     environmentId: activity.environmentId,
     threadId: activity.threadId,
     deepLink: activity.deepLink,

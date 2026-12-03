@@ -15,7 +15,12 @@ import { fetchThrough, readHostNetwork } from "./upstream.ts";
 import { Vault } from "./vault.ts";
 import { makeWorkspaceFiles } from "./workspaceFiles.ts";
 
-export { PROVIDER_NOTICE_VERSION, startPrivacyController } from "./controller.ts";
+export {
+  PROVIDER_NOTICE_VERSION,
+  readStoredCloudAccount,
+  resolveDoeDeskCloudUrl,
+  startPrivacyController,
+} from "./controller.ts";
 export type {
   PrivacyAskInput,
   PrivacySealedListing,

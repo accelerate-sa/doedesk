@@ -204,7 +204,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
       Effect.gen(function* () {
         const { printed, warnings } = yield* runConnect(deadPid, { portFreed: true });
 
-        assert.include(printed, "T3 Connect is disabled locally.");
+        assert.include(printed, "DoeDesk Connect is disabled locally.");
         assert.notInclude(warnings.join("\n"), "Restart that server");
       }),
     );
@@ -272,7 +272,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         const { requests, printed, warnings } = yield* runConnect(process.pid);
 
         assert.deepEqual(requests, ["POST /api/connect/unlink"]);
-        assert.include(printed, "T3 Connect is disabled locally.");
+        assert.include(printed, "DoeDesk Connect is disabled locally.");
         assert.notInclude(warnings.join("\n"), "cloudflared process");
       }),
     );
@@ -293,16 +293,32 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
           `#!/bin/sh\necho "cloudflared version ${RelayClient.CLOUDFLARED_VERSION}"\n`,
         );
         yield* fs.chmod(relayClientPath, 0o755);
-        yield* fs.makeDirectory(`${baseDir}/userdata/secrets`, { recursive: true });
+        // The app is signed in to DoeDesk Cloud on this computer, so linking asks for no sign-in.
+        yield* fs.makeDirectory(`${baseDir}/userdata/privacy`, { recursive: true });
         yield* fs.writeFileString(
-          `${baseDir}/userdata/secrets/cloud-cli-oauth-token.bin`,
+          `${baseDir}/userdata/privacy/config.json`,
           JSON.stringify({
-            accessToken: "access",
-            refreshToken: "refresh",
-            expiresAtEpochMs: 4_102_444_800_000,
-            identity: "user@example.com",
+            mode: "cloud",
+            token: "app-session",
+            accountId: "acct-1",
+            accountLabel: "user@example.com",
           }),
         );
+        const minted: Array<string | undefined> = [];
+        const cloud = yield* Effect.acquireRelease(
+          Effect.callback<NodeHttp.Server>((resume) => {
+            const server = NodeHttp.createServer((request, response) => {
+              minted.push(request.headers.authorization);
+              response.setHeader("content-type", "application/json");
+              response.end(JSON.stringify({ token: "relay-token", expiresAt: 4_102_444_800 }));
+            });
+            server.listen(0, "127.0.0.1", () => resume(Effect.succeed(server)));
+          }),
+          (server) => Effect.sync(() => void server.close()),
+        );
+        const cloudAddress = cloud.address();
+        const cloudPort =
+          typeof cloudAddress === "object" && cloudAddress !== null ? cloudAddress.port : 0;
         const state = yield* makePersistedServerRuntimeState({
           config: { host: "127.0.0.1", devUrl: undefined },
           port: 3773,
@@ -315,13 +331,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         yield* Command.runWith(makeCli({ cloudEnabled: true }), { version: "0.0.0" })([
           "connect",
           "link",
-          "--headless",
           "--base-dir",
           baseDir,
         ]).pipe(
           Effect.provide(
             ConfigProvider.layer(
-              ConfigProvider.fromEnv({ env: { T3CODE_CLOUDFLARED_PATH: relayClientPath } }),
+              ConfigProvider.fromEnv({
+                env: {
+                  T3CODE_CLOUDFLARED_PATH: relayClientPath,
+                  DOEDESK_CLOUD_URL: `http://127.0.0.1:${cloudPort}`,
+                },
+              }),
             ),
           ),
         );
@@ -330,6 +350,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         const restart = yield* resolveHostCliCommand("service restart", ["--base-dir", baseDir]);
         const serve = yield* resolveHostCliCommand("serve", ["--base-dir", baseDir]);
         assert.include(printed, "✓ Authorized as user@example.com");
+        assert.deepEqual(minted, ["Bearer app-session"]);
         assert.include(printed, `\`${restart.command}\``);
         assert.notInclude(printed, `\`${serve.command}\``);
       }).pipe(

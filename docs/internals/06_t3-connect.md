@@ -1,8 +1,13 @@
-# T3 Connect
+# DoeDesk Connect
 
-T3 Connect uses Clerk for cloud identity. The relay manages environment links, bootstrap
+DoeDesk Connect is DoeDesk's own remote-access service. Its only account is the DoeDesk Cloud
+account: DoeDesk Cloud signs a person in and the relay accepts a short-lived token it signs for
+them ([`AccountTokens.ts`](../../infra/relay/src/auth/AccountTokens.ts)), so there is no second
+identity provider and no second sign-in. The relay manages environment links, bootstrap
 credentials, and managed tunnel allocations. Regular HTTP and WebSocket traffic goes directly from
-clients to the environment's tunnel hostname—the relay Worker is not in the data path.
+clients to the environment's tunnel hostname: the relay Worker is not in the data path, and
+Cloudflare carries that traffic in transit without storing it. Local Wi-Fi and Tailscale
+connections never touch Cloudflare, and the app says so wherever remote access is switched on.
 
 The one forwarded exception is automation webhooks
 ([`HookForwarder.ts`](../../infra/relay/src/hooks/HookForwarder.ts)), which give senders a stable
@@ -11,7 +16,7 @@ traces. Opt-in offline holding stores raw webhook requests in a per-link Durable
 ([`HookInboxObject.ts`](../../infra/relay/src/hooks/HookInboxObject.ts)) rather than Queues or
 Postgres because held requests need per-link ordering, retry timing, and larger payload limits.
 
-Deployment and Clerk configuration live in the [Connect setup runbook](../operations/02_connect-setup.md).
+Deployment and account configuration live in the [Connect setup runbook](../operations/02_connect-setup.md).
 
 ## The relay is a trusted broker
 
@@ -52,18 +57,32 @@ Deployment and Clerk configuration live in the [Connect setup runbook](../operat
 - Idle tunnel reclamation deletes only tunnels whose host has registered recovery (and never
   unallocated orphans) so hosts that cannot self-heal are left alone.
 
-## T3 Chat plan cap link
+## One account, three places it is read
 
-T3 Chat uses WorkOS rather than Clerk, so accounts link by user consent via a shared secret. T3 Chat
-owns the link and plan state; the relay stores no copy and queries T3 Chat only when an account hits
-its default cap for a new environment, failing closed to the default cap without disrupting existing
-slots.
+- **A DoeDesk server** reads the account from the DoeDesk Cloud session its privacy controller
+  keeps, and falls back to a session made with `doedesk connect login`
+  ([`CliTokenManager.ts`](../../apps/server/src/cloud/CliTokenManager.ts)). The command line is a
+  separate process, so it reads the stored session rather than the running controller.
+- **That server's own app** (desktop, or web on the same origin) asks it for a relay token at
+  `/api/connect/account-token`. The route requires `relay:configure`, which only the owner's own
+  sessions hold: a relay token reaches every computer the account has linked, so a device paired
+  with one computer must not be able to take it.
+- **The hosted app and the phone app** have no server to ask and sign in to DoeDesk Cloud
+  themselves ([`cloudAccountSession.ts`](../../packages/client-runtime/src/relay/cloudAccountSession.ts)).
 
-## OAuth traps
+A sign-in DoeDesk Cloud says has ended signs the client out. A DoeDesk Cloud that cannot be reached
+leaves it signed in, so being offline never removes saved computers.
 
-- Interactive clients use Clerk session-template JWTs; the headless CLI uses a public PKCE OAuth
-  client with no secret. The relay must accept both.
-- Loopback CLI login starts on the hosted `/connect` page so sign-in finishes before Clerk's
-  authorize endpoint (going straight to authorize drops parameters across sign-in redirects).
-- SSH and headless sessions use Clerk's OAuth device authorization grant directly against Clerk's
-  token endpoint, which must stay enabled on the CLI OAuth application.
+## Tunnel cap
+
+An account may hold two managed tunnels by default. The T3 Chat plan link inherited from T3 Code
+stays in the tree but is off: it needs a shared secret with T3 Chat and the account's email, and
+the relay holds neither.
+
+## What never leaves the computer
+
+Activity published for phones carries a phase and a time, never a chat's title or a project's name.
+The server replaces both before it publishes
+([`AgentAwarenessRelay.ts`](../../apps/server/src/relay/AgentAwarenessRelay.ts)), and the relay
+replaces them again before a payload reaches Apple or Google, so a server that sent them would
+still not have them forwarded.

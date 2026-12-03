@@ -14,9 +14,10 @@ What DoeDesk adds or changes:
 - **Three offered providers.** Claude, Codex and Gemini (Antigravity). The other drivers stay in the tree, hidden; see [03_providers.md](docs/internals/03_providers.md).
 - **Arabic and right-to-left first**, with serif typography (Redaction, Noto Naskh Arabic, and Thmanyah Serif in official builds only).
 - **DoeDesk names.** The product is DoeDesk, the command is `doedesk`, the home directory is `~/.doedesk`.
+- **DoeDesk Connect.** Remote access to a computer through DoeDesk's own relay (`infra/relay`) and a Cloudflare Tunnel, with the DoeDesk Cloud account as the only sign-in. It is opt-in; see [06_t3-connect.md](docs/internals/06_t3-connect.md).
 - **Local releases.** Calendar versions, built on the maintainer's machines; see [doedesk-release.md](docs/operations/doedesk-release.md).
 
-**DoeDesk Cloud** is the hosted detection, OCR and sealed-worker service (Saudi-hosted, no document content stored, self-hostable). Its server and the features for organizations live in other repositories; never add their code here.
+**DoeDesk Cloud** is the hosted account, detection, OCR and sealed-worker service (Saudi-hosted, no document content stored, self-hostable). Its server and the features for organizations live in other repositories; never add their code here.
 
 **Licence.** DoeDesk is AGPL-3.0-or-later ([LICENSE](LICENSE), [NOTICE](NOTICE)), with a commercial licence available ([COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)). The code that comes from T3 Code is MIT ([LICENSE.T3-Code-MIT](LICENSE.T3-Code-MIT)). Releases up to `v2026.11.1` were MIT. T3 Tools, Inc. owns the T3 names and logos ([TRADEMARK.md](TRADEMARK.md)); Accelerate Technology Establishment owns the DoeDesk name and logo. Use "T3 Code" in user-facing text only to say where the code comes from.
 
@@ -28,7 +29,7 @@ Renaming these would break compatibility or make every upstream merge conflict, 
 - Environment variables (`T3CODE_*`), MCP tool names (`t3_*`), RPC method strings, and `t3.json`.
 - Git refs and branch prefixes DoeDesk writes in a user's repository (`refs/t3`, `t3/…`).
 - File and symbol names inherited from T3 Code, the `t3code/*` lint rules, and the `test-t3-*` skills.
-- **T3 Connect** and **T3 Chat**, which are T3 Tools' services and keep their names where the app talks to them.
+- **T3 Chat**, which is T3 Tools' service and keeps its name where the app talks to it.
 - The dev home in a worktree (`.t3/`).
 
 Everything a user reads or types is DoeDesk: write "DoeDesk" and `doedesk <command>` in new copy, CLI help, errors and docs.
@@ -49,7 +50,7 @@ T3 Code is fast and DoeDesk must stay fast. Regressions usually come from sendin
 
 ### 4. Remote ready
 
-The websocket layer enables remote use: over the local network, Tailscale, or T3 Connect (the tunnel solution, also in this repo). New features need to work there too.
+The websocket layer enables remote use: over the local network, Tailscale, or DoeDesk Connect (the tunnel solution, also in this repo). New features need to work there too.
 
 ### 5. Multi-surface
 
@@ -167,7 +168,7 @@ Read the matching doc before changing code in that area; code review enforces th
 | Auth, MCP, guest links, assets, security   | [04_environment-auth.md](docs/internals/04_environment-auth.md), [SECURITY.md](SECURITY.md)                                                                                                       |
 | Masked chats, sandbox & privacy isolation  | [privacy-isolation.md](docs/internals/privacy-isolation.md)                                                                                                                                       |
 | Remote routes, peer links, previews        | [05_remote.md](docs/internals/05_remote.md)                                                                                                                                                       |
-| T3 Connect & relay                         | [06_t3-connect.md](docs/internals/06_t3-connect.md)                                                                                                                                               |
+| DoeDesk Connect & relay                    | [06_t3-connect.md](docs/internals/06_t3-connect.md)                                                                                                                                               |
 | Server updates & crash recovery            | [07_server-updates.md](docs/internals/07_server-updates.md)                                                                                                                                       |
 | Telemetry & analytics                      | [08_product-analytics.md](docs/internals/08_product-analytics.md)                                                                                                                                 |
 | Client connection & sync runtime           | [09_connection-runtime.md](docs/internals/09_connection-runtime.md)                                                                                                                               |

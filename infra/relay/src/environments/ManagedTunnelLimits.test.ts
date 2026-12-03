@@ -373,7 +373,7 @@ describe("ManagedTunnelLimits", () => {
   it.effect("does not ask T3 Chat while the account is under its cap", () =>
     Effect.gen(function* () {
       const lookups: Array<string> = [];
-      yield* reserve({ activeTunnels: 2, plan: "free", lookups });
+      yield* reserve({ activeTunnels: DEFAULT_MANAGED_TUNNEL_LIMIT - 1, plan: "free", lookups });
       expect(lookups).toEqual([]);
     }),
   );
@@ -394,8 +394,13 @@ describe("ManagedTunnelLimits", () => {
   it.effect("keeps the default cap for free plans and failed lookups", () =>
     Effect.gen(function* () {
       for (const plan of ["free", "lookup-fails"] as const) {
-        const error = yield* Effect.flip(reserve({ activeTunnels: 3, plan }));
-        expect(error).toMatchObject({ _tag: "ManagedTunnelLimitExceeded", maxTunnels: 3 });
+        const error = yield* Effect.flip(
+          reserve({ activeTunnels: DEFAULT_MANAGED_TUNNEL_LIMIT, plan }),
+        );
+        expect(error).toMatchObject({
+          _tag: "ManagedTunnelLimitExceeded",
+          maxTunnels: DEFAULT_MANAGED_TUNNEL_LIMIT,
+        });
       }
     }),
   );

@@ -1,33 +1,35 @@
 # Remote access
 
-Drive DoeDesk from your phone, browser (`app.t3.codes`), or another desktop app while your agents run on a host computer or server. The host must stay awake and running while you work.
+Drive DoeDesk from your phone, browser (`app.doedesk.com`), or another desktop app while your agents run on a host computer or server. The host must stay awake and running while you work.
 
-## T3 Connect (recommended)
+## DoeDesk Connect (recommended)
 
-T3 Connect links your host to your other devices without router port-forwarding.
+DoeDesk Connect links your host to your other devices without router port-forwarding. It is optional and uses your DoeDesk account, the one you sign in with under **Settings → Privacy**. There is no separate account to create.
 
-- **Desktop host**: Open **Settings → Sharing & access**, sign in, and turn on **T3 Connect** (note: closing the desktop app's last window stops its local server—use the [background service](./background-service.md) for unattended access).
-- **CLI / headless host**: Run `doedesk up` (or `doedesk connect` / `doedesk up --connect --lan --yes` for non-interactive scripts) and complete the printed sign-in link on any device. Check status with `doedesk status [--json]`.
-- **Other devices**: Sign in to the same T3 Connect account and pick the environment.
+While it is on, traffic between your other devices and the host passes through a Cloudflare Tunnel on its way and is never stored there. Connections over your local Wi-Fi or Tailscale never touch Cloudflare.
+
+- **Desktop host**: Open **Settings → Sharing & access** and turn on **DoeDesk Connect**. If you are already signed in to DoeDesk, that is the only step (note: closing the desktop app's last window stops its local server—use the [background service](./background-service.md) for unattended access).
+- **CLI / headless host**: Run `doedesk up` (or `doedesk connect` / `doedesk up --connect --lan --yes` for non-interactive scripts) . On a host where nobody has signed in yet, it asks for your email or phone number in the terminal and signs you in with a code or an emailed link, which also works over SSH. Check status with `doedesk status [--json]`.
+- **Other devices**: Sign in with the same DoeDesk account and pick the environment.
 
 ### Approve new devices
 
-By default, any device signed into your T3 Connect account can connect. Turn on **Require approval for new devices** in **Settings → Sharing & access** on the host so new devices must present a short code (valid 10 minutes) that you approve from an existing device or via `doedesk auth connect-device approve <code>`. Revoke devices anytime in **Settings → Sharing & access** or `doedesk auth connect-device revoke <code>`.
+By default, any device signed in to your DoeDesk account can connect. Turn on **Require approval for new devices** in **Settings → Sharing & access** on the host so new devices must present a short code (valid 10 minutes) that you approve from an existing device or via `doedesk auth connect-device approve <code>`. Revoke devices anytime in **Settings → Sharing & access** or `doedesk auth connect-device revoke <code>`.
 
-### More machines with T3 Chat
+### How many machines
 
-Free T3 Connect accounts can link up to **3 host machines** (phones and browsers don't count). Link a paid T3 Chat account from your account menu → **T3 Chat → Link T3 Chat** to raise the limit to **10** (Pro) or **100** (Premier).
+An account can link up to **2 host machines** through DoeDesk Connect (phones and browsers don't count). Turn it off on a host you no longer use to free its place, or reach more machines over Tailscale.
 
 ## Pair over a LAN or private network
 
 - **Desktop host**: Enable **Settings → Sharing & access → Network access** (restarts desktop) and create a one-time pairing link.
 - **CLI host**: Run `doedesk up --lan` (background service) or `doedesk serve --lan` (foreground), then run `doedesk pair` to generate a QR code / pairing URL (`t3code://pair` opens directly in the desktop app).
-- **Hosted web app (`app.t3.codes`)**: Requires an HTTPS endpoint (T3 Connect or Tailscale HTTPS). For plain HTTP on a LAN, open the direct pairing URL in a local browser or pair from the desktop/mobile app. For custom CAs on Android, install the CA certificate in Android security settings.
+- **Hosted web app (`app.doedesk.com`)**: Requires an HTTPS endpoint (DoeDesk Connect or Tailscale HTTPS). For plain HTTP on a LAN, open the direct pairing URL in a local browser or pair from the desktop/mobile app. For custom CAs on Android, install the CA certificate in Android security settings.
 - **Session lifetime**: Paired devices stay signed in while active; sessions unused for 30 days must re-pair.
 
 ### Reach one machine several ways
 
-A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH, T3 Connect). DoeDesk automatically learns LAN and Tailscale routes when network access is enabled, connects over the fastest working route, and switches back to higher-priority routes when you return home. Reorder or add routes in **Settings → Computers** (**Add route**).
+A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH, DoeDesk Connect). DoeDesk automatically learns LAN and Tailscale routes when network access is enabled, connects over the fastest working route, and switches back to higher-priority routes when you return home. Reorder or add routes in **Settings → Computers** (**Add route**).
 
 ### Tailscale HTTPS
 
@@ -89,7 +91,7 @@ Open a delegated task or thread link on a linked machine to follow it live (read
 Manage pairing links and active client sessions in **Settings → Sharing & access** or via `doedesk auth --help`.
 
 - **Scoped tokens**: Pass `--scope <scope>` (repeatable) to `doedesk pair`, `doedesk auth pairing create`, or `doedesk auth session issue` to restrict permissions (e.g. `orchestration:read`, `source-control:write`, `filesystem:read`, `filesystem:write`, `terminal:operate`, `relay:configure`). Re-pair with a fresh link to change an existing client's scopes.
-- **Deregister from T3 Connect**: Open your account menu → **T3 Connect → Deregister** (or `doedesk connect unlink` / `doedesk connect logout` on CLI hosts). Idle tunnels are automatically cleaned up after 5–10 minutes offline and recreated on reconnect (hosts on older versions offline for 7+ days need an update first).
+- **Remove a host from DoeDesk Connect**: Open your account → **DoeDesk Connect → Deregister** (or `doedesk connect unlink` / `doedesk connect logout` on CLI hosts). Idle tunnels are automatically cleaned up after 5–10 minutes offline and recreated on reconnect (hosts on older versions offline for 7+ days need an update first).
 - Treat pairing URLs and codes as passwords—never paste them into logs or screenshots.
 
 ## Desktop app as a remote only
@@ -98,4 +100,4 @@ Switch off **Settings → Computers → Local environment** in the desktop app t
 
 ## Troubleshooting
 
-See [T3 Connect troubleshooting](./t3-connect-troubleshooting.md) for step-by-step connection diagnostics, and [Outside agents](./outside-agents.md) for MCP connections.
+See [DoeDesk Connect troubleshooting](./t3-connect-troubleshooting.md) for step-by-step connection diagnostics, and [Outside agents](./outside-agents.md) for MCP connections.

@@ -1,77 +1,51 @@
-# T3 Connect setup
+# DoeDesk Connect setup
 
-Deployment and client configuration for T3 Connect. See [T3 Connect](../internals/06_t3-connect.md) for trust boundaries and [infra/relay/README.md](../../infra/relay/README.md#deployment) for relay provisioning.
+Deployment and client configuration for DoeDesk Connect. See [DoeDesk Connect](../internals/06_t3-connect.md) for trust boundaries and [infra/relay/README.md](../../infra/relay/README.md#deployment) for relay provisioning.
 
 ## Public application configuration
 
-T3 Connect is disabled in a fresh clone. Copy `.env.example` to `.env` for production, or set these public identifiers in `.env` / `.env.local` (process env > `.env.local` > `.env`):
+DoeDesk Connect is off in a fresh clone. It needs one public value, the relay's address, set in `.env` / `.env.local` (process env > `.env.local` > `.env`):
 
 ```dotenv
-T3CODE_CLERK_PUBLISHABLE_KEY=<publishable key>
-T3CODE_CLERK_JWT_TEMPLATE=<JWT template name>
-T3CODE_CLERK_CLI_OAUTH_CLIENT_ID=<public OAuth application client ID>
-T3CODE_RELAY_URL=https://relay.example.com
+T3CODE_RELAY_URL=https://relay.doedesk.com
 ```
 
-`CLERK_SECRET_KEY` belongs only in relay secrets, never in client config. Client and bundled-server builds embed these values at build time; EAS preview/production environments need the publishable key, JWT template, and relay URL.
+Client and bundled-server builds embed it at build time. A relay deploy writes it to the repository-root `.env` itself. Nothing else gates the feature: there is no separate identity provider to configure.
 
-## Clerk setup
+## Accounts
 
-### CLI OAuth application
+DoeDesk Connect has no accounts of its own. The account is the person's DoeDesk Cloud account (`https://api.doedesk.com`), and the relay accepts a short-lived token DoeDesk Cloud signs for it (`aud: doedesk-relay`, five minutes, ES256, keys at `/.well-known/jwks.json`).
 
-Create a public OAuth application in Clerk (authorization code + PKCE):
+- **Desktop app and local web.** The server signs in once, in Settings under Privacy, and mints relay tokens from that session. Turning DoeDesk Connect on asks for no second sign-in.
+- **Command line.** `doedesk connect login` uses the app's sign-in when there is one. On a computer nobody signed in on in the app, it signs in from the terminal with a phone code or an emailed link, which works over SSH.
+- **Hosted web app (`app.doedesk.com`).** It has no server of its own, so it signs in to DoeDesk Cloud directly and keeps the session in that origin's storage.
 
-1. Redirect URI: `http://127.0.0.1:34338/callback`
-2. Scopes: `openid`, `profile`, `email`, `offline_access`
-3. Enable **Device authorization grant** (required for headless/SSH login; Clerk enables it per account on request).
-4. Set `T3CODE_CLERK_CLI_OAUTH_CLIENT_ID` to its public client ID.
+A new account accepts the Terms in the DoeDesk app, where they are shown. The command line and the hosted app sign in to existing accounts only.
 
-### JWT template
+Set `DOEDESK_CLOUD_URL` on a server, and `DOEDESK_ACCOUNT_ISSUER` on the relay, only to point at a DoeDesk Cloud that is not the public one.
 
-Create a Clerk JWT template named `t3-relay` with `{ "aud": "t3-code-relay" }`. Set `T3CODE_CLERK_JWT_TEMPLATE=t3-relay` on clients and `CLERK_JWT_AUDIENCE=t3-code-relay` on the relay.
+### Account deletion
 
-### Desktop OAuth redirects
+When an account is deleted, DoeDesk Cloud calls the relay:
 
-Enable Clerk's Native API, add `t3code-dev://app/` and `t3code://app/` to the SSO redirect allowlist, and add `t3code-dev://app` and `t3code://app` to `allowed_origins` via `PATCH https://api.clerk.com/v1/instance` (preserving existing entries).
+```sh
+curl -X DELETE https://<relay domain>/internal/accounts/<account id> \
+  -H "Authorization: Bearer $RELAY_ADMIN_SECRET"
+```
 
-### Android native sign-in redirects
+The relay records the deletion and answers `202`; its five-minute cron then tears down the account's managed tunnels and deletes its relay rows, retrying until a pass succeeds after the account's relay tokens have expired. Each deletion is a row in `relay_account_deletions`: pending while `completed_at` is null (`attempts` climbing means it keeps failing), then kept as the record of which account was deleted and when. Before restoring the relay database from a backup, export `relay_account_deletions`: the backup may predate some requests. After the restore, insert the exported rows that are missing, then set `completed_at` back to null on every row so the restored data is deleted again. Without `RELAY_ADMIN_SECRET` the route answers 404.
 
-In Clerk **Native applications > Allowlist for mobile SSO redirect**, allow each variant's callback:
+## Push notifications
 
-| Variant     | Callback                                      |
-| ----------- | --------------------------------------------- |
-| Development | `clerk://com.t3tools.t3code.dev.callback`     |
-| Preview     | `clerk://com.t3tools.t3code.preview.callback` |
-| Production  | `clerk://com.t3tools.t3code.callback`         |
+Push is off at launch: the relay runs with `APNS_ENABLED=false` and no `FCM_SERVICE_ACCOUNT`.
 
-### Restricting sign-ups
+Whatever is enabled later, a push never names a chat or a project. The server replaces both before it publishes activity, and the relay replaces them again before anything reaches Apple or Google, so a notification says only that a chat is waiting, finished or stopped.
 
-Use Clerk's allowlist or Restricted mode for new sign-ups (an enabled empty allowlist blocks all sign-ups). Ban the account in Clerk to revoke existing sessions.
-
-### Account deletion webhook
-
-Under Clerk **Webhooks**, add an endpoint at `https://<relay domain>/v1/webhooks/clerk` subscribed to `user.deleted`, and set its signing secret as `CLERK_WEBHOOK_SIGNING_SECRET` on the relay. Deleting a user in Clerk then records the deletion, and the relay's five-minute cron tears down their managed tunnels and deletes their relay rows, retrying until a pass succeeds after the user's relay tokens have expired. Each deletion is a row in `relay_account_deletions`: pending while `completed_at` is null (`attempts` climbing means it keeps failing), then kept as the record of which account was deleted and when. Before restoring the relay database from a backup, export `relay_account_deletions`: the backup may predate some requests. After the restore, insert the exported rows that are missing, then set `completed_at` back to null on every row so the restored data is deleted again. Without the secret the route answers 404.
-
-## Android FCM push setup
+### Android FCM
 
 The relay sends Android push notifications directly via FCM HTTP v1 (no Expo Push account required):
 
-1. Register each Android package (`com.t3tools.t3code.{dev,preview}` / `com.t3tools.t3code`) in Firebase and download `google-services.json`.
+1. Register each Android package in Firebase and download `google-services.json`.
 2. Pass `T3CODE_ANDROID_GOOGLE_SERVICES_FILE=/abs/path/google-services.json` when prebuilding/building locally or as an EAS file variable (available to fingerprint generation as well).
-3. Enable the FCM API and store the Firebase service-account JSON only in the relay's `FCM_SERVICE_ACCOUNT` secret (never in EAS app env or the repo). Set `APNS_ENABLED=false` for an Android-only relay stage.
+3. Enable the FCM API and store the Firebase service-account JSON only in the relay's `FCM_SERVICE_ACCOUNT` secret (never in EAS app env or the repo).
 4. For local smoke/watch verification without deploying a relay, use `vp run push:android:smoke` and `vp run push:android:watch` from `infra/relay`.
-
-## Desktop passkeys
-
-For a signed macOS build (`com.t3tools.t3code`):
-
-1. Create an explicit macOS App ID with **Associated Domains** and a matching distribution provisioning profile.
-2. In Clerk Native API settings, add an iOS app with the same Apple Team ID and bundle ID, and verify `https://<frontend-api>/.well-known/apple-app-site-association` includes `<TEAM_ID>.com.t3tools.t3code`.
-3. Configure signing per [Apple signing and notarization](./03_release.md#apple-signing-and-notarization-macos). Local signed builds use `T3CODE_APPLE_TEAM_ID`, `T3CODE_MACOS_PROVISIONING_PROFILE`, and optionally `T3CODE_CLERK_PASSKEY_RP_DOMAINS`. Bump the build version after changing Associated Domains so macOS refreshes cached Shared Web Credentials.
-
-Unsigned `dev:desktop` cannot exercise passkeys. For renderer HMR with passkeys, launch an installed signed build against `vp run dev:web`:
-
-```sh
-VITE_DEV_SERVER_URL=http://127.0.0.1:5733 T3CODE_PORT=13773 \
-  "/Applications/T3 Code (Alpha).app/Contents/MacOS/T3 Code (Alpha)"
-```

@@ -1012,7 +1012,7 @@ export const layerClientApi = HttpApiBuilder.group(
           const url = yield* t3Chat.createLinkUrl({ userId }).pipe(
             Effect.catchTags({
               T3ChatNotConfigured: () => relayInternalErrorResponse("internal_error"),
-              ClerkUserLookupFailed: () => relayInternalErrorResponse("upstream_unavailable"),
+              AccountEmailLookupFailed: () => relayInternalErrorResponse("upstream_unavailable"),
             }),
           );
           return { url };

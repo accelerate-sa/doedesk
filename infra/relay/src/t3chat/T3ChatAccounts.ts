@@ -30,12 +30,12 @@ export class T3ChatNotConfigured extends Schema.TaggedError<T3ChatNotConfigured>
   }
 }
 
-export class ClerkUserLookupFailed extends Schema.TaggedError<ClerkUserLookupFailed>()(
-  "ClerkUserLookupFailed",
+export class AccountEmailLookupFailed extends Schema.TaggedError<AccountEmailLookupFailed>()(
+  "AccountEmailLookupFailed",
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Could not read the Clerk user's primary email";
+    return "Could not read the account's email";
   }
 }
 
@@ -61,7 +61,7 @@ export class T3ChatAccounts extends Context.Service<
     readonly available: boolean;
     readonly createLinkUrl: (input: {
       readonly userId: string;
-    }) => Effect.Effect<string, T3ChatNotConfigured | ClerkUserLookupFailed>;
+    }) => Effect.Effect<string, T3ChatNotConfigured | AccountEmailLookupFailed>;
     readonly getLink: (input: {
       readonly userId: string;
     }) => Effect.Effect<RelayT3ChatLink | null, T3ChatNotConfigured | T3ChatRequestFailed>;
@@ -114,14 +114,14 @@ export const make = Effect.gen(function* () {
 
   // T3 Chat links an account by its email, which this relay never learns: DoeDesk accounts are
   // known here only by id. Linking stays unavailable until the account service offers a lookup.
-  const lookupClerkPrimaryEmail = (_userId: string) =>
-    Effect.fail(new ClerkUserLookupFailed({ cause: "account email lookup is not available" }));
+  const lookupAccountEmail = (_userId: string) =>
+    Effect.fail(new AccountEmailLookupFailed({ cause: "account email lookup is not available" }));
 
   return T3ChatAccounts.of({
     available: settings !== undefined,
     createLinkUrl: Effect.fn("relay.t3chat.create_link_url")(function* (input) {
       const { baseUrl, linkSecret } = yield* requireSettings;
-      const email = yield* lookupClerkPrimaryEmail(input.userId);
+      const email = yield* lookupAccountEmail(input.userId);
       const now = yield* DateTime.now;
       const token = signLinkToken(Redacted.value(linkSecret), {
         sub: input.userId,

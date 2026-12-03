@@ -326,7 +326,18 @@ describe("ApnsDeliveries", () => {
       });
 
       expect(result?.kind).toBe("live_activity_update");
-      expect(queuedJobs).toMatchObject([{ payload: { kind: "live_activity_update", aggregate } }]);
+      // The update that leaves the relay names neither the chat nor its project.
+      const sent = {
+        ...aggregate,
+        activities: aggregate.activities.map((row) => ({
+          ...row,
+          projectTitle: "DoeDesk",
+          threadTitle: "Chat",
+        })),
+      };
+      expect(queuedJobs).toMatchObject([
+        { payload: { kind: "live_activity_update", aggregate: sent } },
+      ]);
       expect(queuedJobs[0]?.payload.alert ?? null).toBeNull();
       expect(attempts).toEqual([]);
     }).pipe(Effect.provide(layerFor({ attempts, queuedJobs })));
@@ -408,8 +419,8 @@ describe("ApnsDeliveries", () => {
                 token: "apns-device-token",
               },
               notification: {
-                title: "Thread",
-                body: "Input: Project",
+                title: "DoeDesk",
+                body: "A chat is waiting for your answer.",
                 environmentId: "env",
                 threadId: "thread",
                 deepLink: "/",
@@ -507,8 +518,8 @@ describe("ApnsDeliveries", () => {
                 token: "apns-device-token",
               },
               notification: {
-                title: "Thread",
-                body: "Input: Project",
+                title: "DoeDesk",
+                body: "A chat is waiting for your answer.",
                 environmentId: "env",
                 threadId: "thread",
                 deepLink: "/",
@@ -574,13 +585,13 @@ describe("ApnsDeliveries", () => {
       expect(queuedJobs.map((job) => job.payload)).toMatchObject([
         {
           kind: "push_notification",
-          notification: { title: "Thread", body: "Done: Project", threadId: "thread" },
+          notification: { title: "DoeDesk", body: "A chat finished.", threadId: "thread" },
         },
         {
           kind: "push_notification",
           notification: {
-            title: "Other thread",
-            body: "Input: Other project",
+            title: "DoeDesk",
+            body: "A chat is waiting for your answer.",
             threadId: "other-thread",
             deepLink: "/threads/env/other-thread",
           },
@@ -708,8 +719,8 @@ describe("ApnsDeliveries", () => {
       token: "apns-device-token",
       aggregate: null,
       notification: {
-        title: "Thread",
-        body: "Input: Project",
+        title: "DoeDesk",
+        body: "A chat is waiting for your answer.",
         environmentId: "env",
         threadId: "thread",
         deepLink: "/",
@@ -790,7 +801,7 @@ describe("ApnsDeliveries", () => {
             token: device.push_token,
             aggregate: null,
             notification: {
-              title: "Thread",
+              title: "DoeDesk",
               body: "Done",
               environmentId: "env",
               threadId: `thread-${i}`,
@@ -854,8 +865,8 @@ describe("ApnsDeliveries", () => {
       token: "apns-device-token",
       aggregate: null,
       notification: {
-        title: "Thread",
-        body: "Input: Project",
+        title: "DoeDesk",
+        body: "A chat is waiting for your answer.",
         environmentId: "env",
         threadId: "thread",
         deepLink: "/",
@@ -976,7 +987,7 @@ describe("ApnsDeliveries", () => {
         deviceId: target.device_id,
         token: target.activity_push_token ?? "activity-token",
         aggregate: completedAggregate,
-        alert: { title: "Thread", body: "Done: Project" },
+        alert: { title: "DoeDesk", body: "A chat finished." },
         createdAt: completedAt,
         expiresAt: "1970-01-01T00:10:00.000Z",
         jobId: "job-update-superseded-by-running",
@@ -1040,8 +1051,8 @@ describe("ApnsDeliveries", () => {
       token: "apns-device-token",
       aggregate: null,
       notification: {
-        title: "Thread",
-        body: "Input: Project",
+        title: "DoeDesk",
+        body: "A chat is waiting for your answer.",
         environmentId: "env",
         threadId: "thread",
         deepLink: "/",
@@ -1105,8 +1116,8 @@ describe("ApnsDeliveries", () => {
       token: "apns-device-token",
       aggregate: null,
       notification: {
-        title: "Thread",
-        body: "Failed: Project",
+        title: "DoeDesk",
+        body: "A chat stopped with an error.",
         environmentId: "env",
         threadId: "thread",
         deepLink: "/",
@@ -1236,7 +1247,7 @@ describe("live activity alert decisions", () => {
       },
       preferences,
     });
-    expect(alert).toEqual({ title: "Blocked thread", body: "Approval: Project" });
+    expect(alert).toEqual({ title: "DoeDesk", body: "A chat is waiting for your approval." });
   });
 
   it("stays silent without a delivered baseline so replays cannot buzz", () => {
@@ -1267,7 +1278,7 @@ describe("live activity alert decisions", () => {
         preferences,
         nowMs: 0,
       }),
-    ).toEqual({ title: "Thread", body: "Done: Project" });
+    ).toEqual({ title: "DoeDesk", body: "A chat finished." });
     expect(
       AgentActivityAlerts.alertForNewlyTerminal({
         previousAggregate: aggregate,
@@ -1380,8 +1391,8 @@ describe("signed APNs registration metadata", () => {
       ...(kind === "push_notification"
         ? {
             notification: {
-              title: "Thread",
-              body: "Input: Project",
+              title: "DoeDesk",
+              body: "A chat is waiting for your answer.",
               environmentId: "env",
               threadId: "thread",
               deepLink: "/",

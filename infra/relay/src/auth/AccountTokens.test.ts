@@ -95,4 +95,47 @@ describe("verifyAccountToken", () => {
       assert.equal(yield* reasonOf(settings, "not-a-token"), "malformed");
     }),
   );
+
+  it.effect("accepts a token that names no key, trying every key the issuer publishes", () =>
+    Effect.gen(function* () {
+      const first = yield* makeIssuer;
+      const second = yield* makeIssuer;
+      const settings: AccountTokenSettings = {
+        ...first.settings,
+        keys: [...(first.settings.keys ?? []), ...(second.settings.keys ?? [])].map(
+          ({ kid: _kid, ...key }, index) => ({ ...key, kid: `key-${index}` }),
+        ),
+      };
+      const token = yield* Effect.promise(() => second.sign(claims(), { kid: undefined }));
+      assert.deepEqual(yield* verifyAccountToken(settings, token, NOW), { sub: "user-1" });
+    }),
+  );
+
+  it.effect("accepts a token that names a key when the issuer's keys carry no name", () =>
+    Effect.gen(function* () {
+      const { settings, sign } = yield* makeIssuer;
+      const unnamed: AccountTokenSettings = {
+        ...settings,
+        keys: (settings.keys ?? []).map(({ kid: _kid, ...key }) => key),
+      };
+      const token = yield* Effect.promise(() => sign(claims()));
+      assert.deepEqual(yield* verifyAccountToken(unnamed, token, NOW), { sub: "user-1" });
+    }),
+  );
+
+  it.effect("ignores published keys of another kind", () =>
+    Effect.gen(function* () {
+      const { settings, sign } = yield* makeIssuer;
+      const token = yield* Effect.promise(() => sign(claims(), { kid: undefined }));
+      const mixed: AccountTokenSettings = {
+        ...settings,
+        keys: [{ kty: "RSA", n: "AQAB", e: "AQAB" }, ...(settings.keys ?? [])],
+      };
+      assert.deepEqual(yield* verifyAccountToken(mixed, token, NOW), { sub: "user-1" });
+      assert.equal(
+        yield* reasonOf({ ...settings, keys: [{ kty: "RSA", n: "AQAB", e: "AQAB" }] }, token),
+        "unknown_key",
+      );
+    }),
+  );
 });
