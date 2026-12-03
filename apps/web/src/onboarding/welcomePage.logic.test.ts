@@ -10,10 +10,11 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  claudeNeedsSetup,
   cliTerminalStep,
-  codexCardProvider,
   codexNeedsSetup,
   groupWelcomeAgents,
+  setupCardProvider,
   turnedOnInstance,
   welcomeOffersPhone,
 } from "./welcomePage.logic";
@@ -216,11 +217,77 @@ describe("codexNeedsSetup", () => {
   });
 });
 
-describe("codexCardProvider", () => {
+const claudeAgent = (overrides: Partial<ServerProvider> = {}) =>
+  provider("Claude", {
+    instanceId: ProviderInstanceId.make("claudeAgent"),
+    driver: ProviderDriverKind.make("claudeAgent"),
+    setup: { canAuthenticate: true, canInstall: true },
+    ...overrides,
+  });
+const notInstalled = {
+  installed: false,
+  status: "error",
+  auth: { status: "unknown" },
+} satisfies Partial<ServerProvider>;
+
+describe("claudeNeedsSetup", () => {
+  it("opens the setup card to install or sign in, and keeps the terminal for an older server", () => {
+    const setup = (overrides: Partial<ServerProvider>) =>
+      claudeNeedsSetup(claudeAgent(overrides), undefined);
+
+    expect(setup(notInstalled)).toBe(true);
+    expect(setup({ auth: { status: "unauthenticated" } })).toBe(true);
+    // A program path the person set cannot be downloaded over, but can still be signed in.
+    expect(
+      setup({
+        auth: { status: "unauthenticated" },
+        setup: { canAuthenticate: true, canInstall: false },
+      }),
+    ).toBe(true);
+    expect(setup({})).toBe(false);
+    // A server that predates in-app setup reports no `setup`.
+    expect(setup({ ...notInstalled, setup: undefined })).toBe(false);
+    expect(setup({ auth: { status: "unauthenticated" }, setup: undefined })).toBe(false);
+    expect(
+      setup({
+        auth: { status: "unauthenticated" },
+        compatibilityAdvisory: {
+          status: "broken",
+          message: null,
+          recommendedVersion: null,
+          recommendedRange: null,
+        },
+      }),
+    ).toBe(false);
+    expect(
+      claudeNeedsSetup(provider("Codex", { ...notInstalled, setup: claudeAgent().setup }), null),
+    ).toBe(false);
+  });
+});
+
+describe("setupCardProvider", () => {
+  it("keeps Claude's card between its install and its sign-in, and closes once it is ready", () => {
+    const missing = claudeAgent(notInstalled);
+    const card = (current: ServerProvider) =>
+      setupCardProvider({
+        providers: [current],
+        instanceId: missing.instanceId,
+        last: null,
+        settings: undefined,
+      });
+
+    expect(card(missing)).toBe(missing);
+    // Installed, with the account not read yet: the sign-in the card starts next must survive.
+    const unchecked = claudeAgent({ status: "error", auth: { status: "unknown" } });
+    expect(card(unchecked)).toBe(unchecked);
+    expect(card(claudeAgent())).toBeNull();
+    expect(card(claudeAgent({ ...notInstalled, enabled: false }))).toBeNull();
+  });
+
   it("keeps the card on Codex's last status while a rebuild drops it, and closes once signed in", () => {
     const signedOut = provider("Codex", { auth: { status: "unauthenticated" } });
     const card = (providers: ReadonlyArray<ServerProvider>, last: ServerProvider | null = null) =>
-      codexCardProvider({ providers, instanceId: signedOut.instanceId, last, settings: undefined });
+      setupCardProvider({ providers, instanceId: signedOut.instanceId, last, settings: undefined });
 
     expect(card([signedOut])).toBe(signedOut);
     // The instance is missing for one update while it is rebuilt.
@@ -228,7 +295,7 @@ describe("codexCardProvider", () => {
     expect(card([], provider("Other"))).toBeNull();
     expect(card([provider("Codex")])).toBeNull();
     expect(
-      codexCardProvider({
+      setupCardProvider({
         providers: [signedOut],
         instanceId: null,
         last: null,

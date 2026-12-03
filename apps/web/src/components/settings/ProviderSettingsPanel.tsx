@@ -4,6 +4,8 @@ import {
   AuthSettingsWriteScope,
   AuthProvidersManageScope,
   AuthOrchestrationReadScope,
+  isManagedDriverAllowed,
+  isOfferedProviderDriver,
 } from "@t3tools/contracts";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { useAtomValue } from "@effect/atom-react";
@@ -105,6 +107,8 @@ import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
 import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
+import { ClaudeSetupSection } from "./ClaudeSetupSection";
+import { ProviderPrograms } from "../onboarding/ProviderPrograms";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import { providerClients } from "./providerDriverMeta";
 import { useSearchableSetting } from "./settingsSearch";
@@ -592,6 +596,16 @@ export function EnvironmentProviderSettings({
   const supportsProjectProviderOverrides = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
     (config) => config?.environment.capabilities.projectProviderInstanceOverrides === true,
+  );
+  const platformOs = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.environment.platform.os,
+  );
+  // The finder lists the AI tools DoeDesk offers, the same ones first-run setup looks for.
+  const programProviders = serverProviders.filter(
+    (provider) =>
+      isOfferedProviderDriver(provider.driver) &&
+      isManagedDriverAllowed(managedPolicy, provider.driver),
   );
   const refreshServerProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
@@ -1142,6 +1156,16 @@ export function EnvironmentProviderSettings({
             )}
           </div>
         </SettingsGroup>
+        {readOnly ? null : (
+          <div className="px-3 sm:px-4">
+            <ProviderPrograms
+              environmentId={environmentId}
+              providers={programProviders}
+              settings={settings}
+              platformOs={platformOs}
+            />
+          </div>
+        )}
       </SettingsSection>
 
       {/* The server drops text generators under a provider allow-list. */}
@@ -1398,6 +1422,17 @@ function ProviderInstanceRow({
             enabled={resolveProviderInstanceEnabled(instance)}
             readOnly={readOnly}
             onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
+          />
+        ) : mode === "editor" &&
+          !readOnly &&
+          driver === "claudeAgent" &&
+          liveProvider?.setup !== undefined ? (
+          <ClaudeSetupSection
+            environmentId={environmentId}
+            environmentLabel={environmentLabel}
+            instanceId={instanceId}
+            provider={liveProvider}
+            enabled={resolveProviderInstanceEnabled(instance)}
           />
         ) : mode === "editor" && codexSetupMode === "managed" ? (
           <CodexSetupSection

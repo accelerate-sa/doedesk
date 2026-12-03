@@ -3,6 +3,7 @@ import type {
   ServerProviderVersionAdvisory,
   ServerProviderCompatibilityAdvisory,
 } from "@t3tools/contracts";
+import { serverSentence } from "@t3tools/shared/serverSentencesCopy";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -78,8 +79,10 @@ export function getProviderSummary(
   }
   if (!provider.installed) {
     return {
-      headline: resolve(msg("Not found", { $context: "provider status, CLI is missing" })),
-      detail: provider.message ?? resolve(msg("CLI not detected on PATH.")),
+      headline: resolve(msg("Not installed", { $context: "provider status" })),
+      detail: provider.message
+        ? serverSentence(provider.message, resolve)
+        : resolve(msg("This AI tool is not installed on this computer yet.")),
     };
   }
   if (provider.auth.status === "unauthenticated") {

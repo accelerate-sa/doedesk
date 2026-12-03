@@ -157,12 +157,34 @@ export function welcomeOffersPhone(input: {
   );
 }
 
+const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
+
+/** DoeDesk can install Claude or sign it in itself. An older server reports no `setup`. */
+const claudeSetupOffered = (provider: ServerProvider) =>
+  provider.driver === CLAUDE_DRIVER &&
+  !isBrokenVersion(provider) &&
+  (provider.setup?.canInstall === true || provider.setup?.canAuthenticate === true);
+
 /**
- * The Codex instance the setup card shows, or null when the card is closed. A rebuild briefly
- * drops an instance from the list, so the card keeps its last status meanwhile instead of
- * unmounting and losing a sign-in in progress.
+ * Whether Claude's row opens its setup card, which downloads Claude and signs in through the
+ * browser. Without it the row falls back to the install or sign-in terminal.
  */
-export function codexCardProvider(input: {
+export function claudeNeedsSetup(
+  provider: ServerProvider,
+  settings: ComputerSettings | null | undefined,
+) {
+  if (!claudeSetupOffered(provider)) return false;
+  const state = welcomeAgentState(provider, settings);
+  return state === "install" || state === "signIn";
+}
+
+/**
+ * The instance the setup card shows, or null when the card is closed. A rebuild briefly drops an
+ * instance from the list, so the card keeps its last status meanwhile instead of unmounting and
+ * losing a sign-in in progress. Claude's card also stays through the checks between its install
+ * and its sign-in, which can report it as needing attention.
+ */
+export function setupCardProvider(input: {
   readonly providers: ReadonlyArray<ServerProvider> | null | undefined;
   readonly instanceId: ProviderInstanceId | null;
   readonly last: ServerProvider | null;
@@ -173,8 +195,13 @@ export function codexCardProvider(input: {
     input.providers?.find((candidate) => candidate.instanceId === input.instanceId) ??
     (input.last?.instanceId === input.instanceId ? input.last : undefined);
   if (provider === undefined) return null;
+  const state = welcomeAgentState(provider, input.settings);
   const open =
     codexNeedsSetup(provider, input.settings) ||
-    welcomeAgentState(provider, input.settings) === "checking";
+    state === "checking" ||
+    (claudeSetupOffered(provider) &&
+      isProviderAvailable(provider) &&
+      state !== "ready" &&
+      state !== "disabled");
   return open ? provider : null;
 }

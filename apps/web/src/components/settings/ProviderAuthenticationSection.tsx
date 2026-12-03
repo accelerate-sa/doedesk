@@ -81,6 +81,10 @@ export function ProviderAuthenticationSection({
   const usesCredentials =
     provider.driver === "antigravity" &&
     (provider.auth.type === "gemini-api-key" || provider.auth.type === "agent-platform");
+  const url =
+    interaction?.type === "browser" || interaction?.type === "deviceCode"
+      ? interaction.url
+      : auth?.authorizationUrl;
   const accountDescription = active
     ? auth?.phase === "starting"
       ? (auth.message ?? (usesCredentials ? gt("Connecting…") : gt("Starting sign-in…")))
@@ -90,7 +94,8 @@ export function ProviderAuthenticationSection({
           : gt("Checking your account…")
         : interaction?.type === "terminal"
           ? gt("Complete sign-in in the terminal below.")
-          : interaction?.type === "credentials"
+          : // A sign-in page that may show a code to paste is still a browser sign-in.
+            interaction?.type === "credentials" && !url
             ? gt("Enter your credentials below.")
             : gt("Finish signing in in your browser.")
     : signedIn
@@ -106,10 +111,6 @@ export function ProviderAuthenticationSection({
   const disabled = readOnly || pending || query.error !== null || isDiscovering;
   const draftId = `${auth?.flowId ?? ""}:${interaction?.id ?? ""}`;
   const values = draft.id === draftId ? draft.values : {};
-  const url =
-    interaction?.type === "browser" || interaction?.type === "deviceCode"
-      ? interaction.url
-      : auth?.authorizationUrl;
 
   async function run(command: () => Promise<AtomCommandResult<unknown, unknown>>) {
     if (pendingRef.current) return false;

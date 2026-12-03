@@ -96,11 +96,12 @@ import {
   resolveOnboardingProviderLoginCommand,
 } from "../../onboarding/providerReadiness.logic";
 import {
+  claudeNeedsSetup,
   cliTerminalStep,
-  codexCardProvider,
   codexNeedsSetup,
   groupWelcomeAgents,
   isBrokenVersion,
+  setupCardProvider,
   turnedOnInstance,
   welcomeAgentState,
   welcomeOffersPhone,
@@ -145,6 +146,7 @@ import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { cn } from "../../lib/utils";
 import { formatRelativeTime } from "../../timestampFormat";
 import { ProviderPrograms } from "./ProviderPrograms";
+import { ClaudeSetupSection } from "../settings/ClaudeSetupSection";
 import {
   AccountStep,
   LanguageStep,
@@ -866,7 +868,7 @@ function AgentsSection({
   const [terminalSession, setTerminalSession] = useState<AgentTerminalSession | null>(null);
   const [moreOpen, setMoreOpen] = useState<boolean | null>(null);
   const [addingProvider, setAddingProvider] = useState(false);
-  const [codexSetupId, setCodexSetupId] = useState<ProviderInstanceId | null>(null);
+  const [setupCardId, setSetupCardId] = useState<ProviderInstanceId | null>(null);
   const [cliTerminalFor, setCliTerminalFor] = useState<ProviderInstanceId | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the environment to refresh its provider list when the environment changes
@@ -882,31 +884,37 @@ function AgentsSection({
     isOfferedProviderDriver(ACP_REGISTRY_DRIVER_KIND) &&
     isManagedDriverAllowed(serverConfig?.managedPolicy, ACP_REGISTRY_DRIVER_KIND);
   const stateOf = (provider: ServerProvider) => welcomeAgentState(provider, serverConfig?.settings);
+  // Claude and Codex are set up in a card. The terminal is left for Codex's own CLI and for a
+  // computer whose server cannot install or sign in to Claude itself.
+  const opensSetupCard = (provider: ServerProvider) =>
+    codexNeedsSetup(provider, serverConfig?.settings) ||
+    claudeNeedsSetup(provider, serverConfig?.settings);
   const needsInstallOrSignIn = (provider: ServerProvider) => {
     const state = stateOf(provider);
     return (
       isInstallableDriver(provider.driver) &&
       !isBrokenVersion(provider) &&
+      !claudeNeedsSetup(provider, serverConfig?.settings) &&
       (state === "install" || state === "signIn")
     );
   };
   // Codex's card also offers ChatGPT sign-in, which still works when the CLI check failed.
-  // Codex setup stays mounted by instance while its status changes, so a sign-in that starts
+  // A setup card stays mounted by instance while its status changes, so a sign-in that starts
   // after an install is not lost when the agent moves between groups or briefly leaves the list.
-  const [lastCodex, setLastCodex] = useState<ServerProvider | null>(null);
-  const listedCodex =
-    codexSetupId === null
+  const [lastSetup, setLastSetup] = useState<ServerProvider | null>(null);
+  const listedSetup =
+    setupCardId === null
       ? undefined
-      : providers?.find((provider) => provider.instanceId === codexSetupId);
-  if (listedCodex !== undefined && listedCodex !== lastCodex) setLastCodex(listedCodex);
-  const codexSetupProvider = codexCardProvider({
+      : providers?.find((provider) => provider.instanceId === setupCardId);
+  if (listedSetup !== undefined && listedSetup !== lastSetup) setLastSetup(listedSetup);
+  const setupProvider = setupCardProvider({
     providers,
-    instanceId: codexSetupId,
-    last: lastCodex,
+    instanceId: setupCardId,
+    last: lastSetup,
     settings: serverConfig?.settings,
   });
   // Once the card closes, a later status change does not reopen it and move the page.
-  if (listedCodex !== undefined && codexSetupProvider === null) setCodexSetupId(null);
+  if (listedSetup !== undefined && setupProvider === null) setSetupCardId(null);
 
   const openTerminal = (provider: ServerProvider) => {
     if (
@@ -1006,17 +1014,19 @@ function AgentsSection({
     }
     // Settings updates a broken CLI the way it was installed, including a custom binary path.
     if (isBrokenVersion(provider)) return settingsAction(gt("Update"));
-    if (serverConfig !== null && codexNeedsSetup(provider, serverConfig.settings)) {
-      const open = codexSetupId === provider.instanceId;
+    if (serverConfig !== null && opensSetupCard(provider)) {
+      const open = setupCardId === provider.instanceId;
+      const cardLabel =
+        provider.driver !== "codex" && state === "signIn" ? gt("Sign in") : gt("Set up");
       return (
         <Button
           size="xs"
           variant="outline"
-          aria-label={gt("{action}: {agent}", { action: gt("Set up"), agent: name })}
+          aria-label={gt("{action}: {agent}", { action: cardLabel, agent: name })}
           aria-expanded={open}
-          onClick={() => setCodexSetupId(open ? null : provider.instanceId)}
+          onClick={() => setSetupCardId(open ? null : provider.instanceId)}
         >
-          {gt("Set up")}
+          {cardLabel}
         </Button>
       );
     }
@@ -1050,8 +1060,7 @@ function AgentsSection({
     !canManageProviders &&
     (acpAllowed ||
       [...found, ...available].some(
-        (provider) =>
-          stateOf(provider) === "disabled" || codexNeedsSetup(provider, serverConfig?.settings),
+        (provider) => stateOf(provider) === "disabled" || opensSetupCard(provider),
       ))
       ? gt("This connection does not have permission to manage AI tools.")
       : null,
@@ -1131,16 +1140,29 @@ function AgentsSection({
           ) : null}
         </CollapsiblePanel>
       </Collapsible>
-      {codexSetupProvider !== null && serverConfig !== null ? (
-        <div key={codexSetupProvider.instanceId} ref={revealOnMount} className="mt-2">
-          <OnboardingCodexSetup
-            environmentId={environmentId}
-            provider={codexSetupProvider}
-            serverConfig={serverConfig}
-            onUseCliChange={(useCli) =>
-              setCliTerminalFor(useCli ? codexSetupProvider.instanceId : null)
-            }
-          />
+      {setupProvider !== null && serverConfig !== null ? (
+        <div key={setupProvider.instanceId} ref={revealOnMount} className="mt-2">
+          {setupProvider.driver === "claudeAgent" ? (
+            <ClaudeSetupSection
+              presentation="onboarding"
+              environmentId={environmentId}
+              instanceId={setupProvider.instanceId}
+              provider={setupProvider}
+              enabled={setupProvider.enabled}
+              readOnly={!canManageProviders}
+              displayName={agentName(setupProvider)}
+              environmentLabel={label}
+            />
+          ) : (
+            <OnboardingCodexSetup
+              environmentId={environmentId}
+              provider={setupProvider}
+              serverConfig={serverConfig}
+              onUseCliChange={(useCli) =>
+                setCliTerminalFor(useCli ? setupProvider.instanceId : null)
+              }
+            />
+          )}
         </div>
       ) : null}
       {isPrimary && developerMode ? <CliPathSetup /> : null}

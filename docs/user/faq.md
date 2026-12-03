@@ -101,6 +101,6 @@ See [Remote access](./remote-access.md).
 ## Why is my AI tool not showing up?
 
 Usually the tool is not installed, not signed in, or not on the `PATH` of the computer the
-chats run on (especially with version managers). Sign in on that computer first (for example
-`claude auth login` or `codex login`) and set **Binary path** in **Settings → AI accounts** if
-needed.
+chats run on (especially with version managers). Claude and ChatGPT can be installed and signed
+in from **Settings → AI accounts**. For a tool you installed yourself, sign in on that computer
+first (for example `codex login`) and set **Binary path** there if needed.

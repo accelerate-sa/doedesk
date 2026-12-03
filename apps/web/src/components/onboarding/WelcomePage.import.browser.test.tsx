@@ -783,6 +783,38 @@ it("offers Update for a signed-in agent whose version is broken, and keeps Conti
   expect(button("Continue").disabled).toBe(true);
 });
 
+it("sets Claude up in its own card instead of a terminal when the computer can install it", async () => {
+  using _now = setup();
+  resumeAt("agents");
+  appAtomRegistry.set(
+    sessionAtom(primaryId),
+    AsyncResult.success(session([AuthOrchestrationOperateScope, AuthTerminalOperateScope])),
+  );
+  appAtomRegistry.set(state.config as Atom.Writable<unknown>, {
+    cwd: "/Users/dev",
+    environment: { platform: { os: "windows" } },
+    keybindings: [],
+    settings: { providerInstances: {}, projectSettingsOverrides: {} },
+  });
+  appAtomRegistry.set(state.providers as Atom.Writable<ReadonlyArray<ServerProvider>>, [
+    {
+      ...readyClaude,
+      installed: false,
+      status: "error",
+      auth: { status: "unknown" },
+      setup: { canAuthenticate: true, canInstall: true },
+    },
+  ]);
+  await using _screen = await mountWelcome();
+  await vi.waitFor(() => button("Set up"));
+  expect(() => button("Install")).toThrow();
+  await click("Set up");
+  await vi.waitFor(() => button("Set up Claude"));
+  expect(state.openTerminal).not.toHaveBeenCalled();
+  expect(document.querySelector("[data-thread-terminal-drawer]")).toBeNull();
+});
+
+// A computer whose server predates in-app setup reports no `setup` and keeps the terminal.
 it("checks an agent again once its install command finishes in the setup terminal", async () => {
   using _now = setup();
   resumeAt("agents");

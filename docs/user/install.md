@@ -56,7 +56,7 @@ You need one AI tool that is installed and signed in. Set it up on the welcome p
 
 | AI tool                  | How to set it up                                                                                            |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| **Claude**               | **Install** or **Sign in** on the welcome page opens a terminal with the command ready to run.              |
+| **Claude**               | **Set up** on the welcome page downloads Claude and opens sign-in in your browser.                          |
 | **Codex (ChatGPT)**      | **Continue with ChatGPT** signs you in with your ChatGPT account. **Use existing CLI** uses your own Codex. |
 | **Gemini (Antigravity)** | Install Antigravity and sign in with Google under **Settings → AI accounts**.                               |
 
@@ -109,7 +109,7 @@ the chats run on.
 | Provider        | Install and authenticate                                                                                                 | Guide                                     |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
 | **Codex**       | Connect with ChatGPT in Settings, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. | [Codex](./providers-codex.md)             |
-| **Claude**      | Install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`.                               | [Claude](./providers-claude.md)           |
+| **Claude**      | Install and sign in from Settings, or use a `claude` already on the computer.                                            | [Claude](./providers-claude.md)           |
 | **Antigravity** | Install the managed runtime and sign in with Google in Settings.                                                         | [Antigravity](./providers-antigravity.md) |
 
 All three tools work in Masked and Redacted chats on Mac, Windows and Linux; see

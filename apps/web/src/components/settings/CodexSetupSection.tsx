@@ -1232,13 +1232,15 @@ function CodexSignInDescription({
   );
 }
 
-function CodexWelcomeCard({
+export function CodexWelcomeCard({
+  icon,
   title,
   description,
   control,
   secondaryControl,
   children,
 }: {
+  readonly icon?: ReactNode;
   readonly title: string;
   readonly description: ReactNode;
   readonly control?: ReactNode;
@@ -1249,7 +1251,7 @@ function CodexWelcomeCard({
   return (
     <div className="rounded-lg border border-border bg-background px-4 py-4">
       <div className="flex flex-wrap items-center gap-3">
-        <OpenAI className="size-5 shrink-0 fill-foreground" />
+        {icon ?? <OpenAI className="size-5 shrink-0 fill-foreground" />}
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-medium">{title}</h3>
           <div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{description}</div>

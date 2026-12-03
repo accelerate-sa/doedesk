@@ -128,6 +128,7 @@ import {
   useRetainedContextPayloads,
 } from "./composerContextUndo";
 import { ComposerBanner } from "./ComposerBanner";
+import { ConnectAiToolActions } from "./ConnectAiTool";
 import { ComposerSurface } from "./ComposerSurface";
 import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./ComposerBannerStack";
@@ -279,7 +280,7 @@ import { observeResize } from "~/lib/observeResize";
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
 import { toastManager } from "../ui/toast";
 import { m as resolveMessage } from "../../i18n/messages";
-import { BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
+import { BuildingIcon, PlayIcon, PlugIcon, ReplyIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { assistantCitationNavigation } from "../../lib/assistantCitationNavigation";
@@ -2945,11 +2946,27 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         },
       ]
     : [];
+  // A chat held to one AI tool cannot be answered by another, so only a free chat is offered one.
+  const connectBannerItems: readonly ComposerBannerStackItem[] =
+    showProviderUnavailable && lockedProvider === null
+      ? [
+          {
+            id: "connect-ai-tool",
+            variant: "info",
+            icon: <PlugIcon />,
+            title: gt("Connect an AI tool to start chatting"),
+            description: gt("Claude, ChatGPT, or Gemini answers your messages here."),
+            wrap: true,
+            actions: <ConnectAiToolActions environmentId={environmentId} />,
+          },
+        ]
+      : [];
   const bannerItems: readonly ComposerBannerStackItem[] =
     runtimeModeCeilingDenial === undefined || activePendingProgress
-      ? [...props.bannerItems, ...replyBannerItems]
+      ? [...props.bannerItems, ...connectBannerItems, ...replyBannerItems]
       : [
           ...props.bannerItems,
+          ...connectBannerItems,
           ...replyBannerItems,
           {
             id: "managed-runtime-mode",
@@ -4046,7 +4063,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         theme={resolvedTheme}
                       />
                     ) : showProviderUnavailable ? (
-                      gt("Enable a provider in Settings")
+                      gt("Connect an AI tool")
                     ) : (
                       gt("Ask anything...")
                     )}
@@ -4246,7 +4263,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             : projectSelectionRequired
                               ? gt("Choose a folder above to start a chat")
                               : showProviderUnavailable
-                                ? gt("Enable a provider in Settings to send a message")
+                                ? gt("Connect an AI tool to send a message")
                                 : (offeredPromptSuggestion ?? m(composerPlaceholder()))
                       }
                       placeholderSuffix={

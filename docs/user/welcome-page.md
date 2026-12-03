@@ -36,9 +36,10 @@ is found, it reads **Set up an AI** and opens by itself:
 
 - **Turn on** enables an agent that is off on this computer, including one only
   some projects use. DoeDesk then checks whether it is installed and signed in.
-- For Claude Code, **Install** or **Sign in** opens a terminal with the correct
-  command ready to run. Install uses the vendor's own installer, which keeps
-  **Update now** working in Settings.
+- For Claude, **Set up** downloads Claude and then opens sign-in in your browser.
+  Nothing is typed in a terminal. If Claude is already on the computer, **Sign in**
+  goes straight to the browser. When the page shows a code, or you are using
+  DoeDesk from another device, open **Asked for a code? Paste it here** and paste it.
 - For Codex, **Set up** offers sign-in with your ChatGPT account or your own
   Codex CLI. **Use existing CLI** opens the terminal to install or sign in, and
   **Continue with ChatGPT** stays available until Codex is signed in.
@@ -67,12 +68,15 @@ package folders and virtual machines, and stops after two minutes or **Stop**.
 What it finds stays on this computer. To name a program yourself, select
 **Point to a program** and enter its full path.
 
-The setup terminal uses the home directory and environment configured for the
-provider instance. Sensitive values remain redacted in Settings and
+The setup terminal, which only Codex's **Use existing CLI** opens, uses the home
+directory and environment configured for the provider instance. Sensitive values remain redacted in Settings and
 terminal metadata while the terminal process can use them.
 
 **Continue** waits for one ready AI. Select **Skip for now** (or **Start without
 an AI** on the last step) to go on without one. Checked folders are still imported.
+A chat then shows **Connect an AI tool to start chatting** above the message box,
+with **Set up Claude** right there, until one tool is ready. **Find an installed AI
+program** is also at the bottom of the list in **Settings → AI accounts**.
 
 ## Phone
 

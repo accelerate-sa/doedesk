@@ -1538,7 +1538,7 @@ function ConnectionsSettingsContent({
                 <AlertDialogDescription>
                   {pendingDesktopServerExposureMode === "network-accessible"
                     ? gt(
-                        "Let your other devices connect to DoeDesk over the network. Pair devices to give them access. DoeDesk will restart.",
+                        "Let your other devices connect to DoeDesk over the network. Pair devices to give them access. Your operating system may ask to allow DoeDesk on your local network. DoeDesk will restart.",
                       )
                     : gt(
                         "Devices connected over your local network will disconnect. Existing tunnels, such as T3 Connect or Tailscale HTTPS, keep working. DoeDesk will restart.",
