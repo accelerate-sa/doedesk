@@ -23,7 +23,6 @@ import { createModelCapabilities } from "@t3tools/shared/model";
 import { envTrampoline, supportsEnvChdir } from "@t3tools/shared/envTrampoline";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as SpawnWorker from "../process/SpawnWorker.ts";
-import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import {
   query as claudeQuery,
   type ModelInfo as ClaudeModelInfo,
@@ -46,7 +45,10 @@ import {
   spawnAndCollect,
   type ServerProviderDraft,
 } from "@t3tools/provider-core/server/snapshotProbe";
-import { resolveClaudeSdkExecutablePath } from "./Drivers/ClaudeExecutable.ts";
+import {
+  resolveClaudeSdkExecutablePath,
+  resolveClaudeSpawnCommand,
+} from "./Drivers/ClaudeExecutable.ts";
 import {
   claudeSignedOutMessage,
   hasClaudeManagedMcpConfig,
@@ -625,11 +627,11 @@ const runClaudeCommand = Effect.fn("runClaudeCommand")(function* (
   cwd?: string,
 ) {
   const claudeEnvironment = yield* makeClaudeEnvironment(claudeSettings, environment);
-  const spawnCommand = yield* resolveSpawnCommand(claudeSettings.binaryPath, args, {
+  const spawnCommand = yield* resolveClaudeSpawnCommand(claudeSettings.binaryPath, args, {
     env: claudeEnvironment,
   });
   const command = ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-    env: claudeEnvironment,
+    env: spawnCommand.env,
     shell: spawnCommand.shell,
     ...(cwd ? { cwd } : {}),
   });
@@ -729,7 +731,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         status: "error",
         auth: { status: "unknown" },
         message: isCommandMissingCause(error)
-          ? "Claude Agent CLI (`claude`) was not found on PATH."
+          ? "Claude is not installed yet."
           : "Failed to execute Claude Agent CLI health check.",
       },
     });

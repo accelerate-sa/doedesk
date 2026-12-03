@@ -13,6 +13,7 @@ import {
   ClaudeExecutableFileCheck,
   claudeProgramReader,
   claudeProgramWasReplaced,
+  isWindowsClaudeDesktopAlias,
   resolveClaudeSdkExecutablePath,
 } from "./ClaudeExecutable.ts";
 
@@ -109,6 +110,74 @@ describe("resolveClaudeSdkExecutablePath", () => {
           withWindowsResolution({ resolvedCommand: NPM_SHIM }),
         ),
       ).toBe("claude");
+    }),
+  );
+});
+
+describe("Claude Desktop's WindowsApps alias", () => {
+  const WINDOWS_APPS = "C:\\Users\\dev\\AppData\\Local\\Microsoft\\WindowsApps";
+  const NATIVE_DIR = "C:\\Users\\dev\\.local\\bin";
+
+  /** Returns the first `claude.exe` in PATH order, as Windows would. */
+  const firstOnPath =
+    (installed: ReadonlyArray<string>) =>
+    (command: string, _platform: NodeJS.Platform, env: NodeJS.ProcessEnv) => {
+      if (command.includes("\\")) return installed.includes(command) ? command : undefined;
+      return (env.Path ?? "")
+        .split(";")
+        .map((directory) => NodePath.win32.join(directory, "claude.exe"))
+        .find((candidate) => installed.includes(candidate));
+    };
+
+  const resolveWith = (
+    binaryPath: string,
+    path: ReadonlyArray<string>,
+    installed: ReadonlyArray<string>,
+  ) =>
+    resolveClaudeSdkExecutablePath(binaryPath, { Path: path.join(";") }).pipe(
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provideService(SpawnExecutableResolution, firstOnPath(installed)),
+    );
+
+  it.each([
+    [`${WINDOWS_APPS}\\Claude.exe`, true],
+    ["c:\\users\\dev\\appdata\\local\\MICROSOFT\\windowsapps\\CLAUDE.EXE", true],
+    ["C:/Users/dev/AppData/Local/Microsoft/WindowsApps/claude.exe", true],
+    [`${WINDOWS_APPS}\\Claude_pzs8sxrjxfjjc\\Claude.exe`, true],
+    [`${WINDOWS_APPS}\\claude.cmd`, false],
+    [`${WINDOWS_APPS}\\python.exe`, false],
+    [`${NATIVE_DIR}\\claude.exe`, false],
+    [WINGET_EXE, false],
+    ["C:\\tools\\WindowsApps\\claude.exe", false],
+  ])("recognises %s: %s", (filePath, expected) => {
+    expect(isWindowsClaudeDesktopAlias(filePath)).toBe(expected);
+  });
+
+  it.effect("looks past the alias to the next claude on PATH", () =>
+    Effect.gen(function* () {
+      const alias = `${WINDOWS_APPS}\\Claude.exe`;
+      const native = `${NATIVE_DIR}\\claude.exe`;
+      expect(yield* resolveWith("claude", [`${WINDOWS_APPS}\\`, NATIVE_DIR], [alias, native])).toBe(
+        native,
+      );
+    }),
+  );
+
+  it.effect("never hands the SDK the alias when it is the only claude on PATH", () =>
+    Effect.gen(function* () {
+      const alias = `${WINDOWS_APPS}\\claude.exe`;
+      expect(yield* resolveWith("claude", [WINDOWS_APPS], [alias])).toBe("claude");
+    }),
+  );
+
+  it.effect("does not report the alias as the program a session started from", () =>
+    Effect.gen(function* () {
+      const alias = `${WINDOWS_APPS}\\Claude.exe`;
+      const readProgram = yield* claudeProgramReader("claude", { Path: WINDOWS_APPS }).pipe(
+        Effect.provideService(HostProcess.Platform, "win32"),
+        Effect.provideService(SpawnExecutableResolution, firstOnPath([alias])),
+      );
+      expect(yield* readProgram).toBeUndefined();
     }),
   );
 });

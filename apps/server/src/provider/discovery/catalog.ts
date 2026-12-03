@@ -5,6 +5,8 @@
 
 import { isOfferedProviderDriver } from "@t3tools/contracts";
 
+import { isWindowsClaudeDesktopAlias } from "../Drivers/ClaudeExecutable.ts";
+
 export interface AppBundleExecutable {
   /** The app's folder name, such as "ChatGPT.app". */
   readonly app: string;
@@ -22,6 +24,17 @@ export interface ProviderDiscoverySpec {
   readonly homeLocations: ReadonlyArray<string>;
   /** Programs a provider's desktop app keeps in its data folder, relative to home. */
   readonly homeAppData: ReadonlyArray<{ readonly app: string; readonly path: string }>;
+  /**
+   * Windows: programs a provider's desktop app keeps under the folder an environment variable
+   * names. `*` matches any run of characters within one name.
+   */
+  readonly windowsAppData?: ReadonlyArray<{
+    readonly app: string;
+    readonly env: string;
+    readonly path: string;
+  }>;
+  /** Windows: a file with the program's name that is something else and must never be run. */
+  readonly windowsNotTheProgram?: (path: string) => boolean;
   /** The provider's settings and data folders, relative to home. */
   readonly dataFolders: ReadonlyArray<string>;
   /** Environment variables that point at a data folder. */
@@ -41,6 +54,22 @@ const KNOWN_DISCOVERY_SPECS: ReadonlyArray<ProviderDiscoverySpec> = [
         path: "Library/Application Support/Claude/claude-code/*/*/claude.app/Contents/MacOS/claude",
       },
     ],
+    // A Store install keeps its data in the package's own copy of Roaming.
+    windowsAppData: [
+      {
+        app: "Claude",
+        env: "LOCALAPPDATA",
+        path: "Packages/Claude_*/LocalCache/Roaming/Claude/claude-code/*/claude.exe",
+      },
+      {
+        app: "Claude",
+        env: "LOCALAPPDATA",
+        path: "Packages/Claude_*/LocalCache/Roaming/Claude/claude-code/*/*/claude.exe",
+      },
+      { app: "Claude", env: "APPDATA", path: "Claude/claude-code/*/claude.exe" },
+      { app: "Claude", env: "APPDATA", path: "Claude/claude-code/*/*/claude.exe" },
+    ],
+    windowsNotTheProgram: isWindowsClaudeDesktopAlias,
     dataFolders: [".claude"],
     dataFolderEnv: ["CLAUDE_CONFIG_DIR"],
   },
@@ -138,6 +167,7 @@ export const SHARED_ABSOLUTE_LOCATIONS: ReadonlyArray<string> = [
   "/snap/bin",
 ];
 
+/** Looked in on Windows too, where the same managers keep the same folders under the profile. */
 export const SHARED_HOME_LOCATIONS: ReadonlyArray<string> = [
   ".local/bin",
   "bin",

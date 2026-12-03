@@ -12,6 +12,7 @@ const FIXED: ReadonlyMap<string, string> = new Map([
     msg("Cancelled because the server restarted before the provider work completed."),
   ],
   ["Server shut down", msg("Server shut down")],
+  ["Claude is not installed yet.", msg("Claude is not installed yet.")],
   ["Server restarted", msg("Server restarted")],
   ["DoeDesk restarted and resumed this turn", msg("DoeDesk restarted and resumed this turn")],
   [
@@ -145,8 +146,8 @@ const FIXED: ReadonlyMap<string, string> = new Map([
     ),
   ],
   [
-    "Install Claude Code with its Windows installer and try again.",
-    msg("Install Claude Code with its Windows installer and try again."),
+    "Install Claude in Settings, under AI accounts, and try again.",
+    msg("Install Claude in Settings, under AI accounts, and try again."),
   ],
   [
     "Install Codex in Settings, under AI accounts, and try again.",

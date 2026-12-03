@@ -6370,6 +6370,13 @@ export interface ClaudeAdapterV2Options {
     ) => Effect.Effect<void>;
   };
   readonly installationGate?: ProviderInstallationGate.ProviderInstallationGate["Service"];
+  /**
+   * The CLI for a process about to start, asked each time so a managed install or update
+   * applies to the next one. Without it, `settings.binaryPath`.
+   */
+  readonly resolveBinaryPath?: Effect.Effect<string>;
+  /** Keeps a managed CLI installed while the scope is open. */
+  readonly holdBinary?: Effect.Effect<unknown, never, Scope.Scope>;
 }
 
 export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
@@ -6613,9 +6620,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           model: input.modelSelection.model,
           now,
         });
-        const readProgram = yield* claudeProgramReader(
-          adapterOptions.settings.binaryPath,
-          adapterOptions.environment,
+        const resolveBinaryPath =
+          adapterOptions.resolveBinaryPath ?? Effect.succeed(adapterOptions.settings.binaryPath);
+        const hostServices = yield* Effect.context<never>();
+        const readProgram = resolveBinaryPath.pipe(
+          Effect.flatMap((binaryPath) =>
+            claudeProgramReader(binaryPath, adapterOptions.environment),
+          ),
+          Effect.flatten,
+          Effect.provideContext(hostServices),
         );
         const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
         const activeTurn = yield* Ref.make<ActiveClaudeTurnContext | null>(null);
@@ -14320,6 +14333,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             turnInput.nativeThreadHasTurns ?? turnInput.providerTurnOrdinal > 1;
           const shouldResume =
             resumeSessionAt !== undefined || openedWithResume || hasPersistedProviderTurn;
+          // Before the path is read: an update cannot prune the release this process starts from.
+          if (adapterOptions.holdBinary !== undefined)
+            yield* adapterOptions.holdBinary.pipe(Effect.provideService(Scope.Scope, sessionScope));
           const queryOptions = makeClaudeQueryOptions({
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
@@ -14333,7 +14349,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { workspace: turnInput.runtimePolicy.workspace }),
             attachmentsDir,
-            settings: adapterOptions.settings,
+            settings: { ...adapterOptions.settings, binaryPath: yield* resolveBinaryPath },
             // Delegated threads have no one typing, so they never ask for suggestions.
             promptSuggestions:
               !isDelegatedAppThread(turnInput.appThread) && (yield* promptSuggestionsEnabled),
@@ -16210,7 +16226,13 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
     input: ProviderAdapterDriverCreateInput<ClaudeSettings>,
     hooks: Pick<
       ClaudeAdapterV2Options,
-      "scopedLimitNames" | "onUsageLimits" | "onSessionInit" | "modelCatalog" | "routeModelCatalog"
+      | "scopedLimitNames"
+      | "onUsageLimits"
+      | "onSessionInit"
+      | "modelCatalog"
+      | "routeModelCatalog"
+      | "resolveBinaryPath"
+      | "holdBinary"
     > = {},
   ) {
     const { instanceId, environment, enabled, config } = input;
@@ -16225,13 +16247,20 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
     const claudeEnvironment = yield* makeClaudeEnvironment(config, baseEnvironment);
     const path = yield* Path.Path;
     const random = yield* SecureRandom.SecureRandom;
-    const binaryPath = yield* resolveClaudeSdkExecutablePath(
-      expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
-      claudeEnvironment,
+    const configuredBinaryPath = expandHomePath(
+      config.binaryPath,
+      yield* HostProcess.HomeDirectory,
+    );
+    const hostServices = yield* Effect.context<never>();
+    const resolveBinaryPath = (
+      hooks.resolveBinaryPath ?? Effect.succeed(configuredBinaryPath)
+    ).pipe(
+      Effect.flatMap((binaryPath) => resolveClaudeSdkExecutablePath(binaryPath, claudeEnvironment)),
+      Effect.provideContext(hostServices),
     );
     return yield* makeClaudeAdapterV2({
       instanceId,
-      settings: { ...config, enabled, binaryPath },
+      settings: { ...config, enabled, binaryPath: yield* resolveBinaryPath },
       environment: claudeEnvironment,
       attachmentsDir: serverConfig.attachmentsDir,
       fileSystem,
@@ -16242,6 +16271,7 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
       continuationRequests,
       installationGate,
       ...hooks,
+      resolveBinaryPath,
     });
   },
   (effect, input, _hooks) =>

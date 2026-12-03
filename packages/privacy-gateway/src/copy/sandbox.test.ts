@@ -776,6 +776,35 @@ describe("the tunnel's own safety", () => {
 });
 
 describe("what a program is started with", () => {
+  it("opens the Claude Code that DoeDesk installed as its one file, not the folders around it", async () => {
+    using folder = temp();
+    const at = (...parts: ReadonlyArray<string>) => NodePath.join(folder.path, ...parts);
+    const release = at("home/.doedesk/tools/claude/2.1.334");
+    for (const made of [at("chat/work"), at("chat/t"), release]) {
+      NodeFS.mkdirSync(made, { recursive: true });
+    }
+    const program = NodePath.join(release, "claude");
+    NodeFS.writeFileSync(program, Buffer.from([0xcf, 0xfa, 0xed, 0xfe]), { mode: 0o755 });
+    NodeFS.writeFileSync(at("home/.doedesk/tools/claude/active.json"), "{}");
+    NodeFS.writeFileSync(at("home/private.txt"), "the person's own");
+    const started = await startConfined({
+      tool: { name: "claude", standalone: true },
+      place: { work: at("chat/work"), temp: at("chat/t"), real: "/Users/person/case" },
+      program: { command: program, args: ["--version"], environment: {} },
+      host: { platform: "darwin", home: at("home") },
+    });
+    await started.close();
+    const profile = started.args.join("\n");
+    const opened = NodeFS.realpathSync(program);
+    expect(profile).toContain(`(allow file-read* (literal ${JSON.stringify(opened)}))`);
+    expect(started.args).toContain(opened);
+    for (const closed of [release, at("home/.doedesk"), at("home")].map((path) =>
+      NodeFS.realpathSync(path),
+    )) {
+      expect(profile, closed).not.toContain(`(subpath ${JSON.stringify(closed)})`);
+    }
+  });
+
   it("copies its sign-in and the app's files in, follows no link, and passes on nothing else", async () => {
     using folder = temp();
     const at = (...parts: ReadonlyArray<string>) => NodePath.join(folder.path, ...parts);

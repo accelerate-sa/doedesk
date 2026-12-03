@@ -16,6 +16,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
+import * as ClaudeInstallation from "./ClaudeInstallation.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
@@ -112,6 +113,21 @@ const makeHarness = Effect.fn("providerInstallation.test.makeHarness")(function*
         Effect.sync(() => {
           protectedPaths = paths ?? [];
           calls.push("codex-remove");
+        }),
+    }),
+    Layer.mock(ClaudeInstallation.ClaudeInstallation)({
+      managedDirectory: "/unused-managed-claude",
+      start: Effect.sync(() => {
+        calls.push("claude-start");
+        return { ...state, driver: ProviderDriverKind.make("claudeAgent") };
+      }),
+      state: Effect.succeed({ ...state, driver: ProviderDriverKind.make("claudeAgent") }),
+      changes: Stream.succeed({ ...state, driver: ProviderDriverKind.make("claudeAgent") }),
+      checkForUpdate: Effect.void,
+      remove: (paths) =>
+        Effect.sync(() => {
+          protectedPaths = paths ?? [];
+          calls.push("claude-remove");
         }),
     }),
     Layer.mock(AntigravityInstallation.AntigravityInstallation)({
@@ -277,6 +293,38 @@ describe("provider installation routing", () => {
         assert.deepEqual(harness.refreshedInstances, [work.instanceId, personal.instanceId]);
         assert.strictEqual(harness.watches(), 1);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect.each([
+    { binaryPath: undefined, managed: true },
+    { binaryPath: "claude", managed: true },
+    { binaryPath: "/opt/claude/bin/claude", managed: false },
+  ])("installs Claude Code in DoeDesk only for binaryPath=$binaryPath", ({ binaryPath, managed }) =>
+    Effect.gen(function* () {
+      const claude = ProviderDriverKind.make("claudeAgent");
+      const claudeId = ProviderInstanceId.make("claudeAgent");
+      const harness = yield* makeHarness({
+        instance: instance(claude, claudeId),
+        settings: {
+          providerInstances: {
+            [claudeId]: { driver: claude, config: binaryPath === undefined ? {} : { binaryPath } },
+          },
+        },
+      });
+      const target = { instanceId: claudeId };
+      const observed = yield* Stream.runCollect(harness.router.subscribe(target));
+      assert.deepEqual(Array.from(observed), [{ ...state, driver: claude }]);
+      if (!managed) {
+        assert.include((yield* Effect.flip(harness.router.start(target))).detail, "custom");
+        assert.include((yield* Effect.flip(harness.router.remove(target))).detail, "custom");
+        assert.deepEqual(harness.calls, []);
+        return;
+      }
+      assert.strictEqual((yield* harness.router.start(target)).driver, claude);
+      yield* harness.router.remove(target);
+      assert.deepEqual(harness.calls, ["claude-start", "claude-remove", "refresh"]);
+      assert.deepEqual(harness.refreshedInstances, [claudeId]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect("keeps external installs manual without hiding shared install status", () =>

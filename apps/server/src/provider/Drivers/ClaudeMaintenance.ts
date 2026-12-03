@@ -100,6 +100,13 @@ const resolveClaudeMaintenance = Effect.fn("ClaudeMaintenance.resolve")(function
   };
 });
 
+/** DoeDesk's own install is updated in provider setup, not by a package manager or `claude update`. */
+export const MANAGED_CLAUDE_MAINTENANCE: ProviderMaintenanceCapabilities = {
+  provider: ProviderDriverKind.make("claudeAgent"),
+  packageName: null,
+  update: null,
+};
+
 export const makeClaudeMaintenanceResolution = Effect.fn("ClaudeMaintenance.make")(function* (
   options: Parameters<typeof resolveProviderMaintenanceCapabilitiesEffect>[1],
 ) {

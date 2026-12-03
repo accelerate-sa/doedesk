@@ -42,28 +42,59 @@ export interface DiscoveryHost {
   readonly env: Readonly<Record<string, string | undefined>>;
 }
 
-const join = (base: string, rest: string) =>
-  rest.length === 0 ? base : base.endsWith("/") ? `${base}${rest}` : `${base}/${rest}`;
+const joinBy = (separator: string, base: string, rest: string) =>
+  rest.length === 0
+    ? base
+    : base.length === 0
+      ? rest
+      : base.endsWith(separator)
+        ? `${base}${rest}`
+        : `${base}${separator}${rest}`;
 
-/** Expands `*` segments against the disk, one folder level at a time. */
+const join = (base: string, rest: string) => joinBy("/", base, rest);
+
+// A drive or a \\server\share, which a redirected profile can sit on.
+const WINDOWS_ROOT = /^(?:[\\/]{2}[^\\/]+[\\/]+[^\\/]+|[A-Za-z]:)/;
+
+const nameMatcher = (segment: string, ignoreCase: boolean) =>
+  new RegExp(
+    `^${segment
+      .split("*")
+      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .join(".*")}$`,
+    ignoreCase ? "i" : "",
+  );
+
+/**
+ * Expands `*` against the disk, one folder level at a time. On Windows a pattern may mix both
+ * separators and the result uses backslashes.
+ */
 const expand = Effect.fn("ProviderDiscovery.expand")(function* (
   fs: DiscoveryFileSystem,
   pattern: string,
+  platform: NodeJS.Platform,
 ) {
-  const segments = pattern.split("/");
-  let paths = [segments[0] === "" ? "/" : segments[0]!];
-  for (const segment of segments.slice(1)) {
+  const windows = platform === "win32";
+  const separator = windows ? "\\" : "/";
+  const root = windows
+    ? (WINDOWS_ROOT.exec(pattern)?.[0] ?? "")
+    : pattern.startsWith("/")
+      ? "/"
+      : "";
+  let paths = [root];
+  for (const segment of pattern.slice(root.length).split(windows ? /[\\/]/ : "/")) {
     if (segment === "") continue;
-    if (segment !== "*") {
-      paths = paths.map((path) => join(path, segment));
+    if (!segment.includes("*")) {
+      paths = paths.map((path) => joinBy(separator, path, segment));
       continue;
     }
+    const matches = nameMatcher(segment, windows);
     const next: string[] = [];
     for (const path of paths) {
       const entries = (yield* fs.list(path)) ?? [];
       for (const entry of entries) {
-        if (entry.kind === "directory" || entry.kind === "symlink")
-          next.push(join(path, entry.name));
+        if ((entry.kind === "directory" || entry.kind === "symlink") && matches.test(entry.name))
+          next.push(joinBy(separator, path, entry.name));
       }
     }
     paths = next.toSorted();
@@ -98,54 +129,53 @@ const automaticCandidates = Effect.fn("ProviderDiscovery.automaticCandidates")(f
   fs: DiscoveryFileSystem,
 ) {
   const candidates: Candidate[] = [];
+  const { platform } = host;
+  const windows = platform === "win32";
+  const separator = windows ? "\\" : "/";
   const pathDirs = pathEntries(host);
-  const sharedDirs: string[] = [];
-  if (host.platform !== "win32") {
-    sharedDirs.push(...SHARED_ABSOLUTE_LOCATIONS);
-    if (host.home !== null) {
-      for (const location of SHARED_HOME_LOCATIONS) {
-        sharedDirs.push(...(yield* expand(fs, join(host.home, location))));
-      }
+  const sharedDirs: string[] = windows ? [] : [...SHARED_ABSOLUTE_LOCATIONS];
+  if (host.home !== null) {
+    for (const location of SHARED_HOME_LOCATIONS) {
+      sharedDirs.push(...(yield* expand(fs, joinBy(separator, host.home, location), platform)));
     }
-    for (const { env, sub } of SHARED_ENV_LOCATIONS) {
-      const base = host.env[env]?.trim();
-      if (base) sharedDirs.push(...(yield* expand(fs, join(base, sub))));
-    }
-  } else {
-    const appData = host.env.APPDATA?.trim();
-    if (appData) sharedDirs.push(`${appData}\\npm`);
   }
+  for (const { env, sub } of SHARED_ENV_LOCATIONS) {
+    const base = host.env[env]?.trim();
+    if (base) sharedDirs.push(...(yield* expand(fs, joinBy(separator, base, sub), platform)));
+  }
+  const appData = host.env.APPDATA?.trim();
+  if (windows && appData) sharedDirs.push(`${appData}\\npm`);
 
   for (const spec of PROVIDER_DISCOVERY_SPECS) {
+    const found: Candidate[] = [];
     const ownDirs: string[] = [];
-    if (host.home !== null && host.platform !== "win32") {
+    if (host.home !== null) {
       for (const location of spec.homeLocations) {
-        ownDirs.push(...(yield* expand(fs, join(host.home, location))));
+        ownDirs.push(...(yield* expand(fs, joinBy(separator, host.home, location), platform)));
       }
     }
-    const separator = host.platform === "win32" ? "\\" : "/";
     for (const name of spec.executables) {
-      for (const file of executableFileNames(name, host.platform)) {
+      for (const file of executableFileNames(name, platform)) {
         for (const dir of pathDirs) {
-          candidates.push({
+          found.push({
             driver: spec.driver,
-            path: `${dir}${separator}${file}`,
+            path: joinBy(separator, dir, file),
             source: "path",
           });
         }
         for (const dir of [...ownDirs, ...sharedDirs]) {
-          candidates.push({
+          found.push({
             driver: spec.driver,
-            path: `${dir}${separator}${file}`,
+            path: joinBy(separator, dir, file),
             source: "knownLocation",
           });
         }
       }
     }
-    if (host.platform === "darwin" && host.home !== null) {
+    if (platform === "darwin" && host.home !== null) {
       for (const folder of APPLICATION_FOLDERS(host.home)) {
         for (const bundle of spec.appBundles) {
-          candidates.push({
+          found.push({
             driver: spec.driver,
             path: join(join(folder, bundle.app), bundle.inner),
             source: "appBundle",
@@ -154,11 +184,25 @@ const automaticCandidates = Effect.fn("ProviderDiscovery.automaticCandidates")(f
         }
       }
       for (const data of spec.homeAppData) {
-        for (const path of (yield* expand(fs, join(host.home, data.path))).toReversed()) {
-          candidates.push({ driver: spec.driver, path, source: "appBundle", app: data.app });
+        for (const path of (yield* expand(fs, join(host.home, data.path), platform)).toReversed()) {
+          found.push({ driver: spec.driver, path, source: "appBundle", app: data.app });
         }
       }
     }
+    if (windows) {
+      for (const data of spec.windowsAppData ?? []) {
+        const base = host.env[data.env]?.trim();
+        if (!base) continue;
+        const pattern = joinBy(separator, base, data.path);
+        for (const path of (yield* expand(fs, pattern, platform)).toReversed()) {
+          found.push({ driver: spec.driver, path, source: "appBundle", app: data.app });
+        }
+      }
+    }
+    const notTheProgram = windows ? spec.windowsNotTheProgram : undefined;
+    candidates.push(
+      ...(notTheProgram ? found.filter((candidate) => !notTheProgram(candidate.path)) : found),
+    );
   }
   return candidates;
 });

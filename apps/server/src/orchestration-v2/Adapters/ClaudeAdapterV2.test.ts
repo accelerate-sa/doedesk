@@ -2081,6 +2081,7 @@ describe("ClaudeAdapterV2 MCP elicitation acceptance", () => {
 const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(function* (
   binaryPath: string,
   environment: ResolvedProviderInstanceEnvironment = [],
+  hooks: Parameters<typeof ClaudeAdapterV2.createClaudeAdapterV2>[1] = {},
 ) {
   const executablePaths: Array<string | undefined> = [];
   const taskToolEnvironment: Array<string | undefined> = [];
@@ -2092,7 +2093,7 @@ const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(functio
       enabled: true,
       config: { ...DEFAULT_CLAUDE_SETTINGS, binaryPath },
     },
-    {},
+    hooks,
   ).pipe(
     Effect.provide(
       ServerConfig.layerTest(process.cwd(), {
@@ -2182,6 +2183,41 @@ describe("ClaudeAdapterV2 executable path", () => {
       ),
     ),
   );
+});
+
+describe("ClaudeAdapterV2 managed executable", () => {
+  it.effect("starts a process from the CLI installed by then and holds it for the session", () => {
+    const managed = "/base/tools/claude/2.1.334/claude";
+    let installed = false;
+    let held = 0;
+    return Effect.gen(function* () {
+      const { executablePaths } = yield* captureSdkExecutablePaths("claude", [], {
+        resolveBinaryPath: Effect.sync(() => (installed ? managed : "claude")),
+        holdBinary: Effect.acquireRelease(
+          Effect.sync(() => {
+            // Installed after the adapter was built: no new provider instance is needed.
+            installed = true;
+            held++;
+          }),
+          () => Effect.sync(() => held--),
+        ),
+      }).pipe(Effect.provideService(HostProcess.Platform, "linux"));
+      assert.deepEqual(executablePaths, [managed]);
+      assert.strictEqual(held, 1);
+    }).pipe(
+      Effect.scoped,
+      Effect.tap(() => Effect.sync(() => assert.strictEqual(held, 0))),
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          ProviderInstallationGate.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    );
+  });
 });
 
 describe("ClaudeAdapterV2 resumeThread", () => {

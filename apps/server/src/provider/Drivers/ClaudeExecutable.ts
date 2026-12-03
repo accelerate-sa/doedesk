@@ -3,7 +3,11 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { SpawnExecutableResolution } from "@t3tools/shared/shell";
+import {
+  resolveSpawnCommand,
+  SpawnExecutableResolution,
+  type SpawnExecutableResolver,
+} from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
@@ -12,6 +16,76 @@ const WINDOWS_SHIM_EXTENSIONS: ReadonlySet<string> = new Set([".cmd", ".bat", ".
 
 export const isWindowsClaudeLauncherShimPath = (filePath: string): boolean =>
   WINDOWS_SHIM_EXTENSIONS.has(NodePath.win32.extname(filePath).toLowerCase());
+
+const isInWindowsApps = (directory: string): boolean =>
+  `${NodePath.win32.normalize(directory).toLowerCase()}\\`.includes("\\microsoft\\windowsapps\\");
+
+/**
+ * Claude Desktop registers `%LOCALAPPDATA%\Microsoft\WindowsApps\Claude.exe`, an app execution
+ * alias that opens the desktop app. It answers to `claude` on PATH but is not Claude Code.
+ */
+export const isWindowsClaudeDesktopAlias = (filePath: string): boolean =>
+  NodePath.win32.basename(filePath).toLowerCase() === "claude.exe" &&
+  isInWindowsApps(NodePath.win32.dirname(filePath));
+
+const withoutWindowsAppsPath = (environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+  Object.fromEntries(
+    Object.entries(environment).map(([name, value]) => [
+      name,
+      name.toUpperCase() === "PATH" && value !== undefined
+        ? value
+            .split(NodePath.win32.delimiter)
+            .filter((entry) => !isInWindowsApps(entry.trim().replace(/^"|"$/g, "")))
+            .join(NodePath.win32.delimiter)
+        : value,
+    ]),
+  );
+
+/**
+ * Resolves the Claude Code program, looking past the Claude Desktop alias to the next `claude`
+ * on PATH. Undefined when the only match is the alias: starting it would open the desktop app.
+ */
+const resolveClaudeExecutable = async (
+  resolveExecutable: SpawnExecutableResolver,
+  binaryPath: string,
+  platform: NodeJS.Platform,
+  environment: NodeJS.ProcessEnv,
+): Promise<string | undefined> => {
+  const resolved = await resolveExecutable(binaryPath, platform, environment);
+  if (platform !== "win32" || resolved === undefined || !isWindowsClaudeDesktopAlias(resolved)) {
+    return resolved;
+  }
+  const next = await resolveExecutable(binaryPath, platform, withoutWindowsAppsPath(environment));
+  return next === undefined || isWindowsClaudeDesktopAlias(next) ? undefined : next;
+};
+
+/**
+ * Resolves a Claude CLI spawn command while skipping the WindowsApps Claude Desktop alias.
+ * Strips WindowsApps from PATH in the returned `env` when the alias was the only match so
+ * spawning fails with ENOENT instead of launching the desktop GUI.
+ */
+export const resolveClaudeSpawnCommand = Effect.fn("resolveClaudeSpawnCommand")(function* (
+  binaryPath: string,
+  args: ReadonlyArray<string>,
+  options: { readonly env: NodeJS.ProcessEnv },
+) {
+  const platform = yield* HostProcess.Platform;
+  if (platform !== "win32") {
+    const command = yield* resolveSpawnCommand(binaryPath, args, options);
+    return { ...command, env: options.env };
+  }
+  const resolveExecutable = yield* SpawnExecutableResolution;
+  const resolved = yield* Effect.promise(() =>
+    resolveClaudeExecutable(resolveExecutable, binaryPath, platform, options.env),
+  );
+  if (resolved !== undefined) {
+    const command = yield* resolveSpawnCommand(resolved, args, options);
+    return { ...command, env: options.env };
+  }
+  const env = withoutWindowsAppsPath(options.env);
+  const command = yield* resolveSpawnCommand(binaryPath, args, { env });
+  return { ...command, env };
+});
 
 /**
  * npm: new packages provide bin/claude.exe; older ones need a JavaScript runtime for cli.js.
@@ -51,8 +125,15 @@ export const resolveClaudeSdkExecutablePath = Effect.fn("resolveClaudeSdkExecuta
     const resolveExecutable = yield* SpawnExecutableResolution;
     const isFile = yield* ClaudeExecutableFileCheck;
     const resolved =
-      (yield* Effect.promise(async () => resolveExecutable(binaryPath, platform, environment))) ??
-      binaryPath;
+      (yield* Effect.promise(() =>
+        resolveClaudeExecutable(resolveExecutable, binaryPath, platform, environment),
+      )) ?? binaryPath;
+    if (isWindowsClaudeDesktopAlias(resolved)) {
+      yield* Effect.logWarning(
+        "The configured Claude path is the Claude Desktop app alias, not Claude Code.",
+        { binaryPath },
+      );
+    }
     const extension = NodePath.win32.extname(resolved).toLowerCase();
     if (!WINDOWS_SHIM_EXTENSIONS.has(extension)) {
       return resolved;
@@ -87,7 +168,12 @@ export const claudeProgramReader = Effect.fn("claudeProgramReader")(function* (
   const resolveExecutable = yield* SpawnExecutableResolution;
   return Effect.promise(async () => {
     try {
-      const resolved = await resolveExecutable(binaryPath, platform, environment);
+      const resolved = await resolveClaudeExecutable(
+        resolveExecutable,
+        binaryPath,
+        platform,
+        environment,
+      );
       return resolved === undefined ? undefined : await NodeFS.promises.realpath(resolved);
     } catch {
       return undefined;

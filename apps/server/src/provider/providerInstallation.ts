@@ -1,5 +1,6 @@
 import {
   AntigravitySettings,
+  ClaudeSettings,
   CodexSettings,
   ProviderDriverKind,
   type ProviderInstallCancelInput,
@@ -18,7 +19,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as ClaudeInstallation from "./ClaudeInstallation.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
+import { isDefaultClaudeBinaryPath } from "./Drivers/ClaudeBinary.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
 import { deriveProviderInstanceConfigMap } from "./ProviderInstanceRegistryHydration.ts";
@@ -27,9 +30,12 @@ import * as ProviderRegistry from "./ProviderRegistry.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 
 const ANTIGRAVITY = ProviderDriverKind.make("antigravity");
+const CLAUDE = ProviderDriverKind.make("claudeAgent");
+const CODEX = ProviderDriverKind.make("codex");
 const hasBinaryPath = Schema.is(Schema.Struct({ binaryPath: Schema.String }));
 const decodeCodexSettings = Schema.decodeUnknownEffect(CodexSettings);
 const decodeAntigravitySettings = Schema.decodeUnknownEffect(AntigravitySettings);
+const decodeClaudeSettings = Schema.decodeUnknownEffect(ClaudeSettings);
 
 export class ProviderInstallation extends Context.Service<
   ProviderInstallation,
@@ -51,6 +57,7 @@ export class ProviderInstallation extends Context.Service<
 
 const make = Effect.fn("makeProviderInstallation")(function* () {
   const antigravityInstallation = yield* AntigravityInstallation.AntigravityInstallation;
+  const claudeInstallation = yield* ClaudeInstallation.ClaudeInstallation;
   const codexInstallation = yield* CodexInstallation.CodexInstallation;
   const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const providers = yield* ProviderRegistry.ProviderRegistry;
@@ -84,15 +91,22 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     managedOnly = false,
   ) {
     const instance = yield* instances.getInstance(instanceId);
-    const isCodex = instance?.driverKind === ProviderDriverKind.make("codex");
-    if (instance?.driverKind !== ANTIGRAVITY && !isCodex) {
+    const driver = instance?.driverKind;
+    const installation =
+      driver === CODEX
+        ? codexInstallation
+        : driver === CLAUDE
+          ? claudeInstallation
+          : driver === ANTIGRAVITY
+            ? antigravityInstallation
+            : undefined;
+    if (instance === undefined || installation === undefined) {
       return yield* new ProviderSetupError({
         instanceId,
         operation,
         detail: "Managed installation is not available for this provider instance.",
       });
     }
-    const installation = isCodex ? codexInstallation : antigravityInstallation;
     const entries = yield* readEntries(instanceId, operation);
     const invalidConfig = () =>
       new ProviderSetupError({
@@ -100,21 +114,26 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
         operation,
         detail: "The provider instance configuration is invalid.",
       });
-    const config = isCodex
-      ? yield* decodeCodexSettings(entries[instanceId]?.config ?? {}).pipe(
-          Effect.mapError(invalidConfig),
-        )
-      : yield* decodeAntigravitySettings(entries[instanceId]?.config ?? {}).pipe(
-          Effect.mapError(invalidConfig),
-        );
-    if (isCodex && (!("setupMode" in config) || config.setupMode !== "managed")) {
+    const stored = entries[instanceId]?.config ?? {};
+    const config =
+      driver === CODEX
+        ? yield* decodeCodexSettings(stored).pipe(Effect.mapError(invalidConfig))
+        : driver === CLAUDE
+          ? yield* decodeClaudeSettings(stored).pipe(Effect.mapError(invalidConfig))
+          : yield* decodeAntigravitySettings(stored).pipe(Effect.mapError(invalidConfig));
+    if (driver === CODEX && (!("setupMode" in config) || config.setupMode !== "managed")) {
       return yield* new ProviderSetupError({
         instanceId,
         operation,
         detail: "Choose managed setup to install Codex in DoeDesk.",
       });
     }
-    if (managedOnly && config.binaryPath && (!isCodex || config.binaryPath !== "codex")) {
+    // `codex` and `claude` are those settings' defaults, not a custom executable.
+    const usesCustomExecutable =
+      driver === CLAUDE
+        ? !isDefaultClaudeBinaryPath(config.binaryPath)
+        : config.binaryPath !== "" && (driver !== CODEX || config.binaryPath !== "codex");
+    if (managedOnly && usesCustomExecutable) {
       return yield* new ProviderSetupError({
         instanceId,
         operation,
@@ -130,6 +149,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     (
       error:
         | AntigravityInstallation.AntigravityInstallationError
+        | ClaudeInstallation.ClaudeInstallationError
         | CodexInstallation.CodexInstallationError,
     ) =>
       new ProviderSetupError({ instanceId, operation: error.operation, detail: error.detail });

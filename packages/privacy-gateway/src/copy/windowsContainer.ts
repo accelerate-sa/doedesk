@@ -276,7 +276,7 @@ const CODEX_PACKAGE_FILES = ["bin/codex.exe", "bin/codex-code-mode-host.exe", "c
 export const WINDOWS_CONTAINER_TOOLS: Readonly<Record<string, WindowsContainerTool>> = {
   claudeAgent: {
     name: "Claude Code",
-    install: "Install Claude Code with its Windows installer and try again.",
+    install: "Install Claude in Settings, under AI accounts, and try again.",
     inherits: ["ANTHROPIC_*", "CLAUDE_*", "DISABLE_*", "MAX_*", "MCP_*", "T3CODE_THREAD_ID"],
     environment: (home) => ({
       CLAUDE_CONFIG_DIR: NodePath.win32.join(home, ".claude"),

@@ -27,6 +27,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { refreshPathFromLoginShell } from "../../os-jank.ts";
+import { isWindowsClaudeDesktopAlias } from "../Drivers/ClaudeExecutable.ts";
 import { specFor } from "./catalog.ts";
 import {
   DEFAULT_SEARCH_BOUNDS,
@@ -198,7 +199,7 @@ const make = Effect.fn("ProviderDiscovery.make")(function* () {
     const absolute =
       platform === "win32" ? /^[A-Za-z]:[\\/]/.test(input.path) : input.path.startsWith("/");
     if (!absolute) return { ok: false, reason: "notAbsolute" } satisfies ProviderInspectResult;
-    let path = input.path.replace(/\/+$/, "");
+    let path = input.path.replace(/[\\/]+$/, "");
     let app: string | undefined;
     let kind = yield* fs.kindOf(path);
     if (kind === "directory") {
@@ -214,10 +215,14 @@ const make = Effect.fn("ProviderDiscovery.make")(function* () {
               .map((bundle) => bundle.inner) ?? []),
             ...(spec?.executables.map((name) => `Contents/MacOS/${name}`) ?? []),
           ]
-        : (spec?.executables ?? []);
+        : (spec?.executables ?? []).flatMap((name) =>
+            platform === "win32" ? [`${name}.exe`, `${name}.cmd`] : [name],
+          );
+      const separator = platform === "win32" ? "\\" : "/";
       for (const candidate of inner) {
-        if ((yield* fs.kindOf(`${path}/${candidate}`)) === "executable") {
-          path = `${path}/${candidate}`;
+        const candidatePath = `${path}${separator}${candidate}`;
+        if ((yield* fs.kindOf(candidatePath)) === "executable") {
+          path = candidatePath;
           kind = "executable";
           break;
         }
@@ -226,7 +231,10 @@ const make = Effect.fn("ProviderDiscovery.make")(function* () {
     if (kind === null || kind === "directory") {
       return { ok: false, reason: "notFound" } satisfies ProviderInspectResult;
     }
-    if (kind !== "executable") {
+    if (
+      kind !== "executable" ||
+      (platform === "win32" && input.driver === "claudeAgent" && isWindowsClaudeDesktopAlias(path))
+    ) {
       return { ok: false, reason: "notExecutable" } satisfies ProviderInspectResult;
     }
     return {

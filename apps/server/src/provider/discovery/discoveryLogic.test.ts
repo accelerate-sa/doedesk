@@ -25,14 +25,15 @@ const entryKind = (node: FakeNode): DiscoveryEntryKind =>
 function fakeDisk(
   nodes: Readonly<Record<string, FakeNode>>,
   onList: (path: string) => Effect.Effect<void> = () => Effect.void,
+  separator = "/",
 ) {
   const listed: string[] = [];
   const all = new Map<string, FakeNode>(Object.entries(nodes));
   for (const path of Object.keys(nodes)) {
-    let parent = path.slice(0, path.lastIndexOf("/"));
+    let parent = path.slice(0, path.lastIndexOf(separator));
     while (parent.length > 0) {
       if (!all.has(parent)) all.set(parent, "dir");
-      parent = parent.slice(0, parent.lastIndexOf("/"));
+      parent = parent.slice(0, parent.lastIndexOf(separator));
     }
   }
   const resolve = (path: string, depth = 0): string => {
@@ -51,9 +52,9 @@ function fakeDisk(
         Effect.as(
           all.get(resolve(path)) === "dir"
             ? [...all.entries()]
-                .filter(([child]) => child.slice(0, child.lastIndexOf("/")) === resolve(path))
+                .filter(([child]) => child.slice(0, child.lastIndexOf(separator)) === resolve(path))
                 .map(([child, node]) => ({
-                  name: child.slice(child.lastIndexOf("/") + 1),
+                  name: child.slice(child.lastIndexOf(separator) + 1),
                   kind: entryKind(node),
                 }))
             : null,
@@ -163,6 +164,114 @@ describe("scanAutomatic", () => {
       const result = yield* scanAutomatic(mac(), fs, versionOf);
       expect(result.finds).toEqual([]);
       expect(listed.filter((path) => path.startsWith("/Volumes"))).toEqual([]);
+    }),
+  );
+});
+
+describe("scanAutomatic on Windows", () => {
+  const HOME = "C:\\Users\\sam";
+  const LOCAL = `${HOME}\\AppData\\Local`;
+  const ROAMING = `${HOME}\\AppData\\Roaming`;
+  const WINDOWS_APPS = `${LOCAL}\\Microsoft\\WindowsApps`;
+  const STORE_DATA = `${LOCAL}\\Packages\\Claude_pzs8sxrjxfjjc\\LocalCache\\Roaming\\Claude\\claude-code`;
+
+  const windows = (env: Record<string, string> = {}): DiscoveryHost => ({
+    platform: "win32",
+    home: HOME,
+    env: {
+      Path: `C:\\Windows\\System32;${WINDOWS_APPS}`,
+      APPDATA: ROAMING,
+      LOCALAPPDATA: LOCAL,
+      ...env,
+    },
+  });
+  const windowsDisk = (nodes: Readonly<Record<string, FakeNode>>) =>
+    fakeDisk(nodes, undefined, "\\");
+  const found = (finds: ReadonlyArray<{ path: string; source: string; app?: string }>) =>
+    finds.map(({ path, source, app }) => ({ path, source, app }));
+
+  it.effect("never reports Claude Desktop's WindowsApps alias as Claude Code", () =>
+    Effect.gen(function* () {
+      const { fs } = windowsDisk({
+        [`${WINDOWS_APPS}\\Claude.exe`]: "exe",
+        [`${WINDOWS_APPS}\\codex.exe`]: "exe",
+      });
+      const ran: string[] = [];
+      const result = yield* scanAutomatic(
+        // Windows matches folder and file names without regard to case.
+        windows({ Path: `${WINDOWS_APPS.toUpperCase()}\\;${WINDOWS_APPS}` }),
+        {
+          ...fs,
+          kindOf: (path) => fs.kindOf(path.replace(/claude\.exe$/i, "Claude.exe")),
+        },
+        (path) => Effect.sync(() => ran.push(path)).pipe(Effect.as("1.2.3")),
+      );
+      expect(found(result.finds)).toEqual([
+        { path: `${WINDOWS_APPS}\\codex.exe`, source: "path", app: undefined },
+      ]);
+      expect(ran).toEqual([`${WINDOWS_APPS}\\codex.exe`]);
+    }),
+  );
+
+  it.effect("finds a native install under the profile before PATH names it", () =>
+    Effect.gen(function* () {
+      const { fs } = windowsDisk({
+        [`${WINDOWS_APPS}\\Claude.exe`]: "exe",
+        [`${HOME}\\.local\\bin\\claude.exe`]: "exe",
+        [`${HOME}\\.claude\\local\\claude.exe`]: "exe",
+        [`${ROAMING}\\npm\\claude.cmd`]: "exe",
+        [`${HOME}\\.claude`]: "dir",
+      });
+      const result = yield* scanAutomatic(windows(), fs, versionOf);
+      expect(found(result.finds)).toEqual([
+        { path: `${HOME}\\.claude\\local\\claude.exe`, source: "knownLocation", app: undefined },
+        { path: `${HOME}\\.local\\bin\\claude.exe`, source: "knownLocation", app: undefined },
+        { path: `${ROAMING}\\npm\\claude.cmd`, source: "knownLocation", app: undefined },
+      ]);
+    }),
+  );
+
+  it.effect("finds the Claude Code that Claude Desktop keeps, newest first", () =>
+    Effect.gen(function* () {
+      const { fs, listed } = windowsDisk({
+        [`${STORE_DATA}\\2.1.0\\claude.exe`]: "exe",
+        [`${STORE_DATA}\\2.3.0\\claude.exe`]: "exe",
+        [`${STORE_DATA}\\2.2.0\\ab12\\claude.exe`]: "exe",
+        [`${ROAMING}\\Claude\\claude-code\\2.0.5\\claude.exe`]: "exe",
+        [`${ROAMING}\\Claude\\claude-code\\2.0.9\\cd34\\claude.exe`]: "exe",
+        [`${ROAMING}\\Claude\\claude-code\\2.0.9\\cd34\\notes.txt`]: "file",
+        [`${LOCAL}\\Packages\\ClaudeOther_x\\LocalCache\\Roaming\\Claude\\claude-code\\9\\claude.exe`]:
+          "exe",
+        [`${LOCAL}\\Packages\\Other_y\\LocalCache\\Roaming\\Claude\\claude-code\\9\\claude.exe`]:
+          "exe",
+      });
+      // Environment values may arrive with either separator.
+      const result = yield* scanAutomatic(
+        windows({ APPDATA: `${HOME}/AppData/Roaming/` }),
+        fs,
+        versionOf,
+      );
+      expect(found(result.finds)).toEqual(
+        [
+          `${STORE_DATA}\\2.3.0\\claude.exe`,
+          `${STORE_DATA}\\2.1.0\\claude.exe`,
+          `${STORE_DATA}\\2.2.0\\ab12\\claude.exe`,
+          `${ROAMING}\\Claude\\claude-code\\2.0.5\\claude.exe`,
+          `${ROAMING}\\Claude\\claude-code\\2.0.9\\cd34\\claude.exe`,
+        ].map((path) => ({ path, source: "appBundle", app: "Claude" })),
+      );
+      expect(listed.filter((path) => path.includes("Other_y"))).toEqual([]);
+    }),
+  );
+
+  it.effect("expands a profile on a network share", () =>
+    Effect.gen(function* () {
+      const share = "\\\\files\\profiles\\sam\\AppData\\Roaming";
+      const { fs } = windowsDisk({ [`${share}\\Claude\\claude-code\\2.1.0\\claude.exe`]: "exe" });
+      const result = yield* scanAutomatic(windows({ APPDATA: share }), fs, versionOf);
+      expect(result.finds.map((find) => find.path)).toEqual([
+        `${share}\\Claude\\claude-code\\2.1.0\\claude.exe`,
+      ]);
     }),
   );
 });

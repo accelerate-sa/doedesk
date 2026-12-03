@@ -9,7 +9,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { type ClaudeSettings, TextGenerationError } from "@t3tools/contracts";
-import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import { resolveClaudeSpawnCommand } from "../provider/Drivers/ClaudeExecutable.ts";
 import { deepMerge } from "@t3tools/shared/Struct";
 
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
@@ -132,6 +132,8 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     catalog: ClaudeModelCatalog,
     cwd: string,
   ) => Effect.Effect<ClaudeModelCatalog> = Effect.succeed,
+  /** Asked for each run, so a managed install or update applies to the next one. */
+  resolveBinaryPath: Effect.Effect<string> = Effect.succeed(claudeSettings.binaryPath || "claude"),
 ) {
   const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -333,8 +335,8 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       const streamJson = withImages && imageStdin !== undefined;
       const stdin = streamJson ? imageStdin : prompt;
       const managedMcpConfig = yield* hasClaudeManagedMcpConfig();
-      const spawnCommand = yield* resolveSpawnCommand(
-        claudeSettings.binaryPath || "claude",
+      const spawnCommand = yield* resolveClaudeSpawnCommand(
+        yield* resolveBinaryPath,
         [
           "-p",
           ...(streamJson
@@ -370,8 +372,8 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       const command = ChildProcess.make(spawnCommand.command, spawnCommand.args, {
         // The memory folder holds the person's own notes, which nothing here masks.
         env: appMasked
-          ? { ...claudeEnvironment, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }
-          : claudeEnvironment,
+          ? { ...spawnCommand.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }
+          : spawnCommand.env,
         cwd: workingDirectory,
         shell: spawnCommand.shell,
         stdin: {

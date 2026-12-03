@@ -1,9 +1,13 @@
-import { ClaudeSettings, ProviderDriverKind } from "@t3tools/contracts";
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeFS from "node:fs";
+
+import { ClaudeSettings, ProviderDriverKind, ProviderSetupError } from "@t3tools/contracts";
 import * as Cache from "effect/Cache";
 import type * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
@@ -25,6 +29,14 @@ import {
   type ClaudeAdapterV2DriverEnv,
 } from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import { ProviderDriverError } from "../Errors.ts";
+import {
+  claudeAuthBrowserOverride,
+  makeClaudeAuth,
+  spawnClaudeAuthProcess,
+} from "../ClaudeAuth.ts";
+import * as ClaudeInstallation from "../ClaudeInstallation.ts";
+import { resolveClaudeSpawnCommand } from "./ClaudeExecutable.ts";
+import { makeClaudeBinary } from "./ClaudeBinary.ts";
 import { claudeUsageReader } from "./claudeUsage.ts";
 import { makeClaudeScopedLimitNames } from "../claudeUsageLimits.ts";
 import * as ClaudeAccount from "../claudeAccount.ts";
@@ -60,11 +72,15 @@ import {
 import {
   makeClaudeCapabilitiesCacheKey,
   makeClaudeContinuationGroupKey,
+  makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
   resolveClaudeHomePath,
 } from "./ClaudeHome.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
+import {
+  MANAGED_CLAUDE_MAINTENANCE,
+  makeClaudeMaintenanceResolution,
+} from "./ClaudeMaintenance.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
@@ -78,6 +94,7 @@ const withoutUsage = (capabilities: ClaudeCapabilitiesProbe): ClaudeCapabilities
 
 export type ClaudeDriverEnv =
   | ClaudeAdapterV2DriverEnv
+  | ClaudeInstallation.ClaudeInstallation
   | ProviderHost.ProviderHost
   | ChildProcessSpawner.ChildProcessSpawner
   | FileSystem.FileSystem
@@ -129,7 +146,13 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       enabled,
       binaryPath: expandHomePath(config.binaryPath, homeDirectory),
     } satisfies ClaudeSettings;
-    const resolveMaintenance = yield* makeClaudeMaintenanceResolution({
+    const installation = yield* ClaudeInstallation.ClaudeInstallation;
+    const binary = makeClaudeBinary(effectiveConfig.binaryPath, installation);
+    const currentConfig = binary.resolve.pipe(
+      Effect.map((binaryPath) => ({ ...effectiveConfig, binaryPath })),
+    );
+    const setup = { canAuthenticate: true, canInstall: binary.canManage };
+    const resolveLocalMaintenance = yield* makeClaudeMaintenanceResolution({
       binaryPath: effectiveConfig.binaryPath,
       env: processEnv,
       npmCacheDir: path.join(host.paths.providerStatusCacheDir, "npm"),
@@ -139,6 +162,15 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       Effect.provideService(Path.Path, path),
       Effect.provideService(HttpClient.HttpClient, httpClient),
     );
+    const resolveMaintenance: typeof resolveLocalMaintenance = (options) =>
+      binary.managed.pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () => resolveLocalMaintenance(options),
+            onSome: () => Effect.succeed(MANAGED_CLAUDE_MAINTENANCE),
+          }),
+        ),
+      );
     const continuationGroupKey = yield* makeClaudeContinuationGroupKey(effectiveConfig, processEnv);
     const configDir = yield* resolveClaudeHomePath(effectiveConfig, processEnv);
     const accountConfigPath = yield* ClaudeAccount.claudeAccountConfigPath(
@@ -190,6 +222,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
         modelCatalog,
         routeModelCatalog: modelRoutes.route,
+        resolveBinaryPath: binary.resolve,
+        holdBinary: binary.acquire,
       },
     ).pipe(
       Effect.mapError(
@@ -207,6 +241,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       processEnv,
       modelCatalog,
       modelRoutes.route,
+      binary.resolve,
     );
 
     // Per-instance capabilities cache: keyed on binary + resolved HOME so
@@ -215,7 +250,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const lastGoodCapabilities = yield* Ref.make<ClaudeCapabilitiesProbe | undefined>(undefined);
     const capabilitiesProbeCache = yield* Cache.makeWith(
       () =>
-        probeClaudeCapabilities(effectiveConfig, processEnv, stateDir).pipe(
+        currentConfig.pipe(
+          Effect.flatMap((settings) => probeClaudeCapabilities(settings, processEnv, stateDir)),
           Effect.flatMap((capabilities) =>
             ClaudeAccount.readClaudeOrganizationId(accountConfigPath).pipe(
               Effect.map((workspaceId) => ({
@@ -263,22 +299,21 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
             : Duration.zero,
       },
     );
-    const capabilitiesCacheKey = yield* makeClaudeCapabilitiesCacheKey(
-      effectiveConfig,
-      stateDir,
-      processEnv,
-    );
-    const resolveCapabilities = Cache.get(capabilitiesProbeCache, capabilitiesCacheKey).pipe(
-      Effect.map((result) => result.capabilities),
-    );
+    // The key names the binary in use, so an install, update or removal is probed afresh.
+    const resolveCapabilities = (settings: ClaudeSettings) =>
+      makeClaudeCapabilitiesCacheKey(settings, stateDir, processEnv).pipe(
+        Effect.provideService(Path.Path, path),
+        Effect.flatMap((key) => Cache.get(capabilitiesProbeCache, key)),
+        Effect.map((result) => result.capabilities),
+      );
 
     const checkProvider = catalogService.refreshInBackground.pipe(
       Effect.andThen(
-        modelCatalog.pipe(
-          Effect.flatMap((catalog) =>
+        Effect.all([modelCatalog, currentConfig]).pipe(
+          Effect.flatMap(([catalog, settings]) =>
             checkClaudeProviderStatus(
-              effectiveConfig,
-              () => resolveCapabilities,
+              settings,
+              resolveCapabilities,
               processEnv,
               stateDir,
               catalog,
@@ -290,7 +325,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
               ? Cache.invalidateAll(capabilitiesProbeCache)
               : Effect.void,
           ),
-          Effect.map(stampIdentity),
+          Effect.map((draft) => stampIdentity({ ...draft, setup })),
         ),
       ),
       // Disabled, failed version checks and interruption never reach the probe.
@@ -309,7 +344,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       initialSnapshot: (settings) =>
         modelCatalog.pipe(
           Effect.flatMap((catalog) => makePendingClaudeProvider(settings.provider, catalog)),
-          Effect.map(stampIdentity),
+          Effect.map((draft) => stampIdentity({ ...draft, setup })),
         ),
       checkProvider,
       invalidateUsageCache: Cache.invalidateAll(capabilitiesProbeCache),
@@ -342,6 +377,49 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           }),
       ),
     );
+
+    const platform = yield* HostProcess.Platform;
+    const auth = yield* makeClaudeAuth({
+      instanceId,
+      credentialKey: `claude:${configDir}`,
+      run: Effect.fn("ClaudeDriver.runAuth")(
+        function* (args: ReadonlyArray<string>) {
+          // Held for the whole sign-in, so the install cannot be removed under it.
+          const binaryPath = yield* binary.acquire;
+          const env = yield* makeClaudeEnvironment(effectiveConfig, processEnv);
+          const command = yield* resolveClaudeSpawnCommand(binaryPath, args, { env });
+          return yield* spawnClaudeAuthProcess({
+            spawner,
+            command: command.command,
+            args: command.args,
+            shell: command.shell,
+            env: {
+              ...command.env,
+              BROWSER: claudeAuthBrowserOverride(platform, command.env, (file) =>
+                NodeFS.existsSync(file),
+              ),
+            },
+            cwd: stateDir,
+          });
+        },
+        Effect.provideService(Path.Path, path),
+        Effect.mapError(
+          (cause) =>
+            new ProviderSetupError({
+              instanceId,
+              operation: "start",
+              detail: "Claude Code could not be started. Install it, then try again.",
+              cause,
+            }),
+        ),
+      ),
+      onCredentialsChanged: Effect.suspend(() =>
+        Ref.set(lastGoodCapabilities, undefined).pipe(
+          Effect.andThen(Cache.invalidateAll(capabilitiesProbeCache)),
+          Effect.andThen(snapshot.refresh),
+        ),
+      ),
+    });
 
     return {
       instanceId,
@@ -377,13 +455,18 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       snapshotForCwd: (cwd: string) =>
         snapshot.getSnapshot.pipe(
           Effect.flatMap((machineSnapshot) =>
-            probeClaudeWorkspaceSnapshot(effectiveConfig, machineSnapshot, cwd, processEnv),
+            currentConfig.pipe(
+              Effect.flatMap((settings) =>
+                probeClaudeWorkspaceSnapshot(settings, machineSnapshot, cwd, processEnv),
+              ),
+            ),
           ),
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
         ),
       orchestrationAdapter,
       textGeneration,
+      auth,
     } satisfies ProviderInstance;
   }),
 };
