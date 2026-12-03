@@ -83,6 +83,7 @@ import {
   useRemoteEnvironmentRuntime,
 } from "../../state/use-remote-environment-registry";
 import { useNewTaskFlow } from "./new-task-flow-provider";
+import { NoAiToolBanner } from "./NoAiToolBanner";
 import { useChatMode } from "../privacy/useChatMode";
 import {
   nextEnvironmentId,
@@ -1058,6 +1059,7 @@ export function NewTaskDraftScreen(props: {
         <KeyboardStickyView pointerEvents="box-none" style={{ flex: 1 }}>
           <View pointerEvents="box-none" className="flex-1 justify-end gap-3 p-4">
             {environmentControl}
+            <NoAiToolBanner environmentId={selectedProject.environmentId} />
             <Text className="text-foreground-muted">
               {environmentConnected && selectedEnvironmentServerConfig ? (
                 <T>
