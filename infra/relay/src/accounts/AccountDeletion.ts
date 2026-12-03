@@ -1,15 +1,12 @@
-import { RelayApi } from "@t3tools/contracts/relay";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
-import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as RelayConfiguration from "../Config.ts";
 import { RELAY_DPOP_ACCESS_TOKEN_TTL } from "../auth/RelayTokens.ts";
@@ -29,6 +26,7 @@ import {
   relayMobileDevices,
 } from "../persistence/schema.ts";
 import * as T3ChatAccounts from "../t3chat/T3ChatAccounts.ts";
+import { authorizeAccountAdminRequest } from "./adminRequest.ts";
 
 export class AccountDeletionFailed extends Schema.TaggedError<AccountDeletionFailed>()(
   "AccountDeletionFailed",
@@ -314,32 +312,7 @@ const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(AccountDeletion, make);
 
-const sha256 = (value: string) =>
-  crypto.subtle
-    .digest("SHA-256", new TextEncoder().encode(value))
-    .then((hash) => new Uint8Array(hash));
-
-/** Compares two secrets by their digests, so the time taken says nothing about where they differ. */
-const sameSecret = async (given: string, expected: string): Promise<boolean> => {
-  const [left, right] = await Promise.all([sha256(given), sha256(expected)]);
-  let difference = 0;
-  for (let index = 0; index < left.length; index += 1) {
-    difference |= (left[index] ?? 0) ^ (right[index] ?? 0);
-  }
-  return difference === 0;
-};
-
 const ACCOUNT_PATH = /^\/internal\/accounts\/([^/]+)\/?$/;
-// DoeDesk Cloud account ids are short opaque strings; anything else is not one.
-const ACCOUNT_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
-
-const decodeAccountId = (encoded: string): string => {
-  try {
-    return decodeURIComponent(encoded);
-  } catch {
-    return "";
-  }
-};
 
 /**
  * DoeDesk Cloud calls this when an account is deleted there. The deletion is recorded and the
@@ -347,23 +320,9 @@ const decodeAccountId = (encoded: string): string => {
  */
 export const handleAccountDeletionRequest = Effect.fn("relay.account_deletion.admin_request")(
   function* (request: HttpServerRequest.HttpServerRequest) {
-    const config = yield* RelayConfiguration.RelayConfiguration;
-    const adminSecret = config.adminSecret;
-    // Without the secret nobody may ask, and the route does not say it exists.
-    if (adminSecret === undefined) {
-      return HttpServerResponse.empty({ status: 404 });
-    }
-    const given = /^Bearer (.+)$/i.exec(request.headers.authorization ?? "")?.[1] ?? "";
-    const authorized = yield* Effect.promise(() => sameSecret(given, Redacted.value(adminSecret)));
-    if (!authorized) {
-      yield* Effect.annotateCurrentSpan({ "relay.account_deletion.rejected": true });
-      return HttpServerResponse.empty({ status: 401 });
-    }
-    const encoded = ACCOUNT_PATH.exec(new URL(request.url, "https://relay.invalid").pathname)?.[1];
-    const accountId = decodeAccountId(encoded ?? "");
-    if (!ACCOUNT_ID.test(accountId)) {
-      return HttpServerResponse.empty({ status: 400 });
-    }
+    const admitted = yield* authorizeAccountAdminRequest(request, ACCOUNT_PATH);
+    if (admitted._tag === "Refused") return admitted.response;
+    const { accountId } = admitted;
     const accounts = yield* AccountDeletion;
     // Once recorded, the deletion is ours to retry. The caller retries only if recording fails.
     return yield* accounts.request({ userId: accountId }).pipe(
@@ -375,19 +334,4 @@ export const handleAccountDeletionRequest = Effect.fn("relay.account_deletion.ad
       ),
     );
   },
-);
-
-export const layerApi = HttpApiBuilder.group(
-  RelayApi,
-  "accountAdmin",
-  Effect.fnUntraced(function* (handlers) {
-    const config = yield* RelayConfiguration.RelayConfiguration;
-    const accounts = yield* AccountDeletion;
-    return handlers.handleRaw("deleteAccount", ({ request }) =>
-      handleAccountDeletionRequest(request).pipe(
-        Effect.provideService(RelayConfiguration.RelayConfiguration, config),
-        Effect.provideService(AccountDeletion, accounts),
-      ),
-    );
-  }),
 );

@@ -71,7 +71,9 @@ import * as T3ChatAccounts from "./t3chat/T3ChatAccounts.ts";
 import * as MobileRegistrations from "./agentActivity/MobileRegistrations.ts";
 import * as HookForwarder from "./hooks/HookForwarder.ts";
 import * as ManagedTunnelBinding from "./environments/ManagedTunnelBinding.ts";
+import * as AccountAdminApi from "./accounts/AccountAdminApi.ts";
 import * as AccountDeletion from "./accounts/AccountDeletion.ts";
+import * as AccountExport from "./accounts/AccountExport.ts";
 import * as HeldHooks from "./hooks/HeldHooks.ts";
 import * as HookInbox from "./hooks/HookInbox.ts";
 import * as HookInboxObject from "./hooks/HookInboxObject.ts";
@@ -283,6 +285,7 @@ export const layer = Api.make(
           ManagedEndpointReaper.layer,
           HeldHooks.layer,
           AccountDeletion.layer,
+          AccountExport.layer,
         ),
       ),
       Layer.provideMerge(
@@ -370,7 +373,7 @@ export const layer = Api.make(
         Layer.provide(HookForwarder.layer),
         Layer.provide(layerHookRateLimiter),
       ),
-      AccountDeletion.layerApi,
+      AccountAdminApi.layerApi,
     ).pipe(
       Layer.provideMerge(RelayHttpApi.layerClientAuth),
       Layer.provideMerge(RelayHttpApi.layerDpopClientAuth),

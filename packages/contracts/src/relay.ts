@@ -1306,11 +1306,15 @@ const RelayHooksGroup = HttpApiGroup.make("hooks")
   )
   .annotate(OpenApi.Description, "Forward webhook requests to an environment.");
 
-// DoeDesk Cloud calls this with the relay's admin secret when an account is deleted. The handler
-// reads the raw request, so a caller without the secret learns nothing from a decoding error.
+// DoeDesk Cloud calls these with the relay's admin secret: when an account is deleted, and for a
+// person's copy of their data. The handlers read the raw request, so a caller without the secret
+// learns nothing from a decoding error.
 const RelayAccountAdminGroup = HttpApiGroup.make("accountAdmin")
-  .add(HttpApiEndpoint.delete("deleteAccount", "/internal/accounts/:accountId"))
-  .annotate(OpenApi.Description, "Delete everything the relay holds for an account.");
+  .add(
+    HttpApiEndpoint.delete("deleteAccount", "/internal/accounts/:accountId"),
+    HttpApiEndpoint.get("exportAccount", "/internal/accounts/:accountId/export"),
+  )
+  .annotate(OpenApi.Description, "Delete or export what the relay holds for an account.");
 
 export const RelayApi = HttpApi.make("RelayApi")
   .add(

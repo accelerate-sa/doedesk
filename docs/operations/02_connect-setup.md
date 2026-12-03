@@ -35,6 +35,17 @@ curl -X DELETE https://<relay domain>/internal/accounts/<account id> \
 
 The relay records the deletion and answers `202`; its five-minute cron then tears down the account's managed tunnels and deletes its relay rows, retrying until a pass succeeds after the account's relay tokens have expired. Each deletion is a row in `relay_account_deletions`: pending while `completed_at` is null (`attempts` climbing means it keeps failing), then kept as the record of which account was deleted and when. Before restoring the relay database from a backup, export `relay_account_deletions`: the backup may predate some requests. After the restore, insert the exported rows that are missing, then set `completed_at` back to null on every row so the restored data is deleted again. Without `RELAY_ADMIN_SECRET` the route answers 404.
 
+### Account export
+
+For a person's copy of their data, DoeDesk Cloud asks the relay what it holds about the account:
+
+```sh
+curl https://<relay domain>/internal/accounts/<account id>/export \
+  -H "Authorization: Bearer $RELAY_ADMIN_SECRET"
+```
+
+The answer is one JSON object: the computers the account linked, its tunnel hostnames, its registered devices and how many of them receive push. It never carries a token, key or credential, and an account the relay never knew answers `200` with empty lists. The same secret guards it, so without `RELAY_ADMIN_SECRET` this route answers 404 too.
+
 ## Push notifications
 
 Push is off at launch: the relay runs with `APNS_ENABLED=false` and no `FCM_SERVICE_ACCOUNT`.

@@ -63,7 +63,7 @@ export class RelayConfiguration extends Context.Service<
     readonly fcmServiceAccount?: Redacted.Redacted<string>;
     /** Whose signed-in accounts this relay accepts, and under which audience. */
     readonly accountTokens: AccountTokenSettings;
-    /** Lets DoeDesk Cloud delete an account's relay data; unset leaves that route disabled. */
+    /** Lets DoeDesk Cloud delete or export an account's relay data; unset leaves those routes disabled. */
     readonly adminSecret?: Redacted.Redacted<string>;
     readonly apnsDeliveryJobSigningSecret: Redacted.Redacted<string>;
     readonly cloudMintPrivateKey: Redacted.Redacted<string>;
