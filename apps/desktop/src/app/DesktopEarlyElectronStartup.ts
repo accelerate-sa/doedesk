@@ -85,6 +85,27 @@ const WAYLAND_COLOR_MANAGER_FEATURE = "WaylandWpColorManagerV1";
 const featureListNames = (value: string | null): ReadonlyArray<string> =>
   (value ?? "").split(",").flatMap((entry) => entry.trim().match(/^\*?([^<:]+)/)?.[1] ?? []);
 
+// Chromium's cast discovery sends mDNS and SSDP from launch, which makes Windows Defender
+// Firewall ask for network access before DoeDesk has shown a window. DoeDesk never casts.
+const NETWORK_DISCOVERY_FEATURES = ["MediaRouter", "DialMediaRouteProvider"] as const;
+
+/**
+ * The `--disable-features` value that also turns off cast discovery, or null when the command
+ * line needs no change. A feature the user enabled or already disabled is left alone.
+ */
+export function resolveDisableFeaturesSwitch(input: {
+  readonly enableFeatures: string | null;
+  readonly disableFeatures: string | null;
+}): string | null {
+  const decided = new Set([
+    ...featureListNames(input.enableFeatures),
+    ...featureListNames(input.disableFeatures),
+  ]);
+  const added = NETWORK_DISCOVERY_FEATURES.filter((feature) => !decided.has(feature));
+  if (added.length === 0) return null;
+  return [...(input.disableFeatures === null ? [] : [input.disableFeatures]), ...added].join(",");
+}
+
 // HYPRLAND_INSTANCE_SIGNATURE can be stale; trust only the session's desktop names.
 const isHyprlandSession = (env: NodeJS.ProcessEnv): boolean =>
   (trimNonEmpty(env.XDG_CURRENT_DESKTOP) ?? trimNonEmpty(env.XDG_SESSION_DESKTOP) ?? "")

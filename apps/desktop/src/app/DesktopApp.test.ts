@@ -92,6 +92,9 @@ interface StubbedDesktop {
   readonly flushRendererHistory?: Effect.Effect<void>;
   readonly tokenRequested?: Deferred.Deferred<void>;
   readonly activationStarted?: Deferred.Deferred<void>;
+  readonly serverExposureMode?: "local-only" | "network-accessible";
+  readonly canListenOnHost?: NetService.NetServiceShape["canListenOnHost"];
+  readonly backendPortSelected?: (port: number) => void;
 }
 
 const runStubbedDesktop = (stub: StubbedDesktop) =>
@@ -135,7 +138,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           load: Effect.void,
           get: Effect.succeed({
             localEnvironmentEnabled: stub.localEnvironmentEnabled,
-            serverExposureMode: "local-only",
+            serverExposureMode: stub.serverExposureMode ?? "local-only",
           }),
         } as unknown as DesktopAppSettings.DesktopAppSettings["Service"]),
         Effect.provideService(DesktopLifecycle.DesktopLifecycle, {
@@ -190,7 +193,11 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           list: Effect.succeed(stub.backends ?? []),
         } as unknown as DesktopBackendPool.DesktopBackendPool["Service"]),
         Effect.provideService(DesktopServerExposure.DesktopServerExposure, {
-          configureFromSettings: () => Effect.succeed({ mode: "local-only" }),
+          configureFromSettings: ({ port }: { readonly port: number }) =>
+            Effect.sync(() => {
+              stub.backendPortSelected?.(port);
+              return { mode: "local-only" };
+            }),
           backendConfig: Effect.succeed({ httpBaseUrl: new URL("http://127.0.0.1:3773") }),
         } as unknown as DesktopServerExposure.DesktopServerExposure["Service"]),
         Effect.provideService(DesktopWslBackend.DesktopWslBackend, {
@@ -247,7 +254,10 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
             },
           }),
           stub.fileSystem,
-          Layer.mock(NetService.NetService, {}),
+          Layer.mock(
+            NetService.NetService,
+            stub.canListenOnHost ? { canListenOnHost: stub.canListenOnHost } : {},
+          ),
           Path.layer,
           Layer.succeed(
             HttpClient.HttpClient,
@@ -333,6 +343,44 @@ it.effect.each([false, true])(
       assert.isTrue(yield* shutdown.isComplete);
       assert.isTrue(yield* Deferred.isDone(registrationStopped));
     }).pipe(Effect.provide(DesktopShutdown.layer)),
+);
+
+it.effect.each([
+  { mode: "local-only", hosts: ["127.0.0.1", "::1"] },
+  { mode: "network-accessible", hosts: ["127.0.0.1", "0.0.0.0", "::"] },
+] as const)("scans for a backend port on $hosts when the server is $mode", ({ mode, hosts }) =>
+  Effect.gen(function* () {
+    const windowStarted = yield* Deferred.make<void>();
+    const probes: Array<readonly [number, string]> = [];
+    let selectedPort: number | undefined;
+    const app = yield* runStubbedDesktop({
+      localEnvironmentEnabled: true,
+      environment: { configuredBackendPort: Option.none() },
+      fileSystem: FileSystem.layerNoop({}),
+      record: () => Effect.void,
+      windowStarted,
+      registerLinuxUrlHandler: Effect.void,
+      serverExposureMode: mode,
+      // The default port is taken on the last host probed, so every host is asked twice.
+      canListenOnHost: (port, host) =>
+        Effect.sync(() => {
+          probes.push([port, host]);
+          return !(port === 3773 && host === hosts.at(-1));
+        }),
+      backendPortSelected: (port) => {
+        selectedPort = port;
+      },
+    });
+    yield* Deferred.await(windowStarted);
+    yield* (yield* DesktopShutdown.DesktopShutdown).request;
+    yield* Fiber.join(app);
+
+    assert.deepEqual(probes, [
+      ...hosts.map((host) => [3773, host] as const),
+      ...hosts.map((host) => [3774, host] as const),
+    ]);
+    assert.equal(selectedPort, 3774);
+  }).pipe(Effect.provide(DesktopShutdown.layer)),
 );
 
 it.effect(

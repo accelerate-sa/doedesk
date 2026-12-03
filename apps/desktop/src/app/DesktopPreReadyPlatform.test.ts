@@ -298,8 +298,71 @@ describe("DesktopPreReadyPlatform", () => {
         });
         assert.deepEqual(events, ["pre-ready", "clerk"]);
         assert.equal(registerSchemesMock.mock.calls.length, 1);
-        assert.equal(appendSwitchMock.mock.calls.length, 0);
+        assert.deepEqual(appendSwitchMock.mock.calls, [
+          ["disable-features", "MediaRouter,DialMediaRouteProvider"],
+        ]);
         assert.equal(setDesktopNameMock.mock.calls.length, 0);
       }),
+  );
+
+  it.effect.each([
+    { platform: "win32", given: {}, expected: "MediaRouter,DialMediaRouteProvider" },
+    {
+      platform: "darwin",
+      given: { "disable-features": "Vulkan" },
+      expected: "Vulkan,MediaRouter,DialMediaRouteProvider",
+    },
+    {
+      platform: "win32",
+      given: { "enable-features": "MediaRouter", "disable-features": "DialMediaRouteProvider" },
+      expected: undefined,
+    },
+    {
+      platform: "linux",
+      given: { "ozone-platform": "wayland", "disable-features": "Vulkan" },
+      expected: "Vulkan,WaylandWpColorManagerV1,MediaRouter,DialMediaRouteProvider",
+    },
+    {
+      platform: "linux",
+      given: {
+        "ozone-platform": "wayland",
+        "enable-features": "MediaRouter,DialMediaRouteProvider",
+      },
+      expected: "WaylandWpColorManagerV1",
+    },
+    {
+      platform: "linux",
+      given: { "ozone-platform": "x11" },
+      expected: "MediaRouter,DialMediaRouteProvider",
+    },
+  ] as const)(
+    "passes one merged --disable-features on $platform given $given",
+    ({ platform, given, expected }) => {
+      vi.stubEnv("T3CODE_HOME", "/isolated");
+      vi.stubEnv("VITE_DEV_SERVER_URL", "");
+      vi.stubEnv("XDG_CURRENT_DESKTOP", "Hyprland");
+      const commandLine = new Map<string, string>(Object.entries(given));
+      hasSwitchMock.mockImplementation((name: string) => commandLine.has(name));
+      getSwitchValueMock.mockImplementation((name: string) => commandLine.get(name) ?? "");
+      execFileSyncMock.mockReturnValue(
+        JSON.stringify({
+          version: "0.48.1",
+          tag: "v0.48.1",
+          commit: "29e2e59fdbab8ed2cc23a20e3c6043d5decb5cdc",
+          dirty: false,
+        }),
+      );
+
+      return Effect.gen(function* () {
+        yield* DesktopPreReadyPlatform.make;
+        assert.deepEqual(
+          appendSwitchMock.mock.calls.filter(([name]) => name === "disable-features"),
+          expected === undefined ? [] : [["disable-features", expected]],
+        );
+      }).pipe(
+        Effect.provideService(HostProcess.Platform, platform),
+        Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
+      );
+    },
   );
 });

@@ -4,6 +4,7 @@ import { assert, describe, it } from "@effect/vitest";
 
 import {
   restoreEarlyLinuxDeviceScaleFactor,
+  resolveDisableFeaturesSwitch,
   resolveEarlyLinuxPasswordStorePreference,
   resolveLinuxDisableFeaturesSwitch,
 } from "./DesktopEarlyElectronStartup.ts";
@@ -50,6 +51,47 @@ describe("DesktopEarlyElectronStartup", () => {
     });
 
     assert.equal(preference, "auto");
+  });
+
+  it.each([
+    {
+      label: "nothing on the command line",
+      enableFeatures: null,
+      disableFeatures: null,
+      expected: "MediaRouter,DialMediaRouteProvider",
+    },
+    {
+      label: "features the user disabled, which are kept as written",
+      enableFeatures: null,
+      disableFeatures: "Vulkan, WaylandWpColorManagerV1",
+      expected: "Vulkan, WaylandWpColorManagerV1,MediaRouter,DialMediaRouteProvider",
+    },
+    {
+      label: "one discovery feature already disabled",
+      enableFeatures: null,
+      disableFeatures: "DialMediaRouteProvider,Vulkan",
+      expected: "DialMediaRouteProvider,Vulkan,MediaRouter",
+    },
+    {
+      label: "a discovery feature the user enabled",
+      enableFeatures: "Vulkan,*MediaRouter<Study.Group:mode/strict",
+      disableFeatures: null,
+      expected: "DialMediaRouteProvider",
+    },
+    {
+      label: "both discovery features already disabled",
+      enableFeatures: null,
+      disableFeatures: "MediaRouter,DialMediaRouteProvider",
+      expected: null,
+    },
+    {
+      label: "both discovery features enabled by the user",
+      enableFeatures: "MediaRouter,DialMediaRouteProvider",
+      disableFeatures: "Vulkan",
+      expected: null,
+    },
+  ])("turns off cast discovery given $label", ({ expected, ...input }) => {
+    assert.equal(resolveDisableFeaturesSwitch(input), expected);
   });
 
   describe("resolveLinuxDisableFeaturesSwitch", () => {

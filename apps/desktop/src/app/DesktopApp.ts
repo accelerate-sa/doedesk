@@ -48,7 +48,15 @@ import { m } from "../i18n/messages.ts";
 
 const DEFAULT_DESKTOP_BACKEND_PORT = 3773;
 const MAX_TCP_PORT = 65_535;
-const DESKTOP_BACKEND_PORT_PROBE_HOSTS = ["127.0.0.1", "0.0.0.0", "::"] as const;
+// Listening on a wildcard address makes Windows Defender Firewall ask for network access, so
+// only a network-accessible server probes them.
+const DESKTOP_BACKEND_PORT_PROBE_HOSTS: Record<
+  DesktopAppSettings.DesktopSettings["serverExposureMode"],
+  ReadonlyArray<string>
+> = {
+  "local-only": ["127.0.0.1", "::1"],
+  "network-accessible": ["127.0.0.1", "0.0.0.0", "::"],
+};
 
 const LinuxDesktopSessionConfig = Config.all({
   current: Config.String("XDG_CURRENT_DESKTOP").pipe(Config.option),
@@ -90,6 +98,7 @@ const { logInfo: logStartupInfo, logError: logStartupError } =
 
 const resolveDesktopBackendPort = Effect.fn("resolveDesktopBackendPort")(function* (
   configuredPort: Option.Option<number>,
+  exposureMode: DesktopAppSettings.DesktopSettings["serverExposureMode"],
 ) {
   if (Option.isSome(configuredPort)) {
     return {
@@ -99,10 +108,11 @@ const resolveDesktopBackendPort = Effect.fn("resolveDesktopBackendPort")(functio
   }
 
   const net = yield* NetService.NetService;
+  const hosts = DESKTOP_BACKEND_PORT_PROBE_HOSTS[exposureMode];
   for (let port = DEFAULT_DESKTOP_BACKEND_PORT; port <= MAX_TCP_PORT; port += 1) {
     let availableOnEveryHost = true;
 
-    for (const host of DESKTOP_BACKEND_PORT_PROBE_HOSTS) {
+    for (const host of hosts) {
       if (!(yield* net.canListenOnHost(port, host))) {
         availableOnEveryHost = false;
         break;
@@ -120,7 +130,7 @@ const resolveDesktopBackendPort = Effect.fn("resolveDesktopBackendPort")(functio
   return yield* new DesktopBackendPortUnavailableError({
     startPort: DEFAULT_DESKTOP_BACKEND_PORT,
     maxPort: MAX_TCP_PORT,
-    hosts: DESKTOP_BACKEND_PORT_PROBE_HOSTS,
+    hosts,
   });
 });
 
@@ -252,7 +262,10 @@ const startLocalBackend = Effect.gen(function* () {
     return false;
   }
 
-  const backendPortSelection = yield* resolveDesktopBackendPort(environment.configuredBackendPort);
+  const backendPortSelection = yield* resolveDesktopBackendPort(
+    environment.configuredBackendPort,
+    settings.serverExposureMode,
+  );
   const backendPort = backendPortSelection.port;
   yield* logBootstrapInfo(
     backendPortSelection.selectedByScan
