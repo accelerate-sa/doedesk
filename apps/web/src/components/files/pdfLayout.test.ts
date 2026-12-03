@@ -3,11 +3,13 @@ import {
   currentPdfPage,
   pdfFindIncludes,
   pdfFindMatchRuns,
+  pdfPageDistance,
   pdfPageOffsets,
   pdfPageScrollTop,
   pdfPageText,
   pdfPageWidth,
   pdfRestoredScrollTop,
+  samePdfScrollFrame,
   stepPdfZoom,
   visiblePdfPages,
 } from "./pdfLayout";
@@ -70,6 +72,26 @@ describe("mixed-height page layout", () => {
     // Page 2 starts 180px (1.8 viewports) below the visible bottom of 800.
     expect(indexes(700, 100)).toEqual([1, 2]);
     expect(visiblePdfPages(ratios, offsets, 0, 100)[0]).toEqual({ index: 0, ratio: ratios[0] });
+  });
+
+  it("tells a scroll that changes the pages on screen from one that only moves them", () => {
+    const same = (from: number, to: number) => samePdfScrollFrame(ratios, offsets, 100, from, to);
+    expect(same(0, 50)).toBe(true);
+    expect(same(200, 250)).toBe(true);
+    // Page 2 becomes the current page.
+    expect(same(0, 155)).toBe(false);
+    // Still on page 2, but page 1 leaves the mounted window and page 3 enters it.
+    expect(same(200, 700)).toBe(false);
+  });
+
+  it("measures how far a page is from the screen, and zero while any of it shows", () => {
+    const distance = (index: number, scrollTop: number) =>
+      pdfPageDistance(offsets, index, scrollTop, 100);
+    expect(distance(1, 0)).toBe(72);
+    expect(distance(1, 100)).toBe(0);
+    expect(distance(2, 0)).toBe(880);
+    // Page 1 ends at 156, above a viewport that starts at 300.
+    expect(distance(0, 300)).toBe(144);
   });
 
   it("scales offsets with the page width when zoomed", () => {

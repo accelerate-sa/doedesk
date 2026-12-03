@@ -1966,7 +1966,7 @@ it("keeps a workspace PDF's page, offset and zoom when a new revision reloads it
     const region = () => screen.getByRole("region", { name: "Planning PDF" }).element();
     const offset = () =>
       region().getBoundingClientRect().top -
-      region().querySelector('canvas[aria-label="Page 2"]')!.getBoundingClientRect().top;
+      region().querySelector('[data-pdf-page="2"]')!.getBoundingClientRect().top;
     await screen.getByRole("button", { name: "Zoom in", exact: true }).click();
     await screen.getByRole("button", { name: "Next page", exact: true }).click();
     await expect.element(screen.getByText("2 / 3 pages", { exact: true })).toBeVisible();
@@ -1996,6 +1996,49 @@ it("keeps a workspace PDF's page, offset and zoom when a new revision reloads it
     URL.revokeObjectURL(original);
     URL.revokeObjectURL(updated);
   }
+});
+
+it("keeps a draft PDF open, with the pages it painted, when its upload finishes and the reader scrolls back", async () => {
+  pdfOpens.length = 0;
+  let opens = 0;
+  pdfOpens.push(
+    () => (opens += 1),
+    () => (opens += 1),
+  );
+  using _native = vi.spyOn(navigator, "pdfViewerEnabled", "get").mockReturnValue(false);
+  const file = planningPdf(["One", "Two", "Three", "Four", "Five", "Six"], 792);
+  // The composer's preview dialog passes the same File before and after the upload.
+  const preview = (uploaded: boolean) => (
+    <div className="flex h-[300px] w-[500px]">
+      <AttachmentFilePreview
+        name="plan.pdf"
+        mimeType="application/pdf"
+        sizeBytes={file.size}
+        file={file}
+        {...(uploaded
+          ? { asset: { environmentId: EnvironmentId.make("test"), attachmentId: "plan" } }
+          : {})}
+      />
+    </div>
+  );
+  await using screen = await render(preview(false));
+  await expect.element(screen.getByText("1 / 6 pages", { exact: true })).toBeVisible();
+  const region = () => screen.getByRole("region", { name: "plan.pdf" }).element();
+  const shown = () => region().querySelector('canvas[aria-label="Page 1"]');
+  const first = await vi.waitFor(() => {
+    expect(shown()).not.toBeNull();
+    return shown()!;
+  });
+
+  await screen.rerender(preview(true));
+  region().scrollTop = region().scrollHeight;
+  await expect.element(screen.getByText("6 / 6 pages", { exact: true })).toBeVisible();
+  expect(first.isConnected).toBe(false);
+
+  region().scrollTop = 0;
+  await expect.element(screen.getByText("1 / 6 pages", { exact: true })).toBeVisible();
+  expect(shown()).toBe(first);
+  expect(opens).toBe(1);
 });
 
 it("unwraps one text attachment without turning off the word wrap setting", async () => {

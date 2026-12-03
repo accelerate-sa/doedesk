@@ -9,9 +9,29 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 
 import { BrowserDocumentFrame, HtmlRenderDocument } from "./BrowserDocumentFrame";
+import type { PdfViewState } from "./PdfViewer";
+
+// Stands in for the pdf.js viewer: counts its renders and lets a test report a reading position.
+const viewer = vi.hoisted(() => ({
+  renders: 0,
+  initialView: undefined as PdfViewState | undefined,
+  report: (_view: PdfViewState): void => undefined,
+}));
+function setup() {
+  viewer.renders = 0;
+  viewer.initialView = undefined;
+}
+vi.mock(import("./PdfViewer"), () => ({
+  default: (props) => {
+    viewer.renders += 1;
+    viewer.initialView = props.initialView;
+    viewer.report = props.onViewChange ?? viewer.report;
+    return <output>{props.title}</output>;
+  },
+}));
 
 const links = vi.hoisted(() => ({
   openLink: vi.fn(async () => undefined),
@@ -451,5 +471,32 @@ describe("BrowserDocumentFrame", () => {
       reports.filter((report) => report.source === shown).map((report) => report.y),
       "the next revision was uncovered before it took the reader's position",
     ).toContain(1200);
+  });
+
+  it("takes a PDF's place on every scroll without rendering its viewer, and opens the next revision there", async () => {
+    setup();
+    using _native = vi.spyOn(navigator, "pdfViewerEnabled", "get").mockReturnValue(false);
+    const frame = (revision: string) => (
+      <BrowserDocumentFrame
+        src={`about:blank#${revision}`}
+        title="Plan"
+        pdf
+        documentKey={`plan:${revision}`}
+        documentId="plan"
+      />
+    );
+    await using screen = await render(frame("1"));
+    await expect.element(screen.getByText("Plan")).toBeVisible();
+    const mounted = viewer.renders;
+
+    // The viewer reports its place on each scroll event.
+    for (const offset of [10, 20, 30])
+      await act(() => viewer.report({ page: 2, offset, zoom: 1.5, left: 0 }));
+    expect(viewer.renders).toBe(mounted);
+
+    await screen.rerender(frame("2"));
+    await vi.waitFor(() =>
+      expect(viewer.initialView).toEqual({ page: 2, offset: 30, zoom: 1.5, left: 0 }),
+    );
   });
 });

@@ -20,6 +20,7 @@ import { FileSurfaceAction, FileSurfaceFailure, FileSurfaceLoading } from "./fil
 import { readBoundedDocument } from "./readBoundedDocument";
 import { previewErrorText } from "./previewFailureMessages";
 import { openPdf } from "./pdfDocument";
+import { pdfBitmaps, pdfRenderQueue, type PdfRenderTurn } from "./pdfRender";
 import {
   currentPdfPage,
   pdfFindIncludes,
@@ -30,6 +31,7 @@ import {
   pdfPageWidth,
   pdfResizedScrollTop,
   pdfRestoredScrollTop,
+  samePdfScrollFrame,
   PDF_MAX_ZOOM,
   PDF_MIN_ZOOM,
   stepPdfZoom,
@@ -81,24 +83,42 @@ function PdfPage(props: {
 }) {
   const gt = useGT();
   const [links, setLinks] = useState<readonly PdfLink[]>([]);
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLDivElement>(null);
-  const painted = useRef<PDFDocumentProxy>(null);
   const { document: pdf, index, width, onSize, onError } = props;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Render the PDF page canvas and text layer, cancelling tasks and releasing pdf.js page resources on cleanup.
+  const label = gt("Page {number}", { number: String(index + 1) });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Put back the canvas this page was painted on before the browser paints, and keep it when the page leaves the mounted window.
+  useLayoutEffect(() => {
+    const host = surface.current;
+    if (!host) return;
+    const parked = pdfBitmaps.take(pdf, index);
+    if (parked) host.replaceChildren(parked);
+    return () => {
+      const canvas = host.firstElementChild;
+      if (!(canvas instanceof HTMLCanvasElement)) return;
+      canvas.remove();
+      pdfBitmaps.park(pdf, index, canvas);
+    };
+  }, [pdf, index]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Render the PDF page canvas and text layer in the page's turn, cancelling tasks and releasing pdf.js page resources on cleanup.
   useEffect(() => {
+    const host = surface.current;
+    const layerNode = text.current;
+    if (!host || !layerNode) return;
     let cancelled = false;
     let paint: ReturnType<Awaited<ReturnType<PDFDocumentProxy["getPage"]>>["render"]> | undefined;
     let layer: TextLayer | undefined;
     let loadedPage: Awaited<ReturnType<PDFDocumentProxy["getPage"]>> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let withdraw: (() => void) | undefined;
+    const fail = (cause: unknown) => {
+      if (!cancelled)
+        onError(thrownErrorMessage(cause, m) ?? m(msg("This PDF page could not render.")));
+    };
     void (async () => {
-      // A drag changes the width every frame. CSS scales the painted page until the width settles.
-      if (painted.current === pdf)
-        await new Promise((resolve) => (timer = setTimeout(resolve, 150)));
       const page = await pdf.getPage(index + 1);
       loadedPage = page;
-      if (cancelled || !canvas.current || !text.current) {
+      if (cancelled) {
         page.cleanup();
         return;
       }
@@ -110,72 +130,102 @@ function PdfPage(props: {
         window.devicePixelRatio || 1,
         Math.sqrt((8 * 1024 * 1024) / (viewport.width * viewport.height)),
       );
-      // Resizing a canvas blanks it, so the page paints off screen and replaces the old one whole.
-      const buffer = document.createElement("canvas");
-      buffer.width = Math.ceil(viewport.width * ratio);
-      buffer.height = Math.ceil(viewport.height * ratio);
-      paint = page.render({
-        canvas: buffer,
-        viewport,
-        transform: [ratio, 0, 0, ratio, 0, 0],
-        background: "white",
-      });
-      text.current.replaceChildren();
-      text.current.removeAttribute(PDF_TEXT_READY_ATTRIBUTE);
-      text.current.style.setProperty("--total-scale-factor", String(viewport.scale));
-      layer = new TextLayer({
-        container: text.current,
-        viewport,
-        textContentSource: page.streamTextContent(),
-      });
-      const shown = paint.promise.then(() => {
-        if (cancelled || !canvas.current) return;
-        canvas.current.width = buffer.width;
-        canvas.current.height = buffer.height;
-        canvas.current.getContext("2d", { alpha: false })?.drawImage(buffer, 0, 0);
-        buffer.width = 0;
-        painted.current = pdf;
-      });
-      const linked = page.getAnnotations({ intent: "display" }).then(async (annotations) => {
-        const found: PdfLink[] = [];
-        for (const annotation of annotations) {
-          if (annotation.subtype !== "Link") continue;
-          const [x1, y1] = viewport.convertToViewportPoint(annotation.rect[0], annotation.rect[1]);
-          const [x2, y2] = viewport.convertToViewportPoint(annotation.rect[2], annotation.rect[3]);
-          const box = [
-            Math.min(x1, x2) / viewport.width,
-            Math.min(y1, y2) / viewport.height,
-            Math.abs(x2 - x1) / viewport.width,
-            Math.abs(y2 - y1) / viewport.height,
-          ] as const;
-          if (typeof annotation.url === "string" && /^https?:\/\//i.test(annotation.url)) {
-            found.push({ box, url: annotation.url });
-            continue;
+      const pixelWidth = Math.ceil(viewport.width * ratio);
+      const pixelHeight = Math.ceil(viewport.height * ratio);
+      const canvas = () =>
+        host.firstElementChild instanceof HTMLCanvasElement ? host.firstElementChild : null;
+      const shown = canvas();
+      // A page that comes back as it was painted keeps its canvas and only needs its text.
+      const repaint = shown?.width !== pixelWidth || shown.height !== pixelHeight;
+      // A drag changes the width every frame. CSS scales the painted page until the width settles.
+      if (shown && repaint) {
+        await new Promise((resolve) => (timer = setTimeout(resolve, 150)));
+        if (cancelled) return;
+      }
+      const render: PdfRenderTurn = async (giveWay) => {
+        // Resizing a canvas blanks it, so the page paints off screen and replaces the old one whole.
+        const buffer = repaint ? document.createElement("canvas") : null;
+        const painted = buffer
+          ? (async () => {
+              buffer.width = pixelWidth;
+              buffer.height = pixelHeight;
+              buffer.className = "block h-full w-full";
+              buffer.setAttribute("aria-label", label);
+              paint = page.render({
+                canvas: buffer,
+                viewport,
+                transform: [ratio, 0, 0, ratio, 0, 0],
+                background: "white",
+              });
+              paint.onContinue = giveWay;
+              await paint.promise;
+              // A page can leave the window between its last slice and this effect's cleanup.
+              if (cancelled || !host.isConnected) {
+                buffer.width = 0;
+                return;
+              }
+              const old = canvas();
+              host.replaceChildren(buffer);
+              if (old) old.width = 0;
+            })().catch((cause: unknown) => {
+              buffer.width = 0;
+              throw cause;
+            })
+          : undefined;
+        layerNode.replaceChildren();
+        layerNode.removeAttribute(PDF_TEXT_READY_ATTRIBUTE);
+        layerNode.style.setProperty("--total-scale-factor", String(viewport.scale));
+        layer = new TextLayer({
+          container: layerNode,
+          viewport,
+          textContentSource: page.streamTextContent(),
+        });
+        const linked = page.getAnnotations({ intent: "display" }).then(async (annotations) => {
+          const found: PdfLink[] = [];
+          for (const annotation of annotations) {
+            if (annotation.subtype !== "Link") continue;
+            const [x1, y1] = viewport.convertToViewportPoint(
+              annotation.rect[0],
+              annotation.rect[1],
+            );
+            const [x2, y2] = viewport.convertToViewportPoint(
+              annotation.rect[2],
+              annotation.rect[3],
+            );
+            const box = [
+              Math.min(x1, x2) / viewport.width,
+              Math.min(y1, y2) / viewport.height,
+              Math.abs(x2 - x1) / viewport.width,
+              Math.abs(y2 - y1) / viewport.height,
+            ] as const;
+            if (typeof annotation.url === "string" && /^https?:\/\//i.test(annotation.url)) {
+              found.push({ box, url: annotation.url });
+              continue;
+            }
+            const target = await pdfLinkPage(pdf, annotation.dest).catch(() => null);
+            if (target !== null && target >= 0 && target < pdf.numPages)
+              found.push({ box, page: target });
           }
-          const target = await pdfLinkPage(pdf, annotation.dest).catch(() => null);
-          if (target !== null && target >= 0 && target < pdf.numPages)
-            found.push({ box, page: target });
-        }
-        if (!cancelled) setLinks(found);
-      });
-      // A page whose annotations cannot be read still renders, without links.
-      const linkedOrNone = linked.catch(() => undefined);
-      await Promise.all([shown, layer.render(), linkedOrNone]);
-      // A page is looked at for known values once its text is whole, so one with none is known.
-      if (!cancelled) text.current?.setAttribute(PDF_TEXT_READY_ATTRIBUTE, "");
-    })().catch((cause: unknown) => {
-      if (!cancelled)
-        onError(thrownErrorMessage(cause, m) ?? m(msg("This PDF page could not render.")));
-    });
+          if (!cancelled) setLinks(found);
+        });
+        // A page whose annotations cannot be read still renders, without links.
+        const linkedOrNone = linked.catch(() => undefined);
+        await Promise.all([painted, layer.render(), linkedOrNone]);
+        // A page is looked at for known values once its text is whole, so one with none is known.
+        if (!cancelled) layerNode.setAttribute(PDF_TEXT_READY_ATTRIBUTE, "");
+      };
+      withdraw = pdfRenderQueue(pdf).request(index, (giveWay) => render(giveWay).catch(fail));
+    })().catch(fail);
     return () => {
       cancelled = true;
       clearTimeout(timer);
       paint?.cancel();
       layer?.cancel();
+      withdraw?.();
       // Release operator lists when virtual pages leave the viewport.
       void Promise.allSettled([paint?.promise]).then(() => loadedPage?.cleanup());
     };
-  }, [pdf, index, width, onSize, onError]);
+  }, [pdf, index, width, onSize, onError, label]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Highlight pdf.js-owned text nodes and observe asynchronous text layer mutations for the current search query.
   useEffect(() => {
     const node = text.current;
@@ -195,11 +245,8 @@ function PdfPage(props: {
   }, [props.query]);
   return (
     <>
-      <canvas
-        ref={canvas}
-        aria-label={gt("Page {number}", { number: String(index + 1) })}
-        className="block h-full w-full"
-      />
+      {/* Holds the page's canvas, which pdf.js paints and the bitmap cache keeps between mounts. */}
+      <div ref={surface} data-pdf-page={index + 1} className="size-full" />
       <div ref={text} data-pdf-text-layer />
       {links.length ? (
         <div className="pointer-events-none absolute inset-0">
@@ -285,6 +332,7 @@ export default function PdfViewer(props: {
     const controller = new AbortController();
     let disposed = false;
     let task: ReturnType<typeof openPdf> | undefined;
+    let opened: PDFDocumentProxy | undefined;
     const timeout = setTimeout(() => {
       setError(m(msg("This PDF took too long to load. Try again.")));
       controller.abort();
@@ -321,6 +369,7 @@ export default function PdfViewer(props: {
                 (_, index) => sizes[index] ?? first.height / first.width,
               ),
         );
+        opened = document;
         setPdf(document);
       })
       .catch((cause: unknown) => {
@@ -333,13 +382,19 @@ export default function PdfViewer(props: {
       controller.abort();
       clearTimeout(timeout);
       void task?.destroy();
+      if (opened) pdfBitmaps.close(opened);
     };
   }, [props.src, revision, initialPage, savedPosition]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Measure the PDF viewport before paint and observe resizes for fit-width sizing and visible-page selection.
   useLayoutEffect(() => {
     const node = scroll.current;
     if (!node) return;
-    const update = () => setViewport({ width: node.clientWidth, height: node.clientHeight });
+    const update = () => {
+      setViewport({ width: node.clientWidth, height: node.clientHeight });
+      // Scrolling records its place only when the pages on screen change, and a new width is
+      // anchored to that place, so it has to be exact here.
+      setScrolled((old) => (old.top === node.scrollTop ? old : { ...old, top: node.scrollTop }));
+    };
     update();
     return observeResize(node, update);
   }, []);
@@ -350,7 +405,7 @@ export default function PdfViewer(props: {
   const scrollTop = resized ? pdfResizedScrollTop(ratios, scrolled, width) : scrolled.top;
   const current = currentPdfPage(offsets, ratios.length, scrollTop);
   const visible = visiblePdfPages(ratios, offsets, scrollTop, viewport.height);
-  // Stable callbacks let page canvases survive scroll and find updates.
+  // Stable callbacks keep a page from rendering again on scroll and find updates.
   const [onSize] = useState(
     () => (index: number, ratio: number) =>
       setRatios((old) =>
@@ -414,6 +469,11 @@ export default function PdfViewer(props: {
       });
     } else if (resized) node.scrollTo({ top: scrollTop });
     saveView(node, anchor !== null);
+    pdfRenderQueue(pdf).look({ offsets, top: node.scrollTop, height: viewport.height });
+    // A page that turns out taller or shorter moves the ones below it without a scroll event,
+    // so the pages on screen are read from the DOM again once the new layout has committed.
+    if (!samePdfScrollFrame(ratios, offsets, viewport.height, scrollTop, node.scrollTop))
+      setScrolled({ top: node.scrollTop, width, pdf });
   });
   const firstMatch = matches[0];
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Scroll to the first asynchronous search result after its measured page offsets have committed.
@@ -580,8 +640,18 @@ export default function PdfViewer(props: {
         tabIndex={0}
         className="relative min-h-0 min-w-0 w-full flex-1 overflow-auto scrollbar-gutter-stable bg-muted/40"
         onScroll={(event) => {
-          setScrolled({ top: event.currentTarget.scrollTop, width, pdf });
-          saveView(event.currentTarget);
+          const node = event.currentTarget;
+          if (pdf)
+            pdfRenderQueue(pdf).look({ offsets, top: node.scrollTop, height: viewport.height });
+          saveView(node);
+          // Most scroll events move the pages without changing which are on screen, and those
+          // render nothing.
+          if (
+            scrolled.pdf !== pdf ||
+            scrolled.width !== width ||
+            !samePdfScrollFrame(ratios, offsets, viewport.height, scrollTop, node.scrollTop)
+          )
+            setScrolled({ top: node.scrollTop, width, pdf });
         }}
         onKeyDown={(event) => {
           if ((event.ctrlKey || event.metaKey) && event.key === "f") {

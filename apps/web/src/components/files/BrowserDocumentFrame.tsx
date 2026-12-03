@@ -115,6 +115,9 @@ function PdfDocumentRevision(props: {
   actions?: ReactNode;
 }) {
   const [src] = useState(props.src);
+  // The view is reported on every scroll event. The viewer reads it once, so passing on each
+  // report would render the whole viewer per event.
+  const [initialView] = useState(props.initialView);
   const openLink = useOpenLink(props.threadRef);
   // The Electron shell does not enable PDF plugins. WebKit embeds on iOS
   // expose only the first page, even when pdfViewerEnabled reports support.
@@ -136,7 +139,7 @@ function PdfDocumentRevision(props: {
         src={src}
         title={props.title}
         positionKey={props.positionKey}
-        initialView={props.initialView}
+        initialView={initialView}
         onViewChange={props.onViewChange}
         onOpenLink={(url, event) => {
           void openLink(url, { event }).catch((cause: unknown) => console.error(cause));

@@ -46,6 +46,33 @@ export function visiblePdfPages(
   );
 }
 
+/** Whether two scroll positions show the same current page and keep the same pages mounted. */
+export function samePdfScrollFrame(
+  ratios: readonly number[],
+  offsets: readonly number[],
+  viewportHeight: number,
+  from: number,
+  to: number,
+) {
+  if (currentPdfPage(offsets, ratios.length, from) !== currentPdfPage(offsets, ratios.length, to))
+    return false;
+  const before = visiblePdfPages(ratios, offsets, from, viewportHeight);
+  const after = visiblePdfPages(ratios, offsets, to, viewportHeight);
+  return before[0]?.index === after[0]?.index && before.length === after.length;
+}
+
+/** How far a page is from the screen, in pixels: zero while any of it shows. */
+export function pdfPageDistance(
+  offsets: readonly number[],
+  index: number,
+  scrollTop: number,
+  viewportHeight: number,
+) {
+  const top = offsets[index] ?? 0;
+  const bottom = (offsets[index + 1] ?? top) - PDF_PAGE_GAP;
+  return Math.max(0, top - (scrollTop + viewportHeight), scrollTop - bottom);
+}
+
 export function pdfPageScrollTop(offsets: readonly number[], index: number) {
   return Math.max(0, (offsets[index] ?? PDF_PAGE_GAP) - PDF_PAGE_GAP);
 }

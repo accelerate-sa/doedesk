@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -16,10 +17,17 @@ vi.mock(import("pdfjs-dist/build/pdf.worker.min.mjs?url"), async () => {
 });
 
 // Holds one page's Find text until the test opens it, so a scan can be observed mid-flight.
-const findGate = vi.hoisted(() => ({ page: 0, open: () => {}, opened: Promise.resolve() }));
+// `paints` lists the page numbers pdf.js was asked to paint, in order.
+const findGate = vi.hoisted(() => ({
+  page: 0,
+  open: () => {},
+  opened: Promise.resolve(),
+  paints: [] as number[],
+}));
 function setup(page: number) {
   findGate.page = page;
   findGate.opened = new Promise((resolve) => (findGate.open = resolve));
+  findGate.paints.length = 0;
 }
 vi.mock(import("./pdfDocument"), async (importOriginal) => {
   const actual = await importOriginal();
@@ -29,12 +37,21 @@ vi.mock(import("./pdfDocument"), async (importOriginal) => {
       const task = actual.openPdf(bytes);
       const promise = task.promise.then((document) => {
         const getPage = document.getPage.bind(document);
+        // pdf.js hands out one object per page, so each is wrapped once.
+        const wrapped = new WeakSet<object>();
         document.getPage = async (number) => {
           const page = await getPage(number);
+          if (wrapped.has(page)) return page;
+          wrapped.add(page);
           const getTextContent = page.getTextContent.bind(page);
           page.getTextContent = async (params) => {
             if (number === findGate.page) await findGate.opened;
             return getTextContent(params);
+          };
+          const paint = page.render.bind(page);
+          page.render = (params) => {
+            findGate.paints.push(number);
+            return paint(params);
           };
           return page;
         };
@@ -157,26 +174,35 @@ it("keeps the painted page while its width changes, then repaints it without a b
     await using screen = await render(<PdfViewer src={url} title="Resized PDF" />, { container });
     await expect.element(screen.getByText("1 / 2 pages"), { timeout: 10_000 }).toBeVisible();
     const region = screen.container.querySelector<HTMLElement>('[role="region"]')!;
-    const canvas = region.querySelector<HTMLCanvasElement>('canvas[aria-label="Page 1"]')!;
+    const shown = () => region.querySelector<HTMLCanvasElement>('canvas[aria-label="Page 1"]');
     const bitmapWidth = () =>
       Math.ceil((region.clientWidth - 32) * Math.min(2, window.devicePixelRatio));
-    await vi.waitFor(() => expect(canvas.width).toBe(bitmapWidth()));
+    const canvas = await vi.waitFor(() => {
+      expect(shown()?.width).toBe(bitmapWidth());
+      return shown()!;
+    });
     const painted = canvas.width;
 
-    // A canvas loses its pixels when its bitmap is resized, so read them as soon as that happens.
-    const repainted = new Promise<number[]>((resolve) =>
-      new MutationObserver(() =>
-        resolve(Array.from(canvas.getContext("2d")!.getImageData(0, 0, 1, 1).data)),
-      ).observe(canvas, { attributeFilter: ["width"] }),
+    // The page is painted again on a new canvas that takes the old one's place, so read its
+    // pixels as soon as that happens.
+    const repainted = new Promise<{ width: number; pixel: number[] }>((resolve) =>
+      new MutationObserver(() => {
+        const next = shown();
+        if (next && next !== canvas)
+          resolve({
+            width: next.width,
+            pixel: Array.from(next.getContext("2d")!.getImageData(0, 0, 1, 1).data),
+          });
+      }).observe(canvas.parentElement!, { childList: true }),
     );
     const resized = new Promise((resolve) => new ResizeObserver(resolve).observe(container));
     container.style.width = "400px";
     await resized;
+    expect(shown()).toBe(canvas);
     expect(canvas.getBoundingClientRect().width).toBe(region.clientWidth - 32);
     expect(canvas.width).toBe(painted);
 
-    expect(await repainted).toEqual([255, 255, 255, 255]);
-    expect(canvas.width).toBe(bitmapWidth());
+    expect(await repainted).toEqual({ width: bitmapWidth(), pixel: [255, 255, 255, 255] });
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -198,13 +224,13 @@ it("keeps the page in view, with its painted canvas, when the pane narrows", asy
     );
     await expect.element(screen.getByText("4 / 6 pages"), { timeout: 10_000 }).toBeVisible();
     const region = screen.container.querySelector<HTMLElement>('[role="region"]')!;
-    const canvas = region.querySelector<HTMLCanvasElement>('canvas[aria-label="Page 4"]')!;
-    await vi.waitFor(() => expect(canvas.width).toBeGreaterThan(300));
+    const shown = () => region.querySelector<HTMLCanvasElement>('canvas[aria-label="Page 4"]');
+    await vi.waitFor(() => expect(shown()?.width).toBeGreaterThan(300));
 
     container.style.width = "300px";
     await vi.waitFor(() => {
       const top = region.getBoundingClientRect().top;
-      const box = canvas.getBoundingClientRect();
+      const box = shown()!.getBoundingClientRect();
       expect(box.width).toBe(region.clientWidth - 32);
       expect(box.top).toBeLessThanOrEqual(top);
       expect(box.bottom).toBeGreaterThan(top);
@@ -243,6 +269,107 @@ it("jumps to the first hit while still counting and keeps later manual navigatio
     await expect.element(screen.getByText("3 / 4 pages")).toBeVisible();
   } finally {
     findGate.open();
+    URL.revokeObjectURL(url);
+  }
+});
+
+it("shows a page it painted before at once when the reader scrolls back to it", async () => {
+  setup(0);
+  const page = { box: "0 0 612 792", rotate: 0, text: "BT /F1 24 Tf 30 700 Td (Text) Tj ET" };
+  const url = URL.createObjectURL(testPdf(Array.from({ length: 8 }, () => page)));
+  try {
+    const container = document.createElement("div");
+    container.style.cssText = "display:flex;width:500px;height:300px";
+    await using screen = await render(<PdfViewer src={url} title="Long PDF" />, { container });
+    await expect.element(screen.getByText("1 / 8 pages"), { timeout: 10_000 }).toBeVisible();
+    const region = screen.container.querySelector<HTMLElement>('[role="region"]')!;
+    const shown = () => region.querySelector<HTMLCanvasElement>('canvas[aria-label="Page 1"]');
+    const first = await vi.waitFor(() => {
+      expect(shown()).not.toBeNull();
+      return shown()!;
+    });
+    const pixel = () => Array.from(first.getContext("2d")!.getImageData(0, 0, 1, 1).data);
+    const bitmapWidth = first.width;
+    expect(pixel()).toEqual([255, 255, 255, 255]);
+
+    region.scrollTop = region.scrollHeight;
+    await expect.element(screen.getByText("8 / 8 pages")).toBeVisible();
+    // Page 1 is far outside the mounted window, so neither it nor its canvas is in the document.
+    expect(region.querySelector('[data-pdf-page="1"]')).toBeNull();
+    expect(first.isConnected).toBe(false);
+
+    // What page 1 shows in the task that mounts it again, before the browser can paint a frame.
+    const remounted = new Promise<HTMLCanvasElement | null>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (!region.querySelector('[data-pdf-page="1"]')) return;
+        observer.disconnect();
+        resolve(shown());
+      });
+      observer.observe(region, { childList: true, subtree: true });
+    });
+    region.scrollTop = 0;
+    expect(await remounted).toBe(first);
+    expect(first.width).toBe(bitmapWidth);
+    expect(pixel()).toEqual([255, 255, 255, 255]);
+
+    // Its text is laid out again, for selection and find, and pdf.js paints nothing a second time.
+    await vi.waitFor(() =>
+      expect(
+        region.querySelector('[data-pdf-page="1"] + [data-pdf-text-ready] span')?.textContent,
+      ).toBe("Text"),
+    );
+    expect(shown()).toBe(first);
+    expect(findGate.paints.filter((number) => number === 1)).toHaveLength(1);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+});
+
+it("renders nothing for a scroll that keeps the same pages on screen", async () => {
+  const page = { box: "0 0 612 792", rotate: 0, text: "BT /F1 24 Tf 30 700 Td (Text) Tj ET" };
+  const url = URL.createObjectURL(testPdf(Array.from({ length: 8 }, () => page)));
+  const commits = vi.fn();
+  const onViewChange = vi.fn();
+  try {
+    const container = document.createElement("div");
+    container.style.cssText = "display:flex;width:500px;height:300px";
+    await using screen = await render(
+      <Profiler id="pdf" onRender={commits}>
+        <PdfViewer src={url} title="Scrolled PDF" onViewChange={onViewChange} />
+      </Profiler>,
+      { container },
+    );
+    await expect.element(screen.getByText("1 / 8 pages"), { timeout: 10_000 }).toBeVisible();
+    const region = screen.container.querySelector<HTMLElement>('[role="region"]')!;
+    // Every mounted page has finished painting and laying out its text, so nothing is pending.
+    await vi.waitFor(() => {
+      const pages = region.querySelectorAll("[data-pdf-page]").length;
+      expect(pages).toBeGreaterThan(0);
+      expect(region.querySelectorAll("canvas").length).toBe(pages);
+      expect(region.querySelectorAll("[data-pdf-text-ready]").length).toBe(pages);
+    });
+    const scrollTo = (top: number) =>
+      act(async () => {
+        const scrolled = new Promise((resolve) =>
+          region.addEventListener("scroll", resolve, { once: true }),
+        );
+        region.scrollTop = top;
+        await scrolled;
+      });
+
+    const settled = commits.mock.calls.length;
+    for (const top of [10, 25, 40]) await scrollTo(top);
+    expect(commits).toHaveBeenCalledTimes(settled);
+    // The place is still reported on every event, for a reload to open at.
+    expect(onViewChange).toHaveBeenLastCalledWith({ page: 0, offset: 40, zoom: null, left: 0 });
+
+    // Reaching the next page does render: the page count changes.
+    await scrollTo(
+      region.querySelector<HTMLElement>('[data-pdf-page="2"]')!.parentElement!.offsetTop,
+    );
+    await expect.element(screen.getByText("2 / 8 pages")).toBeVisible();
+    expect(commits.mock.calls.length).toBeGreaterThan(settled);
+  } finally {
     URL.revokeObjectURL(url);
   }
 });
@@ -392,8 +519,12 @@ it("highlights known values over the text layer, across split runs and line ends
         "0551234567",
       ]),
     );
-    // A page with text is not a scanned page.
-    expect(stats).toHaveBeenLastCalledWith(expect.objectContaining({ units: 2, marks: 3 }));
+    // A page with text is not a scanned page. The report says whether there are pages, text and
+    // marks, not how many: pages finish one at a time and a later one does not report again.
+    const reported = stats.mock.lastCall![0];
+    expect(reported.units).toBeGreaterThan(0);
+    expect(reported.marks).toBeGreaterThan(0);
+    expect(reported.characters).toBeGreaterThan(0);
     const region = screen.container.querySelector<HTMLElement>('[role="region"]')!;
     const layers = region.querySelectorAll<HTMLElement>("[data-pdf-text-layer]");
     const spans = (layer: HTMLElement, text: string) =>
