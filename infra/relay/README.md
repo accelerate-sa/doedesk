@@ -110,7 +110,8 @@ Alchemy reads these from `infra/relay/.env` or the environment:
 
 | Name                                                                                                 | Needed             | What it is                                                                                                                                    |
 | ---------------------------------------------------------------------------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`                                                      | yes                | The account the stack deploys to. Used by Alchemy only, never bound into the Worker.                                                          |
+| `CLOUDFLARE_ACCOUNT_ID`                                                                              | yes                | The account the stack deploys to. Used by Alchemy only, never bound into the Worker.                                                          |
+| `CLOUDFLARE_API_TOKEN`                                                                               | no, secret         | What Alchemy signs in to Cloudflare with when it has no login of its own. See below.                                                          |
 | `RELAY_API_ZONE_NAME`                                                                                | yes                | Zone of the relay API: `doedesk.com` serves `relay.doedesk.com`.                                                                              |
 | `RELAY_TUNNEL_ZONE_NAME`                                                                             | yes                | Zone managed tunnels are created under: `doedesk.link`.                                                                                       |
 | `DATABASE_URL`                                                                                       | yes, secret        | `postgres://user:password@host:port/database` for this stage.                                                                                 |
@@ -125,6 +126,14 @@ Alchemy reads these from `infra/relay/.env` or the environment:
 
 The stack makes two secrets itself and keeps them in its state: the key pair that signs
 bootstrap-credential requests to environments, and the secret that signs queued APNs jobs.
+
+A deploy needs no API token made in the dashboard. Alchemy signs in through the same Cloudflare
+login as the `cf` CLI: connect it once with `alchemy profile edit`, or pass the access token of a
+current `cf auth login` session as `CLOUDFLARE_API_TOKEN` for that one deploy. The login has to be
+the one doing the deploy because the stack makes the Worker's own token (tunnels on the account,
+DNS on the tunnel zone), and Cloudflare lets a login make that token but will not let it hand the
+right to make tokens to another token. A dashboard token works only if it carries Account API
+Tokens Write.
 
 Alchemy defaults personal deployments to the `dev_$USER` stage. Relay custom domains apply the same
 DNS-safe sanitization as Alchemy physical resource names, so `prod` uses
