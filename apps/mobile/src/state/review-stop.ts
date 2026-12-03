@@ -9,12 +9,15 @@ import type {
   DeidentifyLayer,
   DeidentifyLayerChange,
   DeidentifyMode,
+  DeidentifyRuleRefusal,
   DeidentifyWorkspaceFile,
   EnvironmentId,
+  PrivacyVaultRefusal,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 
 import { useChatCopyStatus } from "./chat-copy";
+import { usePrivacyActions } from "./privacy";
 import { serverEnvironment } from "./server";
 import { useAtomCommand } from "./use-atom-command";
 
@@ -86,7 +89,18 @@ export interface ReviewStopComputer {
     file: DeidentifyFileRef,
     changes: ReadonlyArray<DeidentifyLayerChange>,
   ) => Promise<DeidentifyLayer | null>;
+  /**
+   * Stops hiding words: in this folder's files and the messages of its chats, or in every chat
+   * on the computer. Only the person asks for this, and the computer refuses what may never be
+   * sent as written. Answers null once the words are on the list, or why they are not.
+   */
+  readonly neverHide: (scope: NeverHideScope, words: string) => Promise<NeverHideRefusal | null>;
 }
+
+export type NeverHideScope = "folder" | "everywhere";
+
+/** `forbidden`: this device may not change that list. */
+export type NeverHideRefusal = DeidentifyRuleRefusal | PrivacyVaultRefusal | "forbidden";
 
 /** The review of a folder's files, asked of the computer the chat runs on. */
 export function useReviewStopComputer(
@@ -98,7 +112,21 @@ export function useReviewStopComputer(
   const scan = useAtomCommand(serverEnvironment.scanDeidentifyWorkspace, quiet);
   const found = useAtomCommand(serverEnvironment.readDeidentifyFound, quiet);
   const update = useAtomCommand(serverEnvironment.updateDeidentifyLayer, quiet);
+  const privacy = usePrivacyActions(environmentId);
   return {
+    neverHide: async (scope, words) => {
+      if (scope === "folder") {
+        const result = await privacy.rules({
+          projectId,
+          change: { type: "neverHide", phrase: words },
+        });
+        return result === null ? "unavailable" : result.ok ? null : result.reason;
+      }
+      const result = await privacy.changeVault({ action: "stopMaskingValue", value: words });
+      // The computer's list is a setting: a device without that right is refused outright.
+      if (result === null) return "forbidden";
+      return result.ok ? null : (result.reason ?? "unavailable");
+    },
     scan: async (paths) => {
       const result = await scan({ environmentId, input: { projectId, paths: [...paths] } });
       return result._tag === "Success" && result.value.ok ? result.value.files : null;

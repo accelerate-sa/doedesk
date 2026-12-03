@@ -1,11 +1,12 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   appliableChanges,
   type ChatFileRow,
   chatFileNote,
   chatFilesOf,
   copyRefusalSentence,
+  givenPathsOf,
   type HeldAction,
   type HeldChange,
   HELD_KIND_LABELS,
@@ -14,6 +15,7 @@ import {
   heldPreviewLines,
   type HeldPreviewLine,
   heldReasonSentence,
+  isGivenPath,
   LEFT_OUT_REASONS,
   notMadeSentence,
   settledChangesOf,
@@ -27,12 +29,22 @@ import { Alert, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { AppText as Text } from "../../components/ui/AppText";
+import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { cn } from "../../lib/cn";
-import { useChatCopyStatus, useHeldPreview, useSettleHeldChanges } from "../../state/chat-copy";
+import {
+  useChatCopyStatus,
+  useChatFilesUpdate,
+  useHeldPreview,
+  useSettleHeldChanges,
+} from "../../state/chat-copy";
+import { useEnvironmentServerConfig, useProject, useThreadShell } from "../../state/entities";
+import { useComposerPathSearch } from "../../state/queries";
+import { ChatModeSection } from "../privacy/ChatModeSection";
+import { SealFromPhone } from "../privacy/SealFromPhone";
+import { useChatMode } from "../privacy/useChatMode";
 
 type PrivacyTarget = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
 
@@ -160,7 +172,12 @@ function HeldChangeCard(props: {
   );
 }
 
-function FileRow(props: { readonly row: ChatFileRow; readonly folderName: string }) {
+function FileRow(props: {
+  readonly row: ChatFileRow;
+  /** Takes the file back from the chat. Absent where this device may not. */
+  readonly onRemove?: (() => void) | undefined;
+  readonly busy: boolean;
+}) {
   const gt = useGT();
   const m = useMessages();
   const { row } = props;
@@ -180,14 +197,106 @@ function FileRow(props: { readonly row: ChatFileRow; readonly folderName: string
         </Text>
         {note === null ? null : <Text className="text-xs text-foreground-muted">{note}</Text>}
       </View>
+      {props.onRemove === undefined ? null : (
+        <Button
+          size="compact"
+          tone="text"
+          disabled={props.busy}
+          accessibilityLabel={gt("Remove {name} from this chat", { name })}
+          label={gt("Remove", { $context: "verb, takes a file back from a chat" })}
+          onPress={props.onRemove}
+        />
+      )}
+    </View>
+  );
+}
+
+/** As many matches as the sheet offers for one search. */
+const MAX_OFFERED_FILES = 8;
+
+/**
+ * Finds files in the chat's folder by name and gives them to the chat. The computer the chat
+ * runs on de-identifies each file before its AI sees it.
+ */
+function AddFiles(props: {
+  readonly environmentId: EnvironmentId;
+  /** The chat's folder on its computer. Null while it is not known. */
+  readonly cwd: string | null;
+  /** What the chat already holds. */
+  readonly given: ReadonlyArray<string>;
+  readonly busy: boolean;
+  readonly onAdd: (path: string) => void;
+}) {
+  const gt = useGT();
+  const [query, setQuery] = useState("");
+  const asked = query.trim().length > 0;
+  const search = useComposerPathSearch({
+    environmentId: props.environmentId,
+    cwd: props.cwd,
+    query: asked ? query : null,
+  });
+  const offered = search.entries
+    .filter((entry) => !isGivenPath(props.given, entry.path))
+    .slice(0, MAX_OFFERED_FILES);
+  return (
+    <View className="gap-2 pt-3">
+      <Text className="text-sm text-foreground">{gt("Add a file or folder")}</Text>
+      <TextInput
+        accessibilityLabel={gt("Search this folder's files")}
+        placeholder={gt("Search by name")}
+        autoCapitalize="none"
+        autoCorrect={false}
+        value={query}
+        onChangeText={setQuery}
+      />
+      {!asked ? null : search.error !== null ? (
+        <Text className="text-xs text-danger-foreground">{search.error}</Text>
+      ) : offered.length === 0 ? (
+        <Text className="text-xs text-foreground-muted">
+          {search.isPending ? gt("Searching…") : gt("No file by that name that this chat lacks.")}
+        </Text>
+      ) : (
+        offered.map((entry) => (
+          <View
+            key={entry.path}
+            className="flex-row items-center gap-3 border-b border-border py-2"
+          >
+            <SymbolView
+              name={entry.kind === "directory" ? "folder" : "doc.text"}
+              size={15}
+              tintColorClassName="accent-foreground-muted"
+              type="monochrome"
+            />
+            <View className="min-w-0 flex-1">
+              <Text selectable className="text-sm text-foreground">
+                {fileBasename(entry.path)}
+              </Text>
+              <Text numberOfLines={1} className="text-xs text-foreground-muted">
+                {entry.path}
+              </Text>
+            </View>
+            <Button
+              size="compact"
+              tone="text"
+              disabled={props.busy}
+              accessibilityLabel={gt("Add {name} to this chat", {
+                name: fileBasename(entry.path),
+              })}
+              label={gt("Add", { $context: "verb, gives a file to a chat" })}
+              onPress={() => props.onAdd(entry.path)}
+            />
+          </View>
+        ))
+      )}
     </View>
   );
 }
 
 /**
  * The privacy of one chat, as the computer it runs on reports it: the changes that wait for the
- * person, with what each would do and the ways to settle it, and the files the AI has. Files are
- * added on the computer; what is attached from this phone is counted here once it is sent.
+ * person, with what each would do and the ways to settle it, the mode the chat is sent in, and
+ * the files the AI has. Files of the chat's folder are given and taken back here; what is
+ * attached from this phone is counted once it is sent.
  */
 export function ThreadPrivacySheet({ route }: StaticScreenProps<PrivacyTarget>) {
   const navigation = useNavigation();
@@ -197,6 +306,21 @@ export function ThreadPrivacySheet({ route }: StaticScreenProps<PrivacyTarget>) 
   const threadRef = scopeThreadRef(route.params.environmentId, route.params.threadId);
   const status = useChatCopyStatus(threadRef);
   const { allowed, settle } = useSettleHeldChanges(threadRef);
+  const filesUpdate = useChatFilesUpdate(threadRef);
+  const shell = useThreadShell(threadRef);
+  const project = useProject(
+    shell === null ? null : scopeProjectRef(threadRef.environmentId, shell.projectId),
+  );
+  const provider = useEnvironmentServerConfig(threadRef.environmentId)?.providers.find(
+    (candidate) => candidate.instanceId === shell?.modelSelection.instanceId,
+  );
+  const chat = useChatMode({
+    environmentId: threadRef.environmentId,
+    threadRef,
+    projectId: shell?.projectId ?? null,
+    draftKey: null,
+    provider,
+  });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // The computer's record of what was done with the AI's changes, on whichever device.
@@ -217,6 +341,14 @@ export function ThreadPrivacySheet({ route }: StaticScreenProps<PrivacyTarget>) 
     if (outcome.stillWaiting.length > 0) {
       setProblem(notMadeSentence(outcome.stillWaiting.length, m));
     }
+  };
+  const changeFiles = async (action: "add" | "remove", path: string) => {
+    setBusy(true);
+    setProblem(null);
+    // The whole folder is the empty path here and `.` to the computer.
+    const outcome = await filesUpdate[action]([path === "" ? "." : path]);
+    setBusy(false);
+    if (!outcome.ok) setProblem(copyRefusalSentence(outcome.failure, m));
   };
   const act = (change: HeldChange, action: HeldAction) => {
     if (action !== "discard") {
@@ -288,6 +420,7 @@ export function ThreadPrivacySheet({ route }: StaticScreenProps<PrivacyTarget>) 
               {problem}
             </Text>
           )}
+          <ChatModeSection chat={chat} />
           {record.length > 0 ? (
             <View className="gap-1">
               <Text className="font-t3-bold text-sm text-foreground">
@@ -337,7 +470,14 @@ export function ThreadPrivacySheet({ route }: StaticScreenProps<PrivacyTarget>) 
                 </Text>
               ) : null}
               {files.rows.map((row) => (
-                <FileRow key={row.path} row={row} folderName="" />
+                <FileRow
+                  key={row.path}
+                  row={row}
+                  busy={busy}
+                  onRemove={
+                    filesUpdate.allowed ? () => void changeFiles("remove", row.path) : undefined
+                  }
+                />
               ))}
               {files.attached > 0 ? (
                 <Text className="border-b border-border py-3 text-sm text-foreground">
@@ -357,10 +497,27 @@ export function ThreadPrivacySheet({ route }: StaticScreenProps<PrivacyTarget>) 
                   ))}
                 </View>
               ) : null}
-              <Text className="pt-3 text-xs text-foreground-muted">
-                {gt("To add or remove files, open this chat in DoeDesk on a computer.")}
-              </Text>
+              {filesUpdate.allowed ? (
+                <AddFiles
+                  environmentId={threadRef.environmentId}
+                  cwd={project?.workspaceRoot ?? null}
+                  given={status === null ? [] : givenPathsOf(status)}
+                  busy={busy}
+                  onAdd={(path) => void changeFiles("add", path)}
+                />
+              ) : (
+                <Text className="pt-3 text-xs text-foreground-muted">
+                  {gt("This device may not change the files of this chat.")}
+                </Text>
+              )}
             </View>
+          )}
+          {shell === null || chat.status === null || chat.control.kind !== "choose" ? null : (
+            <SealFromPhone
+              environmentId={threadRef.environmentId}
+              projectId={shell.projectId}
+              chat={chat}
+            />
           )}
         </ScrollView>
       </ScreenContent>

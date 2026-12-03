@@ -190,6 +190,9 @@ vi.mock("../state/entities", () => ({
   useEnvironmentPreviewTunnelOff: () => false,
 }));
 vi.mock("../state/peerLinks", () => ({ useLinkedEnvironments: () => new Map() }));
+// Privacy rows ask the chat's computer over its own connection, which this test has none of.
+vi.mock("../features/privacy/SealedOutputCard", () => ({ SealedOutputCard: () => null }));
+vi.mock("../features/privacy/TurnPrivacyLine", () => ({ TurnPrivacyLine: () => null }));
 vi.mock("../features/threads/useOpenThreadLink", () => ({ useOpenThreadLink: () => vi.fn() }));
 vi.mock("../state/use-thread-selection", () => ({
   useThreadSelection: () => ({ selectedThread: null }),

@@ -1,6 +1,8 @@
 import type { ConfinementRefusal } from "@t3tools/client-runtime/state/chat-copy";
 import {
   EnvironmentId,
+  type PrivacySealedListing,
+  type PrivacyStatus,
   ThreadId,
   type ServerProvider,
   UNMASKED_SEALED_REFUSAL,
@@ -29,6 +31,15 @@ const { Slot, computer, alerts } = vi.hoisted(() => ({
     previews: {} as Record<string, { before: string | null; after: string | null }>,
     settle: vi.fn(),
     setPrivacyMode: vi.fn(),
+    // The chat as the computer lists it, that computer's privacy, and its folder's files.
+    chatMode: "masked" as "masked" | "redacted" | "unmasked",
+    privacy: null as PrivacyStatus | null,
+    sealedListing: null as PrivacySealedListing | null,
+    setPreference: vi.fn(),
+    mayChangeFiles: false,
+    addFiles: vi.fn(),
+    removeFiles: vi.fn(),
+    found: [] as Array<{ path: string; kind: "file" | "directory" }>,
   },
   alerts: [] as Array<{ title: string; message: string; buttons: ReadonlyArray<AlertButton> }>,
 }));
@@ -93,12 +104,93 @@ vi.mock("../../state/chat-copy", () => ({
       : { kind: "shown", preview: { ...preview, truncated: false } };
   },
   useSettleHeldChanges: () => ({ allowed: true, settle: computer.settle }),
+  useChatFilesUpdate: () => ({
+    allowed: computer.mayChangeFiles,
+    add: computer.addFiles,
+    remove: computer.removeFiles,
+  }),
+}));
+vi.mock("../../state/entities", () => ({
+  useThreadShell: () => ({
+    projectId: "project-1",
+    privacyMode: computer.chatMode,
+    modelSelection: { instanceId: "pi-1" },
+    runtime: null,
+  }),
+  useProject: () => ({ workspaceRoot: "/work/case" }),
+  useEnvironmentServerConfig: () => null,
+}));
+vi.mock("../../state/privacy", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const noChoice = Atom.make<"masked" | "redacted" | "unmasked" | null>(null);
+  return {
+    draftChatModeAtom: () => noChoice,
+    usePrivacyStatus: () => ({
+      status: computer.privacy,
+      loading: false,
+      error: null,
+      refresh: () => {},
+    }),
+    usePrivacyActions: () => ({ setPreference: computer.setPreference }),
+    useSealedListing: () => computer.sealedListing,
+  };
+});
+vi.mock("../../state/session", () => ({ useEnvironmentScope: () => true }));
+vi.mock("../../state/queries", () => ({
+  useComposerPathSearch: (target: { query: string | null }) => ({
+    entries: target.query === null ? [] : computer.found,
+    error: null,
+    isPending: false,
+  }),
+}));
+// Sealing reads a file from the phone's own storage: it has a test of its own.
+vi.mock("../privacy/SealFromPhone", () => ({ SealFromPhone: () => null }));
+vi.mock("../../components/ui/ListSection", () => ({
+  ListSection: (props: { title?: string; footer?: string; children?: ReactNode }) => (
+    <section>
+      <h3>{props.title}</h3>
+      {props.children}
+      <p>{props.footer}</p>
+    </section>
+  ),
+}));
+vi.mock("../../components/ui/ListChoiceRow", () => ({
+  ListChoiceRow: (props: {
+    label: string;
+    description?: string;
+    selected: boolean;
+    disabled?: boolean;
+    onPress: () => void;
+  }) => (
+    <button
+      data-mode
+      aria-pressed={props.selected}
+      aria-description={props.description}
+      disabled={props.disabled}
+      onClick={props.onPress}
+    >
+      {props.label}
+    </button>
+  ),
 }));
 vi.mock("../../state/threads", () => ({ threadEnvironment: { setPrivacyMode: {} } }));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: () => computer.setPrivacyMode,
 }));
-vi.mock("../../components/ui/AppText", () => ({ AppText: Slot }));
+vi.mock("../../components/ui/AppText", () => ({
+  AppText: Slot,
+  AppTextInput: (props: {
+    accessibilityLabel: string;
+    value: string;
+    onChangeText: (value: string) => void;
+  }) => (
+    <input
+      aria-label={props.accessibilityLabel}
+      value={props.value}
+      onChange={(event) => props.onChangeText(event.target.value)}
+    />
+  ),
+}));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/SheetHeader", () => ({ SheetHeader: () => null }));
 vi.mock("../../components/ui/ScreenContent", () => ({ ScreenContent: Slot }));
@@ -156,10 +248,19 @@ const mount = async (ui: () => ReactNode) => {
     if (button === undefined) throw new Error(`no button "${label}"`);
     await act(async () => button.click());
   };
+  const type = async (label: string, text: string) => {
+    const input = container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
+    if (input === null) throw new Error(`no field "${label}"`);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, text);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
   return {
     container,
     render,
     press,
+    type,
     [Symbol.dispose]: () => {
       act(() => root.unmount());
       vi.unstubAllGlobals();
@@ -174,8 +275,28 @@ const reset = () => {
   computer.previews = {};
   computer.settle.mockReset();
   computer.setPrivacyMode.mockReset();
+  computer.chatMode = "masked";
+  computer.privacy = null;
+  computer.sealedListing = null;
+  computer.setPreference.mockReset();
+  computer.mayChangeFiles = false;
+  computer.addFiles.mockReset();
+  computer.removeFiles.mockReset();
+  computer.found = [];
   alerts.length = 0;
 };
+
+/** A computer where de-identification is set up and running. */
+const privacyOn = (fields: Partial<PrivacyStatus> = {}): PrivacyStatus => ({
+  mode: "cloud",
+  active: true,
+  accountLabel: "+966 5•• ••• 123",
+  endpoint: null,
+  vaultSize: 4,
+  problem: null,
+  profileAnswered: true,
+  ...fields,
+});
 
 const sheet = () => <ThreadPrivacySheet route={{ params: { environmentId, threadId } }} />;
 
@@ -311,7 +432,7 @@ it("asks before discarding a change from the phone, and says why one could not b
   );
 });
 
-it("lists what the AI can see, read-only, with what was attached and what was left out", async () => {
+it("lists what the AI can see, with what was attached and what was left out, read-only where this device may not change it", async () => {
   reset();
   computer.status = copyStatus({
     items: [
@@ -334,9 +455,10 @@ it("lists what the AI can see, read-only, with what was attached and what was le
   expect(text).toContain("2 files you attached to messages");
   expect(text).toContain("locked.pdf: it is protected with a password");
   expect(text).toContain("Preparing 3 of 40 files…");
-  expect(text).toContain("To add or remove files, open this chat in DoeDesk on a computer.");
-  // Nothing here changes the list.
-  expect(view.container.querySelectorAll("button")).toHaveLength(0);
+  // This device may only read the chat: nothing here changes the list.
+  expect(text).toContain("This device may not change the files of this chat.");
+  expect(view.container.querySelectorAll("button:not([data-mode])")).toHaveLength(0);
+  expect(view.container.querySelector("input")).toBeNull();
 
   computer.status = copyStatus({ active: false, mode: null });
   await view.render();
@@ -418,4 +540,111 @@ it("shows above the message box what waits, what the AI can see, and a tool that
   await act(() => undefined);
   using other = await mount(unmasked);
   expect(other.container.textContent).not.toContain("cannot be used in a Masked or Redacted chat");
+});
+
+it("gives the chat files of its folder and takes them back from the phone", async () => {
+  reset();
+  computer.mayChangeFiles = true;
+  computer.status = copyStatus({
+    items: [{ path: "contracts", kind: "folder", files: 12, withheld: 0 }],
+  });
+  computer.removeFiles.mockResolvedValue({ ok: true });
+  computer.addFiles.mockResolvedValue({ ok: true });
+  using view = await mount(sheet);
+  await view.press("Remove");
+  expect(computer.removeFiles).toHaveBeenCalledExactlyOnceWith(["contracts"]);
+
+  // The search offers what the chat lacks: a file inside a folder it holds is already given.
+  computer.found = [
+    { path: "contracts/lease.txt", kind: "file" },
+    { path: "notes/lease-summary.txt", kind: "file" },
+  ];
+  await view.type("Search this folder's files", "lease");
+  const text = view.container.textContent ?? "";
+  expect(text).toContain("notes/lease-summary.txt");
+  expect(text).not.toContain("contracts/lease.txt");
+  await view.press("Add");
+  expect(computer.addFiles).toHaveBeenCalledExactlyOnceWith(["notes/lease-summary.txt"]);
+
+  // What the computer refuses is said in the person's words.
+  computer.addFiles.mockResolvedValue({
+    ok: false,
+    failure: { _tag: "WorkingCopyError", reason: "busy" },
+  });
+  await view.press("Add");
+  expect(view.container.textContent).toContain("Your AI is working in this chat");
+});
+
+it("switches the chat's mode from the phone, asks once before Unmasked, and refuses it beside sealed files", async () => {
+  reset();
+  computer.privacy = privacyOn();
+  computer.status = copyStatus();
+  computer.setPrivacyMode.mockResolvedValue(AsyncResult.success(undefined));
+  using view = await mount(sheet);
+  const pressed = () =>
+    [...view.container.querySelectorAll('button[aria-pressed="true"]')].map((b) => b.textContent);
+  expect(pressed()).toEqual(["Masked"]);
+
+  await view.press("Redacted");
+  expect(computer.setPrivacyMode).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { threadId, privacyMode: "redacted" },
+  });
+  // Kept on the computer as the mode the person's next new chat starts in.
+  expect(computer.setPreference).toHaveBeenCalledExactlyOnceWith({
+    kind: "chatMode",
+    mode: "redacted",
+  });
+
+  // Unmasked sends everything as written: the person reads what that means first.
+  await view.press("Unmasked");
+  expect(alerts.at(-1)?.title).toBe("Send this chat unmasked?");
+  expect(computer.setPrivacyMode).toHaveBeenCalledTimes(1);
+  await act(async () => alerts.at(-1)?.buttons[1]?.onPress?.());
+  expect(computer.setPreference).toHaveBeenCalledWith({ kind: "unmaskedWarningRead" });
+  expect(computer.setPrivacyMode).toHaveBeenLastCalledWith({
+    environmentId,
+    input: { threadId, privacyMode: "unmasked" },
+  });
+
+  // Once the computer keeps that it was read, the question is not put again.
+  computer.privacy = privacyOn({ unmaskedWarningRead: true });
+  alerts.length = 0;
+  await view.render();
+  await view.press("Unmasked");
+  expect(alerts).toHaveLength(0);
+  expect(computer.setPrivacyMode).toHaveBeenCalledTimes(3);
+
+  // A folder with sealed files is kept to Masked and Redacted: nothing is asked of the computer.
+  computer.privacy = privacyOn({ unmaskedWarningRead: true, sealedDocuments: 1 });
+  computer.sealedListing = {
+    documents: [
+      {
+        handle: "DOC_1",
+        name: "contract.pdf",
+        mediaType: "application/pdf",
+        characters: 10,
+        lines: 1,
+        addedAt: "2026-12-01T10:00:00.000Z",
+      },
+    ],
+    outputs: [],
+    clear: { mostOnOneDocument: 0, perDocument: 20 },
+  };
+  await view.render();
+  await view.press("Unmasked");
+  expect(alerts.at(-1)?.title).toBe("Unmasked mode is unavailable in this folder");
+  expect(computer.setPrivacyMode).toHaveBeenCalledTimes(3);
+
+  // Where de-identification is off, the mode is not the chat's to choose.
+  computer.privacy = privacyOn({ mode: "off", active: false });
+  await view.render();
+  expect(view.container.textContent).toContain(
+    "De-identification is off on this computer, so every chat is sent as written.",
+  );
+  expect(
+    [...view.container.querySelectorAll<HTMLButtonElement>("button[data-mode]")].every(
+      (button) => button.disabled,
+    ),
+  ).toBe(true);
 });

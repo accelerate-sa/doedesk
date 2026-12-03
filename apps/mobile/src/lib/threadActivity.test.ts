@@ -130,6 +130,23 @@ it("shows a captured MCP app for a failed deferred write", () => {
   ]);
 });
 
+it("shows a finished file from sealed values by its name, and nothing of its contents", () => {
+  const item: OrchestrationV2TurnItem = {
+    ...base("fill", "2026-08-29T00:00:00.000Z", 1),
+    type: "dynamic_tool",
+    toolName: "mcp__t3-code__fill_sealed",
+    status: "completed",
+    input: { name: "letter.md" },
+    output: { sealedOutput: { name: "letter.md" } },
+  };
+  expect(buildThreadFeed([projected(item, 0)])).toEqual([
+    expect.objectContaining({ type: "sealed-output", name: "letter.md" }),
+  ]);
+  // A call that failed finished no file: it stays an ordinary tool call.
+  const failed = buildThreadFeed([projected({ ...item, status: "failed" }, 0)]);
+  expect(failed.map((entry) => entry.type)).not.toContain("sealed-output");
+});
+
 it("keeps an MCP app call's tool activity beside its app card", () => {
   const mcpApp = {
     attachmentId: "repro-app-html",

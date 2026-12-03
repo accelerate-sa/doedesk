@@ -14,7 +14,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-privacy";
 import type { ChatPrivacyMode, ScopedThreadRef, ServerProvider } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -25,8 +25,15 @@ import {
   useThreadConfinementRefusal,
   useThreadSealedRefusal,
 } from "../../state/chat-copy";
+import { useThreadShell } from "../../state/entities";
+import { usePrivacyStatus } from "../../state/privacy";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { sealingHoldOf } from "../privacy/privacy.logic";
+import { LOCK_SYMBOL } from "../privacy/privacySymbols";
+
+/** How often the computer is asked again while a turn waits for a file to be sealed. */
+const SEALING_HOLD_POLL_MS = 1_500;
 
 /**
  * What the phone says above the message box about a chat's de-identified copy, which lives on
@@ -54,6 +61,22 @@ export function ChatCopyNotices(props: {
   const [refusedUnmasked, setRefusedUnmasked] = useState<string | null>(null);
   const setPrivacyMode = useAtomCommand(threadEnvironment.setPrivacyMode);
   const { threadRef } = props;
+  const shell = useThreadShell(threadRef);
+  const privacy = usePrivacyStatus(threadRef?.environmentId ?? null);
+  const turnStarting =
+    shell?.runtime?.status === "preparing" ||
+    shell?.runtime?.status === "queued" ||
+    shell?.runtime?.status === "starting";
+  // A turn that waits for a file still arriving in a sealed folder says so only in the status.
+  const awaitsSealedFolder = turnStarting && (privacy.status?.sealedFolders ?? 0) > 0;
+  const refreshPrivacy = privacy.refresh;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the computer holds a turn while a file is sealed and pushes nothing, so its status is read again while the turn has not started
+  useEffect(() => {
+    if (!awaitsSealedFolder) return;
+    const timer = setInterval(refreshPrivacy, SEALING_HOLD_POLL_MS);
+    return () => clearInterval(timer);
+  }, [awaitsSealedFolder, refreshPrivacy]);
+  const sealingHold = turnStarting ? sealingHoldOf(privacy.status, shell?.projectId ?? null) : null;
   if (threadRef === null) return null;
 
   const confinement = confinementInChat(
@@ -96,11 +119,28 @@ export function ChatCopyNotices(props: {
       input: { threadId: threadRef.threadId, privacyMode },
     });
 
-  if (!sealedRefusal && !cannotConfine && waiting === 0 && (files === null || !files.active)) {
+  if (
+    !sealedRefusal &&
+    !cannotConfine &&
+    sealingHold === null &&
+    waiting === 0 &&
+    (files === null || !files.active)
+  ) {
     return null;
   }
   return (
     <View className="gap-2 px-4 pb-3">
+      {sealingHold === null ? null : (
+        <View className="flex-row items-center gap-2.5 rounded-2xl border border-border bg-card-alt p-3.5">
+          <SymbolView name={LOCK_SYMBOL} size={14} tintColorClassName="accent-icon-muted" />
+          <AppText textRole="footnote" className="min-w-0 flex-1 text-foreground">
+            {gt(
+              "{count, plural, one {Sealing {count} new file in {folder}…} other {Sealing {count} new files in {folder}…}}",
+              { count: sealingHold.files, folder: sealingHold.folder },
+            )}
+          </AppText>
+        </View>
+      )}
       {sealedRefusal ? (
         <View className="gap-2.5 rounded-2xl border border-border bg-card-alt p-3.5">
           <AppText textRole="footnote" className="text-foreground">

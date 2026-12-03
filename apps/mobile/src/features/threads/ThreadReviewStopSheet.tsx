@@ -22,17 +22,20 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { AppText as Text } from "../../components/ui/AppText";
+import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import {
   heldForReview,
+  type NeverHideScope,
   type ReviewStopRequest,
   settleReviewStop,
   useReviewStopComputer,
 } from "../../state/review-stop";
+import { neverHideRefusalSentence } from "../privacy/privacy.logic";
 
 type StopTarget = { readonly requestId: string };
 
@@ -107,6 +110,8 @@ function ValueRow(props: {
   readonly group: FoundValueGroup;
   readonly busy: boolean;
   readonly onChoose: (action: DeidentifyAction) => void;
+  /** Stops hiding this value's words from now on. */
+  readonly onNeverHide: (scope: NeverHideScope, words: string) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -158,6 +163,24 @@ function ValueRow(props: {
           ]}
         />
       </View>
+      {group.words === undefined || group.rule === "keep" ? null : (
+        <View className="flex-row flex-wrap gap-x-2">
+          <Button
+            size="compact"
+            tone="text"
+            disabled={props.busy}
+            label={gt("Never hide in this folder")}
+            onPress={() => props.onNeverHide("folder", group.words ?? "")}
+          />
+          <Button
+            size="compact"
+            tone="text"
+            disabled={props.busy}
+            label={gt("Never hide everywhere")}
+            onPress={() => props.onNeverHide("everywhere", group.words ?? "")}
+          />
+        </View>
+      )}
     </View>
   );
 }
@@ -223,6 +246,8 @@ function HeldStop(props: {
   } | null>(null);
   const [layer, setLayer] = useState<DeidentifyLayer | "loading" | "failed">("loading");
   const [busy, setBusy] = useState(false);
+  const [phrase, setPhrase] = useState("");
+  const [listProblem, setListProblem] = useState<string | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the computer to check the files this message gives, once, when the sheet opens
   useEffect(() => {
@@ -332,6 +357,52 @@ function HeldStop(props: {
     if (next !== null) setLayer(next);
   };
 
+  const neverHide = (scope: NeverHideScope, words: string) => {
+    if (current === undefined) return;
+    const file = current;
+    Dialog.confirm({
+      title: gt("Never hide “{value}”?", { value: words }),
+      message:
+        scope === "folder"
+          ? gt(
+              "From now on these words are sent to your AI company as written, in this folder's files and in the messages of its chats.",
+            )
+          : gt(
+              "From the next message on, these words reach your AI company as written, in every chat on this computer.",
+            ),
+      confirmText: gt("Never hide"),
+      destructive: true,
+      onConfirm: () => {
+        setBusy(true);
+        setListProblem(null);
+        void computer.neverHide(scope, words).then(async (refusal) => {
+          // The file is read again: its places for these words are now sent as written.
+          const next = refusal === null ? await computer.found(file.ref) : null;
+          setBusy(false);
+          if (refusal !== null) setListProblem(neverHideRefusalSentence(refusal, m));
+          else if (next !== null) setLayer(next);
+        });
+      },
+    });
+  };
+
+  const alwaysHide = async () => {
+    const words = phrase.trim();
+    if (current === undefined || words.length === 0) return;
+    setBusy(true);
+    setListProblem(null);
+    const next = await computer.update(current.ref, [
+      { type: "hideValue", phrase: words, action: request.mode },
+    ]);
+    setBusy(false);
+    if (next === null) {
+      setListProblem(gt("These words could not be hidden. Check them and try again."));
+      return;
+    }
+    setPhrase("");
+    setLayer(next);
+  };
+
   const markReviewed = async () => {
     if (current === undefined || reviewing === null) return;
     setBusy(true);
@@ -407,8 +478,45 @@ function HeldStop(props: {
                     group={group}
                     busy={busy}
                     onChoose={(action) => void choose(group, action)}
+                    onNeverHide={neverHide}
                   />
                 ))}
+                <View className="gap-2 pt-4">
+                  <Text className="font-t3-medium text-sm text-foreground">
+                    {gt("Always hide a word or phrase")}
+                  </Text>
+                  <Text className="text-xs leading-normal text-foreground-muted">
+                    {gt(
+                      "For something the check missed. It is hidden wherever it stands: in this file now, and in every file and message from now on.",
+                    )}
+                  </Text>
+                  <TextInput
+                    accessibilityLabel={gt("Words to always hide")}
+                    placeholder={gt("A word or a few words")}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    maxLength={200}
+                    value={phrase}
+                    onChangeText={(value) => {
+                      setPhrase(value);
+                      setListProblem(null);
+                    }}
+                  />
+                  <Button
+                    size="compact"
+                    disabled={busy || phrase.trim().length === 0}
+                    label={gt("Always hide")}
+                    onPress={() => void alwaysHide()}
+                  />
+                </View>
+                {listProblem === null ? null : (
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    className="pt-2 text-sm text-danger-foreground"
+                  >
+                    {listProblem}
+                  </Text>
+                )}
                 <Text className="pt-3 text-xs leading-normal text-foreground-muted">
                   {tooMany
                     ? gt(

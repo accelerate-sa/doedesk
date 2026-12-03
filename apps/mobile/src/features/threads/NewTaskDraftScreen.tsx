@@ -83,6 +83,7 @@ import {
   useRemoteEnvironmentRuntime,
 } from "../../state/use-remote-environment-registry";
 import { useNewTaskFlow } from "./new-task-flow-provider";
+import { useChatMode } from "../privacy/useChatMode";
 import {
   nextEnvironmentId,
   useHardwareKeyboardCommand,
@@ -205,6 +206,16 @@ export function NewTaskDraftScreen(props: {
   const selectedEnvironmentServerConfig = useEnvironmentServerConfig(
     selectedProject?.environmentId ?? null,
   );
+  // The mode this chat starts in: the person's choice for the draft, or the one they used last.
+  const chatMode = useChatMode({
+    environmentId: selectedProject?.environmentId ?? null,
+    threadRef: null,
+    projectId: selectedProject?.id ?? null,
+    draftKey: flow.draftKey,
+    provider: selectedEnvironmentServerConfig?.providers.find(
+      (provider) => provider.instanceId === flow.selectedModel?.instanceId,
+    ),
+  });
   const environmentConnected = connectionState === "connected";
   const canOperate = useEnvironmentScope(
     selectedProject?.environmentId ?? null,
@@ -710,6 +721,7 @@ export function NewTaskDraftScreen(props: {
 
     const message = flow.buildPendingTaskMessage(creationMetadata, {
       currentCheckoutBranch: queuesInsteadOfStarting ? null : flow.currentCheckoutBranchName,
+      privacyMode: chatMode.newChatMode,
     });
     if (!message) {
       return null;

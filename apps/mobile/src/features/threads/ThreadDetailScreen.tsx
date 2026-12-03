@@ -1761,7 +1761,16 @@ function ThreadDetailBody(
                     {freshSessionAvailable ? (
                       <FreshSessionNotice threadKey={selectedThreadKey} />
                     ) : null}
-                    <ChatModeNotice mode={props.selectedThread.privacyMode} />
+                    <ChatModeNotice
+                      environmentId={props.environmentId}
+                      threadRef={props.selectedThreadDetailRef}
+                      projectId={props.selectedThread.projectId}
+                      draftKey={props.draftMode ? props.composerDraftKey : null}
+                      provider={props.serverConfig?.providers.find(
+                        (provider) =>
+                          provider.instanceId === props.selectedThread.modelSelection.instanceId,
+                      )}
+                    />
                     {props.draftMode ? null : (
                       <ChatCopyNotices
                         threadRef={props.selectedThreadDetailRef}

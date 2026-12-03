@@ -132,6 +132,14 @@ describe("thread outbox", () => {
           },
         ],
       },
+      // A new chat keeps the mode the person chose while it waits to be sent.
+      creation: {
+        projectId: ProjectId.make("project-1"),
+        workspaceMode: "local",
+        branch: null,
+        worktreePath: null,
+        privacyMode: "redacted",
+      },
     };
     expect(
       decodeQueuedThreadMessage(JSON.parse(JSON.stringify(encodeQueuedThreadMessage(message)))),

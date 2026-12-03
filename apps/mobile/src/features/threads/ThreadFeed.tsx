@@ -183,6 +183,8 @@ import { MARKDOWN_IMAGE_MAX_WIDTH, resolveMarkdownImageDisplaySize } from "./mar
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { inlineFilePreviewKind, isPdfFile } from "../../lib/filePreview";
 import { ThreadInlineFilePreview } from "./ThreadInlineFilePreview";
+import { SealedOutputCard } from "../privacy/SealedOutputCard";
+import { TurnPrivacyLine } from "../privacy/TurnPrivacyLine";
 import { flattenThemeColor, themeColorWithContrast } from "../../lib/mobileTheme";
 import { PresentationSource } from "../../components/ui/NativePresentation";
 import { NativeScrollViewMarker } from "../../native/NativeScrollViewMarker";
@@ -1985,6 +1987,7 @@ function renderFeedEntry(
     | "onUseArtifactTemplate"
     | "onCiteAssistantText"
     | "skills"
+    | "detailRef"
     | "dispatchingMessageId"
     | "onEditPendingMessage"
     | "threadId"
@@ -2128,6 +2131,16 @@ function renderFeedEntry(
         render={entry.render}
         frameWidth={props.contentWidth}
         iconColor={iconSubtleColor}
+      />
+    );
+  }
+
+  if (entry.type === "sealed-output") {
+    return (
+      <SealedOutputCard
+        environmentId={props.environmentId}
+        threadId={props.threadId}
+        name={entry.name}
       />
     );
   }
@@ -2739,6 +2752,9 @@ function renderFeedEntry(
             <Text className="font-t3-medium text-xs tabular-nums text-foreground-secondary">
               {timestampLabel}
             </Text>
+            {message.runId && props.detailRef !== null ? (
+              <TurnPrivacyLine threadRef={props.detailRef} runId={message.runId} />
+            ) : null}
           </View>
         ) : null}
       </Animated.View>
@@ -4246,6 +4262,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             userMessageGrouping: info.item.userMessageGrouping,
             formatMessageTime,
             environmentId: props.environmentId,
+            detailRef: props.detailRef,
             dispatchingMessageId: props.dispatchingMessageId,
             pendingFoldMessageId,
             setupFoldRowId,
