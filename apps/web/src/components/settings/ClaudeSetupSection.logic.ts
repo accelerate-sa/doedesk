@@ -37,7 +37,32 @@ export function claudeUpdateVersion(installation: ProviderInstallState | null) {
 }
 
 /**
- * The code a sign-in page can show is typed here only when the server asks for one. The field
+ * The page a waiting Claude sign-in opens. Claude returns the browser to the computer that runs
+ * it, so only a browser there finishes by itself. Any other browser, and that one when the
+ * person asks, signs in on a page that shows a code to paste.
+ */
+export function claudeSignInPage(input: {
+  readonly auth: ProviderAuthState | null;
+  /** This client's browser is on the computer that runs Claude. */
+  readonly local: boolean;
+  readonly preferCode: boolean;
+}) {
+  const { auth } = input;
+  if (auth?.phase !== "waiting" || auth.authorizationUrl === null) return null;
+  const codeUrl = auth.authorizationUrl;
+  const selfFinishingUrl = input.local ? (auth.loopbackAuthorizationUrl ?? null) : null;
+  const byCode = selfFinishingUrl === null || input.preferCode;
+  return {
+    url: byCode ? codeUrl : selfFinishingUrl,
+    codeUrl,
+    byCode,
+    /** Both ways work here, so the person can change to the code. */
+    codeIsOptional: selfFinishingUrl !== null,
+  };
+}
+
+/**
+ * The code a sign-in page shows is typed here only when the server asks for one. The field
  * name is the server's, so the answer goes back under it.
  */
 export function claudeCodeField(auth: ProviderAuthState | null) {

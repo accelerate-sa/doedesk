@@ -125,6 +125,10 @@ export const ProviderAuthState = Schema.Struct({
   ]),
   flowId: Schema.NullOr(SetupOperationId),
   authorizationUrl: Schema.NullOr(SignInUrl),
+  // The same sign-in on a page that returns to the provider's own listener on the environment's
+  // machine: it finishes by itself, but only in a browser on that machine. `authorizationUrl`
+  // works in any browser.
+  loopbackAuthorizationUrl: Schema.optionalKey(Schema.NullOr(SignInUrl)),
   expiresAt: Schema.NullOr(IsoDateTime),
   message: Schema.NullOr(Schema.String),
   // Drop unknown auth methods rather than rejecting the entire state.

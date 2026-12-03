@@ -1,41 +1,61 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { ProviderInstanceId, ProviderSetupError, type ProviderAuthState } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import type * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import { TestClock } from "effect/testing";
+import { ChildProcessSpawner } from "effect/process";
 
 import {
-  claudeAuthBrowserOverride,
+  isClaudeLoopbackAuthorizationUrl,
   makeClaudeAuth,
   parseClaudeAuthorizationUrl,
+  parseClaudeBrowserUrl,
+  spawnClaudeAuthProcess,
   type ClaudeAuthProcess,
 } from "./ClaudeAuth.ts";
 
 const instanceId = ProviderInstanceId.make("claudeAgent");
+const platform = HostProcess.Platform.defaultValue();
 const LOGIN_URL = "https://claude.ai/oauth/authorize?z-9-uXXrLyeel5EBGALPQR4tCHLvN8xeSv";
-// What `claude auth login` 2.1.334 prints with its output piped.
+// What `claude auth login` 2.1.335 gives the browser it opens: the same sign-in, returning to
+// the CLI's own port instead of showing a code.
+const BROWSER_URL =
+  "https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A53236%2Fcallback&scope=user%3Aprofile+user%3Ainference&code_challenge=pkce&code_challenge_method=S256&state=st4te";
+// What `claude auth login` 2.1.335 prints with its output piped.
 const LOGIN_OUTPUT = `Opening browser to sign in…\nIf the browser didn't open, visit:\n${LOGIN_URL}\nPaste code here if prompted > `;
 const encode = (text: string) => new TextEncoder().encode(text);
 
-const makeProcess = Effect.fn("test.makeClaudeAuthProcess")(function* () {
+const makeProcess = Effect.fn("test.makeClaudeAuthProcess")(function* (
+  browserUrl: string | undefined,
+) {
   const stdout = yield* Queue.unbounded<Uint8Array, Cause.Done>();
   const stderr = yield* Queue.unbounded<Uint8Array, Cause.Done>();
   const typed = yield* Queue.unbounded<string>();
   const exit = yield* Deferred.make<number>();
+  const browserUrlAwaited = yield* Deferred.make<void>();
   const process: ClaudeAuthProcess = {
     stdout: Stream.fromQueue(stdout),
     stderr: Stream.fromQueue(stderr),
+    browserUrl: Deferred.succeed(browserUrlAwaited, undefined).pipe(
+      Effect.andThen(browserUrl === undefined ? Effect.never : Effect.succeed(browserUrl)),
+    ),
     write: (text) => Queue.offer(typed, text).pipe(Effect.asVoid),
     exitCode: Deferred.await(exit),
   };
   return {
     process,
     typed,
+    browserUrlAwaited: Deferred.await(browserUrlAwaited),
     print: (text: string) => Queue.offer(stdout, encode(text)),
     exit: (code: number, error = "") =>
       Queue.offer(stderr, encode(error)).pipe(
@@ -47,7 +67,7 @@ const makeProcess = Effect.fn("test.makeClaudeAuthProcess")(function* () {
 });
 
 const makeHarness = Effect.fn("test.makeClaudeAuth")(function* (
-  input: { runFails?: boolean } = {},
+  input: { runFails?: boolean; browserUrl?: string | undefined } = { browserUrl: BROWSER_URL },
 ) {
   const runs: Array<ReadonlyArray<string>> = [];
   const events: string[] = [];
@@ -65,7 +85,7 @@ const makeHarness = Effect.fn("test.makeClaudeAuth")(function* (
             }),
           )
         : Effect.acquireRelease(
-            makeProcess().pipe(
+            makeProcess(input.browserUrl).pipe(
               Effect.tap((made) => {
                 runs.push(args);
                 return Queue.offer(processes, made);
@@ -88,7 +108,7 @@ const makeHarness = Effect.fn("test.makeClaudeAuth")(function* (
 });
 const provide = Effect.provide(NodeCrypto.layer);
 
-it.effect("shows the CLI's sign-in link and finishes when the browser signs in", () =>
+it.effect("shows both of the CLI's sign-in links and finishes when the browser signs in", () =>
   Effect.gen(function* () {
     const { controller, runs, events, processes, stopSessions, reach } = yield* makeHarness();
     expect((yield* reach("idle")).methods?.map((method) => method.id)).toEqual([
@@ -105,6 +125,7 @@ it.effect("shows the CLI's sign-in link and finishes when the browser signs in",
     expect(yield* reach("waiting")).toMatchObject({
       flowId: started.flowId,
       authorizationUrl: LOGIN_URL,
+      loopbackAuthorizationUrl: BROWSER_URL,
       credentialOwner: "provider",
       interaction: {
         type: "credentials",
@@ -115,6 +136,7 @@ it.effect("shows the CLI's sign-in link and finishes when the browser signs in",
     expect(yield* reach("waiting", "client-2")).toMatchObject({
       flowId: null,
       authorizationUrl: null,
+      loopbackAuthorizationUrl: null,
       interaction: null,
       message: "Sign-in is in progress in another client.",
     });
@@ -124,6 +146,7 @@ it.effect("shows the CLI's sign-in link and finishes when the browser signs in",
     yield* process.exit(0);
     expect(yield* reach("succeeded")).toMatchObject({
       authorizationUrl: null,
+      loopbackAuthorizationUrl: null,
       interaction: null,
       message: "Signed in to Claude.",
     });
@@ -133,6 +156,25 @@ it.effect("shows the CLI's sign-in link and finishes when the browser signs in",
       "credentials changed",
       "stopped auth login --claudeai",
     ]);
+  }).pipe(Effect.scoped, provide),
+);
+
+it.effect.each([
+  { name: "gives its browser no link", browserUrl: undefined },
+  { name: "gives its browser a link that does not return to this machine", browserUrl: LOGIN_URL },
+])("offers only the code sign-in when the CLI $name", ({ browserUrl }) =>
+  Effect.gen(function* () {
+    const { controller, processes, reach } = yield* makeHarness({ browserUrl });
+    yield* controller.start("client-1");
+    const process = yield* Queue.take(processes);
+    yield* process.print(LOGIN_OUTPUT);
+    yield* process.browserUrlAwaited;
+    yield* TestClock.adjust("5 seconds");
+    expect(yield* reach("waiting")).toMatchObject({
+      authorizationUrl: LOGIN_URL,
+      loopbackAuthorizationUrl: null,
+      interaction: { type: "credentials" },
+    });
   }).pipe(Effect.scoped, provide),
 );
 
@@ -160,6 +202,7 @@ it.effect("sends a pasted code to the CLI and reports the CLI's own refusal", ()
     expect(yield* respond("  abc#state ")).toMatchObject({
       phase: "verifying",
       authorizationUrl: null,
+      loopbackAuthorizationUrl: null,
     });
     expect(yield* Queue.take(process.typed)).toBe("abc#state\n");
     expect((yield* Effect.flip(respond("abc#state"))).detail).toContain("already sent");
@@ -246,11 +289,49 @@ it("reads the sign-in link out of the CLI's output", () => {
   expect(parseClaudeAuthorizationUrl("visit http://127.0.0.1:1/callback")).toBeUndefined();
 });
 
-it("replaces the CLI's browser with a program that does nothing", () => {
-  expect(claudeAuthBrowserOverride("win32", { SystemRoot: "D:\\Windows" }, () => false)).toBe(
-    "D:\\Windows\\System32\\where.exe",
-  );
-  expect(claudeAuthBrowserOverride("darwin", {}, () => true)).toBe("/usr/bin/true");
-  expect(claudeAuthBrowserOverride("linux", {}, (path) => path === "/bin/true")).toBe("/bin/true");
-  expect(claudeAuthBrowserOverride("linux", {}, () => false)).toBe("true");
+it("tells the link that finishes by itself from the one that shows a code", () => {
+  // Windows passes the link in quotes and `cmd` ends the line with CRLF.
+  expect(parseClaudeBrowserUrl(`"${BROWSER_URL}"\r\n`)).toBe(BROWSER_URL);
+  expect(parseClaudeBrowserUrl(`${BROWSER_URL}\n`)).toBe(BROWSER_URL);
+  // A line still being written.
+  expect(parseClaudeBrowserUrl(BROWSER_URL.slice(0, 40))).toBeUndefined();
+  expect(isClaudeLoopbackAuthorizationUrl(BROWSER_URL)).toBe(true);
+  expect(isClaudeLoopbackAuthorizationUrl(LOGIN_URL)).toBe(false);
+  expect(
+    isClaudeLoopbackAuthorizationUrl(
+      "https://claude.com/cai/oauth/authorize?redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback",
+    ),
+  ).toBe(false);
 });
+
+// The stand-in browser is a shell script here and a `.cmd` on Windows.
+it.live.skipIf(platform === "win32")(
+  "catches the link the CLI gives its browser, and opens nothing",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fileSystem.makeTempDirectoryScoped();
+      const cli = path.join(directory, "claude");
+      yield* fileSystem.writeFileString(
+        cli,
+        `#!/bin/sh\n"$BROWSER" '${BROWSER_URL}'\necho "browser exit $?"\nread code\n`,
+        { mode: 0o700 },
+      );
+      const login = yield* spawnClaudeAuthProcess({
+        spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+        fileSystem,
+        path,
+        platform,
+        command: cli,
+        args: [],
+        shell: false,
+        env: {},
+        cwd: directory,
+      });
+      expect(yield* login.browserUrl).toBe(BROWSER_URL);
+      expect(
+        yield* login.stdout.pipe(Stream.decodeText(), Stream.splitLines, Stream.runHead),
+      ).toEqual(Option.some("browser exit 0"));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

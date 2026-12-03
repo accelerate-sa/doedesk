@@ -38,8 +38,10 @@ is found, it reads **Set up an AI** and opens by itself:
   some projects use. DoeDesk then checks whether it is installed and signed in.
 - For Claude, **Set up** downloads Claude and then opens sign-in in your browser.
   Nothing is typed in a terminal. If Claude is already on the computer, **Sign in**
-  goes straight to the browser. When the page shows a code, or you are using
-  DoeDesk from another device, open **Asked for a code? Paste it here** and paste it.
+  goes straight to the browser, and DoeDesk finishes by itself once you approve.
+  When you use DoeDesk from another device, the page shows a code instead: paste
+  it into the box on the card. If your browser does not come back to DoeDesk,
+  choose **Sign in with a code instead**.
 - For Codex, **Set up** offers sign-in with your ChatGPT account or your own
   Codex CLI. **Use existing CLI** opens the terminal to install or sign in, and
   **Continue with ChatGPT** stays available until Codex is signed in.

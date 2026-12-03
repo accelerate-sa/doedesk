@@ -123,6 +123,9 @@ const signedOut: ServerProvider = {
   auth: { status: "unauthenticated" },
 };
 const signInUrl = "https://claude.ai/oauth/authorize?state=test-only";
+// The page that returns to Claude's own listener, so it asks for no code.
+const selfFinishingUrl =
+  "https://claude.com/cai/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A53236%2Fcallback&state=test-only";
 
 const idleInstall: ProviderInstallState = {
   driver: missing.driver,
@@ -152,6 +155,7 @@ const waitingAuth: ProviderAuthState = {
   phase: "waiting",
   flowId: "flow-1",
   authorizationUrl: signInUrl,
+  loopbackAuthorizationUrl: selfFinishingUrl,
   interaction: {
     type: "credentials",
     id: "flow-1",
@@ -237,16 +241,23 @@ describe("Claude setup card", () => {
     expect(setup.openExternal).not.toHaveBeenCalled();
 
     await publish({ auth: waitingAuth });
-    await vi.waitFor(() => expect(setup.openExternal).toHaveBeenCalledExactlyOnceWith(signInUrl));
+    // On the computer that runs Claude, the page that needs no code opens.
+    await vi.waitFor(() =>
+      expect(setup.openExternal).toHaveBeenCalledExactlyOnceWith(selfFinishingUrl),
+    );
     await expect.element(screen.getByText("Finish signing in in your browser.")).toBeVisible();
     // The same flow reported again must not open a second tab.
     await publish({ auth: { ...waitingAuth } });
     expect(setup.openExternal).toHaveBeenCalledOnce();
 
-    // On the computer that runs Claude the code is asked for only on request.
+    // No code is asked for until the person asks to use one, which opens the page that shows it.
     expect(screen.container.querySelector("input")).toBeNull();
     expect(screen.container.querySelector("[data-thread-terminal-drawer], .xterm")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Asked for a code? Paste it here" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sign in with a code instead" }));
+    expect(setup.openExternal).toHaveBeenLastCalledWith(signInUrl);
+    await expect
+      .element(screen.getByText("Open the sign-in page, then paste the code it shows here."))
+      .toBeVisible();
     await userEvent.fill(
       screen.getByRole("textbox", { name: "Code from the sign-in page" }),
       "abc",
@@ -293,11 +304,27 @@ describe("Claude setup card", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Sign in with Claude" }));
     await publish({ auth: waitingAuth });
+    // The code is the only way here, so its box is there at once and nothing hides it.
     await expect
       .element(screen.getByRole("textbox", { name: "Code from the sign-in page" }))
       .toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Sign in with a code instead" }))
+      .not.toBeInTheDocument();
     expect(setup.openExternal).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Open sign-in page" }));
     expect(setup.openExternal).toHaveBeenCalledExactlyOnceWith(signInUrl);
+  });
+
+  it("asks for the code at once when Claude gave no page that finishes by itself", async () => {
+    resetSetup();
+    await using screen = await render(card(signedOut));
+
+    await userEvent.click(screen.getByRole("button", { name: "Sign in with Claude" }));
+    await publish({ auth: { ...waitingAuth, loopbackAuthorizationUrl: null } });
+    await vi.waitFor(() => expect(setup.openExternal).toHaveBeenCalledExactlyOnceWith(signInUrl));
+    await expect
+      .element(screen.getByRole("textbox", { name: "Code from the sign-in page" }))
+      .toBeVisible();
   });
 });

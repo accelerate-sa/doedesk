@@ -1,5 +1,4 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import * as NodeFS from "node:fs";
 
 import { ClaudeSettings, ProviderDriverKind, ProviderSetupError } from "@t3tools/contracts";
 import * as Cache from "effect/Cache";
@@ -29,11 +28,7 @@ import {
   type ClaudeAdapterV2DriverEnv,
 } from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import { ProviderDriverError } from "../Errors.ts";
-import {
-  claudeAuthBrowserOverride,
-  makeClaudeAuth,
-  spawnClaudeAuthProcess,
-} from "../ClaudeAuth.ts";
+import { makeClaudeAuth, spawnClaudeAuthProcess } from "../ClaudeAuth.ts";
 import * as ClaudeInstallation from "../ClaudeInstallation.ts";
 import { resolveClaudeSpawnCommand } from "./ClaudeExecutable.ts";
 import { makeClaudeBinary } from "./ClaudeBinary.ts";
@@ -390,15 +385,13 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           const command = yield* resolveClaudeSpawnCommand(binaryPath, args, { env });
           return yield* spawnClaudeAuthProcess({
             spawner,
+            fileSystem,
+            path,
+            platform,
             command: command.command,
             args: command.args,
             shell: command.shell,
-            env: {
-              ...command.env,
-              BROWSER: claudeAuthBrowserOverride(platform, command.env, (file) =>
-                NodeFS.existsSync(file),
-              ),
-            },
+            env: command.env,
             cwd: stateDir,
           });
         },

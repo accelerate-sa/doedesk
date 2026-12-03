@@ -8,6 +8,7 @@ import {
 import {
   ProviderDriverKind,
   type EnvironmentId,
+  type ProviderAuthState,
   type ProviderInstanceId,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -30,7 +31,12 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { claudeCodeField, claudeSetupStep, claudeUpdateVersion } from "./ClaudeSetupSection.logic";
+import {
+  claudeCodeField,
+  claudeSetupStep,
+  claudeSignInPage,
+  claudeUpdateVersion,
+} from "./ClaudeSetupSection.logic";
 import { CodexWelcomeCard } from "./CodexSetupSection";
 import { settleAuthorizationPage, settleProviderInstall } from "./CodexSetupSection.logic";
 import { InstallProgressBar } from "./ProviderSetupSection";
@@ -93,7 +99,7 @@ function ClaudeSetup({
   );
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, COMMAND_OPTIONS);
   // Claude's sign-in returns to the computer that runs it, so only a browser on that computer
-  // finishes by itself. Any other browser shows a code to paste.
+  // finishes by itself. Any other browser signs in on a page that shows a code to paste.
   const httpBaseUrl = useEnvironmentHttpBaseUrl(environmentId);
   const local = httpBaseUrl !== null && isLoopbackHost(new URL(httpBaseUrl).hostname);
 
@@ -101,7 +107,8 @@ function ClaudeSetup({
   const pendingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [awaitingSignIn, setAwaitingSignIn] = useState(false);
-  const [codeOpen, setCodeOpen] = useState<boolean | null>(null);
+  // The sign-in the person moved to a code, where the browser could have finished by itself.
+  const [codeFlowId, setCodeFlowId] = useState<string | null>(null);
   const [codeDraft, setCodeDraft] = useState({ flowId: "", value: "" });
   const [copiedFlowId, setCopiedFlowId] = useState<string | null>(null);
   const codeFormId = useId();
@@ -135,9 +142,13 @@ function ClaudeSetup({
 
   const step = claudeSetupStep({ provider, installation, auth, awaitingSignIn });
   const waiting = step === "signingIn" && auth?.phase === "waiting";
-  const url = waiting ? (auth?.authorizationUrl ?? null) : null;
-  const codeField = claudeCodeField(auth);
-  const showCode = codeOpen ?? !local;
+  const page = claudeSignInPage({
+    auth: waiting ? auth : null,
+    local,
+    preferCode: codeFlowId !== null && codeFlowId === auth?.flowId,
+  });
+  const url = page?.url ?? null;
+  const codeField = page?.byCode ? claudeCodeField(auth) : null;
   const code = codeDraft.flowId === auth?.flowId ? codeDraft.value : "";
   const updateVersion = claudeUpdateVersion(installation);
   const queryError = authQuery.error ?? installQuery.error;
@@ -198,14 +209,20 @@ function ClaudeSetup({
         // Another computer's browser cannot finish by itself, and a page opened long after the
         // click is blocked as a pop-up; the person opens it from the card instead.
         if (!local || flowId === null) return;
-        const page = settleAuthorizationPage(started, flowId);
+        const settle = (state: ProviderAuthState | null) => {
+          const settled = settleAuthorizationPage(state, flowId);
+          return settled
+            ? (claudeSignInPage({ auth: state, local, preferCode: false })?.url ?? settled)
+            : settled;
+        };
+        const startedPage = settle(started);
         void (
-          page !== undefined
-            ? Promise.resolve(page)
+          startedPage !== undefined
+            ? Promise.resolve(startedPage)
             : waitForQuerySettled({
                 registry: appAtomRegistry,
                 atom: serverEnvironment.providerAuthState(target),
-                settle: (state) => settleAuthorizationPage(state, flowId),
+                settle,
                 signal,
               })
         ).then((ready) => {
@@ -329,12 +346,12 @@ function ClaudeSetup({
         max={installation.totalBytes}
       />
     ) : null;
-  const signInText = waiting
-    ? local
-      ? gt("Finish signing in in your browser.")
-      : gt("Open the sign-in page, then paste the code it shows here.")
+  const signInText = page
+    ? page.byCode
+      ? gt("Open the sign-in page, then paste the code it shows here.")
+      : gt("Finish signing in in your browser.")
     : auth?.phase === "starting" || auth === null
-      ? gt("Finish signing in in your browser.")
+      ? gt("Starting sign-in…")
       : gt("Finishing sign-in...");
   const signedInText = provider?.auth.email?.trim() ? (
     <T>
@@ -373,8 +390,8 @@ function ClaudeSetup({
       <T>Open sign-in page</T>
     </Button>
   );
-  // Shown under the sign-in: the link for another browser, and the code some pages ask for.
-  const signInHelp = waiting ? (
+  // Shown under the sign-in: the link for another browser, and the code where the page shows one.
+  const signInHelp = page ? (
     <div className="flex w-full min-w-0 flex-col gap-2">
       <div className="flex flex-wrap items-center gap-1">
         <Button size="xs" variant="ghost-muted" disabled={!url} onClick={copyLink}>
@@ -383,23 +400,31 @@ function ClaudeSetup({
             ? gt("Link copied")
             : gt("Copy link")}
         </Button>
-        {codeField !== null ? (
+        {page.codeIsOptional ? (
           <Button
             size="xs"
             variant="ghost-muted"
-            aria-expanded={showCode}
+            aria-expanded={page.byCode}
             aria-controls={codeFormId}
-            onClick={() => setCodeOpen(!showCode)}
+            disabled={readOnly}
+            onClick={() => {
+              if (page.byCode) {
+                setCodeFlowId(null);
+                return;
+              }
+              setCodeFlowId(auth?.flowId ?? null);
+              void openPage(page.codeUrl);
+            }}
           >
-            <T>Asked for a code? Paste it here</T>
+            <T>Sign in with a code instead</T>
             <ChevronRightIcon
               aria-hidden
-              className={showCode ? "size-3 rotate-90" : "size-3 rtl:rotate-180"}
+              className={page.byCode ? "size-3 rotate-90" : "size-3 rtl:rotate-180"}
             />
           </Button>
         ) : null}
       </div>
-      {codeField !== null && showCode ? (
+      {codeField !== null ? (
         <form
           id={codeFormId}
           className="flex flex-col gap-2 sm:flex-row sm:items-center"

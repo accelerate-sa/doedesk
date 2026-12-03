@@ -9,7 +9,7 @@ DoeDesk drives your Claude Code installation, login, skills, and plugins.
 Open Claude in **Settings → AI accounts**. No terminal is needed.
 
 - **Runtime** downloads Claude from Anthropic and shows the progress. **Update Claude** appears when a newer version is out, and the bin icon removes the copy DoeDesk downloaded. A Claude you installed yourself is used as it is; if **Binary path** is set, DoeDesk leaves that program alone and offers no download.
-- **Account** has **Sign in with Claude** for a Claude subscription and **Anthropic Console** for an account billed by use. Sign-in opens in your browser and finishes by itself on the computer that runs Claude. From another device, or when the page shows a code, select **Asked for a code? Paste it here**. **Copy link** lets you open the page in a different browser.
+- **Account** has **Sign in with Claude** for a Claude subscription and **Anthropic Console** for an account billed by use. Sign-in opens in your browser and finishes by itself on the computer that runs Claude, once you approve. From another device the page shows a code instead, and DoeDesk shows a box to paste it into. If your browser does not come back to DoeDesk, choose **Sign in with a code instead**. **Copy link** lets you open the page in a different browser.
 
 ## Multiple accounts and presets
 

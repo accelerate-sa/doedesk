@@ -6,7 +6,12 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { claudeCodeField, claudeSetupStep, claudeUpdateVersion } from "./ClaudeSetupSection.logic";
+import {
+  claudeCodeField,
+  claudeSetupStep,
+  claudeSignInPage,
+  claudeUpdateVersion,
+} from "./ClaudeSetupSection.logic";
 
 const instanceId = ProviderInstanceId.make("claudeAgent");
 
@@ -94,6 +99,53 @@ describe("claudeUpdateVersion", () => {
     expect(claudeUpdateVersion(installation({ version: "2.2.0", installedVersion: "2.1.0" }))).toBe(
       "2.2.0",
     );
+  });
+});
+
+describe("claudeSignInPage", () => {
+  const codeUrl = "https://claude.ai/oauth/authorize?z-code";
+  const selfFinishingUrl =
+    "https://claude.com/cai/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A53236%2Fcallback";
+  const waiting = auth({
+    phase: "waiting",
+    flowId: "flow-1",
+    authorizationUrl: codeUrl,
+    loopbackAuthorizationUrl: selfFinishingUrl,
+  });
+  const page = (input: Partial<Parameters<typeof claudeSignInPage>[0]>) =>
+    claudeSignInPage({ auth: waiting, local: true, preferCode: false, ...input });
+
+  it("opens the page that finishes by itself only in a browser on Claude's computer", () => {
+    expect(page({})).toEqual({
+      url: selfFinishingUrl,
+      codeUrl,
+      byCode: false,
+      codeIsOptional: true,
+    });
+    // The person asked for the code after the browser did not come back.
+    expect(page({ preferCode: true })).toMatchObject({
+      url: codeUrl,
+      byCode: true,
+      codeIsOptional: true,
+    });
+    // Another computer's browser cannot reach Claude's listener.
+    expect(page({ local: false })).toMatchObject({
+      url: codeUrl,
+      byCode: true,
+      codeIsOptional: false,
+    });
+    // A Claude Code that gave no such page, or a server from before this field.
+    for (const loopbackAuthorizationUrl of [null, undefined]) {
+      const { loopbackAuthorizationUrl: _, ...rest } = waiting;
+      const state =
+        loopbackAuthorizationUrl === null ? { ...rest, loopbackAuthorizationUrl } : rest;
+      expect(page({ auth: state })).toMatchObject({
+        url: codeUrl,
+        byCode: true,
+        codeIsOptional: false,
+      });
+    }
+    expect(page({ auth: auth({ phase: "starting", flowId: "flow-1" }) })).toBeNull();
   });
 });
 

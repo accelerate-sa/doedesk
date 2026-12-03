@@ -12,8 +12,11 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import type * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
+import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -21,6 +24,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
+import { isLoopbackHost } from "@t3tools/shared/preview";
 
 import type { ProviderAuthController } from "./ProviderAuthService.ts";
 
@@ -29,6 +33,9 @@ const LOGOUT_TIMEOUT = "30 seconds";
 const LOGIN_CODE_FIELD = "code";
 const MAX_CODE_LENGTH = 4_096;
 const MAX_STDERR_LENGTH = 4_096;
+const BROWSER_URL_FILE_ENV = "T3CODE_CLAUDE_AUTH_URL_FILE";
+// The CLI prints its link without waiting for its browser, so the browser's link gets a moment.
+const BROWSER_URL_GRACE = "5 seconds";
 const METHODS = [
   { id: "claudeai", name: "Claude subscription", description: null, type: "agent" },
   { id: "console", name: "Anthropic Console (API billing)", description: null, type: "agent" },
@@ -39,6 +46,8 @@ const isSetupError = Schema.is(ProviderSetupError);
 export interface ClaudeAuthProcess {
   readonly stdout: Stream.Stream<Uint8Array, PlatformError.PlatformError>;
   readonly stderr: Stream.Stream<Uint8Array, PlatformError.PlatformError>;
+  /** The link the CLI gave its browser. It does not end while the CLI has given none. */
+  readonly browserUrl: Effect.Effect<string>;
   readonly write: (text: string) => Effect.Effect<void>;
   readonly exitCode: Effect.Effect<number, PlatformError.PlatformError>;
 }
@@ -71,20 +80,22 @@ interface AuthFlow {
 }
 
 /**
- * The CLI opens a browser on the machine it runs on, which is the server and not always where
- * the person is. `BROWSER` replaces that with a program that does nothing; the client opens the
- * printed link instead.
+ * `claude auth login` prints a link that ends in a code to paste. The link that finishes by
+ * itself goes only to the browser it opens, which it starts as `BROWSER <link>`. This program
+ * stands in for that browser: it writes the link where the server reads it and opens nothing,
+ * because the person is not always at the machine the CLI runs on.
  */
-export function claudeAuthBrowserOverride(
-  platform: NodeJS.Platform,
-  environment: NodeJS.ProcessEnv,
-  exists: (path: string) => boolean,
-): string {
-  if (platform === "win32") {
-    const systemRoot = environment.SystemRoot ?? environment.SYSTEMROOT ?? "C:\\Windows";
-    return `${systemRoot}\\System32\\where.exe`;
-  }
-  return ["/usr/bin/true", "/bin/true"].find(exists) ?? "true";
+function claudeAuthBrowserProgram(platform: NodeJS.Platform) {
+  return platform === "win32"
+    ? {
+        fileName: "browser.cmd",
+        // cmd expands `%~1` once, so the link's `%3A` survives; the quotes keep its `&` literal.
+        script: `@echo off\r\nsetlocal DisableDelayedExpansion\r\n>"%${BROWSER_URL_FILE_ENV}%" echo "%~1"\r\n`,
+      }
+    : {
+        fileName: "browser.sh",
+        script: `#!/bin/sh\nprintf '%s\\n' "$1" > "$${BROWSER_URL_FILE_ENV}"\n`,
+      };
 }
 
 /** `claude auth login` prints the link on a line of its own, after a line of prose. */
@@ -93,18 +104,47 @@ export function parseClaudeAuthorizationUrl(line: string): string | undefined {
   return url !== undefined && url.length <= 16_384 ? url : undefined;
 }
 
+/** What the stand-in browser wrote, once the whole line is there. */
+export function parseClaudeBrowserUrl(written: string): string | undefined {
+  if (!written.endsWith("\n")) return undefined;
+  return parseClaudeAuthorizationUrl(written.trim().replace(/^"|"$/gu, ""));
+}
+
+/** Claude returns the browser to its own listener on this machine, so no code is pasted. */
+export function isClaudeLoopbackAuthorizationUrl(url: string): boolean {
+  const redirect = URL.parse(URL.parse(url)?.searchParams.get("redirect_uri") ?? "");
+  return redirect?.protocol === "http:" && isLoopbackHost(redirect.hostname);
+}
+
 export const spawnClaudeAuthProcess = Effect.fn("ClaudeAuth.spawnProcess")(function* (input: {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
+  readonly fileSystem: FileSystem.FileSystem;
+  readonly path: Path.Path;
+  readonly platform: NodeJS.Platform;
   readonly command: string;
   readonly args: ReadonlyArray<string>;
   readonly shell: boolean;
   readonly env: NodeJS.ProcessEnv;
   readonly cwd: string;
 }): Effect.fn.Return<ClaudeAuthProcess, PlatformError.PlatformError, Scope.Scope> {
+  const directory = yield* input.fileSystem.makeTempDirectoryScoped({
+    prefix: "doedesk-claude-sign-in-",
+  });
+  const program = claudeAuthBrowserProgram(input.platform);
+  const browser = input.path.join(directory, program.fileName);
+  const urlFile = input.path.join(directory, "url");
+  yield* input.fileSystem.writeFileString(browser, program.script, { mode: 0o700 });
+  const browserUrl: Effect.Effect<string> = input.fileSystem.readFileString(urlFile).pipe(
+    Effect.map(parseClaudeBrowserUrl),
+    Effect.orElseSucceed(() => undefined),
+    Effect.filterOrElse(Predicate.isNotUndefined, () =>
+      Effect.sleep("50 millis").pipe(Effect.andThen(Effect.suspend(() => browserUrl))),
+    ),
+  );
   const child = yield* input.spawner.spawn(
     ChildProcess.make(input.command, input.args, {
       cwd: input.cwd,
-      env: input.env,
+      env: { ...input.env, BROWSER: browser, [BROWSER_URL_FILE_ENV]: urlFile },
       extendEnv: false,
       shell: input.shell,
     }),
@@ -119,6 +159,7 @@ export const spawnClaudeAuthProcess = Effect.fn("ClaudeAuth.spawnProcess")(funct
   return {
     stdout: child.stdout,
     stderr: child.stderr,
+    browserUrl,
     write: (text) => Queue.offer(typed, text).pipe(Effect.asVoid),
     exitCode: child.exitCode.pipe(Effect.map(Number)),
   };
@@ -133,6 +174,7 @@ function visibleSnapshot(snapshot: AuthSnapshot, ownerSessionId: string): Provid
     ...snapshot.state,
     flowId: null,
     authorizationUrl: null,
+    loopbackAuthorizationUrl: null,
     expiresAt: null,
     ...(busy ? { message: "Sign-in is in progress in another client." } : {}),
   };
@@ -207,6 +249,7 @@ export const makeClaudeAuth = Effect.fn("makeClaudeAuth")(function* (
           ...flow.state,
           phase: Exit.isSuccess(result) ? "succeeded" : "failed",
           authorizationUrl: null,
+          loopbackAuthorizationUrl: null,
           expiresAt: null,
           message: Exit.isSuccess(result)
             ? "Signed in to Claude."
@@ -232,18 +275,26 @@ export const makeClaudeAuth = Effect.fn("makeClaudeAuth")(function* (
         // Read to the end: a closed pipe would fail the CLI's last line and with it the sign-in.
         Stream.runForEach((line) => {
           const authorizationUrl = parseClaudeAuthorizationUrl(line);
-          return authorizationUrl === undefined
-            ? Effect.void
-            : whileActive(flow, (state) =>
+          if (authorizationUrl === undefined || flow.state.phase !== "starting") return Effect.void;
+          return process.browserUrl.pipe(
+            Effect.timeoutOption(BROWSER_URL_GRACE),
+            Effect.flatMap((browserUrl) =>
+              whileActive(flow, (state) =>
                 state.phase === "starting"
                   ? {
                       ...state,
                       phase: "waiting",
                       authorizationUrl,
-                      message: "Open the sign-in link. If the page shows a code, paste it here.",
+                      loopbackAuthorizationUrl: browserUrl.pipe(
+                        Option.filter(isClaudeLoopbackAuthorizationUrl),
+                        Option.getOrNull,
+                      ),
+                      message: "Open the sign-in link, then paste the code it shows here.",
                     }
                   : state,
-              );
+              ),
+            ),
+          );
         }),
         Effect.ignore,
         Effect.forkScoped,
@@ -257,6 +308,7 @@ export const makeClaudeAuth = Effect.fn("makeClaudeAuth")(function* (
         ...state,
         phase: "verifying",
         authorizationUrl: null,
+        loopbackAuthorizationUrl: null,
         message: "Checking your Claude account.",
       }));
       // Running chats hold the previous account in memory.
@@ -290,6 +342,7 @@ export const makeClaudeAuth = Effect.fn("makeClaudeAuth")(function* (
               ...flow.state,
               phase: "cancelled",
               authorizationUrl: null,
+              loopbackAuthorizationUrl: null,
               expiresAt: null,
               message,
             });
@@ -395,6 +448,7 @@ export const makeClaudeAuth = Effect.fn("makeClaudeAuth")(function* (
             ...flow.state,
             phase: "verifying",
             authorizationUrl: null,
+            loopbackAuthorizationUrl: null,
             message: "Checking the code with Claude.",
           });
           return flow.state;
@@ -483,7 +537,7 @@ export const makeClaudeAuth = Effect.fn("makeClaudeAuth")(function* (
                     fields: [
                       {
                         name: LOGIN_CODE_FIELD,
-                        label: "Code from the sign-in page, if it shows one",
+                        label: "Code from the sign-in page",
                         secret: false,
                       },
                     ],
