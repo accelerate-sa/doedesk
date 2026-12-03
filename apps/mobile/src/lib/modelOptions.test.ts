@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   DEFAULT_SERVER_SETTINGS,
@@ -22,6 +22,12 @@ import {
   type ModelOption,
 } from "./modelOptions";
 import { groupModelsBySubProvider } from "@t3tools/client-runtime/providerSubProviders";
+
+// DoeDesk keeps T3 Code's model grouping for tools it does not offer; these cases run every driver.
+vi.mock("@t3tools/contracts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@t3tools/contracts")>()),
+  isOfferedProviderDriver: () => true,
+}));
 
 describe("mobile model options", () => {
   it("distinguishes same-name OpenCode models without changing their routing", () => {

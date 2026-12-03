@@ -13,8 +13,9 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import type { StaticScreenProps } from "@react-navigation/native";
 import { useRef, useState } from "react";
-import { Pressable, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
+import { ScrollView, TextInput, useWindowDimensions, View } from "react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { m } from "../../i18n/messages";
@@ -26,6 +27,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { Menu } from "../../components/ui/Menu";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { listedProviders } from "../../lib/modelOptions";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -37,17 +39,33 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
 import { CLAUDE_DRIVER } from "./claude-accounts";
+import { claudeSetupOffered } from "./claude-setup";
+import { ProviderAccountSummary } from "./components/ProviderAccountSummary";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 
-export function SettingsProviderAccountsRouteScreen() {
+/**
+ * The AI tools each connected computer runs. `environmentId` opens the page for one computer,
+ * which is how a chat with no AI tool sends the person here.
+ */
+export function SettingsProviderAccountsRouteScreen(
+  props: StaticScreenProps<{ readonly environmentId?: string } | undefined>,
+) {
   const gt = useGT();
   const environmentMenu = useSettingsEnvironmentMenu();
-  const { selectedTargets } = useSettingsEnvironmentFilter();
+  const filter = useSettingsEnvironmentFilter();
+  const onlyEnvironmentId = props.route.params?.environmentId;
+  const selectedTargets =
+    onlyEnvironmentId === undefined
+      ? filter.selectedTargets
+      : filter.availableTargets.filter((target) => target.environmentId === onlyEnvironmentId);
   const permittedEnvironments = useEnvironmentsWithScope(selectedTargets, AuthProvidersManageScope);
   const providersByEnvironment = useAtomValue(environmentPresentations.providersByEnvironmentAtom);
   const insets = useSafeAreaInsets();
   return (
-    <SettingsScreen title={gt("Providers")} menus={[environmentMenu]}>
+    <SettingsScreen
+      title={gt("AI accounts")}
+      menus={onlyEnvironmentId === undefined ? [environmentMenu] : []}
+    >
       <ScreenScrollView
         className="flex-1"
         contentInsetAdjustmentBehavior="automatic"
@@ -76,7 +94,10 @@ export function SettingsProviderAccountsRouteScreen() {
               ) : (
                 <EnvironmentProviders
                   environment={environment}
-                  providers={managedProviders(environment, providersByEnvironment)}
+                  providers={listedProviders(
+                    providersByEnvironment.get(environment.environmentId) ?? [],
+                    environment.serverConfig.managedPolicy,
+                  )}
                 />
               )}
             </SettingsSection>
@@ -94,10 +115,11 @@ function EnvironmentProviders({
   readonly environment: SettingsTarget;
   readonly providers: ReadonlyArray<ServerProvider>;
 }) {
-  const accounts = providers.filter(canManageProvider);
-  // Claude has no in-app sign-in; each account is its own instance on a signed-in config folder.
-  const claudeAccounts = providers.filter(
-    (provider) => provider.driver === CLAUDE_DRIVER && !canManageProvider(provider),
+  // Each Claude account is its own instance on its own config folder. Claude comes first: it is
+  // the tool DoeDesk can install and sign in from here.
+  const claudeAccounts = providers.filter((provider) => provider.driver === CLAUDE_DRIVER);
+  const accounts = providers.filter(
+    (provider) => provider.driver !== CLAUDE_DRIVER && canManageProvider(provider),
   );
   const canAddClaude = isManagedDriverAllowed(
     environment.serverConfig.managedPolicy,
@@ -105,34 +127,35 @@ function EnvironmentProviders({
   );
   return (
     <>
+      {claudeAccounts.map((provider, index) => (
+        <ClaudeAccount
+          key={provider.instanceId}
+          environment={environment}
+          provider={provider}
+          divider={index > 0}
+          showRuntime={index === 0}
+        />
+      ))}
       {accounts.map((provider, index) => (
         <ProviderAccount
           key={provider.instanceId}
           environment={environment}
           provider={provider}
-          divider={index > 0}
+          divider={claudeAccounts.length + index > 0}
         />
       ))}
-      {accounts.length === 0 ? (
+      {claudeAccounts.length + accounts.length === 0 ? (
         <Text className="p-4 text-foreground-muted">
           <T>Configure a provider with in-app sign-in in web or desktop Settings.</T>
         </Text>
       ) : null}
-      {claudeAccounts.map((provider) => (
-        <ClaudeAccount key={provider.instanceId} environment={environment} provider={provider} />
-      ))}
-      {canAddClaude ? <AddClaudeAccount environment={environment} /> : null}
+      {canAddClaude ? (
+        <AddClaudeAccount
+          environment={environment}
+          signsInHere={claudeAccounts.some(claudeSetupOffered)}
+        />
+      ) : null}
     </>
-  );
-}
-
-/** Providers the environment's managed policy allows; the rest cannot run or sign in. */
-function managedProviders(
-  environment: SettingsTarget,
-  providersByEnvironment: ReadonlyMap<string, ReadonlyArray<ServerProvider>>,
-) {
-  return (providersByEnvironment.get(environment.environmentId) ?? []).filter((provider) =>
-    isManagedDriverAllowed(environment.serverConfig.managedPolicy, provider.driver),
   );
 }
 
@@ -537,50 +560,5 @@ function ProviderAccount({
         />
       ) : null}
     </View>
-  );
-}
-
-function ProviderAccountSummary({
-  name,
-  status,
-  email,
-}: {
-  readonly name: string;
-  readonly status: string | null | undefined;
-  readonly email: string | undefined;
-}) {
-  const gt = useGT();
-  const [revealed, setRevealed] = useState(false);
-  const content = (
-    <>
-      <Text textRole="body" className="text-foreground" numberOfLines={1}>
-        {name}
-      </Text>
-      <Text accessibilityLiveRegion="polite" textRole="footnote" className="text-foreground-muted">
-        {email ? `${status} · ${revealed ? email : "••••••@••••••"}` : status}
-      </Text>
-    </>
-  );
-  if (!email) {
-    return (
-      <View
-        accessible
-        accessibilityLabel={[name, status].filter(Boolean).join(", ")}
-        className="min-w-0 shrink grow gap-0.5"
-      >
-        {content}
-      </View>
-    );
-  }
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={[name, status, revealed ? email : null].filter(Boolean).join(", ")}
-      accessibilityHint={revealed ? gt("Hides the account email") : gt("Reveals the account email")}
-      onPress={() => setRevealed((value) => !value)}
-      className="min-w-0 shrink grow gap-0.5"
-    >
-      {content}
-    </Pressable>
   );
 }

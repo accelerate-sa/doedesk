@@ -109,6 +109,7 @@ import { useSubmitAfterNativeImages } from "./useSubmitAfterNativeImages";
 import { ComposerCommandPopover } from "./ComposerCommandPopover";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
+import { NoAiToolBanner } from "./NoAiToolBanner";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
 import type { ComposerEnvironmentCandidate } from "@t3tools/client-runtime/composerThreadItems";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
@@ -817,6 +818,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             onPress={openSettings}
           />
         ) : null}
+        {/* A chat held to one AI tool cannot be answered by another, so only a free chat is offered one. */}
+        {props.canSwitchProvider ? <NoAiToolBanner environmentId={props.environmentId} /> : null}
 
         <ComposerSurface
           animateLayout={false}

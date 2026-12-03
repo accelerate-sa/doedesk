@@ -28,6 +28,8 @@ import {
   planClaudeAccountSave,
   type ClaudeAccountDraft,
 } from "./claude-accounts";
+import { claudeSetupOffered } from "./claude-setup";
+import { ClaudeManagedSetupCard } from "./ClaudeManagedSetupCard";
 import type { SettingsTarget } from "./settings-environment-filter";
 
 function useProviderInstanceMutation(environment: SettingsTarget) {
@@ -64,12 +66,20 @@ function useProviderInstanceMutation(environment: SettingsTarget) {
   return { run, pending, error, setError };
 }
 
+/**
+ * One Claude account: its name and config folder, and below them the setup card when the
+ * computer's server can install Claude and sign it in. An older server only reports the status.
+ */
 export function ClaudeAccount({
   environment,
   provider,
+  divider,
+  showRuntime,
 }: {
   readonly environment: SettingsTarget;
   readonly provider: ServerProvider;
+  readonly divider: boolean;
+  readonly showRuntime: boolean;
 }) {
   const gt = useGT();
   const [editing, setEditing] = useState(false);
@@ -77,15 +87,19 @@ export function ClaudeAccount({
   const instance = environment.serverConfig.settings.providerInstances[provider.instanceId];
   const configDir = claudeConfigDir(instance);
   const name = provider.displayName ?? "Claude";
-  const status = !provider.enabled
-    ? gt("Turned off")
-    : provider.auth.status === "authenticated"
-      ? gt("Signed in")
-      : provider.auth.status === "unauthenticated"
-        ? gt("Not signed in")
-        : !provider.installed
-          ? gt("Not installed")
-          : null;
+  const setupOffered = claudeSetupOffered(provider);
+  // The setup card below reports the install and the sign-in itself.
+  const status = setupOffered
+    ? null
+    : !provider.enabled
+      ? gt("Turned off")
+      : provider.auth.status === "authenticated"
+        ? gt("Signed in")
+        : provider.auth.status === "unauthenticated"
+          ? gt("Not signed in")
+          : !provider.installed
+            ? gt("Not installed")
+            : null;
   const removable =
     provider.instanceId !== DEFAULT_CLAUDE_INSTANCE_ID &&
     !isManagedSettingPath(
@@ -125,7 +139,7 @@ export function ClaudeAccount({
     );
   }
   return (
-    <View className="border-t border-border-subtle">
+    <View className={divider ? "border-t border-border-subtle" : undefined}>
       <View className="min-h-16 flex-row items-center gap-3 px-4 py-3">
         <View className="min-w-0 shrink grow gap-0.5">
           <Text textRole="body" className="text-foreground" numberOfLines={1}>
@@ -161,6 +175,7 @@ export function ClaudeAccount({
           environment={environment}
           instanceId={provider.instanceId}
           initial={{ name: instance?.displayName ?? "", configDir }}
+          signsInHere={setupOffered}
           onDone={() => setEditing(false)}
         />
       ) : error ? (
@@ -168,11 +183,25 @@ export function ClaudeAccount({
           {error}
         </Text>
       ) : null}
+      {setupOffered ? (
+        <ClaudeManagedSetupCard
+          environment={environment}
+          provider={provider}
+          showRuntime={showRuntime}
+        />
+      ) : null}
     </View>
   );
 }
 
-export function AddClaudeAccount({ environment }: { readonly environment: SettingsTarget }) {
+export function AddClaudeAccount({
+  environment,
+  signsInHere,
+}: {
+  readonly environment: SettingsTarget;
+  /** The server signs Claude in itself, so a new account needs no terminal sign-in first. */
+  readonly signsInHere: boolean;
+}) {
   const gt = useGT();
   const [adding, setAdding] = useState(false);
   return (
@@ -182,16 +211,22 @@ export function AddClaudeAccount({ environment }: { readonly environment: Settin
           environment={environment}
           instanceId={null}
           initial={{ name: "", configDir: "" }}
+          signsInHere={signsInHere}
           onDone={() => setAdding(false)}
         />
       ) : (
         <ListActionRow
           icon="plus"
           label={gt("Add {provider} account", { provider: "Claude" })}
-          description={gt(
-            "Use a {provider} config folder that is already signed in on this server.",
-            { provider: "Claude" },
-          )}
+          description={
+            signsInHere
+              ? gt("Give a second {provider} account its own config folder, then sign it in.", {
+                  provider: "Claude",
+                })
+              : gt("Use a {provider} config folder that is already signed in on this server.", {
+                  provider: "Claude",
+                })
+          }
           onPress={() => setAdding(true)}
         />
       )}
@@ -203,11 +238,13 @@ function ClaudeAccountForm({
   environment,
   instanceId,
   initial,
+  signsInHere,
   onDone,
 }: {
   readonly environment: SettingsTarget;
   readonly instanceId: ProviderInstanceId | null;
   readonly initial: ClaudeAccountDraft;
+  readonly signsInHere: boolean;
   readonly onDone: () => void;
 }) {
   const gt = useGT();
@@ -246,15 +283,24 @@ function ClaudeAccountForm({
   return (
     <View className="gap-2 px-4 py-3">
       <Text textRole="footnote" className="text-foreground-muted">
-        {gt(
-          "Point at a {variable} folder on {environment} where {product} is already signed in. Sign in there with the {cli} first.",
-          {
-            variable: "CLAUDE_CONFIG_DIR",
-            environment: environment.label,
-            product: "Claude Code",
-            cli: "Claude CLI",
-          },
-        )}
+        {signsInHere
+          ? gt(
+              "Each {provider} account keeps its sign-in in its own {variable} folder on {environment}. Name a folder for this account; you sign it in after adding it.",
+              {
+                provider: "Claude",
+                variable: "CLAUDE_CONFIG_DIR",
+                environment: environment.label,
+              },
+            )
+          : gt(
+              "Point at a {variable} folder on {environment} where {product} is already signed in. Sign in there with the {cli} first.",
+              {
+                variable: "CLAUDE_CONFIG_DIR",
+                environment: environment.label,
+                product: "Claude Code",
+                cli: "Claude CLI",
+              },
+            )}
       </Text>
       {field("name", gt("Account name"), gt("Name, e.g. Work"))}
       {field(
