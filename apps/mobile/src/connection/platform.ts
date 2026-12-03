@@ -155,17 +155,19 @@ const layerCapabilities = Layer.effectContext(
         identity: Effect.sync(() =>
           Option.fromNullishOr(appAtomRegistry.get(managedRelaySessionAtom)),
         ),
-        clerkToken: Effect.gen(function* () {
+        accountToken: Effect.gen(function* () {
           const session = appAtomRegistry.get(managedRelaySessionAtom);
           if (session === null) {
             return yield* new ConnectionBlockedError({
               reason: "authentication",
               detail: m(
-                msg("Sign in to {product} to connect this computer.", { product: "T3 Connect" }),
+                msg("Sign in to {product} to connect this computer.", {
+                  product: "DoeDesk Connect",
+                }),
               ),
             });
           }
-          const token = yield* session.readClerkToken().pipe(
+          const token = yield* session.readAccountToken().pipe(
             Effect.mapError(
               (error) =>
                 new ConnectionTransientError({
@@ -177,7 +179,9 @@ const layerCapabilities = Layer.effectContext(
           if (token === null) {
             return yield* new ConnectionBlockedError({
               reason: "authentication",
-              detail: m(msg("The {product} session is unavailable.", { product: "T3 Connect" })),
+              detail: m(
+                msg("The {product} session is unavailable.", { product: "DoeDesk Connect" }),
+              ),
             });
           }
           return token;

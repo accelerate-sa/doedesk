@@ -38,7 +38,6 @@ describe("cloud-only deep links", () => {
   it.each([
     "doedesk://connect-onboarding",
     "doedesk-dev://connect-onboarding/?source=x",
-    "doedesk://settings/waitlist",
     "doedesk://settings/auth",
     "exp://192.168.1.2:8081/--/settings/auth",
   ])("ignores %s without cloud config", (url) => {
@@ -52,7 +51,7 @@ describe("cloud-only deep links", () => {
     "doedesk://pair?next=settings/auth",
     "doedesk://threads/env/thread/files/scripts/connect-onboarding",
     "doedesk://new/draft/files/settings/auth",
-    "exp://192.168.1.2:8081/--/threads/env/thread/files/settings/waitlist",
+    "exp://192.168.1.2:8081/--/threads/env/thread/files/settings/auth",
   ])("still handles %s without cloud config", (url) => {
     expect(shouldHandleAppLink(url, false)).toBe(true);
   });

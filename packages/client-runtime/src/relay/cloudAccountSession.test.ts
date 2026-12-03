@@ -8,7 +8,10 @@ import {
 
 const SESSION: CloudAccountSession = { token: "session-1", accountId: "acct-1", label: "a@b.sa" };
 
-const harness = (initial: CloudAccountSession | null = null) => {
+const harness = (
+  initial: CloudAccountSession | null = null,
+  options: { readonly unreadable?: boolean } = {},
+) => {
   let stored = initial;
   const cloud = {
     answer: { ok: true as const, value: { token: "relay-1", expiresAtMillis: 300_000 } } as
@@ -22,7 +25,10 @@ const harness = (initial: CloudAccountSession | null = null) => {
       signOut: async (token) => void cloud.signedOut.push(token),
     },
     storage: {
-      read: async () => stored,
+      read: async () => {
+        if (options.unreadable) throw new Error("The store is locked.");
+        return stored;
+      },
       write: async (next) => {
         stored = next;
       },
@@ -50,6 +56,19 @@ describe("createCloudAccountSessionSource", () => {
     source.addListener((resources) => emitted.push(resources));
     expect(accounts).toEqual([null]);
     expect(emitted).toEqual([{ client: { id: "doedesk-cloud" }, user: null }]);
+  });
+
+  it("does not confirm a sign-out it could not read, so nothing saved is cleaned up", async () => {
+    const { source, stored } = harness(SESSION, { unreadable: true });
+    await source.load();
+    const emitted: Array<unknown> = [];
+    source.addListener((resources) => emitted.push(resources));
+    expect(source.getState()).toEqual({ status: "signedOut" });
+    expect(emitted).toEqual([{ user: null }]);
+    expect(stored()).toEqual(SESSION);
+
+    await source.signIn(SESSION);
+    expect(emitted.at(-1)).toEqual({ client: { id: "doedesk-cloud" }, user: { id: "acct-1" } });
   });
 
   it("keeps a new sign-in and mints relay tokens with it", async () => {

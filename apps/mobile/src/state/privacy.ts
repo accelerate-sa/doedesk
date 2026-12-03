@@ -7,6 +7,7 @@ import {
 import type { ThreadRunPrivacy } from "@t3tools/client-runtime/state/thread-privacy";
 import {
   type ChatPrivacyMode,
+  AuthSettingsWriteScope,
   type DeidentifyRulesRequest,
   DeidentifyRulesResult,
   type EnvironmentId,
@@ -42,6 +43,7 @@ import {
   signInOptionsOf,
 } from "./privacy-model";
 import { useEnvironmentQuery } from "./query";
+import { useEnvironmentScope } from "./session";
 import { environmentThreadDetails } from "./threads";
 import { useAtomCommand } from "./use-atom-command";
 
@@ -496,6 +498,21 @@ export function useSealedListing(
   );
   const newer = useAtomValue(newerSealed(asked ? sealedKey(environmentId, projectId) : ""));
   return asked ? latestOf(query.data, newer) : null;
+}
+
+/**
+ * A folder's sealed files for a screen that only marks them, such as the file browser. Asked only
+ * of a computer that holds sealed files, by a device trusted with that computer's settings, so a
+ * screen that shows it never waits on it and never asks a computer that would refuse.
+ */
+export function useSealedListingWhereHeld(
+  environmentId: EnvironmentId | null,
+  projectId: string | null,
+): PrivacySealedListing | null {
+  const { status } = usePrivacyStatus(projectId === null ? null : environmentId);
+  const trusted = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const held = status !== null && (status.sealedDocuments ?? 0) + (status.sealedFolders ?? 0) > 0;
+  return useSealedListing(trusted && held ? environmentId : null, projectId);
 }
 
 /** Every answer about a folder's sealed files that reached the AI as it is. Asked while `shown`. */

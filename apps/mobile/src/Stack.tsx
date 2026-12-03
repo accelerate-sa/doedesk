@@ -186,7 +186,7 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsEnvironmentAgentBehavior: msg("Chats"),
   SettingsWorktrees: msg("Worktrees"),
   SettingsLabs: msg("Labs"),
-  SettingsProviderAccounts: msg("Providers"),
+  SettingsProviderAccounts: msg("AI accounts"),
   SettingsEnvironmentMaintenance: msg("Maintenance"),
   SettingsNotifications: msg("Notifications"),
   SettingsThreads: msg("Chats"),
@@ -224,7 +224,7 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   ThreadFiles: msg("Files"),
   WorkflowRun: msg("Run", { $context: "noun, page title for one workflow run" }),
   SettingsLegal: msg("Legal"),
-  ConnectOnboarding: msg("Set up {product}", { product: "T3 Connect" }),
+  ConnectOnboarding: msg("Set up {product}", { product: "DoeDesk Connect" }),
   Connections: msg("Computers"),
   ConnectionsNew: msg("Add Computer"),
 };
@@ -452,12 +452,7 @@ const SETTINGS_SCREENS = {
   SettingsAuth: createNativeStackScreen({
     screen: SettingsAuthRouteScreen,
     linking: "settings/auth",
-    options: { headerShown: false, presentation: "modal" },
-  }),
-  SettingsWaitlist: createNativeStackScreen({
-    screen: SettingsAuthRouteScreen,
-    linking: "settings/waitlist",
-    options: { headerShown: false, presentation: "modal" },
+    options: sheetRoute({ header: "solid", detent: 0.75, androidMaxDetent: 0.95 }),
   }),
 };
 

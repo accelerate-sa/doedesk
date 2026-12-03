@@ -1,6 +1,6 @@
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
 import { environmentSession } from "../../state/session";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { AppBar } from "../../components/ui/AppBar";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useGT, useMessages } from "gt-react-native";
@@ -9,14 +9,18 @@ import { SheetPane } from "../../components/ui/SheetPane";
 
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentPresentation } from "../../state/presentation";
+import { useSealedListingWhereHeld } from "../../state/privacy";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { FileTreeBrowser } from "./FileTreeBrowser";
 import { useFileTreeEntries } from "./useFileTreeEntries";
 import { preloadWorkspaceFileContents } from "./preload-workspace-file";
+import { sealedTreeMarks } from "./sealedTreeMarks";
 
 export function ThreadFileNavigatorPane(props: {
   readonly cwd: string;
   readonly environmentId: EnvironmentId;
+  /** The folder's project, when its sealed files can be marked in the list. */
+  readonly projectId?: ProjectId | null | undefined;
   readonly projectName: string;
   readonly selectedPath: string | null;
   readonly onSelectFile: (path: string) => void;
@@ -48,6 +52,8 @@ export function ThreadFileNavigatorPane(props: {
     cwd: canReadFiles ? props.cwd : null,
     searchQuery,
   });
+  const sealedListing = useSealedListingWhereHeld(props.environmentId, props.projectId ?? null);
+  const sealedMarks = sealedTreeMarks(sealedListing, props.cwd);
   const handlePreviewFile = (relativePath: string) => {
     preloadWorkspaceFileContents({
       cwd: props.cwd,
@@ -64,6 +70,7 @@ export function ThreadFileNavigatorPane(props: {
       setExpandedPaths={entriesQuery.setExpandedPaths}
       entries={entriesQuery.entries}
       loadingDirectories={entriesQuery.loadingDirectories}
+      sealedMarks={sealedMarks}
       onLoadDirectory={entriesQuery.loadDirectory}
       error={
         canReadFiles

@@ -23,11 +23,11 @@ export function deactivateManagedRelayAuthentication(): void {
 
 export function activateManagedRelayAuthentication(
   accountId: string,
-  readClerkToken: () => Promise<string | null>,
+  readAccountToken: () => Promise<string | null>,
 ): void {
   setManagedRelaySession(appAtomRegistry, {
     accountId,
-    readClerkToken,
+    readAccountToken,
   });
 }
 

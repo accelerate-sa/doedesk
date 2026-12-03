@@ -1,5 +1,5 @@
-import type { getClerkInstance } from "@clerk/expo";
 import {
+  type CloudAccountSessionSource,
   createCloudAccountService,
   ManagedRelay,
   setManagedRelaySession,
@@ -24,10 +24,9 @@ import {
   unregisterAgentAwarenessDeviceForCurrentUser,
 } from "../agent-awareness/remoteRegistration";
 import { removeCloudEnvironments } from "./cloud-drafts";
+import { cloudAccountSource, startCloudAccount } from "./cloudAccount";
 import { clearConnectOnboardingRequest, requestConnectOnboarding } from "./connectOnboarding";
-import { resolveRelayClerkTokenOptions } from "./publicConfig";
-
-type ClerkInstance = ReturnType<typeof getClerkInstance>;
+import { resolveCloudPublicConfig } from "./publicConfig";
 
 export function deactivateCloudRelayAccount(): void {
   setAgentAwarenessRelayTokenProvider(null);
@@ -41,17 +40,12 @@ export function activateCloudRelayAccount(
   setAgentAwarenessRelayTokenProvider(tokenProvider, accountId);
   setManagedRelaySession(appAtomRegistry, {
     accountId,
-    readClerkToken: tokenProvider,
+    readAccountToken: tokenProvider,
   });
 }
 
-function clerkTokenReader(clerk: ClerkInstance): () => Promise<string | null> {
-  return async () =>
-    clerk.session ? await clerk.session.getToken(resolveRelayClerkTokenOptions()) : null;
-}
-
 const cleanUpCloudAccount = async (
-  clerk: ClerkInstance,
+  source: CloudAccountSessionSource,
   accountId: string | null,
   wasActive: boolean,
 ) => {
@@ -70,7 +64,7 @@ const cleanUpCloudAccount = async (
       ? [
           settleAsyncResult(() =>
             runtime.runPromiseExit(
-              unregisterAgentAwarenessDeviceForCurrentUser(clerkTokenReader(clerk)),
+              unregisterAgentAwarenessDeviceForCurrentUser(source.readRelayToken),
             ),
           ),
         ]
@@ -81,7 +75,7 @@ const cleanUpCloudAccount = async (
   }
 };
 
-export const cloudAccountService = createCloudAccountService<ClerkInstance>({
+export const cloudAccountService = createCloudAccountService<CloudAccountSessionSource>({
   deactivate: deactivateCloudRelayAccount,
   // Detaching is not a sign-out: the user is usually still signed in, so keep
   // lock-screen activities and the persisted registration for the next attach.
@@ -101,8 +95,43 @@ export const cloudAccountService = createCloudAccountService<ClerkInstance>({
     await restoreCloudComposerDrafts(accountId);
   },
   activate: ({ source, accountId, isAccountTransition }) => {
-    activateCloudRelayAccount(accountId, clerkTokenReader(source));
+    activateCloudRelayAccount(accountId, source.readRelayToken);
     // Issued after cleanup so the sheet never lists the previous account's environments.
     if (isAccountTransition) requestConnectOnboarding(accountId);
   },
 });
+
+let started = false;
+
+/**
+ * Follows the signed-in DoeDesk Cloud account for the life of the app. A build with no relay to
+ * reach has no DoeDesk Connect, so it only drops what a build that had one left registered.
+ */
+export function startCloudAccountService(): void {
+  if (started) return;
+  started = true;
+  if (resolveCloudPublicConfig().relay.url === null) {
+    deactivateCloudRelayAccount();
+    return;
+  }
+  cloudAccountService.attach(cloudAccountSource);
+  startCloudAccount();
+}
+
+const SIGN_OUT_UNREGISTER_TIMEOUT = "8 seconds";
+
+/**
+ * Signs this phone out of DoeDesk Cloud. The relay is told to forget this device first, while
+ * the sign-in still stands: once it has ended nothing can ask, and pushes would keep arriving.
+ */
+export async function signOutOfCloudAccount(): Promise<void> {
+  const unregistered = await settleAsyncResult(() =>
+    runtime.runPromiseExit(
+      unregisterAgentAwarenessDeviceForCurrentUser(cloudAccountSource.readRelayToken).pipe(
+        Effect.timeoutOption(SIGN_OUT_UNREGISTER_TIMEOUT),
+      ),
+    ),
+  );
+  reportAtomCommandResult(unregistered, { label: "cloud account sign-out" });
+  await cloudAccountSource.signOut();
+}

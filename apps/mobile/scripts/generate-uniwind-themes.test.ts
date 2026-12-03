@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { customThemeNames, renderUniwindThemesCSS } from "./generate-uniwind-themes.mts";
 
 describe("generate mobile Uniwind themes", () => {
-  it("gives every theme the same variables and a fixed Clerk palette for its appearance", () => {
+  it("gives every theme the same variables", () => {
     const css =
       NodeFS.readFileSync(NodePath.resolve(import.meta.dirname, "../global.css"), "utf8") +
       renderUniwindThemesCSS();
@@ -22,20 +22,6 @@ describe("generate mobile Uniwind themes", () => {
     const lightVariables = themes.get("light")!;
     for (const [name, variables] of themes) {
       expect([...variables.keys()].sort(), name).toEqual([...lightVariables.keys()].sort());
-      const isDark = name === "dark" || name.endsWith("-dark");
-      expect(
-        Object.fromEntries(
-          [...variables].filter(([variable]) => variable.startsWith("--color-clerk-")),
-        ),
-        name,
-      ).toEqual({
-        // DoeDesk's paper and ink.
-        "--color-clerk-page": isDark ? "#121311" : "#f5f3ee",
-        "--color-clerk-foreground": isDark ? "#eceae3" : "#171815",
-        "--color-clerk-foreground-muted": isDark ? "#a2a599" : "#5c5e56",
-        "--color-clerk-border": isDark ? "#2b2e29" : "#ddd9cf",
-        "--color-clerk-danger": isDark ? "#ff8b80" : "#a11c12",
-      });
     }
   });
 });

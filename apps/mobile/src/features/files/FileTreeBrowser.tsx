@@ -13,12 +13,14 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { PierreEntryIcon } from "../../components/PierreEntryIcon";
 import { cn } from "../../lib/cn";
 import { useContentBottomInset, useContentTopInset } from "../../components/ui/useBarInset";
+import { LOCK_SYMBOL } from "../privacy/privacySymbols";
 import {
   buildFileTree,
   flattenFileTree,
   type FileTreeNode,
   type VisibleFileTreeNode,
 } from "./fileTree";
+import type { SealedTreeMark } from "./sealedTreeMarks";
 
 const fileTreeCache = new WeakMap<ReadonlyArray<ProjectEntry>, ReadonlyArray<FileTreeNode>>();
 const OPTIMISTIC_SELECTION_TIMEOUT_MS = 1_000;
@@ -38,17 +40,28 @@ const FileTreeRow = function FileTreeRow(props: {
   readonly selected: boolean;
   readonly expanded: boolean;
   readonly loading: boolean;
+  /** Set on a folder that holds sealed files, which no longer lie in it. */
+  readonly sealed?: SealedTreeMark | undefined;
   readonly onPressDirectory: (path: string, expand: boolean) => void;
   readonly onPreviewFile?: (path: string) => void;
   readonly onPressFile: (path: string) => void;
 }) {
   const { node, depth } = props.item;
   const gt = useGT();
+  const sealedLabel =
+    props.sealed === undefined
+      ? null
+      : props.sealed.count === 0
+        ? gt("Sealed", { $context: "badge on a sealed folder in the file list" })
+        : gt("{count, plural, one {{count} sealed} other {{count} sealed}}", {
+            count: props.sealed.count,
+            $context: "after a folder's name: how many of its files are sealed",
+          });
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={node.path}
+      accessibilityLabel={sealedLabel === null ? node.path : `${node.path}, ${sealedLabel}`}
       accessibilityState={{ selected: props.selected }}
       onPressIn={() => {
         if (node.kind === "file") {
@@ -92,6 +105,21 @@ const FileTreeRow = function FileTreeRow(props: {
       >
         {node.name}
       </Text>
+      {sealedLabel === null ? null : (
+        <View
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          className="flex-row items-center gap-1 rounded-full bg-subtle px-2 py-0.5"
+        >
+          <SymbolView
+            name={LOCK_SYMBOL}
+            size={11}
+            tintColorClassName="accent-icon-muted"
+            type="monochrome"
+          />
+          <Text className="font-t3-medium text-xs text-foreground-muted">{sealedLabel}</Text>
+        </View>
+      )}
       {node.kind === "directory" && props.expanded && props.loading ? (
         <AppActivityIndicator
           size="small"
@@ -117,12 +145,14 @@ export function FileTreeBrowser(props: {
   readonly searchTruncated: boolean;
   readonly selectedPath: string | null;
   readonly loadingDirectories: ReadonlySet<string>;
+  /** Folders that hold sealed files, by tree path. Absent until the computer has said. */
+  readonly sealedMarks?: ReadonlyMap<string, SealedTreeMark> | undefined;
   readonly onLoadDirectory: (path: string, retry?: boolean) => void;
   readonly onPreviewFile?: (path: string) => void;
   readonly onRefresh: () => void;
   readonly onSelectFile: (path: string) => void;
 }) {
-  const { expandedPaths, setExpandedPaths } = props;
+  const { expandedPaths, setExpandedPaths, sealedMarks } = props;
   const gt = useGT();
   const [pendingSelection, setPendingSelection] = useState<{
     readonly path: string;
@@ -210,13 +240,14 @@ export function FileTreeBrowser(props: {
       selected={item.node.kind === "file" && item.node.path === selectedPath}
       expanded={expandedPaths.has(item.node.path)}
       loading={loadingDirectories.has(item.node.path)}
+      sealed={item.node.kind === "directory" ? sealedMarks?.get(item.node.path) : undefined}
       onPressDirectory={toggleDirectory}
       onPreviewFile={onPreviewFile}
       onPressFile={handleSelectFile}
     />
   );
 
-  const extraData = { expandedPaths, loadingDirectories, selectedPath };
+  const extraData = { expandedPaths, loadingDirectories, selectedPath, sealedMarks };
 
   // Keep the list as direct screen content so UIKit can apply header insets.
   return (

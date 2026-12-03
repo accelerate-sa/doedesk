@@ -14,6 +14,7 @@ import type { CloudAccountSource } from "./cloudAccountService.ts";
  * so it goes nowhere a page of another origin or another app can read.
  */
 export interface CloudAccountSessionStorage {
+  /** Null when nothing is stored. Rejects when the store could not be read. */
   readonly read: () => Promise<CloudAccountSession | null>;
   readonly write: (session: CloudAccountSession | null) => Promise<void>;
 }
@@ -40,7 +41,11 @@ export class CloudAccountUnreachableError extends Schema.TaggedError<CloudAccoun
 export interface CloudAccountSessionSource extends CloudAccountSource {
   readonly getState: () => CloudAccountSessionState;
   readonly subscribe: (listener: (state: CloudAccountSessionState) => void) => () => void;
-  /** Reads the stored session. Call once at launch; it does not ask DoeDesk Cloud. */
+  /**
+   * Reads the stored session. Call once at launch; it does not ask DoeDesk Cloud. A store that
+   * could not be read shows as signed out without confirming it, so nothing saved for the account
+   * is cleaned up on a guess.
+   */
   readonly load: () => Promise<void>;
   /** Keeps the session a sign-in just returned. */
   readonly signIn: (session: CloudAccountSession) => Promise<void>;
@@ -61,6 +66,8 @@ export function createCloudAccountSessionSource(options: {
   readonly storage: CloudAccountSessionStorage;
 }): CloudAccountSessionSource {
   let session: CloudAccountSession | null | undefined;
+  // False only while the store could not be read: then nobody knows who is signed in.
+  let confirmed = true;
   const accountListeners = new Set<Parameters<CloudAccountSource["addListener"]>[0]>();
   const stateListeners = new Set<(state: CloudAccountSessionState) => void>();
 
@@ -72,11 +79,12 @@ export function createCloudAccountSessionSource(options: {
         : { status: "signedIn", accountId: session.accountId, label: session.label };
 
   const resources = () => ({
-    client: CONFIRMED_CLIENT,
+    ...(confirmed ? { client: CONFIRMED_CLIENT } : {}),
     user: session ? { id: session.accountId } : null,
   });
 
-  const apply = (next: CloudAccountSession | null) => {
+  const apply = (next: CloudAccountSession | null, known = true) => {
+    confirmed = known;
     session = next;
     const state = getState();
     for (const listener of stateListeners) listener(state);
@@ -102,9 +110,12 @@ export function createCloudAccountSessionSource(options: {
       return () => void accountListeners.delete(listener);
     },
     load: async () => {
-      const stored = await options.storage.read().catch(() => null);
+      const stored = await options.storage.read().then(
+        (value) => ({ readable: true, value }),
+        () => ({ readable: false, value: null }),
+      );
       // A sign-in finished while the store was being read stands.
-      if (session === undefined) apply(stored);
+      if (session === undefined) apply(stored.value, stored.readable);
     },
     signIn: async (next) => {
       apply(next);
