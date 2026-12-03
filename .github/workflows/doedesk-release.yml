@@ -137,7 +137,11 @@ jobs:
       - name: Align package versions to release version
         run: node scripts/update-release-package-versions.ts "${{ needs.prepare.outputs.version }}"
 
+      # The server and the web client read DoeDesk Connect's address from the build's
+      # environment; without it the app is built with DoeDesk Connect switched off.
       - name: Build JS bundle
+        env:
+          T3CODE_RELAY_URL: https://relay.doedesk.com
         run: vp run build:desktop:bundle
 
       - name: Check brand fonts in the web client

@@ -163,8 +163,9 @@ Give the version: without `LOCAL_CI_BUILD_VERSION` the packages get the version 
 It builds the JS bundle once, then packages Linux arm64 and x64 (AppImage and deb) and Windows x64
 (NSIS, built on Linux; its two native programs, the resource monitor and `doedesk-confine.exe`
 from `native/confine`, are linked there with `cargo xwin`). It checks that each app carries the
-original brand fonts and reads updates from `accelerate-sa/doedesk`, opens each Linux app once
-against a seeded database, and checks every update feed's sha512 and size. The files land in
+original brand fonts, reads updates from `accelerate-sa/doedesk` and was built with
+[DoeDesk Connect's address](#doedesk-connects-address), opens each Linux app once against a seeded
+database, and checks every update feed's sha512 and size. The files land in
 `builds/<ref>-<commit>/desktop-<platform>-<arch>/`. They are unsigned and nothing is uploaded.
 They carry the licensed brand fonts, which the runner reads from a folder on the Mac (see its
 README), so do not commit or share the `builds` folder.
@@ -206,10 +207,30 @@ To check a build, look for `brand-fonts/` beside `index.html` in the web output,
 answer and inspect the font. `.gitignore` refuses any file with `thmanyah` in its name; do not
 work around it.
 
+## DoeDesk Connect's address
+
+The server and the web client take the relay's address from `T3CODE_RELAY_URL` when they are
+built. Nothing else supplies it: an app built without it passes its other checks, runs, and has
+DoeDesk Connect switched off with no setting that turns it on. Every official build is made with
+`T3CODE_RELAY_URL=https://relay.doedesk.com`:
+
+- **Windows and Linux.** The runner sets it for the build jobs (`LOCAL_CI_RELAY_URL` names another
+  relay), and the [hand-started workflows](#hand-started-workflows) set it themselves.
+- **Mac and iPhone.** It is part of the commands below. Do not rely on the checkout's `.env`: only
+  a checkout the relay was deployed from has one.
+
+`doedesk-check-release.ts payload --relay-url https://relay.doedesk.com` reads a packaged app and
+fails when its server or its web client was built without the address. The runner and the
+workflows run it on the Windows and Linux apps; run it on the Mac app yourself (below).
+
+A development checkout is not affected: it reads `.env` and `.env.local`, or has no relay
+([DoeDesk Connect setup](02_connect-setup.md)).
+
 ## Mac app
 
 ```sh
 T3CODE_DESKTOP_UPDATE_REPOSITORY=accelerate-sa/doedesk \
+T3CODE_RELAY_URL=https://relay.doedesk.com \
 DOEDESK_BRAND_FONTS_DIR=<folder with the Thmanyah files> \
   node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch arm64 \
   --signed --build-version 2026.11.0 --output-dir release
@@ -227,6 +248,16 @@ Then notarize and staple the disk image, and check Gatekeeper accepts the app:
 asc notarization submit --file release/DoeDesk-2026.11.0-arm64.dmg --wait
 xcrun stapler staple release/DoeDesk-2026.11.0-arm64.dmg
 spctl -a -t exec -vv /Volumes/<mounted image>/DoeDesk.app   # "source=Notarized Developer ID"
+```
+
+With the image still mounted, check what the app carries: the update repository, the original
+brand fonts and DoeDesk Connect's address.
+
+```sh
+node scripts/doedesk-check-release.ts payload \
+  --resources "/Volumes/<mounted image>/DoeDesk.app/Contents/Resources" \
+  --update-repository accelerate-sa/doedesk --fonts <folder with the Thmanyah files> \
+  --relay-url https://relay.doedesk.com
 ```
 
 Stapling changes the disk image, so update its `sha512` and `size` in `release/latest-mac.yml`:
@@ -303,6 +334,7 @@ need an App Group, which has to be created in the Apple developer portal first.
 ```sh
 cd apps/mobile
 export DOEDESK_BRAND_FONTS_DIR=<folder with the Thmanyah files>
+export T3CODE_RELAY_URL=https://relay.doedesk.com
 APP_VARIANT=production T3CODE_IOS_PERSONAL_TEAM=1 T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID=com.doedesk.app \
   T3CODE_MOBILE_VERSION=2026.11.0 npx expo prebuild --clean --platform ios
 cd ios

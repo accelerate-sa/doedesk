@@ -49,6 +49,8 @@ on:
 env:
   UNPACKED_DIR: ${{ inputs.platform }}-${{ inputs.arch != 'x64' && format('{0}-', inputs.arch) || '' }}unpacked
   T3CODE_DESKTOP_UPDATE_REPOSITORY: accelerate-sa/doedesk
+  # What the JS bundle was built with (doedesk-release.yml); the packaged app is checked for it.
+  T3CODE_RELAY_URL: https://relay.doedesk.com
 
 permissions:
   contents: read
@@ -273,9 +275,9 @@ jobs:
           path: ${{ steps.stage_pnpm.outputs.dir }}
           key: ${{ steps.stage_pnpm_cache.outputs.cache-primary-key }}
 
-      # The fonts, the update repository and every file the server names beside itself,
-      # read from the packaged app itself: the AppImage's contents, or the unpacked
-      # Windows app the installer holds.
+      # The fonts, the update repository, DoeDesk Connect's address and every file the
+      # server names beside itself, read from the packaged app itself: the AppImage's
+      # contents, or the unpacked Windows app the installer holds.
       - name: Check packaged app
         shell: bash
         run: |
@@ -289,7 +291,8 @@ jobs:
             resources=$(ls -d "${TMPDIR:-/tmp}"/t3code-desktop-${{ inputs.platform }}-stage-*/app/dist/"$UNPACKED_DIR"/resources)
           fi
           node scripts/doedesk-check-release.ts payload --resources "$resources" \
-            --update-repository "$T3CODE_DESKTOP_UPDATE_REPOSITORY" --fonts "$DOEDESK_BRAND_FONTS_DIR"
+            --update-repository "$T3CODE_DESKTOP_UPDATE_REPOSITORY" --fonts "$DOEDESK_BRAND_FONTS_DIR" \
+            --relay-url "$T3CODE_RELAY_URL"
           # Every agent is kept in bubblewrap during a Masked chat on Linux, and the app carries
           # its own (static, with the forwarder that runs inside it): never ship without them.
           if [[ "${{ inputs.platform }}" == "linux" ]]; then

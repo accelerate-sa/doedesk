@@ -2,10 +2,11 @@
 // Checks DoeDesk's Windows and Linux release files before they are uploaded
 // (.github/workflows/doedesk-release*.yml).
 //
-//   payload --resources <dir> --update-repository <owner/repo> [--fonts <dir>]
+//   payload --resources <dir> --update-repository <owner/repo> [--fonts <dir>] [--relay-url <origin>]
 //     The packaged app's resources folder: app-update.yml points the updater at
-//     the repository, the app's .asar archives carry every brand font byte for byte, and
-//     the server in them holds every file it names beside itself.
+//     the repository, the app's .asar archives carry every brand font byte for byte,
+//     the server in them holds every file it names beside itself, and with --relay-url
+//     the server and the web client were both built with DoeDesk Connect's address.
 //   manifests --dir <dir>
 //     Each latest*.yml in the folder names files that are in it, with their
 //     sha512 and size.
@@ -22,6 +23,7 @@ const { positionals, values } = NodeUtil.parseArgs({
     resources: { type: "string" },
     "update-repository": { type: "string" },
     fonts: { type: "string" },
+    "relay-url": { type: "string" },
     dir: { type: "string" },
   },
 });
@@ -33,6 +35,7 @@ async function checkPayload(
   resources: string,
   updateRepository: string,
   fontsDir: string | undefined,
+  relayUrl: string | undefined,
 ) {
   const { extractFile, listPackage } = await import("@electron/asar");
   const updateConfig = NodeFS.readFileSync(NodePath.join(resources, "app-update.yml"), "utf8");
@@ -81,6 +84,31 @@ async function checkPayload(
   for (const name of NodeFS.readdirSync(resources).filter((name) => name.endsWith(".asar"))) {
     for (const missing of missingSiblingFiles(NodePath.join(resources, name))) {
       problems.push(`${name}: ${missing}, which is not in the archive.`);
+    }
+  }
+
+  // The address is read from the build's environment and nothing else supplies it: a build made
+  // without T3CODE_RELAY_URL passes every other check and ships with DoeDesk Connect switched off.
+  if (relayUrl !== undefined) {
+    const before = problems.length;
+    const builtWith = (part: RegExp) =>
+      NodeFS.readdirSync(resources)
+        .filter((name) => name.endsWith(".asar"))
+        .some((name) => {
+          const archive = NodePath.join(resources, name);
+          return listPackage(archive, { isPack: false })
+            .map((entry) => entry.replaceAll("\\", "/"))
+            .filter((entry) => part.test(entry) && !entry.includes("/node_modules/"))
+            .some((entry) => extractFile(archive, entry.slice(1)).includes(relayUrl));
+        });
+    if (!builtWith(/\/dist\/[^/]+\.mjs$/u)) {
+      problems.push(`The packaged server was not built with T3CODE_RELAY_URL=${relayUrl}.`);
+    }
+    if (!builtWith(/\/client\/assets\/[^/]+\.js$/u)) {
+      problems.push(`The packaged web client was not built with T3CODE_RELAY_URL=${relayUrl}.`);
+    }
+    if (problems.length === before) {
+      console.log(`The server and the web client were built with ${relayUrl}.`);
     }
   }
 
@@ -182,12 +210,17 @@ function checkManifests(dir: string) {
 
 const [command] = positionals;
 if (command === "payload" && values.resources && values["update-repository"]) {
-  await checkPayload(values.resources, values["update-repository"], values.fonts);
+  await checkPayload(
+    values.resources,
+    values["update-repository"],
+    values.fonts,
+    values["relay-url"],
+  );
 } else if (command === "manifests" && values.dir) {
   checkManifests(values.dir);
 } else {
   throw new Error(
-    "Usage: doedesk-check-release.ts payload --resources <dir> --update-repository <owner/repo> [--fonts <dir>] | manifests --dir <dir>",
+    "Usage: doedesk-check-release.ts payload --resources <dir> --update-repository <owner/repo> [--fonts <dir>] [--relay-url <origin>] | manifests --dir <dir>",
   );
 }
 

@@ -10,7 +10,7 @@ DoeDesk Connect is off in a fresh clone. It needs one public value, the relay's 
 T3CODE_RELAY_URL=https://relay.doedesk.com
 ```
 
-Client and bundled-server builds embed it at build time. A relay deploy writes it to the repository-root `.env` itself. Nothing else gates the feature: there is no separate identity provider to configure.
+Client and bundled-server builds embed it at build time. A relay deploy writes it to the repository-root `.env` itself. Release builds do not rely on that file: they are given the value in their environment, see [Releasing DoeDesk](doedesk-release.md#doedesk-connects-address). Nothing else gates the feature: there is no separate identity provider to configure.
 
 ## Accounts
 
