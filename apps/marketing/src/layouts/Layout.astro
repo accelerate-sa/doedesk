@@ -25,7 +25,6 @@ import {
 interface Props {
   title?: string;
   description?: string;
-  pageClass?: string;
   /** Page-specific schema.org nodes. Organization and WebSite are always included. */
   jsonLd?: ReadonlyArray<JsonLd>;
   noindex?: boolean;
@@ -39,7 +38,6 @@ const t = messagesFor(locale).layout;
 const {
   title = t.defaultTitle,
   description = t.defaultDescription,
-  pageClass,
   jsonLd = [],
   noindex = false,
 } = Astro.props;
@@ -105,7 +103,7 @@ const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
     <script is:inline type="application/ld+json" set:html={structuredData} />
   </head>
   <body>
-    <div class:list={["page", pageClass]}>
+    <div class="page">
       <nav class="nav">
         <div class="nav-inner">
           <a href={homeHref} class="nav-brand" aria-label={t.homeLabel}>
@@ -193,9 +191,6 @@ const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
             <a href={downloadHref}>{t.download}</a>
             <a href={IOS_APP_STORE_URL} target="_blank" rel="noopener noreferrer">{t.iosApp}</a>
             <a href={ANDROID_PLAY_STORE_URL} target="_blank" rel="noopener noreferrer">{t.androidApp}</a>
-            <a href="/terms-of-service">{t.terms}</a>
-            <a href="/privacy-policy">{t.privacy}</a>
-            <a href="/security-policy">{t.security}</a>
           </div>
         </div>
       </footer>
@@ -649,10 +644,6 @@ const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
     .footer-inner {
       padding-left: 20px;
       padding-right: 20px;
-    }
-
-    .legal-document-page .nav {
-      display: none;
     }
 
     /* The trigger sits near the left on narrow screens, so the menu opens rightward. */
