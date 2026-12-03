@@ -6,6 +6,7 @@ import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
@@ -82,13 +83,30 @@ export const databaseOriginFromUrl = (value: string) => {
 /**
  * The relay's Postgres, reached through Hyperdrive. The database is one the operator runs;
  * each stage is given its own in `DATABASE_URL`.
+ *
+ * Hyperdrive encrypts the connection but accepts any certificate unless it is given the
+ * authority that signed the database's: `DATABASE_CA_CERT` uploads it and turns the check on.
  */
 export const RelayHyperdrive = Effect.gen(function* () {
   const databaseUrl = yield* Config.Redacted("DATABASE_URL");
   // A deploy with an unusable address stops here with the reason; there is nothing to recover.
   const origin = yield* Effect.sync(() => databaseOriginFromUrl(Redacted.value(databaseUrl)));
+  const caCertificate = Option.filter(
+    yield* Config.option(Config.String("DATABASE_CA_CERT")),
+    (value) => value.trim().length > 0,
+  );
+  const mtls = Option.isSome(caCertificate)
+    ? {
+        caCertificateId: (yield* Cloudflare.MtlsCertificate.MtlsCertificate("RelayDatabaseCa", {
+          ca: true,
+          certificates: caCertificate.value,
+        })).mtlsCertificateId,
+        sslmode: "verify-ca" as const,
+      }
+    : undefined;
   return yield* Cloudflare.Hyperdrive.Connection("RelayHyperdrive", {
     origin,
+    ...(mtls === undefined ? {} : { mtls }),
     caching: {
       disabled: true,
     },

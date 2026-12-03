@@ -98,6 +98,12 @@ Hyperdrive. Give each stage its own database in `DATABASE_URL`; the stack create
 database and records them in `relay_migrations`. Run it before a deploy that changes the schema.
 The database must accept TLS connections from Cloudflare.
 
+Hyperdrive encrypts that connection but accepts any certificate unless it is given the authority
+that signed the database's. Put that authority's certificate in `DATABASE_CA_CERT`: the stack
+uploads it and Hyperdrive then refuses a server it did not sign (`verify-ca`). `migrate` checks the
+certificate on its own when `DATABASE_URL` says `sslmode=verify-full`; for a private authority, run
+it with `NODE_EXTRA_CA_CERTS=<the certificate file>`.
+
 ### Values
 
 Alchemy reads these from `infra/relay/.env` or the environment:
@@ -108,6 +114,7 @@ Alchemy reads these from `infra/relay/.env` or the environment:
 | `RELAY_API_ZONE_NAME`                                                                                | yes                | Zone of the relay API: `doedesk.com` serves `relay.doedesk.com`.                                                                              |
 | `RELAY_TUNNEL_ZONE_NAME`                                                                             | yes                | Zone managed tunnels are created under: `doedesk.link`.                                                                                       |
 | `DATABASE_URL`                                                                                       | yes, secret        | `postgres://user:password@host:port/database` for this stage.                                                                                 |
+| `DATABASE_CA_CERT`                                                                                   | production         | PEM certificate of the authority that signed the database's certificate. Set, Hyperdrive verifies it; unset, any certificate is accepted.     |
 | `RELAY_ADMIN_SECRET`                                                                                 | production, secret | Lets DoeDesk Cloud delete or export an account's relay data. Unset disables both routes.                                                      |
 | `DOEDESK_ACCOUNT_ISSUER`, `DOEDESK_ACCOUNT_AUDIENCE`                                                 | no                 | Default to `https://api.doedesk.com` and `doedesk-relay`.                                                                                     |
 | `RELAY_DOMAIN`                                                                                       | no                 | Overrides the derived relay hostname.                                                                                                         |
