@@ -84,11 +84,28 @@ export interface RedactionPolicy {
   /** The same, for words the reader takes for handwriting. */
   readonly minHandwritingConfidence: number;
   /**
+   * The same, for a printed word of Arabic letters alone, with no digit and no letter of another
+   * script. The reader scores crisp Arabic print lower than Latin, lower still with a hyphen or
+   * a comma attached (0.40 to 0.59 measured), and a word it has misread far lower (0.15).
+   */
+  readonly minArabicConfidence: number;
+  /**
+   * The same, for a printed word that is a whole calendar date or clock time and nothing else.
+   * The reader scores a date with its era letter attached ("2026/07/10م،") near 0.4.
+   */
+  readonly minDateConfidence: number;
+  /**
    * Writing lower than this many pixels in the picture the reader saw is covered whatever it
    * says: the reader's own documentation puts its limit near here, and below it the reader
    * returns confident misreadings ("Falsal Al-Harbl") that no detector knows for a name.
    */
   readonly minWordHeight: number;
+  /**
+   * A word lower than `minWordHeight` is still read where the line it stands on is print of a
+   * readable size and the word is at least this share of `minWordHeight` high: digits and
+   * letters without a stroke above or below are lower than the words beside them.
+   */
+  readonly minShortWordShare: number;
   /**
    * How many times a small picture may be enlarged for the reader. 1: not at all. Measured at 2,
    * the reader read 8 px print no better and 10 px print with less confidence, and took twice
@@ -141,7 +158,10 @@ export const DEFAULT_REDACTION_POLICY: RedactionPolicy = {
   maxOutputPixels: 1_150_000,
   minConfidence: 0.6,
   minHandwritingConfidence: 0.6,
+  minArabicConfidence: 0.4,
+  minDateConfidence: 0.35,
   minWordHeight: 14,
+  minShortWordShare: 0.65,
   maxReadEnlargement: 1,
   maxReadPixels: 12_000_000,
   padAlong: 0.06,
@@ -316,6 +336,54 @@ const identityOf = (mark: Mark): string =>
 /** What a box says to whoever reads the image. */
 const shownAs = (mark: Mark): string =>
   "token" in mark ? mark.token : "redacted" in mark ? REDACTED_LABEL : UNREADABLE_LABEL;
+
+const hasLetterOrDigit = (text: string): boolean => /[\p{L}\p{N}]/u.test(text);
+
+/** Arabic letters, with marks and signs or without: no digit, no letter of another script. */
+const isArabicWord = (text: string): boolean =>
+  /\p{L}/u.test(text) &&
+  !/\p{N}/u.test(text) &&
+  !/[^\P{L}\p{Script_Extensions=Arabic}]/u.test(text);
+
+const SIGNS = String.raw`[\s،,.؛;:()[\]{}«»"'\u200e\u200f]*`;
+const ERA = String.raw`(?:م|ه\u0640?)?`;
+const DATE = new RegExp(
+  String.raw`^${SIGNS}(?:(?<y1>\d{4})(?<s1>[/-])(?<m1>\d{1,2})\k<s1>(?<d1>\d{1,2})|` +
+    String.raw`(?<d2>\d{1,2})(?<s2>[/-])(?<m2>\d{1,2})\k<s2>(?<y2>\d{4}))${ERA}${SIGNS}$`,
+);
+const TIME = new RegExp(
+  String.raw`^${SIGNS}(?<h>\d{1,2}):(?<min>\d{2})(?::(?<sec>\d{2}))?${SIGNS}$`,
+);
+
+/**
+ * True for a word that is one calendar date or one clock time and nothing else: its separators
+ * written out, a four-digit year, a month and a day that exist. A national ID, a phone number
+ * or an account has no such shape, and a number that only resembles a date is not one here.
+ */
+const isDateOrTime = (text: string): boolean => {
+  const ascii = text.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660));
+  const within = (value: string | undefined, low: number, high: number): boolean =>
+    value !== undefined && Number(value) >= low && Number(value) <= high;
+  const date = DATE.exec(ascii)?.groups;
+  if (date !== undefined) {
+    return (
+      within(date.y1 ?? date.y2, 1300, 2100) &&
+      within(date.m1 ?? date.m2, 1, 12) &&
+      within(date.d1 ?? date.d2, 1, 31)
+    );
+  }
+  const time = TIME.exec(ascii)?.groups;
+  return (
+    time !== undefined &&
+    within(time.h, 0, 23) &&
+    within(time.min, 0, 59) &&
+    (time.sec === undefined || within(time.sec, 0, 59))
+  );
+};
+
+/** The middle height of a line's words, the taller of the two middle ones. */
+const typicalHeight = (heights: ReadonlyArray<number>): number | undefined =>
+  heights.toSorted((left, right) => left - right)[Math.floor(heights.length / 2)];
 
 const MIN_COMPACT_LENGTH = 8;
 /** A re-read word this much inside words already judged tells nothing new. */
@@ -500,18 +568,46 @@ class Redaction {
     // them. Redacting writes nothing to the vault, so the picture's values are given here.
     this.#knownCompact(texts, marks, values);
     for (const line of seen.lines) {
+      // The line's own size, by the middle of its words and not its tallest: one tall word on a
+      // line of fine print does not make the line readable.
+      const typical = typicalHeight(
+        line
+          .map((index) => page.words[index] as Word)
+          .filter((word) => hasLetterOrDigit(textOf(word)))
+          .map((word) => word.frame.height),
+      );
+      const readableLine = typical !== undefined && typical >= policy.minWordHeight;
       for (const index of line) {
+        if (marks.has(index)) continue;
         const word = page.words[index] as Word;
-        const floor = word.handwritten ? policy.minHandwritingConfidence : policy.minConfidence;
-        const tooSmall = word.frame.height < policy.minWordHeight;
-        if (!marks.has(index) && (word.confidence < floor || tooSmall)) {
-          marks.set(index, { unreadable: true });
+        const text = textOf(word);
+        if (!hasLetterOrDigit(text)) {
+          // A sign alone holds nothing, and is low by nature. A long unsure stretch read as
+          // signs is something else the reader gave up on: a scrawl, a filled-in dotted line.
+          const reach = 2 * Math.max(word.frame.height, typical ?? policy.minWordHeight);
+          const lone = !word.handwritten && word.frame.width <= reach;
+          if (!lone && word.confidence < policy.minConfidence) {
+            marks.set(index, { unreadable: true });
+          }
+          continue;
         }
+        const tooSmall =
+          word.frame.height < policy.minWordHeight &&
+          !(readableLine && word.frame.height >= policy.minWordHeight * policy.minShortWordShare);
+        const floor = word.handwritten
+          ? policy.minHandwritingConfidence
+          : isDateOrTime(text)
+            ? Math.min(policy.minConfidence, policy.minDateConfidence)
+            : isArabicWord(text)
+              ? Math.min(policy.minConfidence, policy.minArabicConfidence)
+              : policy.minConfidence;
+        if (word.confidence < floor || tooSmall) marks.set(index, { unreadable: true });
       }
     }
     spreadOverRuns(spacedRuns(seen, textOf), marks, isValue);
     // A piece with digits in it right beside a covered number is the rest of that number: the
-    // "SA78" a detector left off an account it otherwise found, the last group of a card.
+    // "SA78" a detector left off an account it otherwise found, the last group of a card. Only a
+    // value spreads: a word that could not be read says nothing of the number beside it.
     const hasDigit = (index: number | undefined): boolean =>
       index !== undefined && /\p{Nd}/u.test(textOf(page.words[index] as Word));
     for (const line of seen.lines) {
@@ -521,7 +617,7 @@ class Redaction {
           if (marks.has(index) || !hasDigit(index)) return;
           for (const beside of [line[position - 1], line[position + 1]]) {
             const mark = beside === undefined ? undefined : marks.get(beside);
-            if (mark !== undefined && hasDigit(beside)) {
+            if (mark !== undefined && isValue(mark) && hasDigit(beside)) {
               marks.set(index, mark);
               changed = true;
               return;
@@ -534,9 +630,10 @@ class Redaction {
     // from a phone number, a bracket, a dash between two covered parts.
     for (const line of seen.lines) {
       line.forEach((index, position) => {
-        if (marks.has(index) || /[\p{L}\p{N}]/u.test(textOf(page.words[index] as Word))) return;
-        const neighbour =
-          marks.get(line[position + 1] ?? -1) ?? marks.get(line[position - 1] ?? -1);
+        if (marks.has(index) || hasLetterOrDigit(textOf(page.words[index] as Word))) return;
+        const neighbour = [line[position + 1], line[position - 1]]
+          .map((beside) => marks.get(beside ?? -1))
+          .find((mark) => mark !== undefined && isValue(mark));
         if (neighbour !== undefined) marks.set(index, neighbour);
       });
     }

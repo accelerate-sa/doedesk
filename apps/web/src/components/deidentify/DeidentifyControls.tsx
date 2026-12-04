@@ -1,4 +1,5 @@
 import { useDirection } from "@base-ui/react/direction-provider";
+import { type FoundCategory, matchesFoundCategory } from "@t3tools/client-runtime/state/chat-copy";
 import type { DeidentifyAction, DeidentifyItem } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { EraserIcon, EyeIcon, Trash2Icon, VenetianMaskIcon } from "lucide-react";
@@ -90,7 +91,7 @@ export function ActionControl({
   readonly onAction: (action: DeidentifyAction) => void;
   readonly remove?: { readonly kind: "delete" | "clear"; readonly onRemove: () => void };
   /** What the control acts on, where "Mask" alone would not say: a column, a row. */
-  readonly scope?: "column" | "row" | "cells";
+  readonly scope?: "column" | "row" | "cells" | "all";
   /** Says each action in a word beside its icon: for the bar that opens under a value. */
   readonly worded?: boolean;
 }) {
@@ -110,7 +111,9 @@ export function ActionControl({
         ? { mask: gt("Mask row"), redact: gt("Redact row"), keep: gt("Keep row") }
         : scope === "cells"
           ? { mask: gt("Mask cells"), redact: gt("Redact cells"), keep: gt("Keep cells") }
-          : words;
+          : scope === "all"
+            ? { mask: gt("Mask all"), redact: gt("Redact all"), keep: gt("Keep all") }
+            : words;
   const removeLabel =
     remove === undefined
       ? ""
@@ -179,6 +182,16 @@ export const markTone = (action: DeidentifyAction): string =>
     : action === "redact"
       ? "bg-foreground text-transparent hover:text-background focus-visible:text-background"
       : "underline decoration-dashed decoration-muted-foreground/70 underline-offset-2";
+
+/**
+ * Whether a mark steps back while the list shows one category: it is not of that category and
+ * is not the chosen one. It stays in sight and can still be chosen.
+ */
+export const isDimmedMark = (
+  item: DeidentifyItem,
+  activeCategory: FoundCategory | null,
+  selectedId: string | null,
+): boolean => !matchesFoundCategory(item, activeCategory) && item.id !== selectedId;
 
 /** What a screen reader says for a marked value: a redacted one by its kind, never its letters. */
 export const markName = (item: DeidentifyItem, resolve: MessageResolver): string =>

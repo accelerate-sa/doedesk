@@ -1,4 +1,9 @@
-import type { ServerProvider, ThreadId, WorkingCopyStatus } from "@t3tools/contracts";
+import type {
+  DeidentifyItem,
+  ServerProvider,
+  ThreadId,
+  WorkingCopyStatus,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -9,9 +14,16 @@ import {
   filesGivenCount,
   givenPathsOf,
   isGivenPath,
+  isPrecautionaryCategory,
+  matchesFoundCategory,
   confinementInChat,
   confinementRefusalOf,
   firstMessageIsEmptyHanded,
+  foundCategoryLabel,
+  foundCategorySummaries,
+  foundGroupCategory,
+  foundItemCategory,
+  foundValueGroups,
   foundValueLabel,
   heldActionLabel,
   heldChangesOf,
@@ -627,5 +639,104 @@ describe("what the stop before sending lists", () => {
     expect(hiddenValueCount([{ action: "mask" }, { action: "keep" }, { action: "redact" }])).toBe(
       2,
     );
+  });
+});
+
+describe("the categories found values are filed under", () => {
+  let nextId = 0;
+  const found = (fields: Partial<DeidentifyItem> = {}) =>
+    ({
+      id: `i${nextId++}`,
+      source: "auto",
+      action: "mask",
+      kind: "PERSON",
+      label: "PERSON",
+      ...fields,
+    }) as DeidentifyItem;
+
+  it("files an item by its kind, unless it is a hand mark, a code, or unread", () => {
+    expect(foundItemCategory(found())).toBe("PERSON");
+    expect(foundItemCategory(found({ origin: "value", kind: "IBAN" }))).toBe("IBAN");
+    expect(foundItemCategory(found({ kind: "PASSPORT" }))).toBe("PASSPORT");
+    expect(foundItemCategory(found({ origin: "unreadable", kind: "OTHER" }))).toBe("unreadable");
+    expect(foundItemCategory(found({ origin: "ink", kind: "OTHER" }))).toBe("unreadable");
+    expect(foundItemCategory(found({ origin: "code", kind: "URL" }))).toBe("code");
+  });
+
+  it("files a hand mark as one whatever it covers", () => {
+    expect(foundItemCategory(found({ source: "manual" }))).toBe("manual");
+    expect(foundItemCategory(found({ source: "manual", origin: "unreadable" }))).toBe("manual");
+    expect(foundItemCategory(found({ source: "manual", origin: "ink" }))).toBe("manual");
+    expect(foundItemCategory(found({ source: "manual", origin: "code" }))).toBe("manual");
+  });
+
+  it("files a group by its first item, and an empty one as Other", () => {
+    expect(foundGroupCategory({ items: [found({ kind: "ORG" }), found()] })).toBe("ORG");
+    expect(foundGroupCategory({ items: [found({ origin: "ink" })] })).toBe("unreadable");
+    expect(foundGroupCategory({ items: [] })).toBe("OTHER");
+  });
+
+  it("calls only what could not be read precautionary", () => {
+    expect(isPrecautionaryCategory("unreadable")).toBe(true);
+    expect(["code", "manual", "PERSON", "OTHER"].some(isPrecautionaryCategory)).toBe(false);
+  });
+
+  it("labels a category, and says an unknown one as it is", () => {
+    expect(foundCategoryLabel("unreadable")).toBe("Unread");
+    expect(foundCategoryLabel("code")).toBe("QR & barcodes");
+    expect(foundCategoryLabel("manual")).toBe("Marked by hand");
+    expect(foundCategoryLabel("PERSON")).toBe("Name");
+    expect(foundCategoryLabel("ORG")).toBe("Organisation");
+    expect(foundCategoryLabel("PASSPORT")).toBe("PASSPORT");
+    const resolve = ((message: string) => `<${message}>`) as never;
+    expect(foundCategoryLabel("PERSON", resolve)).toMatch(/^<.+>$/);
+    expect(foundCategoryLabel("PASSPORT", resolve)).toBe("PASSPORT");
+  });
+
+  it("counts each category's values, mentions, and how many are hidden", () => {
+    const groups = foundValueGroups([
+      found({ value: "sara" }),
+      found({ value: "sara", action: "keep" }),
+      found({ value: "omar", action: "redact" }),
+      found({ kind: "EMAIL", value: "a@b.sa", action: "keep" }),
+    ]);
+    expect(foundCategorySummaries(groups)).toEqual([
+      { category: "PERSON", groups: 2, items: 3, hidden: 2 },
+      { category: "EMAIL", groups: 1, items: 1, hidden: 0 },
+    ]);
+    expect(foundCategorySummaries([])).toEqual([]);
+  });
+
+  it("lists kinds by how many values they have, then codes, hand marks, and the unread", () => {
+    const groups = foundValueGroups([
+      found({ origin: "unreadable", kind: "OTHER" }),
+      found({ source: "manual", kind: "OTHER" }),
+      found({ origin: "code", kind: "URL" }),
+      found({ kind: "PHONE", value: "0500" }),
+      found({ kind: "ORG", value: "acme" }),
+      found({ kind: "PERSON", value: "sara" }),
+      found({ kind: "PERSON", value: "omar" }),
+      found({ origin: "ink", kind: "OTHER" }),
+    ]);
+    const summaries = foundCategorySummaries(groups);
+    expect(summaries.map((summary) => summary.category)).toEqual([
+      "PERSON",
+      "PHONE",
+      "ORG",
+      "code",
+      "manual",
+      "unreadable",
+    ]);
+    expect(summaries.at(-1)).toEqual({ category: "unreadable", groups: 2, items: 2, hidden: 2 });
+  });
+
+  it("shows every item with no filter, and only its own category with one", () => {
+    const ink = found({ origin: "ink", kind: "OTHER" });
+    expect(matchesFoundCategory(ink, null)).toBe(true);
+    expect(matchesFoundCategory(ink, "unreadable")).toBe(true);
+    expect(matchesFoundCategory(ink, "OTHER")).toBe(false);
+    expect(matchesFoundCategory(found(), "PERSON")).toBe(true);
+    expect(matchesFoundCategory(found({ source: "manual" }), "PERSON")).toBe(false);
+    expect(matchesFoundCategory(found({ source: "manual" }), "manual")).toBe(true);
   });
 });

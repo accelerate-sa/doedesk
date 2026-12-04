@@ -1025,6 +1025,88 @@ export const foundValueGroups = (
 export const hiddenValueCount = (items: ReadonlyArray<Pick<DeidentifyItem, "action">>): number =>
   items.filter((item) => item.action !== "keep").length;
 
+/**
+ * What a found value is filed under where a person filters or groups them: its kind, or what it
+ * is when it has none. Unread writing and unread marks share `unreadable`.
+ */
+export type FoundCategory = "unreadable" | "code" | "manual" | (string & {});
+
+type Categorised = Pick<DeidentifyItem, "source" | "origin" | "kind">;
+
+export const foundItemCategory = (item: Categorised): FoundCategory => {
+  if (item.source === "manual") return "manual";
+  if (item.origin === "unreadable" || item.origin === "ink") return "unreadable";
+  if (item.origin === "code") return "code";
+  return item.kind;
+};
+
+export const foundGroupCategory = (group: Pick<FoundValueGroup, "items">): FoundCategory => {
+  const [first] = group.items;
+  return first === undefined ? "OTHER" : foundItemCategory(first);
+};
+
+/** Hidden because it could not be read, not because a personal detail was found in it. */
+export const isPrecautionaryCategory = (category: FoundCategory): boolean =>
+  category === "unreadable";
+
+const FOUND_CATEGORY_LABELS: Readonly<Record<string, string>> = {
+  ...FOUND_KIND_LABELS,
+  unreadable: msg("Unread", {
+    $context: "filter label for writing or marks that could not be read",
+  }),
+  code: msg("QR & barcodes"),
+  manual: MARKED_BY_HAND,
+};
+
+export const foundCategoryLabel = (
+  category: FoundCategory,
+  resolve: MFunctionType = mFallback,
+): string => {
+  const known = FOUND_CATEGORY_LABELS[category];
+  return known === undefined ? category : resolve(known);
+};
+
+export interface FoundCategorySummary {
+  readonly category: FoundCategory;
+  /** Number of value groups (rows) in this category. */
+  readonly groups: number;
+  /** Total individual occurrences/items across those groups. */
+  readonly items: number;
+  /** Number of individual items currently hidden (action !== "keep"). */
+  readonly hidden: number;
+}
+
+const TRAILING_CATEGORIES: ReadonlyArray<FoundCategory> = ["code", "manual", "unreadable"];
+
+/**
+ * The categories a file's found values fall in: kinds first, the most values first, then codes,
+ * marks made by hand, and what could not be read.
+ */
+export const foundCategorySummaries = (
+  groups: ReadonlyArray<FoundValueGroup>,
+): ReadonlyArray<FoundCategorySummary> => {
+  const summaries = new Map<FoundCategory, FoundCategorySummary>();
+  for (const group of groups) {
+    const category = foundGroupCategory(group);
+    const summary = summaries.get(category);
+    summaries.set(category, {
+      category,
+      groups: (summary?.groups ?? 0) + 1,
+      items: (summary?.items ?? 0) + group.items.length,
+      hidden: (summary?.hidden ?? 0) + hiddenValueCount(group.items),
+    });
+  }
+  const kinds = [...summaries.values()]
+    .filter((summary) => !TRAILING_CATEGORIES.includes(summary.category))
+    .sort((a, b) => b.groups - a.groups);
+  const trailing = TRAILING_CATEGORIES.flatMap((category) => summaries.get(category) ?? []);
+  return [...kinds, ...trailing];
+};
+
+/** Whether an item shows under a chosen category; `null` is no filter. */
+export const matchesFoundCategory = (item: Categorised, category: FoundCategory | null): boolean =>
+  category === null || foundItemCategory(item) === category;
+
 /** What sending a chat unmasked means, asked where the app cannot know it was read before. */
 export const UNMASKED_CONSENT = msg(
   "This chat will be sent as written: names and other personal details in your messages and files reach the AI company, and your AI can reach your whole computer, DoeDesk's data folder included.",

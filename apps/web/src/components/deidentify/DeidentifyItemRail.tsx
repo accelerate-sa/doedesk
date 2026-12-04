@@ -1,3 +1,10 @@
+import {
+  type FoundCategory,
+  foundCategoryLabel,
+  foundCategorySummaries,
+  foundGroupCategory,
+  isPrecautionaryCategory,
+} from "@t3tools/client-runtime/state/chat-copy";
 import type {
   DeidentifyAction,
   DeidentifyItem,
@@ -286,10 +293,16 @@ function ValueRow({
   );
 }
 
+const sharedAction = (groups: ReadonlyArray<ValueGroup>): DeidentifyAction | null => {
+  const action = groups[0]?.action ?? null;
+  return groups.every((group) => group.action === action) ? action : null;
+};
+
 /**
  * Everything found in the file and everything a person marked, one row for each value however
  * many places it stands at. The control beside a value decides every mention of it; opening the
- * row decides one place differently. Above the list, words can be hidden that nothing found.
+ * row decides one place differently. What is hidden only because it could not be read is listed
+ * under the values that were found, closed while there are any.
  */
 export function DeidentifyItemRail({
   items,
@@ -304,7 +317,19 @@ export function DeidentifyItemRail({
   onHide,
   onNeverHide,
   onHideAgain,
+  activeCategory,
+  onCategoryChange,
+  onDecideAll,
 }: {
+  /** The one category shown. Null shows every category. */
+  readonly activeCategory: FoundCategory | null;
+  readonly onCategoryChange: (category: FoundCategory | null) => void;
+  /** Decides every place of the given values, in this file only. */
+  readonly onDecideAll: (
+    category: FoundCategory,
+    groups: ReadonlyArray<ValueGroup>,
+    action: DeidentifyAction,
+  ) => void;
   readonly items: ReadonlyArray<DeidentifyItem>;
   /** What the file does with a value by default: what the find box hides with. */
   readonly mode: DeidentifyMode;
@@ -327,9 +352,43 @@ export function DeidentifyItemRail({
   readonly onHideAgain: ((words: string) => void) | null;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  // What the person last did with the unread section, and what was chosen when they did.
+  const [unreadToggle, setUnreadToggle] = useState<{
+    readonly open: boolean;
+    readonly at: string | null;
+  } | null>(null);
   const groups = valueGroups(items);
-  const decided = groups.filter((group) => group.rule !== "keep");
-  const byList = groups.filter((group) => group.rule === "keep");
+  const summaries = foundCategorySummaries(groups);
+  const shown =
+    activeCategory === null
+      ? groups
+      : groups.filter((group) => foundGroupCategory(group) === activeCategory);
+  const decided = shown.filter((group) => group.rule !== "keep");
+  const byList = shown.filter((group) => group.rule === "keep");
+  // Under one category its values are one list, the unread ones too.
+  const unread =
+    activeCategory === null
+      ? decided.filter((group) => isPrecautionaryCategory(foundGroupCategory(group)))
+      : [];
+  const entities = decided.filter((group) => !unread.includes(group));
+  const selectedUnread = unread.some((group) => group.items.some((item) => item.id === selectedId));
+  // Open where nothing else was found, and for an unread mark chosen on the page since the
+  // person last opened or closed the section.
+  const unreadOpen =
+    selectedUnread && unreadToggle?.at !== selectedId
+      ? true
+      : (unreadToggle?.open ?? entities.length === 0);
+  const decideAll = (category: FoundCategory, of: ReadonlyArray<ValueGroup>) =>
+    of.length > 1 ? (
+      <div data-slot="deidentify-category-bulk">
+        <ActionControl
+          action={sharedAction(of)}
+          onAction={(action) => onDecideAll(category, of, action)}
+          scope="all"
+        />
+      </div>
+    ) : null;
   const row = (group: ValueGroup) => (
     <ValueRow
       group={group}
@@ -369,6 +428,42 @@ export function DeidentifyItemRail({
           ))}
         </div>
       )}
+      {summaries.length > 1 ||
+      summaries.some((summary) => isPrecautionaryCategory(summary.category)) ? (
+        <div
+          aria-label={gt("Show only", { $context: "label of filters that narrow a list" })}
+          className="flex shrink-0 flex-wrap gap-1 border-b px-2 py-1.5"
+          data-slot="deidentify-category-filters"
+          role="group"
+        >
+          <Button
+            aria-pressed={activeCategory === null}
+            data-category="all"
+            onClick={() => onCategoryChange(null)}
+            size="xs"
+            variant={activeCategory === null ? "secondary" : "ghost"}
+          >
+            {gt("All", { $context: "filter, shows every kind of value" })}
+            <span className="text-muted-foreground tabular-nums">{groups.length}</span>
+          </Button>
+          {summaries.map((summary) => {
+            const active = summary.category === activeCategory;
+            return (
+              <Button
+                aria-pressed={active}
+                data-category={summary.category}
+                key={summary.category}
+                onClick={() => onCategoryChange(active ? null : summary.category)}
+                size="xs"
+                variant={active ? "secondary" : "ghost"}
+              >
+                {foundCategoryLabel(summary.category, m)}
+                <span className="text-muted-foreground tabular-nums">{summary.groups}</span>
+              </Button>
+            );
+          })}
+        </div>
+      ) : null}
       {items.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 text-muted-foreground">
           <ShieldCheckIcon className="size-6 opacity-60" />
@@ -378,7 +473,43 @@ export function DeidentifyItemRail({
         </div>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <ul>{decided.map(row)}</ul>
+          {activeCategory !== null && decided.length > 1 ? (
+            <div className="flex items-center justify-between gap-2 border-b bg-muted/40 py-1 ps-3 pe-2">
+              <span className="min-w-0 truncate text-muted-foreground text-xs">
+                {gt("All {count} in {category}", {
+                  count: decided.length,
+                  category: foundCategoryLabel(activeCategory, m),
+                  $context:
+                    "label beside buttons that decide every listed item of one category at once; count is 2 or more",
+                })}
+              </span>
+              {decideAll(activeCategory, decided)}
+            </div>
+          ) : null}
+          <ul>{entities.map(row)}</ul>
+          {unread.length === 0 ? null : (
+            <section data-open={unreadOpen} data-slot="deidentify-unread">
+              <div className="sticky top-0 z-[1] flex items-center gap-1 border-b bg-muted/80 ps-1 pe-2 backdrop-blur">
+                <button
+                  aria-expanded={unreadOpen}
+                  className="flex min-w-0 flex-1 items-center gap-1 rounded-md py-1 text-start text-muted-foreground text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  onClick={() => setUnreadToggle({ open: !unreadOpen, at: selectedId })}
+                  type="button"
+                >
+                  <ChevronRightIcon
+                    className={cn(
+                      "size-3.5 shrink-0 rtl:rotate-180",
+                      unreadOpen && "rotate-90 rtl:rotate-90",
+                    )}
+                  />
+                  <span className="truncate">{foundCategoryLabel("unreadable", m)}</span>
+                  <span className="tabular-nums">{unread.length}</span>
+                </button>
+                {unreadOpen ? decideAll("unreadable", unread) : null}
+              </div>
+              {unreadOpen ? <ul>{unread.map(row)}</ul> : null}
+            </section>
+          )}
           {byList.length === 0 ? null : (
             <section>
               <h3 className="sticky top-0 z-[1] truncate border-b bg-muted/80 px-3 py-1 text-muted-foreground text-xs backdrop-blur">

@@ -1,3 +1,4 @@
+import type { FoundCategory } from "@t3tools/client-runtime/state/chat-copy";
 import type { DeidentifyAction } from "@t3tools/contracts";
 import { T, useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
@@ -7,7 +8,14 @@ import { Button } from "~/components/ui/button";
 import { cutAtLtrRuns, groupByLtrRun, ltrRunsIn } from "~/lib/ltrRuns";
 import { cn } from "~/lib/utils";
 
-import { ActionControl, keepBarInside, markName, markTone, StandIn } from "./DeidentifyControls";
+import {
+  ActionControl,
+  isDimmedMark,
+  keepBarInside,
+  markName,
+  markTone,
+  StandIn,
+} from "./DeidentifyControls";
 import { segmentsOf, type TextSpan } from "./deidentifyModel";
 
 interface Floating {
@@ -52,12 +60,15 @@ export function MarkedText({
   spans,
   view,
   selectedId,
+  activeCategory,
   onSelect,
   onAction,
   onRemove,
   onMark,
   className,
 }: {
+  /** The one category the list shows: stretches of any other step back. */
+  readonly activeCategory: FoundCategory | null;
   readonly text: string;
   readonly spans: ReadonlyArray<TextSpan>;
   readonly view: "original" | "deidentified";
@@ -152,6 +163,7 @@ export function MarkedText({
               <StandIn item={item} key={segment.start} />
             ) : null;
           }
+          const dimmed = isDimmedMark(item, activeCategory, selectedId);
           return (
             <mark
               aria-label={markName(item, m)}
@@ -159,9 +171,11 @@ export function MarkedText({
               className={cn(
                 "cursor-pointer rounded-xs bg-transparent text-inherit data-[selected=true]:ring-2 data-[selected=true]:ring-ring data-[selected=true]:ring-inset",
                 markTone(item.action),
+                dimmed && "opacity-35",
               )}
               data-action={item.action}
               data-covered={item.action === "redact" ? "" : undefined}
+              data-dimmed={dimmed ? "true" : undefined}
               data-item-id={item.id}
               data-offset={segment.start}
               data-selected={item.id === selectedId}

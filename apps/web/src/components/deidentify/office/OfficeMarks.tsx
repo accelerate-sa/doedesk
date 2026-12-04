@@ -1,3 +1,4 @@
+import type { FoundCategory } from "@t3tools/client-runtime/state/chat-copy";
 import type {
   DeidentifyAction,
   DeidentifyItem,
@@ -15,7 +16,13 @@ import { cutAtLtrRuns, groupByLtrRun, ltrRunsIn, type TextRange } from "~/lib/lt
 import { cn } from "~/lib/utils";
 import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 
-import { ActionControl, keepBarInside, markName, StandIn } from "../DeidentifyControls";
+import {
+  ActionControl,
+  isDimmedMark,
+  keepBarInside,
+  markName,
+  StandIn,
+} from "../DeidentifyControls";
 import { spansIn, type TextSpan } from "../deidentifyModel";
 import { textStyleCss } from "./officeStyle";
 
@@ -87,6 +94,8 @@ interface Marks {
   readonly layer: DeidentifyLayer;
   readonly view: "original" | "deidentified";
   readonly selectedId: string | null;
+  /** The one category the list shows: marks of any other step back. */
+  readonly activeCategory: FoundCategory | null;
   /** False for a small picture of a slide: its marks are shown and nothing can be done to them. */
   readonly interactive: boolean;
   readonly textOf: (part: string) => string;
@@ -117,9 +126,11 @@ export function OfficeMarksProvider({
   layer,
   view,
   selectedId,
+  activeCategory,
   onOpenMedia,
   children,
 }: {
+  readonly activeCategory: FoundCategory | null;
   readonly client: DeidentifyClient;
   readonly parts: ReadonlyArray<DeidentifyOfficePart>;
   readonly media: ReadonlyArray<DeidentifyOfficeMedia>;
@@ -156,6 +167,7 @@ export function OfficeMarksProvider({
         layer,
         view,
         selectedId,
+        activeCategory,
         interactive: false,
         textOf: (part) => texts.get(part) ?? "",
         spansOf: (part) => spans.get(part) ?? [],
@@ -310,6 +322,7 @@ export function OfficeText({
       continue;
     }
     const chosen = item.id === marks.selectedId;
+    const dimmed = isDimmedMark(item, marks.activeCategory, marks.selectedId);
     pieces.push(
       marks.interactive ? (
         <mark
@@ -318,9 +331,11 @@ export function OfficeText({
           className={cn(
             "cursor-pointer rounded-xs text-inherit data-[selected=true]:ring-2 data-[selected=true]:ring-paper-focus data-[selected=true]:ring-inset",
             paperTone(item.action),
+            dimmed && "opacity-35",
           )}
           data-action={item.action}
           data-covered={item.action === "redact" ? "" : undefined}
+          data-dimmed={dimmed ? "true" : undefined}
           data-item-id={item.id}
           data-offset={from}
           data-selected={chosen}
@@ -342,8 +357,9 @@ export function OfficeText({
         </mark>
       ) : (
         <mark
-          className={cn("text-inherit", paperTone(item.action))}
+          className={cn("text-inherit", paperTone(item.action), dimmed && "opacity-35")}
           data-covered={item.action === "redact" ? "" : undefined}
+          data-dimmed={dimmed ? "true" : undefined}
           key={from}
           {...(item.action === "redact" ? { "aria-label": markName(item, m), role: "img" } : {})}
         >

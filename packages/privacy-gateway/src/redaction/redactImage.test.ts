@@ -314,6 +314,136 @@ describe("what cannot be read is covered", () => {
     expect(result.maskedText).toBe(`${UNREADABLE_LABEL}\nTerms apply`);
   });
 
+  /** The page's text with its boxes, with a detector that finds nothing: only reading decides. */
+  const readAs = async (words: ReadonlyArray<Planted>) => {
+    const pseudonymizer = new Pseudonymizer(new Vault(), {
+      detect: (texts) => Promise.resolve(texts.map(() => [])),
+    });
+    const result = redacted(
+      await makeImageRedactor({ reader: plantedReader(WIDTH, words), pseudonymizer }).redact(
+        await pngOf(paintPage(WIDTH, HEIGHT, words)),
+      ),
+    );
+    return { text: result.maskedText, boxes: result.stats.unreadableBoxes, result };
+  };
+  const word = (text: string, x: number, extra: Partial<Planted> = {}): Planted => ({
+    text,
+    x,
+    y: 80,
+    width: Math.max(14, text.length * 12),
+    height: 22,
+    ...extra,
+  });
+
+  it("reads digits lower than the limit on a line of readable print", async () => {
+    const words = [
+      word("صدر", 60),
+      word("القرار", 120),
+      word("بتاريخ", 220),
+      word("2026/07/10", 320, { height: 12 }),
+    ];
+    expect(await readAs(words)).toMatchObject({ text: "صدر القرار بتاريخ 2026/07/10", boxes: 0 });
+  });
+
+  it("still covers a low word on a line that is fine print but for one tall word", async () => {
+    const words = [
+      word("Falsal", 60, { width: 40, height: 11 }),
+      word("Al-Harbl", 106, { width: 52, height: 11 }),
+      word("signing", 164, { width: 46, height: 14 }),
+    ];
+    const { text, result } = await readAs(words);
+    expect(text).toBe(`${UNREADABLE_LABEL} signing`);
+    for (const small of words.slice(0, 2)) {
+      expect(await shows(result.image.bytes, WIDTH, small)).toBe("hidden");
+    }
+  });
+
+  it("still covers a word far lower than its line", async () => {
+    const words = [word("Terms", 60), word("apply", 140), word("x7", 220, { height: 8 })];
+    expect((await readAs(words)).text).toBe(`Terms apply ${UNREADABLE_LABEL}`);
+  });
+
+  it("leaves a sign standing alone open, however low or unsure", async () => {
+    const words = [
+      word("الرسم", 60),
+      word("-", 130, { width: 10, height: 3, confidence: 0.3 }),
+      word("المادة", 160),
+      word("،", 240, { width: 6, height: 5 }),
+      word("الثانية", 260),
+    ];
+    expect(await readAs(words)).toMatchObject({ text: "الرسم - المادة ، الثانية", boxes: 0 });
+  });
+
+  it("covers a long unsure stretch the reader gave as signs alone", async () => {
+    const words = [word("Signed", 60), word("~~", 160, { width: 180, confidence: 0.2 })];
+    expect((await readAs(words)).text).toBe(`Signed ${UNREADABLE_LABEL}`);
+  });
+
+  it("reads printed Arabic the reader scores in the middle, with a sign attached or not", async () => {
+    const words = [
+      word("الرسم-", 60, { confidence: 0.45 }),
+      word("الرسم-وبالاطلاع", 150, { confidence: 0.55 }),
+      word("بتاريخ", 350, { confidence: 0.583 }),
+    ];
+    expect(await readAs(words)).toMatchObject({ text: "الرسم- الرسم-وبالاطلاع بتاريخ", boxes: 0 });
+  });
+
+  it("covers Arabic the reader is unsure of, handwritten Arabic, and Latin in the middle", async () => {
+    const unsure = await readAs([word("السيد", 60), word("العُتَيْبِي", 140, { confidence: 0.15 })]);
+    expect(unsure.text).toBe(`السيد ${UNREADABLE_LABEL}`);
+    const written = await readAs([
+      word("السيد", 60),
+      word("العتيبي", 140, { confidence: 0.5, handwritten: true }),
+    ]);
+    expect(written.text).toBe(`السيد ${UNREADABLE_LABEL}`);
+    const latin = await readAs([word("Signed", 60), word("Kha1id", 160, { confidence: 0.31 })]);
+    expect(latin.text).toBe(`Signed ${UNREADABLE_LABEL}`);
+    // Arabic letters with a digit or a Latin letter among them get no lower limit.
+    const mixed = await readAs([word("السيد", 60), word("عقد7", 140, { confidence: 0.5 })]);
+    expect(mixed.text).toBe(`السيد ${UNREADABLE_LABEL}`);
+  });
+
+  it("reads a whole date or time the reader scores in the middle", async () => {
+    for (const date of ["2026/07/10م،", "1446/05/12هـ", "10-07-2026", "١٦:٣٠.", "(09:15:00)"]) {
+      const words = [word("بتاريخ", 60), word(date, 160, { confidence: 0.4 })];
+      expect(await readAs(words), date).toMatchObject({ text: `بتاريخ ${date}`, boxes: 0 });
+    }
+  });
+
+  it("covers an unsure number that is no date, and a date the reader is far from sure of", async () => {
+    const covered: ReadonlyArray<readonly [string, number]> = [
+      ["1023456789", 0.45],
+      ["0551234567", 0.45],
+      ["2026/07/10", 0.3],
+      ["2026/13/10", 0.45],
+      ["2026/07-10", 0.45],
+      ["12/34", 0.45],
+      ["055-123-4567", 0.45],
+      ["25:99", 0.45],
+      ["SA78/07/10", 0.45],
+    ];
+    for (const [text, confidence] of covered) {
+      const words = [word("Ref", 60), word(text, 160, { confidence })];
+      // Covered as unread, or as the value the local rules know it for: never left open.
+      expect((await readAs(words)).text, text).toMatch(/^Ref (\[UNREADABLE\]|DOE_[A-Z]+_\w{5})$/);
+    }
+  });
+
+  it("does not spread an unread word onto the numbers and signs beside it", async () => {
+    const words = [
+      word("Paid", 60),
+      word("450", 130),
+      word("7O0", 180, { confidence: 0.2 }),
+      word("-", 230, { width: 10, height: 3 }),
+      word("300", 260),
+      word("riyals", 320),
+    ];
+    expect(await readAs(words)).toMatchObject({
+      text: `Paid 450 ${UNREADABLE_LABEL} - 300 riyals`,
+      boxes: 1,
+    });
+  });
+
   it("covers a row of letter-sized marks the reader returned no word for", async () => {
     const read = line(80, ["Invoice", "for", "services"]);
     const unread: Array<Planted> = Array.from({ length: 9 }, (_, index) => ({

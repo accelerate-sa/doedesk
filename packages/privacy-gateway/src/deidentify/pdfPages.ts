@@ -16,7 +16,10 @@ export class UnreadablePdfError extends Error {
 }
 
 export interface PdfRenderOptions {
-  /** Pixels for each point of the page. 200 dots an inch unless said: print stays crisp. */
+  /**
+   * Pixels for each point of the page. 300 dots an inch unless said: at 200 the digits of 7 pt
+   * print come out lower than the height the reader is trusted at.
+   */
   readonly scale?: number | undefined;
   /** A page that would be larger than this in pixels is drawn smaller. */
   readonly maxPagePixels?: number | undefined;
@@ -24,7 +27,7 @@ export interface PdfRenderOptions {
   readonly maxPages?: number | undefined;
 }
 
-const DEFAULT_SCALE = 200 / 72;
+const DEFAULT_SCALE = 300 / 72;
 const DEFAULT_MAX_PAGE_PIXELS = 16_000_000;
 const DEFAULT_MAX_PAGES = 500;
 

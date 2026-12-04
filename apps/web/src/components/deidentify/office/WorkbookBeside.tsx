@@ -1,3 +1,4 @@
+import type { FoundCategory } from "@t3tools/client-runtime/state/chat-copy";
 import type {
   DeidentifyAction,
   DeidentifyLayer,
@@ -30,9 +31,11 @@ export default function WorkbookBeside({
   layer,
   view,
   selectedId,
+  activeCategory,
   onSelect,
   onChanges,
 }: {
+  readonly activeCategory: FoundCategory | null;
   readonly client: DeidentifyClient;
   readonly parts: ReadonlyArray<DeidentifyOfficePart>;
   /** The charts of the sheet that is shown. */
@@ -70,6 +73,7 @@ export default function WorkbookBeside({
 
   return (
     <OfficeMarksProvider
+      activeCategory={activeCategory}
       client={client}
       layer={layer}
       media={[]}

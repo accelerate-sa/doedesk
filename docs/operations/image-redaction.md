@@ -51,11 +51,28 @@ Code: `packages/privacy-gateway/src/redaction/`. Each number is in `DEFAULT_REDA
 6. **What cannot be read is covered.** A word the reader gives less than 0.6 confidence, a word
    less than 14 pixels high in the picture the reader saw, and text-like marks the reader
    returned no word for (letter-sized marks standing in a row or column) are covered and marked
-   `?` or `[UNREADABLE]`. A letter-spaced run with any covered piece is covered whole. One
+   `?` or `[UNREADABLE]`. A letter-spaced run with any covered piece is covered whole. Four
+   narrower limits keep crisp Arabic legal print from being covered wholesale, each measured on
+   the reader's own scores (4 December 2026):
+   - A printed word of Arabic letters alone (no digit, no letter of another script, not
+     handwriting) is covered below 0.4. The reader gives crisp Arabic print 0.40 to 0.59,
+     lower with a hyphen or comma attached, and a word it has misread about 0.15.
+   - A printed word that is one whole calendar date or clock time (separators written, a
+     four-digit year, a month and day that exist) is covered below 0.35. Any other number keeps
+     0.6: an ID, a phone number or an account has no such shape.
+   - A word between 9 and 14 pixels high is read when the middle word of its line is 14 pixels
+     or more: digits stand lower than the letters beside them. A line that is fine print
+     throughout, or but for one tall word, is covered as before.
+   - A sign standing alone (a dash, a comma) is never covered for being low or unsure; a long
+     unsure stretch read as signs alone is. An unread word no longer passes its box to the
+     numbers and signs beside it; a covered value still does.
+
+   One
    kind of mark is let be: fewer than a dozen large marks in colour, each where one flat tone
    meets another, which is the outline of a logo's shapes. Marks that are many, small, black
    on white or blurred are covered as before: that is what a code that would not decode is,
    and a drawing in black line or of many shapes is covered with it.
+
 7. **The picture is read again before it is sent.** The bytes that would be sent are read by the
    reader a second time, and the detector is run on what is visible. Two things can follow.
    Something shows that the first reading did not account for (a value outside every word read
@@ -120,7 +137,7 @@ mentions, none legible. With none in 182, the rate could still be as high as abo
   run into the previous word, the first stroke of an Arabic name, a title before a name.
 - **Faces, ID photos, signatures, logos, drawings, maps.** Not covered automatically; users can draw manual de-identification regions over them in the De-identification Studio.
 - **QR codes and barcodes.** Decoded locally (`packages/privacy-gateway/src/redaction/barcodes.ts`, `zxing-wasm`) on every image and rendered PDF page. Codes carrying personal/account identifiers, Saudi ZATCA TLV payloads, contact cards, airline boarding passes (the passenger's name stands in fixed columns), or document-verification links are covered automatically. Any other payload is text and goes through the same detection as text, so a code that only names someone is covered too; if that detection cannot be asked, the code is covered and says it could not be checked. Benign codes are left open and reported so the user can override them in the Studio.
-- **PDFs.** Rendered locally to page images (`packages/privacy-gateway/src/deidentify/pdfPages.ts`, `pdfjs-dist` + `@napi-rs/canvas`) instead of trusting PDF text layers, then run through the same OCR, barcode, and manual region pipeline and rebuilt into a scrubbed multi-page PDF.
+- **PDFs.** Rendered locally to page images (`packages/privacy-gateway/src/deidentify/pdfPages.ts`, `pdfjs-dist` + `@napi-rs/canvas`) instead of trusting PDF text layers, at 300 dots an inch (at 200 the digits of 7 pt print fall under rule 6's 14 pixels), then run through the same OCR, barcode, and manual region pipeline and rebuilt into a scrubbed multi-page PDF.
 - **Vertical writing in scripts other than upright Latin letters and digits** was not tested.
 
 ## PDFs

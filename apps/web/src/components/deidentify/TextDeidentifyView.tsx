@@ -1,3 +1,4 @@
+import type { FoundCategory } from "@t3tools/client-runtime/state/chat-copy";
 import type { DeidentifyLayer, DeidentifyLayerChange } from "@t3tools/contracts";
 
 import { hideEverywhere, spansIn } from "./deidentifyModel";
@@ -9,9 +10,11 @@ export function TextDeidentifyView({
   layer,
   view,
   selectedId,
+  activeCategory,
   onSelect,
   onChanges,
 }: {
+  readonly activeCategory: FoundCategory | null;
   readonly text: string;
   readonly layer: DeidentifyLayer;
   readonly view: "original" | "deidentified";
@@ -26,6 +29,7 @@ export function TextDeidentifyView({
     <div className="min-h-0 min-w-0 flex-1 overflow-auto bg-muted/40 p-4 scrollbar-gutter-both">
       <div className="mx-auto max-w-3xl rounded-lg border bg-background p-6 shadow-sm">
         <MarkedText
+          activeCategory={activeCategory}
           className="font-mono text-sm leading-6"
           onAction={(id, action) => onChanges([{ type: "setItemAction", id, action }])}
           onMark={(range, action, everywhere) => {

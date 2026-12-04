@@ -1,9 +1,14 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
+  type FoundCategory,
+  foundCategoryLabel,
+  foundCategorySummaries,
+  foundGroupCategory,
   type FoundValueGroup,
   foundValueGroups,
   foundValueLabel,
   hiddenValueCount,
+  isPrecautionaryCategory,
   reviewedOfSentence,
   reviewStopRows,
   reviewStopWaiting,
@@ -17,13 +22,14 @@ import type {
 import { fileBasename } from "@t3tools/shared/path";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { Chip } from "../../components/ui/Chip";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
@@ -57,6 +63,8 @@ interface AttachmentFound {
 const MAX_LISTED_VALUES = 150;
 
 const WORKSPACE_ID = "workspace:";
+
+const isUnread = (group: FoundValueGroup) => isPrecautionaryCategory(foundGroupCategory(group));
 
 const fileStatus = (file: DeidentifyWorkspaceFile | undefined, counted: boolean): RowStatus => {
   if (file === undefined || file.status === "skipped" || file.status === "notScanned") {
@@ -245,6 +253,9 @@ function HeldStop(props: {
     readonly index: number;
   } | null>(null);
   const [layer, setLayer] = useState<DeidentifyLayer | "loading" | "failed">("loading");
+  const [activeCategory, setActiveCategory] = useState<FoundCategory | null>(null);
+  /** Null until the person opens or closes what could not be read. */
+  const [unreadExpanded, setUnreadExpanded] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [phrase, setPhrase] = useState("");
   const [listProblem, setListProblem] = useState<string | null>(null);
@@ -330,6 +341,8 @@ function HeldStop(props: {
     }
     setReviewing({ queue, index });
     setLayer("loading");
+    setActiveCategory(null);
+    setUnreadExpanded(null);
     void computer.found(file.ref).then(async (found) => {
       // A chat sends everything one way, so a file reviewed for it starts that way too. What
       // the person chose for single values stays.
@@ -353,6 +366,19 @@ function HeldStop(props: {
         ? { type: "setValueAction", value: group.value, action }
         : { type: "setItemAction", id: item.id, action },
     ]);
+    setBusy(false);
+    if (next !== null) setLayer(next);
+  };
+
+  const chooseAll = async (groups: ReadonlyArray<FoundValueGroup>, action: DeidentifyAction) => {
+    if (current === undefined) return;
+    const changes = groups
+      .flatMap((group) => group.items)
+      .filter((item) => item.action !== action)
+      .map((item) => ({ type: "setItemAction" as const, id: item.id, action }));
+    if (changes.length === 0) return;
+    setBusy(true);
+    const next = await computer.update(current.ref, changes);
     setBusy(false);
     if (next !== null) setLayer(next);
   };
@@ -430,6 +456,30 @@ function HeldStop(props: {
   if (reviewing !== null && current !== undefined) {
     const items = foundValueGroups(typeof layer === "string" ? [] : layer.items);
     const tooMany = items.length > MAX_LISTED_VALUES;
+    const summaries = foundCategorySummaries(items);
+    // A category the file no longer holds falls back to everything.
+    const category = summaries.some((summary) => summary.category === activeCategory)
+      ? activeCategory
+      : null;
+    const filtered =
+      category === null
+        ? items.filter((group) => !isUnread(group))
+        : items.filter((group) => foundGroupCategory(group) === category);
+    const listed = filtered.slice(0, MAX_LISTED_VALUES);
+    // Hidden as a precaution, not found: under everything they stand apart, below what was found.
+    const unread = category === null ? items.filter(isUnread) : [];
+    const unreadOpen = unreadExpanded ?? filtered.length === 0;
+    const together = category === null ? [] : filtered.filter((group) => group.rule !== "keep");
+    const [firstTogether] = together;
+    const valueRow = (group: FoundValueGroup) => (
+      <ValueRow
+        key={group.key}
+        group={group}
+        busy={busy}
+        onChoose={(action) => void choose(group, action)}
+        onNeverHide={neverHide}
+      />
+    );
     return (
       <View collapsable={false} className="flex-1 bg-sheet">
         <SheetHeader
@@ -472,15 +522,91 @@ function HeldStop(props: {
                         "These are the personal details found in this file, as they stand in it. Choose what your AI gets in place of each one.",
                       )}
                 </Text>
-                {items.slice(0, MAX_LISTED_VALUES).map((group) => (
-                  <ValueRow
-                    key={group.key}
-                    group={group}
-                    busy={busy}
-                    onChoose={(action) => void choose(group, action)}
-                    onNeverHide={neverHide}
-                  />
-                ))}
+                {summaries.length > 1 ||
+                summaries.some((summary) => isPrecautionaryCategory(summary.category)) ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerClassName="gap-2 pb-1"
+                  >
+                    <Chip
+                      label={gt("All {count}", {
+                        count: items.length,
+                        $context: "filter chip: every personal detail found in a file",
+                      })}
+                      selected={category === null}
+                      onPress={() => setActiveCategory(null)}
+                    />
+                    {summaries.map((summary) => (
+                      <Chip
+                        key={summary.category}
+                        label={`${foundCategoryLabel(summary.category, m)} ${summary.groups}`}
+                        selected={summary.category === category}
+                        onPress={() =>
+                          setActiveCategory(summary.category === category ? null : summary.category)
+                        }
+                      />
+                    ))}
+                  </ScrollView>
+                ) : null}
+                {together.length > 1 ? (
+                  <View
+                    className="gap-2 border-b border-border py-3"
+                    pointerEvents={busy ? "none" : "auto"}
+                  >
+                    <Text className="text-xs text-foreground-muted">
+                      {gt("Choose for all {count} at once", { count: together.length })}
+                    </Text>
+                    <SegmentedControl
+                      size="compact"
+                      role="button"
+                      selected={
+                        together.every((group) => group.action === firstTogether?.action)
+                          ? (firstTogether?.action ?? undefined)
+                          : undefined
+                      }
+                      onSelect={(action) => void chooseAll(together, action)}
+                      options={[
+                        {
+                          value: "mask",
+                          label: gt("Mask", { $context: "verb, replaces a value with a stand-in" }),
+                        },
+                        {
+                          value: "redact",
+                          label: gt("Redact", { $context: "verb, removes a value for good" }),
+                        },
+                        {
+                          value: "keep",
+                          label: gt("Keep", { $context: "verb, leaves a value as it is" }),
+                        },
+                      ]}
+                    />
+                  </View>
+                ) : null}
+                {listed.map(valueRow)}
+                {unread.length === 0 ? null : (
+                  <>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: unreadOpen }}
+                      className="min-h-11 flex-row items-center justify-between border-b border-border py-3 active:opacity-70"
+                      onPress={() => setUnreadExpanded(!unreadOpen)}
+                    >
+                      <Text className="font-t3-medium text-sm text-foreground">
+                        {`${foundCategoryLabel("unreadable", m)} ${unread.length}`}
+                      </Text>
+                      <SymbolView
+                        name={unreadOpen ? "chevron.up" : "chevron.down"}
+                        size={14}
+                        tintColorClassName="accent-chevron"
+                        type="monochrome"
+                      />
+                    </Pressable>
+                    {unreadOpen
+                      ? unread.slice(0, MAX_LISTED_VALUES - listed.length).map(valueRow)
+                      : null}
+                  </>
+                )}
                 <View className="gap-2 pt-4">
                   <Text className="font-t3-medium text-sm text-foreground">
                     {gt("Always hide a word or phrase")}

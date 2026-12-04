@@ -1,3 +1,4 @@
+import type { FoundCategory } from "@t3tools/client-runtime/state/chat-copy";
 import type {
   DeidentifyAction,
   DeidentifyCellsTarget,
@@ -25,7 +26,7 @@ import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cutAtLtrRuns, groupByLtrRun, ltrRunsIn } from "~/lib/ltrRuns";
 import { cn } from "~/lib/utils";
 
-import { ActionControl, markName, markTone, StandIn } from "./DeidentifyControls";
+import { ActionControl, isDimmedMark, markName, markTone, StandIn } from "./DeidentifyControls";
 import {
   ACTIONS,
   type CellRange,
@@ -123,7 +124,9 @@ function CellText({
   whole,
   stretches,
   view,
+  dimmed,
 }: {
+  readonly dimmed: (item: DeidentifyItem) => boolean;
   readonly text: string;
   readonly whole: DeidentifyItem | undefined;
   readonly stretches: ReadonlyArray<DeidentifyItem>;
@@ -166,8 +169,13 @@ function CellText({
       }
       return (
         <mark
-          className={cn("rounded-xs bg-transparent text-inherit", markTone(item.action))}
+          className={cn(
+            "rounded-xs bg-transparent text-inherit",
+            markTone(item.action),
+            dimmed(item) && "opacity-35",
+          )}
           data-action={item.action}
+          data-dimmed={dimmed(item) ? "true" : undefined}
           data-covered={item.action === "redact" ? "" : undefined}
           {...(item.action === "redact" ? { "aria-label": markName(item, m), role: "img" } : {})}
           data-item-id={item.id}
@@ -198,9 +206,12 @@ export function SpreadsheetDeidentifyView({
   layer,
   view,
   selectedId,
+  activeCategory,
   onChanges,
   beside,
 }: {
+  /** The one category the list shows: cells and stretches marked as any other step back. */
+  readonly activeCategory: FoundCategory | null;
   /** What the workbook holds beside the cells of the sheet that is shown, drawn under them. */
   readonly beside?: ReactNode;
   readonly sheets: ReadonlyArray<DeidentifySheetPreview>;
@@ -228,6 +239,7 @@ export function SpreadsheetDeidentifyView({
   if (sheet === undefined) return null;
 
   const editable = view === "original";
+  const dimmed = (item: DeidentifyItem) => isDimmedMark(item, activeCategory, selectedId);
   const rows = sheet.rows.slice(0, ROWS_AT_A_TIME + extraRows);
   const columns = Array.from({ length: sheet.columnCount }, (_, column) => column);
   const marks = sheetMarksOf(layer.items, sheet.name, {
@@ -386,6 +398,7 @@ export function SpreadsheetDeidentifyView({
                       // marked: a mark counts into the value itself.
                       const written = inside.length === 0 ? (row.shown?.[column] ?? null) : null;
                       const tinted = whole !== undefined && view === "original";
+                      const faded = tinted && dimmed(whole);
                       // A cell with a value to hide is not cut to the sheet's column: the
                       // person checks the whole value, and the whole of what stands for it.
                       const width =
@@ -399,11 +412,13 @@ export function SpreadsheetDeidentifyView({
                             "h-7 max-w-64 truncate border-e border-b px-2 aria-selected:outline-2 aria-selected:-outline-offset-2 aria-selected:outline-ring",
                             editable && "cursor-cell",
                             tinted && cellTone(whole.action),
+                            faded && "opacity-35",
                           )}
                           colSpan={span?.columns}
                           data-action={whole?.action}
                           data-covered={tinted && whole.action === "redact" ? "" : undefined}
                           data-cell={`${row.index}:${column}`}
+                          data-dimmed={faded ? "true" : undefined}
                           data-item-ids={[whole, ...inside].map((item) => item?.id ?? "").join(" ")}
                           dir="auto"
                           key={column}
@@ -426,6 +441,7 @@ export function SpreadsheetDeidentifyView({
                           }}
                         >
                           <CellText
+                            dimmed={dimmed}
                             stretches={inside}
                             text={written ?? text}
                             view={view}

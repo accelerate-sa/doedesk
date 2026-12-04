@@ -1,3 +1,4 @@
+import type { FoundCategory } from "@t3tools/client-runtime/state/chat-copy";
 import type {
   DeidentifyAction,
   DeidentifyFileRef,
@@ -33,6 +34,7 @@ export default function OfficeLayoutView({
   slide,
   onSlide,
   selectedId,
+  activeCategory,
   onSelect,
   onAction,
   onRemove,
@@ -40,6 +42,7 @@ export default function OfficeLayoutView({
   onOpenMedia,
   loose,
 }: {
+  readonly activeCategory: FoundCategory | null;
   readonly client: DeidentifyClient;
   readonly file: DeidentifyFileRef;
   readonly outline: DeidentifyOfficeOutline;
@@ -67,6 +70,7 @@ export default function OfficeLayoutView({
   );
   const within = (children: ReactNode) => (
     <OfficeMarksProvider
+      activeCategory={activeCategory}
       client={client}
       layer={layer}
       media={media}

@@ -1,3 +1,4 @@
+import type { FoundCategory } from "@t3tools/client-runtime/state/chat-copy";
 import type {
   DeidentifyAction,
   DeidentifyItem,
@@ -26,6 +27,7 @@ import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 
 import {
   ActionControl,
+  isDimmedMark,
   markName,
   useDeidentifyPicture,
   useStandInText,
@@ -123,10 +125,14 @@ const boxTone = (action: DeidentifyAction): string =>
       ? "border border-black bg-black hover:bg-black/35"
       : "border border-dashed border-muted-foreground/70";
 
+/** What a box over writing that could not be read says: the mark a redacted picture's legend explains. */
+const UNREAD_MARK = "?";
+
 function ItemBox({
   item,
   box,
   selected,
+  dimmed,
   editable,
   onPointerDown,
   onCornerDown,
@@ -134,6 +140,7 @@ function ItemBox({
   readonly item: DeidentifyItem;
   readonly box: Box;
   readonly selected: boolean;
+  readonly dimmed: boolean;
   readonly editable: boolean;
   readonly onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
   readonly onCornerDown: (corner: BoxCorner, event: ReactPointerEvent<HTMLSpanElement>) => void;
@@ -146,16 +153,22 @@ function ItemBox({
     if (selected) element.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [selected]);
   const movable = editable && item.source === "manual";
-  return (
+  const name = markName(item, m);
+  // A box over a word nobody could read is small: it shows a mark, not its name cut short.
+  const unread =
+    (item.origin === "unreadable" || item.origin === "ink") && item.replacement === undefined;
+  const drawn = (
     <div
-      aria-label={markName(item, m)}
+      aria-label={name}
       aria-pressed={selected}
       className={cn(
         "absolute rounded-xs data-[selected=true]:ring-2 data-[selected=true]:ring-ring data-[selected=true]:ring-inset",
         boxTone(item.action),
         movable ? "cursor-move" : "cursor-pointer",
+        dimmed && "opacity-25",
       )}
       data-action={item.action}
+      data-dimmed={dimmed ? "true" : undefined}
       data-covered={item.action === "redact" ? "" : undefined}
       data-item-id={item.id}
       data-selected={selected}
@@ -172,10 +185,12 @@ function ItemBox({
             "pointer-events-none absolute start-0 top-0 flex max-w-full items-center gap-0.5 truncate rounded-br-xs px-1 font-mono text-3xs leading-4",
             item.action === "mask" ? "bg-warning text-black" : "text-white",
           )}
-          dir="ltr"
+          data-slot="deidentify-box-badge"
+          // In its own direction: Arabic is cut at its end, not at its first letters.
+          dir="auto"
         >
           {item.origin === "code" ? <QrCodeIcon className="size-3 shrink-0" /> : null}
-          {item.action === "mask" ? standInText(item) : m(REDACTED_SHOWN)}
+          {item.action === "mask" ? (unread ? UNREAD_MARK : standInText(item)) : m(REDACTED_SHOWN)}
         </span>
       )}
       {item.action === "keep" && item.origin === "code" ? (
@@ -196,6 +211,8 @@ function ItemBox({
         : null}
     </div>
   );
+  // The mark alone does not say what the box is: its name comes up over it.
+  return unread ? <SharedTooltipTrigger label={name} render={drawn} /> : drawn;
 }
 
 function PageThumbnail({
@@ -273,11 +290,14 @@ export function VisualDeidentifyCanvas({
   layer,
   view,
   selectedId,
+  activeCategory,
   onSelect,
   onChanges,
 }: {
   readonly client: DeidentifyClient;
   readonly pictures: ReadonlyArray<CanvasPicture>;
+  /** The one category the list shows: boxes of any other step back. Null shows all alike. */
+  readonly activeCategory: FoundCategory | null;
   readonly current: number;
   readonly onCurrent: (index: number) => void;
   readonly layer: DeidentifyLayer;
@@ -456,6 +476,7 @@ export function VisualDeidentifyCanvas({
               ? onPage.map(({ item, box }) => (
                   <ItemBox
                     box={boxDuring(item, box)}
+                    dimmed={isDimmedMark(item, activeCategory, selectedId)}
                     editable={editable}
                     item={item}
                     key={item.id}

@@ -1,4 +1,10 @@
+import {
+  type FoundCategory,
+  foundCategoryLabel,
+  foundGroupCategory,
+} from "@t3tools/client-runtime/state/chat-copy";
 import type {
+  DeidentifyAction,
   DeidentifyFileRef,
   DeidentifyInspection,
   DeidentifyItem,
@@ -40,6 +46,8 @@ import {
   type ItemPlace,
   otherFormsOf,
   searchableTexts,
+  type ValueGroup,
+  valueGroups,
   type WidenedChoice,
   widenToValues,
 } from "./deidentifyModel";
@@ -144,8 +152,19 @@ function StudioBody({
   const [notice, setNotice] = useState<
     | { readonly kind: "widened"; readonly choice: WidenedChoice }
     | { readonly kind: "hidden"; readonly words: string; readonly places: number }
+    | {
+        readonly kind: "bulk";
+        readonly category: FoundCategory;
+        readonly action: DeidentifyAction;
+        /** How many listed values the choice changed. */
+        readonly count: number;
+        /** What each changed place was set to before, for the way back. */
+        readonly before: ReadonlyArray<Pick<DeidentifyItem, "id" | "action">>;
+      }
     | null
   >(null);
+  // The one category the list is narrowed to. It ends with the file: this is keyed by it.
+  const [chosenCategory, setChosenCategory] = useState<FoundCategory | null>(null);
   const [view, setView] = useState<View>("original");
   // Beside the file where there is room for both; a narrow window opens on the file alone.
   const [railOpen, setRailOpen] = useState(
@@ -157,6 +176,13 @@ function StudioBody({
   const preview = inspection?.preview ?? null;
   const name = inspection?.name ?? nameOf(file);
   const reviewed = layer?.reviewState === "reviewed";
+  // A category whose last value is gone narrows to nothing: every category is shown again.
+  const activeCategory =
+    chosenCategory !== null &&
+    layer !== null &&
+    valueGroups(layer.items).some((group) => foundGroupCategory(group) === chosenCategory)
+      ? chosenCategory
+      : null;
 
   /**
    * Makes changes. A choice made at one mention of a value is made for every mention of it,
@@ -190,6 +216,31 @@ function StudioBody({
         action: other.action,
       })),
     );
+  };
+
+  /**
+   * Decides every place of the listed values at once. In this file only: nothing is put on a
+   * list, and no other mention is touched.
+   */
+  const decideAll = (
+    category: FoundCategory,
+    groups: ReadonlyArray<ValueGroup>,
+    action: DeidentifyAction,
+  ) => {
+    const changing = groups.filter((group) => group.action !== action);
+    const before = changing.flatMap((group) =>
+      group.items.flatMap((item) =>
+        item.action === action ? [] : [{ id: item.id, action: item.action }],
+      ),
+    );
+    if (before.length === 0) return;
+    void change(before.map(({ id }) => ({ type: "setItemAction" as const, id, action })));
+    setNotice({ kind: "bulk", category, action, count: changing.length, before });
+  };
+
+  const undoDecideAll = (before: ReadonlyArray<Pick<DeidentifyItem, "id" | "action">>) => {
+    setNotice(null);
+    void change(before.map(({ id, action }) => ({ type: "setItemAction" as const, id, action })));
   };
 
   /** Hides words wherever they stand: here now, and in every file and message from now on. */
@@ -320,6 +371,30 @@ function StudioBody({
     window.addEventListener("keydown", onShortcut);
     return () => window.removeEventListener("keydown", onShortcut);
   }, [onShortcut]);
+
+  const bulkSaid = (said: {
+    readonly category: FoundCategory;
+    readonly action: DeidentifyAction;
+    readonly count: number;
+  }): string => {
+    const values = { count: said.count, category: foundCategoryLabel(said.category, m) };
+    if (said.action === "mask") {
+      return gt(
+        "{count, plural, one {Masked {count} item in {category}.} other {Masked {count} items in {category}.}}",
+        values,
+      );
+    }
+    if (said.action === "redact") {
+      return gt(
+        "{count, plural, one {Redacted {count} item in {category}.} other {Redacted {count} items in {category}.}}",
+        values,
+      );
+    }
+    return gt(
+      "{count, plural, one {Kept {count} item in {category}.} other {Kept {count} items in {category}.}}",
+      values,
+    );
+  };
 
   const texts = preview === null ? null : searchableTexts(preview);
   const otherForms = layer === null || texts === null ? [] : otherFormsOf(layer.items, texts);
@@ -496,6 +571,7 @@ function StudioBody({
           <StandInNumbers items={layer.items}>
             {preview.type === "text" ? (
               <TextDeidentifyView
+                activeCategory={activeCategory}
                 layer={layer}
                 onChanges={apply}
                 onSelect={onSelectedId}
@@ -506,6 +582,7 @@ function StudioBody({
             ) : null}
             {preview.type === "pages" ? (
               <VisualDeidentifyCanvas
+                activeCategory={activeCategory}
                 client={client}
                 current={location.page}
                 layer={layer}
@@ -523,6 +600,7 @@ function StudioBody({
                   preview.parts === undefined ? null : (
                     <Suspense fallback={null}>
                       <WorkbookBeside
+                        activeCategory={activeCategory}
                         charts={
                           (
                             preview.sheets.find((sheet) => sheet.name === location.sheet) ??
@@ -540,6 +618,7 @@ function StudioBody({
                     </Suspense>
                   )
                 }
+                activeCategory={activeCategory}
                 layer={layer}
                 onChanges={apply}
                 onSheet={(sheet) => setLocation({ ...location, sheet })}
@@ -551,6 +630,7 @@ function StudioBody({
             ) : null}
             {preview.type === "office" ? (
               <OfficeDeidentifyView
+                activeCategory={activeCategory}
                 client={client}
                 file={file}
                 layer={layer}
@@ -569,7 +649,10 @@ function StudioBody({
             ) : null}
             {railOpen ? (
               <DeidentifyItemRail
+                activeCategory={activeCategory}
                 items={layer.items}
+                onCategoryChange={setChosenCategory}
+                onDecideAll={decideAll}
                 mode={layer.defaultMode}
                 onChanges={apply}
                 onHide={hide}
@@ -598,14 +681,21 @@ function StudioBody({
                   "{count, plural, one {Changed at {count} place of “{words}”.} other {Changed at all {count} places of “{words}”.}}",
                   { count: notice.choice.places, words: notice.choice.preview },
                 )
-              : gt(
-                  "{count, plural, =0 {“{words}” is hidden in every file and message from now on.} one {“{words}” is hidden at {count} place here, and in every file and message from now on.} other {“{words}” is hidden at {count} places here, and in every file and message from now on.}}",
-                  { count: notice.places, words: notice.words },
-                )}
+              : notice.kind === "bulk"
+                ? bulkSaid(notice)
+                : gt(
+                    "{count, plural, =0 {“{words}” is hidden in every file and message from now on.} one {“{words}” is hidden at {count} place here, and in every file and message from now on.} other {“{words}” is hidden at {count} places here, and in every file and message from now on.}}",
+                    { count: notice.places, words: notice.words },
+                  )}
           </span>
           {notice.kind === "widened" ? (
             <Button onClick={() => onlyHere(notice.choice)} size="xs" variant="outline">
               {gt("Only here", { $context: "button, limits a choice to one place" })}
+            </Button>
+          ) : null}
+          {notice.kind === "bulk" ? (
+            <Button onClick={() => undoDecideAll(notice.before)} size="xs" variant="outline">
+              {gt("Undo", { $context: "button, takes back the last change" })}
             </Button>
           ) : null}
           <Button

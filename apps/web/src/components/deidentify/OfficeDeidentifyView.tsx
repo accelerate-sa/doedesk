@@ -1,3 +1,4 @@
+import type { FoundCategory } from "@t3tools/client-runtime/state/chat-copy";
 import type {
   DeidentifyAction,
   DeidentifyFileRef,
@@ -102,11 +103,13 @@ export function OfficeDeidentifyView({
   openMedia,
   onOpenMedia,
   selectedId,
+  activeCategory,
   onSelect,
   onChanges,
 }: {
   readonly client: DeidentifyClient;
   readonly file: DeidentifyFileRef;
+  readonly activeCategory: FoundCategory | null;
   /** How the file is laid out. Undefined for a file that is shown as its text. */
   readonly outline: DeidentifyOfficeOutline | undefined;
   readonly parts: ReadonlyArray<DeidentifyOfficePart>;
@@ -193,6 +196,7 @@ export function OfficeDeidentifyView({
           <h3 className="mb-2 text-muted-foreground text-xs">{caption}</h3>
         )}
         <MarkedText
+          activeCategory={activeCategory}
           className="text-sm leading-7"
           onAction={(id, action) => onChanges([{ type: "setItemAction", id, action }])}
           onMark={(range, action, everywhere) => mark(part.name, range, action, everywhere)}
@@ -212,6 +216,7 @@ export function OfficeDeidentifyView({
   const canvas =
     picture === undefined ? null : (
       <VisualDeidentifyCanvas
+        activeCategory={activeCategory}
         client={client}
         current={0}
         layer={layer}
@@ -287,6 +292,7 @@ export function OfficeDeidentifyView({
                 }
               >
                 <OfficeLayoutView
+                  activeCategory={activeCategory}
                   client={client}
                   file={file}
                   key={layer.fileRevision}

@@ -20,6 +20,8 @@ export interface Planted {
   readonly width: number;
   readonly height: number;
   readonly confidence?: number;
+  /** The reader takes it for handwriting. */
+  readonly handwritten?: boolean;
   /** Not on the page at the first reading: the reader finds it only on a re-read. */
   readonly late?: boolean;
 }
@@ -75,6 +77,7 @@ export const layoutAnswer = (
   scale = 1,
 ) => {
   let text = "";
+  const handwritten: Array<Record<string, unknown>> = [];
   const layoutWords: Array<Record<string, unknown>> = [];
   const layoutLines: Array<Record<string, unknown>> = [];
   for (const line of linesOf(words)) {
@@ -93,6 +96,9 @@ export const layoutAnswer = (
         offset: text.length,
         length: word.text.length,
       });
+      if (word.handwritten === true) {
+        handwritten.push({ offset: text.length, length: word.text.length, confidence: 0.9 });
+      }
       text += word.text;
     });
     const first = line[0] as Planted;
@@ -119,7 +125,7 @@ export const layoutAnswer = (
       pages: [
         { page: 1, width, height, unit: "pixel", angle: 0, words: layoutWords, lines: layoutLines },
       ],
-      handwritten: [],
+      handwritten,
     },
   };
 };

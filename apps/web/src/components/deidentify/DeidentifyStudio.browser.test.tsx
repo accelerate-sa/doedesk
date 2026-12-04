@@ -1783,6 +1783,252 @@ describe("Word and PowerPoint files in the studio", () => {
   });
 });
 
+const regionAt = (x: number, y: number): DeidentifyItem["target"] => ({
+  type: "region",
+  page: 0,
+  polygon: [
+    { x, y },
+    { x: x + 0.12, y },
+    { x: x + 0.12, y: y + 0.06 },
+    { x, y: y + 0.06 },
+  ],
+});
+
+const unreadAt = (id: string, origin: "unreadable" | "ink", x: number, y: number) => {
+  const { preview: _preview, ...item } = found(id, "", regionAt(x, y));
+  return { ...item, kind: "OTHER", label: "Unread writing", origin };
+};
+
+/** A scanned form: three values that were read, and three places nothing could read. */
+const FORM_FILE: FakeFile = {
+  family: "image",
+  preview: IMAGE_FILE.preview,
+  items: [
+    unreadAt("blot-1", "unreadable", 0.1, 0.1),
+    { ...found("person", "Huda Al-Qahtani", regionAt(0.1, 0.3)), kind: "PERSON", label: "Name" },
+    unreadAt("blot-2", "unreadable", 0.4, 0.1),
+    { ...found("firm", "Najd Harbor Logistics", regionAt(0.4, 0.3)), kind: "ORG", label: "Org" },
+    { ...found("port", "Jubail Port Co.", regionAt(0.7, 0.3)), kind: "ORG", label: "Org" },
+    unreadAt("scrawl", "ink", 0.7, 0.1),
+  ],
+};
+
+const openForm = async (wrap?: (ui: ReactNode) => ReactNode) => {
+  const opened = await openStudio("form.png", { "form.png": FORM_FILE }, undefined, wrap);
+  // By its role alone: its name is in the interface's language.
+  const rail = page.getByRole("complementary");
+  await expect.element(rail).toBeVisible();
+  const within = <E extends HTMLElement>(selector: string) =>
+    rail.element().querySelector<E>(selector);
+  const chip = (category: string) =>
+    within<HTMLElement>(`[data-slot=deidentify-category-filters] [data-category="${category}"]`);
+  const listed = () =>
+    [...rail.element().querySelectorAll("[data-slot=deidentify-value]")].map((row) =>
+      row.getAttribute("data-item-id"),
+    );
+  const box = (id: string) =>
+    document.querySelector<HTMLElement>(`[data-testid=deidentify-page] [data-item-id="${id}"]`);
+  const choose = (id: string) =>
+    act(() => {
+      const target = box(id) as HTMLElement;
+      const at = target.getBoundingClientRect();
+      const point = {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        clientX: at.left + 2,
+        clientY: at.top + 2,
+      };
+      target.dispatchEvent(new PointerEvent("pointerdown", point));
+      target.dispatchEvent(new PointerEvent("pointerup", point));
+    });
+  const actions = () =>
+    opened.layers.get("form.png")?.items.map((item) => `${item.id}:${item.action}`);
+  const press = (element: Element | null | undefined) => userEvent.click(element as HTMLElement);
+  await expect.poll(() => chip("all")).not.toBeNull();
+  return { ...opened, rail, within, chip, listed, box, choose, actions, press };
+};
+
+describe("narrowing the studio's list to one kind of value", () => {
+  it("counts each kind on its chip, shows that kind alone, and every kind again", async () => {
+    const { screen, chip, listed, press, within } = await openForm();
+    await using _screen = screen;
+    expect(chip("all")?.textContent).toBe("All6");
+    expect(chip("ORG")?.textContent).toBe("Organisation2");
+    expect(chip("PERSON")?.textContent).toBe("Name1");
+    expect(chip("unreadable")?.textContent).toBe("Unread3");
+    expect(chip("all")?.getAttribute("aria-pressed")).toBe("true");
+
+    await press(chip("ORG"));
+    await expect.poll(listed).toEqual(["firm", "port"]);
+    expect(chip("ORG")?.getAttribute("aria-pressed")).toBe("true");
+    expect(chip("all")?.getAttribute("aria-pressed")).toBe("false");
+    expect(within("[data-slot=deidentify-unread]")).toBeNull();
+
+    // One value of a kind is decided on its own row: nothing is offered for all of it.
+    await press(chip("PERSON"));
+    await expect.poll(listed).toEqual(["person"]);
+    expect(within("[data-slot=deidentify-category-bulk]")).toBeNull();
+
+    // The chosen chip, pressed again, shows every kind.
+    await press(chip("PERSON"));
+    await expect.poll(listed).toEqual(["person", "firm", "port"]);
+    expect(chip("all")?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("offers no chips for a file with one kind of value", async () => {
+    const { screen } = await openStudio("letter.txt", { "letter.txt": TEXT_FILE });
+    await using _screen = screen;
+    const rail = page.getByRole("complementary", { name: "Items" });
+    await expect
+      .poll(() => rail.element().querySelector("[data-slot=deidentify-value]"))
+      .not.toBeNull();
+    expect(rail.element().querySelector("[data-slot=deidentify-category-filters]")).toBeNull();
+  });
+
+  it("lists what was read above what could not be, which opens when asked or chosen on the page", async () => {
+    const { screen, listed, press, within, choose } = await openForm();
+    await using _screen = screen;
+    const section = () => within("[data-slot=deidentify-unread]");
+    const toggle = () => section()?.querySelector<HTMLElement>("button[aria-expanded]");
+    await expect.poll(listed).toEqual(["person", "firm", "port"]);
+    expect(section()?.getAttribute("data-open")).toBe("false");
+    expect(toggle()?.textContent).toBe("Unread3");
+    // Nothing is decided for all of them from a closed section.
+    expect(section()?.querySelector("[data-slot=deidentify-category-bulk]")).toBeNull();
+
+    await press(toggle());
+    await expect.poll(listed).toEqual(["person", "firm", "port", "blot-1", "blot-2", "scrawl"]);
+    expect(section()?.querySelector("[data-slot=deidentify-category-bulk]")).not.toBeNull();
+    await press(toggle());
+    await expect.poll(listed).toEqual(["person", "firm", "port"]);
+
+    // A place nothing could read, chosen on the page, is shown in the list.
+    await choose("blot-2");
+    await expect.poll(() => section()?.getAttribute("data-open")).toBe("true");
+    expect(
+      within('[data-slot=deidentify-value][data-item-id="blot-2"] [aria-current=true]'),
+    ).not.toBeNull();
+    // Closed with it still chosen, the section stays closed.
+    await press(toggle());
+    await expect.poll(() => section()?.getAttribute("data-open")).toBe("false");
+  });
+
+  it("opens the unread places of a file in which nothing else was found", async () => {
+    const { screen } = await openStudio("scan.png", {
+      "scan.png": { ...FORM_FILE, items: FORM_FILE.items.filter((item) => item.origin) },
+    });
+    await using _screen = screen;
+    const rail = page.getByRole("complementary", { name: "Items" });
+    await expect
+      .poll(() =>
+        rail.element().querySelector("[data-slot=deidentify-unread]")?.getAttribute("data-open"),
+      )
+      .toBe("true");
+    expect(rail.element().querySelectorAll("[data-slot=deidentify-value]")).toHaveLength(3);
+    // One kind, but one that is hidden as a precaution: it can still be told apart.
+    expect(
+      rail
+        .element()
+        .querySelector("[data-slot=deidentify-category-filters] [data-category=unreadable]"),
+    ).not.toBeNull();
+  });
+
+  it("decides every value of a kind at once, in this file, and takes it back", async () => {
+    const { screen, chip, press, within, actions, layers } = await openForm();
+    await using _screen = screen;
+    const said = () => document.querySelector("[data-testid=deidentify-notice]")?.textContent;
+    const all = (name: string) =>
+      within(`[data-slot=deidentify-category-bulk] [aria-label="${name}"]`);
+
+    await press(chip("unreadable"));
+    await expect.poll(() => within("[data-slot=deidentify-category-bulk]")).not.toBeNull();
+    expect(within("[data-slot=deidentify-category-bulk]")?.parentElement?.textContent).toContain(
+      "All 3 in Unread",
+    );
+    const before = layers.get("form.png")?.revision;
+    await press(all("Keep all"));
+    await expect
+      .poll(actions)
+      .toEqual([
+        "blot-1:keep",
+        "person:mask",
+        "blot-2:keep",
+        "firm:mask",
+        "port:mask",
+        "scrawl:keep",
+      ]);
+    // One change to the file for all three.
+    expect(Number(layers.get("form.png")?.revision)).toBe(Number(before) + 1);
+    await expect.poll(said).toContain("Kept 3 items in Unread.");
+    await page.getByTestId("deidentify-notice").getByRole("button", { name: "Undo" }).click();
+    await expect.poll(actions).toEqual(FORM_FILE.items.map((item) => `${item.id}:mask`));
+    await expect.poll(said).toBeUndefined();
+
+    // Values that were not treated alike go back each to what it was.
+    await press(chip("ORG"));
+    await press(within('[data-slot=deidentify-value][data-item-id="firm"] [aria-label="Redact"]'));
+    await expect.poll(() => actions()?.[3]).toBe("firm:redact");
+    await press(all("Keep all"));
+    await expect.poll(() => actions()?.slice(3, 5)).toEqual(["firm:keep", "port:keep"]);
+    await expect.poll(said).toContain("Kept 2 items in Organisation.");
+    await press(all("Redact all"));
+    await expect.poll(said).toContain("Redacted 2 items in Organisation.");
+    await page.getByTestId("deidentify-notice").getByRole("button", { name: "Undo" }).click();
+    await expect.poll(() => actions()?.slice(3, 5)).toEqual(["firm:keep", "port:keep"]);
+    // No other kind was touched.
+    expect(actions()?.[1]).toBe("person:mask");
+  });
+
+  it("lets the boxes of other kinds step back on the page, and none once every kind is shown", async () => {
+    const { screen, chip, press, box, choose } = await openForm();
+    await using _screen = screen;
+    const dimmed = () =>
+      FORM_FILE.items
+        .filter((item) => box(item.id)?.getAttribute("data-dimmed") === "true")
+        .map((item) => item.id);
+    await expect.poll(() => box("person")).not.toBeNull();
+    expect(dimmed()).toEqual([]);
+
+    await press(chip("ORG"));
+    await expect.poll(dimmed).toEqual(["blot-1", "person", "blot-2", "scrawl"]);
+    expect(Number(getComputedStyle(box("person") as HTMLElement).opacity)).toBeLessThan(0.5);
+    expect(getComputedStyle(box("firm") as HTMLElement).opacity).toBe("1");
+
+    // A box of another kind can still be chosen, and is then in full sight.
+    await choose("person");
+    await expect.poll(dimmed).toEqual(["blot-1", "blot-2", "scrawl"]);
+    expect(box("person")?.getAttribute("data-selected")).toBe("true");
+
+    await press(chip("all"));
+    await expect.poll(dimmed).toEqual([]);
+  });
+
+  it("lets the marks of other kinds step back in a text", async () => {
+    const { screen } = await openStudio("note.txt", { "note.txt": NOTE_FILE });
+    await using _screen = screen;
+    const rail = page.getByRole("complementary", { name: "Items" });
+    const mark = (id: string) => document.querySelector<HTMLElement>(`mark[data-item-id="${id}"]`);
+    const chip = (category: string) =>
+      rail
+        .element()
+        .querySelector<HTMLElement>(
+          `[data-slot=deidentify-category-filters] [data-category="${category}"]`,
+        );
+    await expect.poll(() => chip("LOCATION")).not.toBeNull();
+    expect(mark("name-1")?.hasAttribute("data-dimmed")).toBe(false);
+
+    await userEvent.click(chip("LOCATION") as HTMLElement);
+    await expect.poll(() => mark("name-1")?.getAttribute("data-dimmed")).toBe("true");
+    expect(mark("name-2")?.getAttribute("data-dimmed")).toBe("true");
+    expect(mark("city-1")?.hasAttribute("data-dimmed")).toBe(false);
+    expect(mark("city-2")?.hasAttribute("data-dimmed")).toBe(false);
+
+    await userEvent.click(chip("all") as HTMLElement);
+    await expect.poll(() => mark("name-1")?.hasAttribute("data-dimmed")).toBe(false);
+  });
+});
+
 describe.each(INTERFACES)("right-to-left content in the $language interface", (shown) => {
   const arabic = shown.language === "ar";
 
@@ -2254,5 +2500,29 @@ describe.each(INTERFACES)("right-to-left content in the $language interface", (s
         }),
       )
       .toHaveTextContent(arabic ? "معلومة شخصية" : "1 found");
+  });
+
+  it("marks an unread box with a question mark, and names it in full", async () => {
+    using app = await inInterface(shown);
+    const { screen, box } = await openForm(app.wrap);
+    await using _screen = screen;
+    await expect.poll(() => box("blot-1")).not.toBeNull();
+    const badge = (id: string) =>
+      box(id)?.querySelector<HTMLElement>("[data-slot=deidentify-box-badge]");
+    for (const id of ["blot-1", "scrawl"]) {
+      expect(badge(id)?.textContent).toBe("?");
+      expect(badge(id)?.getAttribute("dir")).toBe("auto");
+      // The whole name is the box's, for a screen reader and a pointer over it.
+      expect(box(id)?.getAttribute("aria-label")?.length).toBeGreaterThan(3);
+    }
+    if (shown.language === "en") {
+      expect(box("blot-1")?.getAttribute("aria-label")).toBe("Unread writing");
+    }
+    // A stand-in runs the way its own letters do: Arabic is cut at its end, not its start.
+    const named = badge("person") as HTMLElement;
+    expect(named.getAttribute("dir")).toBe("auto");
+    expect(getComputedStyle(named).direction).toBe(
+      /\p{Script=Arabic}/u.test(named.textContent ?? "") ? "rtl" : "ltr",
+    );
   });
 });

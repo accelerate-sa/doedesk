@@ -30,6 +30,15 @@ const { Slot, computer, stack, alerts } = vi.hoisted(() => ({
 vi.mock("react-native", () => ({
   ScrollView: Slot,
   View: Slot,
+  Pressable: (props: {
+    children?: ReactNode;
+    accessibilityState?: { expanded?: boolean };
+    onPress?: () => void;
+  }) => (
+    <button aria-expanded={props.accessibilityState?.expanded} onClick={props.onPress}>
+      {props.children}
+    </button>
+  ),
   Alert: {
     alert: (
       title: string,
@@ -100,6 +109,13 @@ vi.mock("../../components/ui/SheetHeader", () => ({
 vi.mock("../../components/ui/Button", () => ({
   Button: (props: { label: string; disabled?: boolean; onPress?: () => void }) => (
     <button disabled={props.disabled} onClick={props.onPress}>
+      {props.label}
+    </button>
+  ),
+}));
+vi.mock("../../components/ui/Chip", () => ({
+  Chip: (props: { label: string; selected?: boolean; onPress?: () => void }) => (
+    <button data-chip={props.selected ? "on" : "off"} onClick={props.onPress}>
       {props.label}
     </button>
   ),
@@ -408,4 +424,121 @@ it("stops hiding words only after the person confirms, and hides words the check
     changes: [{ type: "hideValue", phrase: "Project Falcon", action: "mask" }],
   });
   expect(view.container.textContent).toContain("Project Falcon");
+});
+
+it("filters what was found by kind, keeps what could not be read apart, and decides a kind at once", async () => {
+  reset();
+  const unreadable = (id: string): DeidentifyItem => ({
+    id,
+    source: "auto",
+    action: "mask",
+    kind: "OTHER",
+    label: "Unreadable",
+    origin: "unreadable",
+    target: { type: "text", start: 0, end: 1 },
+  });
+  const letter = layerOf([
+    value("p1", "PERSON", "Layla Hassan"),
+    value("p2", "PERSON", "Omar Said"),
+    { ...value("p3", "PERSON", "Acme"), action: "keep", rule: "keep" },
+    value("e1", "EMAIL", "layla@example.com"),
+    unreadable("u1"),
+    unreadable("u2"),
+  ]);
+  computer.found.mockResolvedValue({ ok: true, name: "letter.txt", layer: letter });
+  using view = await mount(
+    requestOf({
+      items: [{ path: "letter.txt", kind: "file" }],
+      files: [listed("letter.txt", "unreviewed", 6)],
+    }),
+  );
+  await view.press("Review");
+  const chips = () =>
+    [...view.container.querySelectorAll("button[data-chip]")].map(
+      (chip) => `${chip.textContent}:${chip.getAttribute("data-chip")}`,
+    );
+  const text = () => view.container.textContent ?? "";
+  expect(chips()).toEqual(["All 6:on", "Name 3:off", "Email address 1:off", "Unread 2:off"]);
+
+  // Under everything, what was found comes first and what could not be read waits, closed.
+  expect(text()).toContain("Layla Hassan");
+  expect(text()).toContain("layla@example.com");
+  expect(text()).not.toContain("Unread writing");
+  expect(text()).not.toContain("Choose for all");
+  expect(view.container.querySelector('button[aria-expanded="false"]')?.textContent).toBe(
+    "Unread 2",
+  );
+  await view.press("Unread 2", 1);
+  expect(text().split("Unread writing")).toHaveLength(3);
+  await view.press("Unread 2", 1);
+  expect(text()).not.toContain("Unread writing");
+
+  // One kind lists its own values only; tapping its chip again shows everything.
+  await view.press("Unread 2");
+  expect(chips()).toContain("Unread 2:on");
+  expect(text().split("Unread writing")).toHaveLength(3);
+  expect(text()).not.toContain("Layla Hassan");
+  expect(view.container.querySelector("button[aria-expanded]")).toBeNull();
+  await view.press("Unread 2");
+  expect(chips()[0]).toBe("All 6:on");
+
+  await view.press("Name 3");
+  expect(text()).toContain("Omar Said");
+  expect(text()).not.toContain("layla@example.com");
+  // A value on the never-hide list is not among those decided together.
+  expect(text()).toContain("Choose for all 2 at once");
+  const redacted = {
+    ...letter,
+    revision: "r2",
+    items: letter.items.map((item) =>
+      item.id === "p1" || item.id === "p2" ? { ...item, action: "redact" as const } : item,
+    ),
+  };
+  computer.update.mockResolvedValueOnce({ ok: true, layer: redacted });
+  await view.press("Redact");
+  expect(computer.update).toHaveBeenCalledExactlyOnceWith({
+    file: { kind: "workspace", projectId: "project-1", path: "letter.txt" },
+    changes: [
+      { type: "setItemAction", id: "p1", action: "redact" },
+      { type: "setItemAction", id: "p2", action: "redact" },
+    ],
+  });
+  const pressed = [...view.container.querySelectorAll('button[aria-pressed="true"]')];
+  expect(pressed.map((button) => button.textContent)).toEqual([
+    "Redact",
+    "Redact",
+    "Redact",
+    "Keep",
+  ]);
+
+  // A single kind with one value offers no choice for all of it.
+  await view.press("Email address 1");
+  expect(text()).not.toContain("Choose for all");
+});
+
+it("opens what could not be read when nothing else was found", async () => {
+  reset();
+  const scan = layerOf([
+    {
+      id: "u1",
+      source: "auto",
+      action: "mask",
+      kind: "OTHER",
+      label: "Unreadable",
+      origin: "ink",
+      target: { type: "text", start: 0, end: 1 },
+    },
+  ]);
+  computer.found.mockResolvedValue({ ok: true, name: "scan.txt", layer: scan });
+  using view = await mount(
+    requestOf({
+      items: [{ path: "scan.txt", kind: "file" }],
+      files: [listed("scan.txt", "unreviewed", 1)],
+    }),
+  );
+  await view.press("Review");
+  expect(view.container.querySelector('button[aria-expanded="true"]')?.textContent).toBe(
+    "Unread 1",
+  );
+  expect(view.container.textContent).toContain("Unread marks");
 });
