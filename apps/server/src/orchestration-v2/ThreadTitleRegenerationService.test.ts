@@ -16,6 +16,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -940,6 +941,99 @@ describe("ThreadTitleRegenerationService", () => {
           status: "failed",
           message: "model unavailable",
         });
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  /** A first message with its title marker armed, and the title job's input. */
+  const firstTitle = (key: string) =>
+    Effect.gen(function* () {
+      const threadId = yield* createThread({
+        command: `command:title:${key}:create`,
+        thread: `thread:title:${key}`,
+      });
+      const command = `command:title:${key}:message`;
+      yield* dispatchUserMessage({ command, threadId, text: "Draft the lease renewal" });
+      const requestId = yield* armRegeneration({ command: `command:title:${key}:1`, threadId });
+      const messageId = MessageId.make(`${command}:message`);
+      return { threadId, requestId, kind: { type: "initial" as const, messageId } };
+    });
+
+  it.effect("gives up on a hung provider at the attempt limit, once, and clears the marker", () =>
+    Effect.gen(function* () {
+      const harness = makeHarness({ generateTitle: () => Effect.never });
+      yield* Effect.gen(function* () {
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const titleRegeneration = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+        const input = yield* firstTitle("hung");
+        assert.isOk((yield* threads.getThreadProjection(input.threadId)).thread.titleRegeneration);
+
+        const fiber = yield* titleRegeneration.execute(input).pipe(Effect.forkChild);
+        yield* TestClock.adjust("45 seconds");
+        yield* Fiber.join(fiber);
+
+        // A provider that used its whole time is not asked again.
+        assert.equal(harness.generateThreadTitle.mock.calls.length, 1);
+        const projection = yield* threads.getThreadProjection(input.threadId);
+        assert.equal(projection.thread.title, "Seed title");
+        assert.isNotOk(projection.thread.titleRegeneration);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("tries a first title once more after a quick failure, and no more", () =>
+    Effect.gen(function* () {
+      const harness = makeHarness({
+        generateTitle: () =>
+          Effect.fail(
+            new TextGenerationError({ operation: "generateThreadTitle", detail: "Not signed in" }),
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const titleRegeneration = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+        const input = yield* firstTitle("quick-failure");
+
+        const fiber = yield* titleRegeneration.execute(input).pipe(Effect.forkChild);
+        yield* TestClock.adjust("2 seconds");
+        yield* Fiber.join(fiber);
+
+        assert.equal(harness.generateThreadTitle.mock.calls.length, 2);
+        assert.isNotOk(
+          (yield* threads.getThreadProjection(input.threadId)).thread.titleRegeneration,
+        );
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("holds a slow failure and its retry to one budget", () =>
+    Effect.gen(function* () {
+      let calls = 0;
+      const harness = makeHarness({
+        generateTitle: () =>
+          (calls += 1) === 1
+            ? Effect.sleep("40 seconds").pipe(
+                Effect.andThen(
+                  Effect.fail(
+                    new TextGenerationError({ operation: "generateThreadTitle", detail: "busy" }),
+                  ),
+                ),
+              )
+            : Effect.never,
+      });
+      yield* Effect.gen(function* () {
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const titleRegeneration = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+        const input = yield* firstTitle("budget");
+
+        const fiber = yield* titleRegeneration.execute(input).pipe(Effect.forkChild);
+        yield* TestClock.adjust("60 seconds");
+        yield* Fiber.join(fiber);
+
+        assert.equal(calls, 2);
+        assert.isNotOk(
+          (yield* threads.getThreadProjection(input.threadId)).thread.titleRegeneration,
+        );
       }).pipe(Effect.provide(harness.layer));
     }),
   );

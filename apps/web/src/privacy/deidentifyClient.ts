@@ -91,9 +91,20 @@ const answerOf = async <Answer>(request: Promise<Response>, fallback: Answer): P
   }
 };
 
-const fileNameOf = (response: Response): string => {
+/** The name the server would give the copy, for a response a proxy stripped of its header. */
+const copyNameOf = (file: DeidentifyFileRef): string => {
+  const requested = file.kind === "workspace" ? file.path : (file.name ?? "");
+  const base = requested.slice(
+    Math.max(requested.lastIndexOf("/"), requested.lastIndexOf("\\")) + 1,
+  );
+  if (base === "") return "deidentified";
+  const dot = base.lastIndexOf(".");
+  return dot > 0 ? `${base.slice(0, dot)}.deidentified${base.slice(dot)}` : `${base}.deidentified`;
+};
+
+const fileNameOf = (response: Response, file: DeidentifyFileRef): string => {
   const header = response.headers.get("content-disposition") ?? "";
-  const extended = /filename\*=UTF-8''([^;]+)/iu.exec(header)?.[1];
+  const extended = /filename\*\s*=\s*UTF-8'[^']*'([^;]+)/iu.exec(header)?.[1]?.trim();
   if (extended !== undefined) {
     try {
       return decodeURIComponent(extended);
@@ -101,7 +112,8 @@ const fileNameOf = (response: Response): string => {
       // Falls through to the plain name.
     }
   }
-  return /filename="([^"]+)"/iu.exec(header)?.[1] ?? "deidentified";
+  const plain = /filename\s*=\s*(?:"([^"]+)"|([^;\s]+))/iu.exec(header);
+  return plain?.[1] ?? plain?.[2] ?? copyNameOf(file);
 };
 
 const saveBlob = (blob: Blob, name: string): void => {
@@ -112,7 +124,8 @@ const saveBlob = (blob: Blob, name: string): void => {
   document.body.append(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(address);
+  // The download starts after the click's task: revoking now can cancel a large one.
+  window.setTimeout(() => URL.revokeObjectURL(address), 60_000);
 };
 
 export const liveDeidentifyClient: DeidentifyClient = {
@@ -137,8 +150,10 @@ export const liveDeidentifyClient: DeidentifyClient = {
   download: async (file) => {
     try {
       const response = await post("/export", { file });
-      if (!response.ok || !response.headers.has("content-disposition")) return false;
-      saveBlob(await response.blob(), fileNameOf(response));
+      // A refusal comes back as JSON: only the copy itself is saved.
+      const type = response.headers.get("content-type") ?? "";
+      if (!response.ok || type.startsWith("application/json")) return false;
+      saveBlob(await response.blob(), fileNameOf(response, file));
       return true;
     } catch {
       return false;

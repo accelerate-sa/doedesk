@@ -1865,8 +1865,9 @@ function FilePreviewPanelContent({
           ) : null}
         </div>
       ) : null}
+      {/* An attachment's preview shows these under its own header. */}
       {attachment === undefined ? maskingNote : null}
-      <FileValueMarksNotice />
+      {attachment === undefined ? <FileValueMarksNotice /> : null}
       {relativePath && !attachment && !isHostFile && !canWriteFiles && !fileAccess.isPending ? (
         <div className="shrink-0 border-b px-3 py-1.5 text-2xs text-muted-foreground">
           <T>Read-only connection. Unsaved edits are kept until write access returns.</T>

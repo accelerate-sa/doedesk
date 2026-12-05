@@ -1729,3 +1729,64 @@ it.effect("startup ends the provider turn of a native child root it cancels", ()
     );
   }).pipe(Effect.provide(layerRecoveryTest)),
 );
+
+it.effect("startup recovery clears a title marker only when its job can no longer clear it", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+    const sql = yield* SqlClient.SqlClient;
+    const now = yield* DateTime.now;
+    const titling = (name: string) => ({
+      titleRegeneration: {
+        requestId: CommandId.make(`command:title:${name}`),
+        startedAt: now,
+      },
+    });
+    const job = (name: string, threadId: ThreadId) => ({
+      id: `effect:title:${name}`,
+      commandId: CommandId.make(`command:title:${name}`),
+      threadId,
+      request: { type: "thread-title.generate" as const, kind: { type: "regenerate" as const } },
+    });
+    // No job at all, as a fork that copied its source's marker once had.
+    const orphaned = yield* createThread("title-orphaned", titling("orphaned"));
+    const failed = yield* createThread("title-failed", titling("failed"));
+    const pending = yield* createThread("title-pending", titling("pending"));
+    const running = yield* createThread("title-running", titling("running"));
+    // A job for an earlier request does not keep the current marker alive.
+    const superseded = yield* createThread("title-superseded", titling("superseded"));
+    const untitled = yield* createThread("title-none");
+    yield* outbox.enqueue([
+      job("failed", failed),
+      job("pending", pending),
+      job("running", running),
+      job("superseded-earlier", superseded),
+    ]);
+    yield* sql`
+      UPDATE orchestration_v2_effect_outbox SET status = 'failed'
+      WHERE effect_id = ${"effect:title:failed"}
+    `;
+    yield* sql`
+      UPDATE orchestration_v2_effect_outbox SET status = 'running', lease_owner = 'gone'
+      WHERE effect_id = ${"effect:title:running"}
+    `;
+    assert.deepEqual(
+      new Set(yield* projections.getRecoveryThreadIds("stranded-title-regenerations")),
+      new Set([orphaned, failed, superseded]),
+    );
+
+    yield* recovery.recover;
+
+    const markerOf = (threadId: ThreadId) =>
+      projections.getThread(threadId).pipe(Effect.map((thread) => thread.titleRegeneration));
+    assert.isNull(yield* markerOf(orphaned));
+    assert.isNull(yield* markerOf(failed));
+    assert.isNull(yield* markerOf(superseded));
+    assert.equal((yield* markerOf(pending))?.requestId, CommandId.make("command:title:pending"));
+    // A running job is requeued after a restart, so it still clears its own marker.
+    assert.equal((yield* markerOf(running))?.requestId, CommandId.make("command:title:running"));
+    assert.isUndefined(yield* markerOf(untitled));
+    assert.deepEqual(yield* projections.getRecoveryThreadIds("stranded-title-regenerations"), []);
+  }).pipe(Effect.provide(layerRecoveryTest)),
+);

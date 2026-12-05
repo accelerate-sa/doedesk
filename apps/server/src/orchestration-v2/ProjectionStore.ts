@@ -193,7 +193,8 @@ export type ProjectionRecoveryKind =
   | "restart-continuations"
   | "subagent-results"
   | "delegated-completions"
-  | "unread-steers";
+  | "unread-steers"
+  | "stranded-title-regenerations";
 
 export type ProjectionLimitRecoveryCandidate = Pick<
   OrchestrationV2ThreadShell,
@@ -5277,6 +5278,22 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                       AND target_thread_id = json_extract(child.payload_json, '$.lineage.parentThreadId')
                       AND type = 'subagent_result'
                   )))
+              `;
+            // A title marker is cleared only by its own job, so one whose job is not pending
+            // or running would shimmer in the sidebar forever.
+            case "stranded-title-regenerations":
+              return sql`
+                SELECT thread.thread_id FROM orchestration_v2_projection_threads AS thread
+                WHERE json_valid(thread.payload_json)
+                  AND json_type(thread.payload_json, '$.titleRegeneration') = 'object'
+                  AND NOT EXISTS (
+                    SELECT 1 FROM orchestration_v2_effect_outbox AS job
+                    WHERE job.effect_type = 'thread-title.generate'
+                      AND job.thread_id = thread.thread_id
+                      AND job.command_id =
+                        json_extract(thread.payload_json, '$.titleRegeneration.requestId')
+                      AND job.status IN ('pending', 'running')
+                  )
               `;
             case "restart-continuations":
               return sql`

@@ -240,6 +240,87 @@ describe("browser API CORS", () => {
       await dispose();
     }
   });
+  it("exposes Content-Disposition to the packaged desktop renderer and dev origins", async () => {
+    const layerRoute = Layer.effectDiscard(
+      Effect.gen(function* () {
+        const router = yield* HttpRouter.HttpRouter;
+        yield* router.add(
+          "POST",
+          "/api/privacy/deidentify/export",
+          HttpServerResponse.uint8Array(new TextEncoder().encode("%PDF-1.7"), {
+            contentType: "application/pdf",
+            headers: { "content-disposition": downloadContentDisposition("عقد.pdf") },
+          }),
+        );
+      }),
+    );
+    const exposedHeaders = (response: Response) =>
+      (response.headers.get("access-control-expose-headers") ?? "")
+        .split(",")
+        .map((header) => header.trim().toLowerCase());
+    const exportRequest = (origin: string, method = "POST") =>
+      new Request("http://127.0.0.1:3773/api/privacy/deidentify/export", {
+        method,
+        headers: {
+          origin,
+          ...(method === "OPTIONS"
+            ? {
+                "access-control-request-method": "POST",
+                "access-control-request-headers": "authorization, content-type",
+              }
+            : {}),
+        },
+      });
+
+    const packaged = HttpRouter.toWebHandler(
+      Layer.merge(layerRoute, ServerHttp.layerBrowserApiCors).pipe(
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "http-expose-test-" })),
+        Layer.provide(NodeServices.layer),
+      ),
+      { disableLogger: true },
+    );
+    try {
+      const response = await packaged.handler(exportRequest("doedesk://app"));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("access-control-allow-origin")).toBe("*");
+      expect(exposedHeaders(response)).toContain("content-disposition");
+      expect(response.headers.get("content-disposition")).toContain("filename*=UTF-8''");
+    } finally {
+      await packaged.dispose();
+    }
+
+    const dev = HttpRouter.toWebHandler(
+      Layer.merge(layerRoute, ServerHttp.layerBrowserApiCors).pipe(
+        Layer.provide(
+          Layer.effect(
+            ServerConfig.ServerConfig,
+            Effect.map(ServerConfig.ServerConfig, (config) => ({
+              ...config,
+              devUrl: new URL("http://127.0.0.1:5733"),
+            })),
+          ).pipe(
+            Layer.provide(
+              ServerConfig.layerTest(process.cwd(), { prefix: "http-dev-expose-test-" }),
+            ),
+          ),
+        ),
+        Layer.provide(NodeServices.layer),
+      ),
+      { disableLogger: true },
+    );
+    try {
+      for (const origin of ["http://127.0.0.1:5733", "doedesk://app", "doedesk-dev://app"]) {
+        const response = await dev.handler(exportRequest(origin));
+        expect(response.headers.get("access-control-allow-origin")).toBe(origin);
+        expect(exposedHeaders(response)).toContain("content-disposition");
+        const preflight = await dev.handler(exportRequest(origin, "OPTIONS"));
+        expect(preflight.status).toBe(204);
+        expect(preflight.headers.get("access-control-allow-origin")).toBe(origin);
+      }
+    } finally {
+      await dev.dispose();
+    }
+  });
 });
 
 describe("desktop readiness proof", () => {

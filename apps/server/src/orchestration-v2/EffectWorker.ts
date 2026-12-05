@@ -694,14 +694,46 @@ export const layerExecutor: Layer.Layer<
                   }),
               ),
             );
-          case "thread-title.generate":
+          case "thread-title.generate": {
+            const kind = effect.request.kind;
             return threadTitleRegeneration
-              .execute({
-                threadId: effect.threadId,
-                requestId: effect.commandId,
-                kind: effect.request.kind,
-              })
+              .execute({ threadId: effect.threadId, requestId: effect.commandId, kind })
               .pipe(
+                Effect.timeoutOrElse({
+                  duration: THREAD_TITLE_GENERATE_TIMEOUT,
+                  orElse: () =>
+                    Effect.fail(
+                      `Timed out after ${Duration.format(THREAD_TITLE_GENERATE_TIMEOUT)}.`,
+                    ),
+                }),
+                // Only this job clears the marker, so a last failure must clear it here.
+                Effect.tapCause((cause) =>
+                  willRetry || Cause.hasInterruptsOnly(cause)
+                    ? Effect.void
+                    : threads
+                        .dispatch({
+                          type: "thread.title.regeneration.complete",
+                          commandId: CommandId.make(`${effect.commandId}:title-abandoned`),
+                          threadId: effect.threadId,
+                          requestId: effect.commandId,
+                          ...(kind.type === "regenerate"
+                            ? {
+                                outcome: {
+                                  status: "failed" as const,
+                                  message: "Title generation failed.",
+                                },
+                              }
+                            : {}),
+                        })
+                        .pipe(
+                          Effect.catchCause((clearCause) =>
+                            Effect.logWarning("Failed to clear an abandoned title generation", {
+                              effectId: effect.id,
+                              cause: clearCause,
+                            }),
+                          ),
+                        ),
+                ),
                 Effect.mapError(
                   (cause) =>
                     new OrchestrationEffectExecutionError({
@@ -711,6 +743,7 @@ export const layerExecutor: Layer.Layer<
                     }),
                 ),
               );
+          }
           case "delegated-tasks.stop":
             return threads
               .stopDelegatedTasks({
@@ -733,6 +766,10 @@ export const layerExecutor: Layer.Layer<
     });
   }),
 );
+
+// Above the title service's own budget, so this fires only when something outside the provider
+// call hangs: a running job blocks later work on its thread.
+const THREAD_TITLE_GENERATE_TIMEOUT = Duration.seconds(90);
 
 // A running effect blocks later work on its thread and its lease is never reclaimed in-process,
 // so a stop that hangs must give up and fall through to the normal retry/fail path.

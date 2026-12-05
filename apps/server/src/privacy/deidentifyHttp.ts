@@ -285,6 +285,8 @@ const routesOf = (service: Deidentification.DeidentificationService["Service"]) 
   );
 };
 
-export const layer = Layer.unwrap(
+export const layerRoutes = Layer.unwrap(
   Effect.map(Deidentification.DeidentificationService, routesOf),
-).pipe(Layer.provide(Deidentification.layer));
+);
+
+export const layer = layerRoutes.pipe(Layer.provide(Deidentification.layer));

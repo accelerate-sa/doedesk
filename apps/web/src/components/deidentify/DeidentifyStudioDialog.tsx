@@ -149,7 +149,15 @@ function StudioBody({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { state, scanning, change, rescan, reload } = useDeidentifyStudio(client, file, chatMode);
+  const {
+    state,
+    scanning,
+    downloading,
+    change,
+    rescan,
+    reload,
+    download: saveCopy,
+  } = useDeidentifyStudio(client, file, chatMode);
   const [neverHide, setNeverHide] = useState<string | null>(null);
   // What the last change did beyond the place it was made at, said until the next change.
   const [notice, setNotice] = useState<
@@ -347,7 +355,7 @@ function StudioBody({
   };
 
   const download = async () => {
-    if (await client.download(file)) return;
+    if ((await saveCopy()) !== false) return;
     toastManager.add(
       stackedThreadToast({ type: "error", title: gt("The copy could not be made.") }),
     );
@@ -529,8 +537,12 @@ function StudioBody({
               </Toggle>
             </ToggleGroup>
             <div className="flex items-center">
-              <IconAction label={gt("Download de-identified copy")} onClick={() => void download()}>
-                <DownloadIcon />
+              <IconAction
+                disabled={downloading}
+                label={gt("Download de-identified copy")}
+                onClick={() => void download()}
+              >
+                {downloading ? <Spinner /> : <DownloadIcon />}
               </IconAction>
               {inspection?.canReveal === true ? (
                 <IconAction label={revealLabel} onClick={() => void reveal()}>

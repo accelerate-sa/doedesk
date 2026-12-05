@@ -914,6 +914,52 @@ describe("de-identification studio", () => {
     expect(layers.get("scan.png")?.items.map((item) => item.id)).toEqual(["code"]);
   });
 
+  it("downloads the copy only once a redaction just made has reached the server", async () => {
+    const fake = fakeClient({ "scan.png": IMAGE_FILE });
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const exported: Array<ReadonlyArray<string>> = [];
+    const client: DeidentifyClient = {
+      ...fake.client,
+      update: async (file, changes) => {
+        await held;
+        return fake.client.update(file, changes);
+      },
+      download: async () => {
+        exported.push(fake.layers.get("scan.png")?.items.map((item) => item.action) ?? []);
+        return true;
+      },
+    };
+    await page.viewport(1280, 800);
+    await using _screen = await render(
+      <DeidentifyStudioDialog
+        client={client}
+        file={workspaceFile("scan.png")}
+        onOpenChange={() => undefined}
+        open
+      />,
+    );
+    const sheet = page.getByTestId("deidentify-page");
+    const box = sheet.getByRole("button", { name: /^IBAN/ });
+    await box.click();
+    await page
+      .getByTestId("deidentify-box-actions")
+      .getByRole("button", { name: "Redact" })
+      .click();
+    await expect.element(box).toHaveAttribute("data-action", "redact");
+
+    const download = page.getByRole("button", { name: "Download de-identified copy" });
+    await download.click();
+    await expect.element(download).toBeDisabled();
+    expect(exported).toEqual([]);
+
+    answer();
+    await expect.poll(() => exported).toEqual([["redact"]]);
+    await expect.element(download).toBeEnabled();
+  });
+
   it("masks, redacts and clears a whole column from its header", async () => {
     const { screen, layers } = await openStudio("people.csv", { "people.csv": SHEET_FILE });
     await using _screen = screen;

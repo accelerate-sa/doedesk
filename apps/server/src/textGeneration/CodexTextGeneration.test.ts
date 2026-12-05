@@ -756,6 +756,7 @@ const PREFLIGHT_PRIMARY_STATES = [
   "not installed, fallback model cannot generate text",
   "signed out",
   "signed out, fallback failed",
+  "signed out with a warning",
   "cannot generate text",
   "model cannot generate text",
   "disabled",
@@ -801,6 +802,10 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
           : {}),
         ...(primaryState.startsWith("signed out") && instanceId === primary
           ? { status: "error", auth: { status: "unauthenticated" } }
+          : {}),
+        // Antigravity reports a missing sign-in as a warning, not an error.
+        ...(primaryState === "signed out with a warning" && instanceId === primary
+          ? { status: "warning", auth: { status: "unauthenticated" } }
           : {}),
         ...(primaryState === "signed out, fallback failed" && instanceId === fallback
           ? { status: "error", auth: { status: "unknown" } }

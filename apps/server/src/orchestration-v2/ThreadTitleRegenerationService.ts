@@ -16,6 +16,7 @@ import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -58,6 +59,17 @@ type Outcome =
 
 const MAX_FAILURE_MESSAGE_LENGTH = 300;
 const isTextGenerationError = Schema.is(TextGenerationError);
+// The sidebar shimmers for as long as a title is being written. A provider CLI can hang for its
+// own three-minute limit, so each attempt and the whole job are held to much less.
+const TITLE_ATTEMPT_TIMEOUT = Duration.seconds(45);
+const TITLE_GENERATION_BUDGET = Duration.seconds(60);
+const titleTimeout = (duration: Duration.Duration) =>
+  new TextGenerationError({
+    operation: "generateThreadTitle",
+    detail: `Title generation timed out after ${Duration.format(duration)}.`,
+  });
+const isTitleTimeout = (error: unknown) =>
+  isTextGenerationError(error) && error.detail.startsWith("Title generation timed out");
 const isProjectionStoreThreadNotFoundError = Schema.is(ProjectionStoreThreadNotFoundError);
 
 function failureMessage(cause: Cause.Cause<unknown>): string {
@@ -221,27 +233,40 @@ const make = Effect.gen(function* () {
       const worktreeExists =
         worktreePath !== null &&
         (yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => false)));
-      const result = yield* textGeneration.generateThreadTitle({
-        cwd: worktreeExists ? worktreePath : project.value.workspaceRoot,
-        message: context.message,
-        projectTitle: project.value.title,
-        attachments: context.attachments,
-        ...(input.kind.type === "regenerate" ? { previousTitle: projection.thread.title } : {}),
-        ...(inherited === undefined ? {} : { forkSource: inherited }),
-        instructions: settings.threadTitleInstructions,
-        modelSelection: settings.textGenerationModelSelection,
-        projectId: projection.thread.projectId,
-        chatPrivacyMode: projection.thread.privacyMode ?? "masked",
-      });
+      const result = yield* textGeneration
+        .generateThreadTitle({
+          cwd: worktreeExists ? worktreePath : project.value.workspaceRoot,
+          message: context.message,
+          projectTitle: project.value.title,
+          attachments: context.attachments,
+          ...(input.kind.type === "regenerate" ? { previousTitle: projection.thread.title } : {}),
+          ...(inherited === undefined ? {} : { forkSource: inherited }),
+          instructions: settings.threadTitleInstructions,
+          modelSelection: settings.textGenerationModelSelection,
+          projectId: projection.thread.projectId,
+          chatPrivacyMode: projection.thread.privacyMode ?? "masked",
+        })
+        .pipe(
+          Effect.timeoutOrElse({
+            duration: TITLE_ATTEMPT_TIMEOUT,
+            orElse: () => Effect.fail(titleTimeout(TITLE_ATTEMPT_TIMEOUT)),
+          }),
+        );
       const generatedTitle = result.title.trim();
       return isNewThreadTitle(generatedTitle) ||
         (input.kind.type === "regenerate" && generatedTitle === projection.thread.title.trim())
         ? { status: "unchanged" as const }
         : { status: "renamed" as const, title: result.title };
     }).pipe(
+      // One more try for a first title, unless the provider already used its time.
       Effect.retry({
-        times: input.kind.type === "initial" ? 2 : 0,
-        schedule: Schedule.exponential("2 seconds"),
+        times: input.kind.type === "initial" ? 1 : 0,
+        schedule: Schedule.spaced("2 seconds"),
+        while: (error) => !isTitleTimeout(error),
+      }),
+      Effect.timeoutOrElse({
+        duration: TITLE_GENERATION_BUDGET,
+        orElse: () => Effect.fail(titleTimeout(TITLE_GENERATION_BUDGET)),
       }),
       Effect.catchCause((cause) =>
         Cause.hasInterruptsOnly(cause)

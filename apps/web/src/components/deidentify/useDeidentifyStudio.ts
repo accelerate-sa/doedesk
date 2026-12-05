@@ -47,6 +47,8 @@ export function useDeidentifyStudio(
   const [openedIn] = useState(chatMode);
   const [state, setState] = useState<StudioState>({ phase: "loading" });
   const [scanning, setScanning] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const exporting = useRef(false);
   const unanswered = useRef(0);
   const inOrder = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -110,5 +112,25 @@ export function useDeidentifyStudio(
     return read;
   };
 
-  return { state, scanning, change, rescan, reload };
+  /**
+   * Saves the copy once every change already made has reached the server, so it holds them.
+   * False when it could not be made; a second press while one is being made does nothing.
+   */
+  const download = async (): Promise<boolean | null> => {
+    if (exporting.current) return null;
+    exporting.current = true;
+    setDownloading(true);
+    let saved = false;
+    try {
+      await inOrder.current;
+      saved = await client.download(opened);
+    } catch {
+      saved = false;
+    }
+    exporting.current = false;
+    setDownloading(false);
+    return saved;
+  };
+
+  return { state, scanning, downloading, change, rescan, reload, download };
 }

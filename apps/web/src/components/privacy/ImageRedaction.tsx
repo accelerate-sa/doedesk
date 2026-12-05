@@ -74,7 +74,8 @@ const save = (fileName: string, blob: Blob): void => {
   anchor.href = url;
   anchor.download = fileName;
   anchor.click();
-  URL.revokeObjectURL(url);
+  // The download starts after the click's task: revoking now can cancel it.
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 };
 
 /** The redacted image and the masked text of each recent attachment, to download. */

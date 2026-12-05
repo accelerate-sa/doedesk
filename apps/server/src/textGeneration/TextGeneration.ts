@@ -158,7 +158,8 @@ export const make = Effect.gen(function* () {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const selected = snapshots.find((provider) => provider.instanceId === selection.instanceId);
     const selectedDisabled = selected?.enabled === false;
-    // Only a failed probe counts: a pending one is also not installed yet.
+    // A missing install counts only once probed: a pending probe is also not installed yet.
+    // A known sign-out counts at any status (Antigravity reports it as a warning).
     const unusable =
       textGeneratorCannotRun ||
       selectedDisabled ||
@@ -166,8 +167,8 @@ export const make = Effect.gen(function* () {
         (!isProviderTextGenerationCapable(selected) ||
           selected.models.find((model) => model.slug === selection.model)
             ?.supportsTextGeneration === false ||
-          (selected.status === "error" &&
-            (!selected.installed || selected.auth.status === "unauthenticated"))));
+          selected.auth.status === "unauthenticated" ||
+          (selected.status === "error" && !selected.installed)));
     if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(

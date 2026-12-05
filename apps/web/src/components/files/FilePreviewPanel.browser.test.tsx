@@ -80,9 +80,19 @@ vi.mock(import("~/browser/previewRuntime"), async (original) => ({
   ...(await original()),
   usePreviewAvailable: () => true,
 }));
+// Masking as this computer has it: loading, so no highlight is offered, unless a test sets it.
+const privacy = vi.hoisted(() => ({
+  status: { kind: "loading" } as unknown,
+  primary: null as unknown,
+}));
+vi.mock(import("~/privacy/privacyClient"), async (original) => ({
+  ...(await original()),
+  usePrivacyStatus: (() => privacy.status) as never,
+}));
 vi.mock(import("~/state/environments"), async (original) => ({
   ...(await original()),
   useEnvironmentHttpBaseUrl: () => "http://environment.test",
+  usePrimaryEnvironmentId: (() => privacy.primary) as never,
 }));
 vi.mock(import("~/state/assets"), async (original) => {
   const actual = await original();
@@ -205,6 +215,9 @@ function setup() {
   state.diffWorkersReady = true;
   studio.chatMode = null;
   studio.review.mockReset();
+  privacy.status = { kind: "loading" };
+  privacy.primary = null;
+  localStorage.removeItem("doedesk.highlightReplacedValues");
   let mints = 0;
   state.mintUrl.mockReset().mockImplementation(async () => `/assets/report.docx?mint=${++mints}`);
   state.writeFile.mockReset().mockResolvedValue(AsyncResult.success(undefined));
@@ -757,6 +770,66 @@ describe("masking review from a sent file's preview", () => {
     await expect
       .element(screen.getByText("Showing your original file. Your AI sees a redacted copy."))
       .toBeVisible();
+  });
+});
+
+describe("the highlight switch and its notice", () => {
+  const scan = {
+    type: "file",
+    id: "att-scan",
+    name: "scan.png",
+    mimeType: "image/png",
+    sizeBytes: 2048,
+  } as const;
+  const scanned = (attached: boolean) => (
+    <FilePreviewPanel
+      environmentId={environmentId}
+      cwd="/workspace"
+      projectName="Project"
+      relativePath={scan.name}
+      {...(attached ? { attachment: scan } : {})}
+      threadRef={threadRef}
+      composerDraftTarget={threadRef}
+      keybindings={[]}
+      availableEditors={[]}
+      openInShortcutEnabled={false}
+      revealLine={null}
+      revealRequestId={0}
+      onOpenFile={vi.fn()}
+      onNavigateFolder={vi.fn()}
+      folderTrail={undefined}
+      onPendingChange={vi.fn()}
+      selectedFilePending={false}
+      workspaceMutationId={null}
+    />
+  );
+
+  it.each([
+    { file: "a sent picture", attached: true },
+    { file: "a picture in the folder", attached: false },
+  ])("shows each once for $file", async ({ attached }) => {
+    using _settings = setup();
+    privacy.status = { kind: "ready", status: { mode: "cloud", vaultSize: 1 } };
+    privacy.primary = environmentId;
+    studio.chatMode = "mask";
+    const picture =
+      'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"/>';
+    state.assetUrl = { _tag: "Success", url: picture, expiresAt: Number.MAX_SAFE_INTEGER };
+    state.mintUrl.mockResolvedValue(picture);
+    await using screen = await render(scanned(attached));
+    const on = screen.getByRole("button", { name: "Highlight what DoeDesk replaces" });
+    await expect.element(on).toBeVisible();
+    expect(on.elements()).toHaveLength(1);
+
+    await on.click();
+    const notice = screen.getByText(/This file has no text to highlight\./);
+    await expect.element(notice).toBeVisible();
+    expect(notice.elements()).toHaveLength(1);
+    expect(screen.container.querySelectorAll("[data-file-value-marks-notice]")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Hide highlights" }).elements()).toHaveLength(1);
+    expect(screen.container.querySelectorAll("[data-preview-masking-note]")).toHaveLength(
+      attached ? 1 : 0,
+    );
   });
 });
 

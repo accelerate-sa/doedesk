@@ -94,6 +94,7 @@ function layerExecutorFor(input: {
   readonly interrupt?: ProviderTurnControlService.ProviderTurnControlServiceV2Shape["interrupt"];
   readonly rollback?: CheckpointRollbackService.CheckpointRollbackServiceV2Shape["execute"];
   readonly respond?: RuntimeRequestService.RuntimeRequestServiceV2["Service"]["respond"];
+  readonly generateTitle?: ThreadTitleRegenerationService.ThreadTitleRegenerationService["Service"]["execute"];
 }) {
   const record = (event: string) => Ref.update(input.events, (events) => [...events, event]);
   const layerDependencies = Layer.mergeAll(
@@ -167,7 +168,7 @@ function layerExecutorFor(input: {
     Layer.succeed(
       ThreadTitleRegenerationService.ThreadTitleRegenerationService,
       ThreadTitleRegenerationService.ThreadTitleRegenerationService.of({
-        execute: () => Effect.void,
+        execute: input.generateTitle ?? (() => Effect.void),
       }),
     ),
   );
@@ -301,6 +302,56 @@ it.effect.each([
     }).pipe(Effect.provide(layer));
     assert.deepEqual(yield* Ref.get(failures), [message]);
   }),
+);
+
+it.effect.each([
+  { name: "fails", generateTitle: () => Effect.die("projection unavailable"), wait: "0 millis" },
+  { name: "hangs", generateTitle: () => Effect.never, wait: "90 seconds" },
+] as const)(
+  "clears a title marker once its last generation attempt $name",
+  ({ generateTitle, wait }) =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      const cleared = yield* Ref.make<ReadonlyArray<unknown>>([]);
+      const layer = layerExecutorFor({
+        events: yield* Ref.make<ReadonlyArray<string>>([]),
+        generateTitle,
+        threads: {
+          dispatch: (command) =>
+            Ref.update(cleared, (current) =>
+              command.type === "thread.title.regeneration.complete"
+                ? [...current, command]
+                : current,
+            ).pipe(Effect.as({ sequence: 1, storedEvents: [] })),
+        },
+      });
+      yield* Effect.gen(function* () {
+        const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;
+        const title: EffectOutbox.OrchestrationEffectV2 = {
+          ...restartEffect(now, { type: "detach" }),
+          commandId: CommandId.make("command:title:abandoned"),
+          request: { type: "thread-title.generate", kind: { type: "regenerate" } },
+        };
+        const attempt = (willRetry: boolean) =>
+          Effect.gen(function* () {
+            const fiber = yield* executor.execute(title, { willRetry }).pipe(Effect.forkChild);
+            yield* TestClock.adjust(wait);
+            return yield* Fiber.await(fiber);
+          });
+        assert.isTrue(Exit.isFailure(yield* attempt(true)));
+        assert.deepEqual(yield* Ref.get(cleared), []);
+        assert.isTrue(Exit.isFailure(yield* attempt(false)));
+      }).pipe(Effect.provide(layer));
+      assert.deepEqual(yield* Ref.get(cleared), [
+        {
+          type: "thread.title.regeneration.complete",
+          commandId: CommandId.make("command:title:abandoned:title-abandoned"),
+          threadId,
+          requestId: CommandId.make("command:title:abandoned"),
+          outcome: { status: "failed", message: "Title generation failed." },
+        },
+      ]);
+    }),
 );
 
 it.effect("does not report an answer whose last delivery attempt is interrupted", () =>

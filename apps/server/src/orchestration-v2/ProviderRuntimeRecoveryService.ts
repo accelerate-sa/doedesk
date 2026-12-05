@@ -1241,8 +1241,47 @@ export const make = Effect.gen(function* () {
     Effect.mapError((cause) => new ProviderRuntimeRecoveryError({ operation: "reconcile", cause })),
   );
 
+  // A title job that failed for good, or a marker a fork copied, never clears its marker, and
+  // the sidebar shimmers on any marker. Runs after the outbox drain has requeued running jobs.
+  const repairStrandedTitleRegenerations = Effect.fn(
+    "ProviderRuntimeRecoveryService.repairStrandedTitleRegenerations",
+  )(function* () {
+    const threadIds = yield* projections.getRecoveryThreadIds("stranded-title-regenerations");
+    for (const threadId of threadIds) {
+      const thread = yield* projections.findThread(threadId);
+      if (thread === null || thread.titleRegeneration == null) continue;
+      const commandId = CommandId.make(
+        `command:title-regeneration-repair:${thread.titleRegeneration.requestId}`,
+      );
+      const now = yield* DateTime.now;
+      const id = yield* ids.allocate.event({ threadId, commandId });
+      yield* eventSink.writeWithEffects({
+        commandId,
+        events: [
+          {
+            id,
+            type: "thread.metadata-updated",
+            threadId,
+            providerInstanceId: thread.providerInstanceId,
+            occurredAt: now,
+            payload: { ...thread, titleRegeneration: null, updatedAt: now },
+          },
+        ],
+        effects: [],
+      });
+    }
+    return threadIds.length;
+  });
+
   const recover = Effect.gen(function* () {
-    return (yield* reconcile("startup")) satisfies ProviderRuntimeRecoverySummary;
+    const summary = yield* reconcile("startup");
+    // A marker left on is cosmetic: it must never hold up startup.
+    yield* repairStrandedTitleRegenerations().pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("Failed to clear stranded thread title markers", { cause }),
+      ),
+    );
+    return summary satisfies ProviderRuntimeRecoverySummary;
   });
 
   return ProviderRuntimeRecoveryService.of({ reconcile, prepareForShutdown, recover });
