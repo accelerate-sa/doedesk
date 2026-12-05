@@ -144,6 +144,11 @@ export const DeidentifyLayer = Schema.Struct({
   items: Schema.Array(DeidentifyItem),
   /** True when some of the file could not be checked and is hidden until a person looks. */
   unchecked: Schema.Boolean,
+  /**
+   * True when photos and non-text marks the reader did not read as text are covered in this file.
+   * Optional for an older server or non-visual file.
+   */
+  coverUnreadMarks: Schema.optional(Schema.Boolean),
   /** Changes when the file's content does: a picture of the file itself is cached by this. */
   fileRevision: Schema.String,
   /** Changes with every change to the layer: a picture drawn from it is cached by this. */
@@ -753,6 +758,7 @@ export const DeidentifyLayerChange = Schema.Union([
     target: DeidentifyTarget,
   }),
   Schema.Struct({ type: Schema.Literal("removeItem"), id: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("setCoverUnreadMarks"), on: Schema.Boolean }),
   Schema.Struct({
     type: Schema.Literal("setReviewState"),
     state: Schema.Literals(["reviewed", "unreviewed", "skipped"]),

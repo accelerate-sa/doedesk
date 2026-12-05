@@ -653,7 +653,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     scope: "environment",
     searchTerms: [
       msg(
-        "image screenshot photo redact black box censor OCR reading tool scan PDF attachment withhold",
+        "image screenshot photo redact black box censor OCR reading tool scan PDF attachment withhold cover graphics drawing unreadable",
       ),
     ],
   },

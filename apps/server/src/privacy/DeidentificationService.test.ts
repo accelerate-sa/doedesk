@@ -50,7 +50,10 @@ interface Fixture {
 }
 
 /** The service over a project folder and a state folder of its own, and a vault to look into. */
-const withService = <A, E>(use: (fixture: Fixture) => Effect.Effect<A, E, Scope.Scope>) =>
+const withService = <A, E>(
+  use: (fixture: Fixture) => Effect.Effect<A, E, Scope.Scope>,
+  extra: Omit<DeidentifyContext, "pseudonymizer"> = {},
+) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const root = yield* fs.makeTempDirectoryScoped({ prefix: "deidentify-project-" });
@@ -58,6 +61,7 @@ const withService = <A, E>(use: (fixture: Fixture) => Effect.Effect<A, E, Scope.
     const vault = new Vault(NodePath.join(stateDir, "vault.json"));
     const context: DeidentifyContext = {
       pseudonymizer: new Pseudonymizer(vault, patternDetector),
+      ...extra,
     };
     const sources = Layer.succeed(Deidentification.DeidentificationSources, {
       stateDir,
@@ -93,6 +97,37 @@ const whitePng = (): Promise<Buffer> =>
   sharp({ create: { width: 200, height: 120, channels: 3, background: "#ffffff" } })
     .png()
     .toBuffer();
+
+/** A reader that finds no words: whatever is on the picture is marks it could not read. */
+const wordlessReader = {
+  readLayout: async (bytes: Buffer) => {
+    const { width = 0, height = 0 } = await sharp(bytes).metadata();
+    return {
+      text: "",
+      pages: 1,
+      layout: {
+        pages: [{ page: 1, width, height, unit: "pixel", angle: 0, words: [], lines: [] }],
+        handwritten: [],
+      },
+    };
+  },
+};
+
+/** A white page with a row of letter-sized grey strokes on it that no reader returned. */
+const markedPng = (): Promise<Buffer> => {
+  const [width, height] = [1000, 600];
+  const data = Buffer.alloc(width * height * 3, 255);
+  for (let mark = 0; mark < 9; mark += 1) {
+    for (let y = 300; y < 318; y += 1) {
+      for (let x = 80 + mark * 22; x < 92 + mark * 22; x += 4) {
+        data.fill(128, (y * width + x) * 3, (y * width + x) * 3 + 3);
+      }
+    }
+  }
+  return sharp(data, { raw: { width, height, channels: 3 } })
+    .png()
+    .toBuffer();
+};
 
 describe("DeidentificationService", () => {
   it.effect("finds what a text file holds and shows it without touching the vault", () =>
@@ -853,6 +888,168 @@ describe("DeidentificationService", () => {
         const after = yield* service.inspect({ file: ref });
         assert.deepStrictEqual(after.preview, { type: "text", text: sent });
       }),
+    ),
+  );
+
+  it.effect(
+    "covers a picture's unread marks for one file when asked, and uncovers them again",
+    () =>
+      withService(
+        ({ service, write, file }) =>
+          Effect.gen(function* () {
+            write("marks.png", yield* Effect.promise(markedPng));
+            const inks = (items: ReadonlyArray<DeidentifyItem>) =>
+              items.filter((item) => item.origin === "ink");
+
+            // Off unless asked: the marks are left as they are.
+            const first = yield* service.inspect({ file: file("marks.png") });
+            assert.strictEqual(first.layer.coverUnreadMarks, false);
+            assert.deepStrictEqual(inks(first.layer.items), []);
+            const polygon = [
+              { x: 0.6, y: 0.1 },
+              { x: 0.9, y: 0.1 },
+              { x: 0.9, y: 0.3 },
+              { x: 0.6, y: 0.3 },
+            ];
+            const boxed = yield* service.updateLayer({
+              file: file("marks.png"),
+              changes: [
+                { type: "addItem", action: "redact", target: { type: "region", page: 0, polygon } },
+              ],
+            });
+            const box = boxed.items.find((item) => item.source === "manual");
+            assert.isDefined(box);
+
+            const on = yield* service.updateLayer({
+              file: file("marks.png"),
+              changes: [{ type: "setCoverUnreadMarks", on: true }],
+            });
+            assert.strictEqual(on.coverUnreadMarks, true);
+            assert.isAbove(inks(on.items).length, 0);
+            assert.isTrue(inks(on.items).every((item) => item.action === "mask"));
+            assert.deepStrictEqual(
+              on.items.find((item) => item.id === box?.id),
+              box,
+            );
+            // Kept for this file: opening it again does not change it back.
+            const reopened = yield* service.inspect({ file: file("marks.png") });
+            assert.strictEqual(reopened.layer.coverUnreadMarks, true);
+            assert.deepStrictEqual(inks(reopened.layer.items), inks(on.items));
+
+            // A person's own choice on one of them outlasts turning the setting off.
+            const [chosen, ...rest] = inks(on.items);
+            const decided = yield* service.updateLayer({
+              file: file("marks.png"),
+              changes: [{ type: "setItemAction", id: chosen?.id ?? "", action: "redact" }],
+            });
+            assert.strictEqual(
+              decided.items.find((item) => item.id === chosen?.id)?.action,
+              "redact",
+            );
+
+            const off = yield* service.updateLayer({
+              file: file("marks.png"),
+              changes: [{ type: "setCoverUnreadMarks", on: false }],
+            });
+            assert.strictEqual(off.coverUnreadMarks, false);
+            assert.deepStrictEqual(
+              inks(off.items).map((item) => [item.id, item.action]),
+              [[chosen?.id, "redact"]],
+            );
+            for (const item of rest) {
+              assert.isUndefined(off.items.find((other) => other.id === item.id));
+            }
+            assert.deepStrictEqual(
+              off.items.find((item) => item.id === box?.id),
+              box,
+            );
+
+            const again = yield* service.updateLayer({
+              file: file("marks.png"),
+              changes: [{ type: "setCoverUnreadMarks", on: true }],
+            });
+            assert.strictEqual(inks(again.items).length, inks(on.items).length);
+            assert.strictEqual(
+              again.items.find((item) => item.id === chosen?.id)?.action,
+              "redact",
+            );
+          }),
+        { reader: wordlessReader },
+      ),
+  );
+
+  it.effect(
+    "follows the global setting for a file nobody set, and leaves text files without it",
+    () =>
+      withService(
+        ({ service, write, file }) =>
+          Effect.gen(function* () {
+            write("marks.png", yield* Effect.promise(markedPng));
+            write("letter.txt", LETTER);
+            const picture = yield* service.inspect({ file: file("marks.png") });
+            assert.strictEqual(picture.layer.coverUnreadMarks, true);
+            assert.isAbove(picture.layer.items.filter((item) => item.origin === "ink").length, 0);
+            const letter = yield* service.inspect({ file: file("letter.txt") });
+            assert.isUndefined(letter.layer.coverUnreadMarks);
+          }),
+        { reader: wordlessReader, policy: { coverUnreadInk: true } },
+      ),
+  );
+
+  it.effect("brings a picture checked by an earlier reading up to date in the chats it is in", () =>
+    withService(
+      ({ service, write, file, stateDir }) =>
+        Effect.gen(function* () {
+          write("marks.png", yield* Effect.promise(markedPng));
+          yield* service.inspect({ file: file("marks.png") });
+          const fresh = (yield* service.decisions(PROJECT))("marks.png");
+          assert.include(fresh, ":s2");
+
+          // As an earlier version left it: read the first way, marks covered as they then were.
+          const layers = NodePath.join(stateDir, "privacy", "layers");
+          const [stored] = NodeFS.readdirSync(layers);
+          const path = NodePath.join(layers, stored ?? "");
+          const { scan: _scan, ...before } = JSON.parse(NodeFS.readFileSync(path, "utf8")) as {
+            scan?: number;
+            items: ReadonlyArray<unknown>;
+          };
+          const inkItem = {
+            id: "auto-ink-old",
+            source: "auto",
+            origin: "ink",
+            action: "mask",
+            kind: "OTHER",
+            label: "Marks that could not be read",
+            target: {
+              type: "region",
+              page: 0,
+              polygon: [
+                { x: 0.08, y: 0.5 },
+                { x: 0.3, y: 0.5 },
+                { x: 0.3, y: 0.53 },
+                { x: 0.08, y: 0.53 },
+              ],
+            },
+          };
+          NodeFS.writeFileSync(path, JSON.stringify({ ...before, items: [inkItem] }));
+
+          // A chat that has the file sees a new decision and makes its copy again: no new chat.
+          const old = (yield* service.decisions(PROJECT))("marks.png");
+          assert.include(old, ":rescan");
+          assert.notStrictEqual(old, fresh);
+          assert.strictEqual(yield* service.status(file("marks.png")), "unreviewed");
+          const again = yield* service.inspect({ file: file("marks.png") });
+          assert.deepStrictEqual(
+            again.layer.items.filter((item) => item.origin === "ink"),
+            [],
+          );
+          const upgraded = (yield* service.decisions(PROJECT))("marks.png");
+          assert.include(upgraded, ":s2");
+          assert.notStrictEqual(upgraded, old);
+          const { scan } = JSON.parse(NodeFS.readFileSync(path, "utf8")) as { scan?: number };
+          assert.strictEqual(scan, 2);
+        }),
+      { reader: wordlessReader },
     ),
   );
 });

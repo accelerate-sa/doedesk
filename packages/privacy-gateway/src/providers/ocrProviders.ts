@@ -767,10 +767,19 @@ const googleDocumentAi = (
     const placed = pages.map((page) => {
       const dimension = asRecord(page.dimension);
       const size = { width: count(dimension?.width), height: count(dimension?.height) };
+      const unitRaw =
+        typeof dimension?.unit === "string" ? dimension.unit.toLowerCase() : undefined;
       return {
         page: page.pageNumber,
         ...size,
-        unit: dimension?.unit === "pixels" ? "pixel" : dimension?.unit,
+        unit:
+          unitRaw === "pixels"
+            ? "pixel"
+            : unitRaw === "inches"
+              ? "inch"
+              : unitRaw === "points"
+                ? "point"
+                : dimension?.unit,
         angle: 0,
         words: recordsOf(page.tokens).flatMap((token) => {
           const layout = asRecord(token.layout);

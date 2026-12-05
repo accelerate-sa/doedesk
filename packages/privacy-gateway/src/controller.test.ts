@@ -90,6 +90,36 @@ describe("what a provider's process is given", () => {
   });
 });
 
+describe("covering unread marks in pictures", () => {
+  it("is off until the user turns it on, and that is remembered and reaches de-identification", async () => {
+    await using harness = await makeController({ mode: "unconfigured" });
+    expect(harness.controller.status()).toMatchObject({ coverUnreadMarks: false });
+    const before = harness.controller.deidentifyContext();
+    expect(before).toBeDefined();
+    expect(before?.policy?.coverUnreadInk).toBeUndefined();
+    // Asked again with nothing changed, the same context: an engine keeps its state by it.
+    expect(harness.controller.deidentifyContext()).toBe(before);
+
+    harness.controller.setPreference({ kind: "coverUnreadMarks", on: true });
+    expect(harness.controller.status()).toMatchObject({ coverUnreadMarks: true });
+    const after = harness.controller.deidentifyContext();
+    expect(after).not.toBe(before);
+    expect(after?.policy?.coverUnreadInk).toBe(true);
+    expect(after?.pseudonymizer).toBe(before?.pseudonymizer);
+    // The choice does not change how an agent's process is started.
+    expect(harness.routingChanges()).toBe(0);
+
+    await harness.controller.configure({ mode: "off" });
+    await harness.controller.configure({ mode: "unconfigured" });
+    expect(harness.controller.status()).toMatchObject({ coverUnreadMarks: true });
+    expect(harness.controller.deidentifyContext()?.policy?.coverUnreadInk).toBe(true);
+
+    harness.controller.setPreference({ kind: "coverUnreadMarks", on: false });
+    expect(harness.controller.status()).toMatchObject({ coverUnreadMarks: false });
+    expect(harness.controller.deidentifyContext()?.policy?.coverUnreadInk).toBeUndefined();
+  });
+});
+
 describe("the reading tool", () => {
   it("is offered until the user says otherwise, and that is remembered", async () => {
     await using harness = await makeController({ mode: "unconfigured" });

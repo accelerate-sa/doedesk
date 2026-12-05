@@ -82,6 +82,22 @@ describe("the reading tool", () => {
     );
   });
 
+  it("leaves unread graphics clear until asked, and covers them once the switch is pressed", async () => {
+    setup();
+    await using screen = await render(<ReadingToolSection status={status()} />, {
+      router: false,
+    });
+    const cover = screen.getByRole("switch", { name: "Cover unreadable graphics and images" });
+    await expect.element(cover).not.toBeChecked();
+    await press(cover);
+    await vi.waitFor(() =>
+      expect(client.setPrivacyPreference).toHaveBeenCalledWith({
+        kind: "coverUnreadMarks",
+        on: true,
+      }),
+    );
+  });
+
   it("locks the switch while de-identification is off", async () => {
     setup();
     await using screen = await render(
@@ -90,6 +106,9 @@ describe("the reading tool", () => {
     );
     await expect
       .element(screen.getByRole("switch", { name: "Reading tool for agents" }))
+      .toBeDisabled();
+    await expect
+      .element(screen.getByRole("switch", { name: "Cover unreadable graphics and images" }))
       .toBeDisabled();
   });
 });

@@ -78,24 +78,49 @@ const readSpan = (
   return { offset: offset as number, length: length as number };
 };
 
+const normalizeUnit = (value: unknown): string => {
+  if (typeof value !== "string" || value.trim() === "") return "pixel";
+  const lower = value.trim().toLowerCase();
+  if (lower === "pixels") return "pixel";
+  if (lower === "inches") return "inch";
+  if (lower === "points") return "point";
+  return lower;
+};
+
+export interface ParseLayoutOptions {
+  /** Allowed page measurement units. Defaults to `["pixel"]` for single-image redaction. */
+  readonly allowedUnits?: ReadonlyArray<string> | undefined;
+}
+
 /**
  * Checks a layout against the text it came with and returns it typed. Anything that does not add
  * up is an error, never a repair: a word that is in the text but has no place, a place outside
  * the text, a word whose text is not what the text says at that position.
  */
-export const parseLayout = (text: string, value: unknown): OcrLayout => {
+export const parseLayout = (
+  text: string,
+  value: unknown,
+  options?: ParseLayoutOptions,
+): OcrLayout => {
   if (!isRecord(value) || !Array.isArray(value.pages)) {
     throw new LayoutUnusableError("The reading service gave no word positions.");
   }
+  const allowedUnits = options?.allowedUnits ?? ["pixel"];
   const covered = new Uint8Array(text.length);
   const pages = value.pages.map((rawPage, index): LayoutPage => {
     if (!isRecord(rawPage) || !Array.isArray(rawPage.words)) {
       throw new LayoutUnusableError("The reading service gave a page without word positions.");
     }
-    if ((rawPage.unit ?? "pixel") !== "pixel") {
+    const unit = normalizeUnit(rawPage.unit);
+    if (!allowedUnits.includes(unit)) {
       throw new LayoutUnusableError("The reading service did not measure the image in pixels.");
     }
-    if (!isFiniteNumber(rawPage.width) || !isFiniteNumber(rawPage.height)) {
+    if (
+      !isFiniteNumber(rawPage.width) ||
+      !isFiniteNumber(rawPage.height) ||
+      rawPage.width <= 0 ||
+      rawPage.height <= 0
+    ) {
       throw new LayoutUnusableError("The reading service did not give the page's size.");
     }
     const words = rawPage.words.map((rawWord): LayoutWord => {
@@ -127,7 +152,7 @@ export const parseLayout = (text: string, value: unknown): OcrLayout => {
       page: isFiniteNumber(rawPage.page) ? rawPage.page : index + 1,
       width: rawPage.width,
       height: rawPage.height,
-      unit: "pixel",
+      unit,
       angle: isFiniteNumber(rawPage.angle) ? rawPage.angle : 0,
       words,
       lines,

@@ -202,6 +202,8 @@ interface StoredConfig {
   readonly usageReports?: boolean;
   /** False when the user turned the masked-text reading tool off. Offered by default. */
   readonly readingTool?: boolean;
+  /** True when non-text graphics, photos, and unread marks are covered automatically. Off by default. */
+  readonly coverUnreadMarks?: boolean;
   /** The signed-in account's identifier at DoeDesk Cloud. */
   readonly accountId?: string;
   /** Where the signed-in account stands on the Terms of Use, as DoeDesk Cloud last said. */
@@ -394,6 +396,8 @@ export interface PrivacyControllerStatus {
   readonly usageReports: boolean;
   /** Whether agents are offered the tool that reads a file as masked text. */
   readonly readingTool: boolean;
+  /** Whether non-text graphics, photos, and unread marks are covered automatically. */
+  readonly coverUnreadMarks: boolean;
   readonly accountId: string | null;
   /** The signed-in account's region. Null when signed out, or DoeDesk Cloud has not yet said. */
   readonly accountRegion: AccountRegion | null;
@@ -441,6 +445,7 @@ export type PrivacyPreferenceInput =
   | { readonly kind: "sealConfirmed"; readonly reader: string; readonly neutralLabel: boolean }
   | { readonly kind: "usageReports"; readonly send: boolean }
   | { readonly kind: "readingTool"; readonly offered: boolean }
+  | { readonly kind: "coverUnreadMarks"; readonly on: boolean }
   | { readonly kind: "secondPass"; readonly on: boolean };
 
 /** What the masked-text reading tool answers. */
@@ -1251,42 +1256,55 @@ export const startPrivacyController = async (
     });
     fileLabels = gateway.vault.fileLabels;
     fileLabels.from(sealedFileLabels);
-    redactor = makeImageRedactor({
-      pseudonymizer: gateway.pseudonymizer,
-      // Looked up on every call: signing in or out changes the reader.
-      reader: {
-        readLayout: (bytes, mediaType) => {
-          const readLayout = reader?.readLayout;
-          if (readLayout === undefined) {
-            return Promise.reject(
-              new Error("No reading service that can place words is connected."),
-            );
-          }
-          return readLayout(bytes, mediaType);
+    const { pseudonymizer } = gateway;
+    const makeRedactorFor = (coverUnreadInk: boolean): ImageRedactor =>
+      makeImageRedactor({
+        pseudonymizer,
+        policy: { coverUnreadInk },
+        // Looked up on every call: signing in or out changes the reader.
+        reader: {
+          readLayout: (bytes, mediaType) => {
+            const readLayout = reader?.readLayout;
+            if (readLayout === undefined) {
+              return Promise.reject(
+                new Error("No reading service that can place words is connected."),
+              );
+            }
+            return readLayout(bytes, mediaType);
+          },
         },
+        onResult: (original, result) => {
+          logEvent({
+            type: "redaction",
+            outcome: result.kind,
+            ...(result.kind === "redacted" ? result.stats : { reason: result.reason }),
+          });
+          // A withheld image falls back to its text, which is recorded when that text is sent.
+          if (result.kind !== "redacted") return;
+          redactionStore.save({
+            original,
+            kind: "image",
+            outcome: "redacted",
+            image: result.image,
+            text: result.maskedText,
+            width: result.width,
+            height: result.height,
+            // A covered QR code or barcode hides a value like any other box.
+            valueBoxes: result.stats.valueBoxes + result.stats.codeBoxes,
+            unreadableBoxes: result.stats.unreadableBoxes + result.stats.unreadInkBoxes,
+          });
+        },
+      });
+    let redactorForCover: { readonly cover: boolean; readonly redactor: ImageRedactor } | undefined;
+    redactor = {
+      redact: (bytes, neverMask, mode, known) => {
+        const cover = config.coverUnreadMarks === true;
+        if (redactorForCover?.cover !== cover) {
+          redactorForCover = { cover, redactor: makeRedactorFor(cover) };
+        }
+        return redactorForCover.redactor.redact(bytes, neverMask, mode, known);
       },
-      onResult: (original, result) => {
-        logEvent({
-          type: "redaction",
-          outcome: result.kind,
-          ...(result.kind === "redacted" ? result.stats : { reason: result.reason }),
-        });
-        // A withheld image falls back to its text, which is recorded when that text is sent.
-        if (result.kind !== "redacted") return;
-        redactionStore.save({
-          original,
-          kind: "image",
-          outcome: "redacted",
-          image: result.image,
-          text: result.maskedText,
-          width: result.width,
-          height: result.height,
-          // A covered QR code or barcode hides a value like any other box.
-          valueBoxes: result.stats.valueBoxes + result.stats.codeBoxes,
-          unreadableBoxes: result.stats.unreadableBoxes + result.stats.unreadInkBoxes,
-        });
-      },
-    });
+    };
   } catch (cause) {
     problem = `Masking could not start: ${String(cause)}`;
   }
@@ -1300,7 +1318,11 @@ export const startPrivacyController = async (
           onResult: (entry) => logEvent({ type: "browser", ...entry }),
         });
   let deidentification:
-    | { readonly readLayout: Reader["readLayout"]; readonly context: DeidentifyContext }
+    | {
+        readonly readLayout: Reader["readLayout"];
+        readonly coverUnreadMarks: boolean;
+        readonly context: DeidentifyContext;
+      }
     | undefined;
 
   const environmentOf = (current: StoredConfig): Readonly<Record<string, string>> | undefined =>
@@ -1329,6 +1351,7 @@ export const startPrivacyController = async (
     ...(config.sealConfirmed === undefined ? {} : { sealConfirmed: config.sealConfirmed }),
     ...(config.usageReports === undefined ? {} : { usageReports: config.usageReports }),
     ...(config.readingTool === undefined ? {} : { readingTool: config.readingTool }),
+    ...(config.coverUnreadMarks === undefined ? {} : { coverUnreadMarks: config.coverUnreadMarks }),
     ...(config.providers === undefined ? {} : { providers: config.providers }),
     ...(config.sealing === undefined ? {} : { sealing: config.sealing }),
     ...(config.secondPass === undefined ? {} : { secondPass: config.secondPass }),
@@ -2573,6 +2596,7 @@ export const startPrivacyController = async (
       sealConfirmed: config.sealConfirmed ?? { readers: [], neutralLabel: false },
       usageReports: config.usageReports !== false,
       readingTool: config.readingTool !== false,
+      coverUnreadMarks: config.coverUnreadMarks === true,
       accountId: signedIn() ? (config.accountId ?? null) : null,
       accountRegion: signedIn() ? (config.accountRegion ?? null) : null,
       hostedWorkerEntitled: hostedIncluded(config),
@@ -2629,6 +2653,9 @@ export const startPrivacyController = async (
         case "readingTool":
           apply({ ...config, readingTool: input.offered });
           break;
+        case "coverUnreadMarks":
+          apply({ ...config, coverUnreadMarks: input.on });
+          return;
         case "usageReports":
           apply({ ...config, usageReports: input.send });
           return;
@@ -2726,13 +2753,20 @@ export const startPrivacyController = async (
     deidentifyContext: () => {
       if (maskingGateway === undefined) return undefined;
       const readLayout = reader?.readLayout;
-      // Kept while the reader is the same one: the engine keeps its own state by this object.
-      if (deidentification === undefined || deidentification.readLayout !== readLayout) {
+      const coverUnreadMarks = config.coverUnreadMarks === true;
+      // Kept while the reader and graphics policy match: the engine keeps its own state by this object.
+      if (
+        deidentification === undefined ||
+        deidentification.readLayout !== readLayout ||
+        deidentification.coverUnreadMarks !== coverUnreadMarks
+      ) {
         deidentification = {
           readLayout,
+          coverUnreadMarks,
           context: {
             pseudonymizer: maskingGateway.pseudonymizer,
             ...(readLayout === undefined ? {} : { reader: { readLayout } }),
+            ...(coverUnreadMarks ? { policy: { coverUnreadInk: true } } : {}),
           },
         };
       }

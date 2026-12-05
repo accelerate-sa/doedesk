@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   applyChangeLocally,
+  type Box,
   boxBetween,
   boxOfPolygon,
   columnLetter,
@@ -20,6 +21,7 @@ import {
   resizeBox,
   segmentsOf,
   sheetMarksOf,
+  sortBoxesForStacking,
   spansIn,
   stretchesAt,
   valueGroups,
@@ -63,6 +65,20 @@ describe("boxes", () => {
       width: expect.closeTo(0.2),
       height: expect.closeTo(0.2),
     });
+  });
+
+  it("draws a box inside another above it, whichever came first", () => {
+    const inner = { id: "inner", box: { x: 0.3, y: 0.3, width: 0.1, height: 0.05 } };
+    const outer = { id: "outer", box: { x: 0.1, y: 0.1, width: 0.6, height: 0.5 } };
+    const middle = { id: "middle", box: { x: 0.2, y: 0.2, width: 0.3, height: 0.2 } };
+    const order = (entries: ReadonlyArray<{ id: string; box: Box }>) =>
+      sortBoxesForStacking(entries).map((entry) => entry.id);
+    expect(order([inner, middle, outer])).toEqual(["outer", "middle", "inner"]);
+    expect(order([outer, inner, middle])).toEqual(["outer", "middle", "inner"]);
+    // Boxes of one size keep the order they came in.
+    const twin = { id: "twin", box: { ...inner.box, x: 0.5 } };
+    expect(order([inner, twin])).toEqual(["inner", "twin"]);
+    expect(order([twin, inner])).toEqual(["twin", "inner"]);
   });
 });
 
@@ -256,6 +272,17 @@ describe("a layer ahead of the server", () => {
     expect(made).toMatchObject({ source: "manual", action: "redact" });
     expect(made !== undefined && isLocalItem(made)).toBe(true);
     expect(isLocalItem(own)).toBe(false);
+  });
+
+  it("turns covering unread graphics on and off at once, and leaves the items to the server", () => {
+    const found = item("found", { type: "text", start: 0, end: 4 });
+    const layer = layerOf([found]);
+    const on = applyChangeLocally(layer, { type: "setCoverUnreadMarks", on: true });
+    expect(on.coverUnreadMarks).toBe(true);
+    expect(on.items).toEqual([found]);
+    expect(
+      applyChangeLocally(on, { type: "setCoverUnreadMarks", on: false }).coverUnreadMarks,
+    ).toBe(false);
   });
 });
 

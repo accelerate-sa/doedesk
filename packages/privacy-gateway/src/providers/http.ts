@@ -81,7 +81,7 @@ const detailOf = (body: string): string => {
   return (typeof said === "string" ? said : body).trim().slice(0, 300).replace(/\.$/, "");
 };
 
-const kindOfStatus = (status: number): ProviderProblemKind =>
+export const kindOfStatus = (status: number): ProviderProblemKind =>
   status === 401 || status === 403
     ? "auth"
     : status === 429

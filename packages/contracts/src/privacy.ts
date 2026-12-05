@@ -171,6 +171,11 @@ export const PrivacyStatus = Schema.Struct({
   usageReports: Schema.optionalKey(Schema.Boolean),
   /** Whether agents are offered the tool that reads a file as masked text. */
   readingTool: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Whether photos, drawings, and non-text marks the reader did not read as text are covered
+   * automatically. Off unless turned on: personal details in text and QR codes are always hidden.
+   */
+  coverUnreadMarks: Schema.optionalKey(Schema.Boolean),
   /** The signed-in account's identifier at DoeDesk Cloud. */
   accountId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** The signed-in account's region. Null when signed out, or DoeDesk Cloud has not yet said. */
@@ -258,6 +263,7 @@ export const PrivacyPreferenceRequest = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("usageReports"), send: Schema.Boolean }),
   Schema.Struct({ kind: Schema.Literal("readingTool"), offered: Schema.Boolean }),
+  Schema.Struct({ kind: Schema.Literal("coverUnreadMarks"), on: Schema.Boolean }),
   Schema.Struct({ kind: Schema.Literal("secondPass"), on: Schema.Boolean }),
 ]);
 export type PrivacyPreferenceRequest = typeof PrivacyPreferenceRequest.Type;

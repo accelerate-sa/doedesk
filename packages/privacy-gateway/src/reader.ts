@@ -1,5 +1,7 @@
 import * as NodeCrypto from "node:crypto";
 
+import { kindOfStatus } from "./providers/http.ts";
+import { ProviderError } from "./providers/types.ts";
 import { sanitizeIngestedText } from "./worker/sanitize.ts";
 
 /** Turns an image or PDF into the text written in it. */
@@ -62,11 +64,17 @@ export const makeRemoteReader = (options: RemoteReaderOptions): Reader => {
       readonly error?: { readonly message?: unknown };
     };
     if (!response.ok || typeof body.text !== "string") {
-      throw new Error(
+      const message =
         typeof body.error?.message === "string"
           ? body.error.message
-          : `The reading service answered ${response.status}.`,
-      );
+          : `The reading service answered ${response.status}.`;
+      // The status goes with the message: a caller tells a refused file from a service that is down.
+      throw response.ok
+        ? new ProviderError(message, { kind: "unreadable" })
+        : new ProviderError(message, {
+            kind: kindOfStatus(response.status),
+            status: response.status,
+          });
     }
     const pages = typeof body.pages === "number" ? body.pages : undefined;
     options.onRead?.({ mediaType, bytes: bytes.length, characters: body.text.length, pages });

@@ -163,55 +163,141 @@ const inkLeft = (raw, word) => {
 };
 const pixelsOf = (bytes) => sharp(bytes).removeAlpha().raw().toBuffer({ resolveWithObject: true });
 
-/** `POST /v1/ocr?layout=1`: the words whose ink is on the picture, where they stand in it. */
-const readLayout = async (bytes) => {
-  const raw = await pixelsOf(bytes);
+const layoutPageFromRaw = (raw, pageNumber, state, unit = "pixel", widthPoints, heightPoints) => {
   const scale = raw.info.width / WIDTH;
   const visible = WORDS.filter((word) => inkLeft(raw, word) > 0.5);
-  let text = "";
   const words = [];
   const lines = [];
+  const toUnitX = unit === "inch" ? widthPoints / 72 / raw.info.width : 1;
+  const toUnitY = unit === "inch" ? heightPoints / 72 / raw.info.height : 1;
   for (const y of new Set(visible.map((word) => word.y))) {
-    if (text !== "") text += "\n";
-    const offset = text.length;
+    if (state.text !== "") state.text += "\n";
+    const offset = state.text.length;
     const members = visible.filter((word) => word.y === y);
     members.forEach((word, index) => {
-      if (index > 0) text += " ";
-      const [left, top] = [word.x * scale, word.y * scale];
-      const [right, bottom] = [(word.x + word.width) * scale, (word.y + word.height) * scale];
+      if (index > 0) state.text += " ";
+      const [left, top] = [word.x * scale * toUnitX, word.y * scale * toUnitY];
+      const [right, bottom] = [
+        (word.x + word.width) * scale * toUnitX,
+        (word.y + word.height) * scale * toUnitY,
+      ];
       words.push({
         text: word.text,
         polygon: [left, top, right, top, right, bottom, left, bottom],
         confidence: 0.99,
-        offset: text.length,
+        offset: state.text.length,
         length: word.text.length,
       });
-      text += word.text;
+      state.text += word.text;
     });
     const [first, last] = [members[0], members.at(-1)];
-    const [left, top] = [first.x * scale, first.y * scale];
-    const [right, bottom] = [(last.x + last.width) * scale, (first.y + first.height) * scale];
+    const [left, top] = [first.x * scale * toUnitX, first.y * scale * toUnitY];
+    const [right, bottom] = [
+      (last.x + last.width) * scale * toUnitX,
+      (first.y + first.height) * scale * toUnitY,
+    ];
     lines.push({
       polygon: [left, top, right, top, right, bottom, left, bottom],
       offset,
-      length: text.length - offset,
+      length: state.text.length - offset,
     });
   }
   return {
-    text,
+    page: pageNumber,
+    width: unit === "inch" ? widthPoints / 72 : raw.info.width,
+    height: unit === "inch" ? heightPoints / 72 : raw.info.height,
+    unit,
+    angle: 0,
+    words,
+    lines,
+  };
+};
+
+let pdfLibraryPromise;
+const loadPdfLibrary = () => {
+  pdfLibraryPromise ??= (async () => {
+    const pdfjsPath = appRequire.resolve("pdfjs-dist/legacy/build/pdf.mjs");
+    const root = NodePath.dirname(appRequire.resolve("pdfjs-dist/package.json"));
+    appRequire.resolve("@napi-rs/canvas");
+    const pdfjs = await import(NodeURL.pathToFileURL(pdfjsPath).href);
+    return { pdfjs, root };
+  })();
+  return pdfLibraryPromise;
+};
+
+/** `POST /v1/ocr?layout=1`: accepts images (pixels) or multi-page PDFs (inches, like Azure Read). */
+const readLayout = async (bytes) => {
+  const state = { text: "" };
+  if (bytes.subarray(0, 5).toString("latin1") === "%PDF-") {
+    const { pdfjs, root } = await loadPdfLibrary();
+    const task = pdfjs.getDocument({
+      data: new Uint8Array(bytes),
+      standardFontDataUrl: `${root}/standard_fonts/`,
+      cMapUrl: `${root}/cmaps/`,
+      wasmUrl: `${root}/wasm/`,
+      cMapPacked: true,
+      useSystemFonts: false,
+      enableXfa: false,
+      verbosity: 0,
+    });
+    const doc = await task.promise;
+    try {
+      const factory = doc.canvasFactory;
+      const pages = [];
+      for (let index = 0; index < doc.numPages; index += 1) {
+        const page = await doc.getPage(index + 1);
+        try {
+          // One pixel a point: the page as a PDF reader measures it, in inches below.
+          const viewport = page.getViewport({ scale: 1 });
+          const width = Math.max(1, Math.ceil(viewport.width));
+          const height = Math.max(1, Math.ceil(viewport.height));
+          const target = factory.create(width, height);
+          try {
+            await page.render({
+              canvas: target.canvas,
+              canvasContext: target.context,
+              viewport,
+              background: "#ffffff",
+            }).promise;
+            const { data } = target.context.getImageData(0, 0, width, height);
+            const rgb = Buffer.alloc(width * height * 3);
+            for (let p = 0; p < width * height; p += 1) {
+              rgb[p * 3] = data[p * 4];
+              rgb[p * 3 + 1] = data[p * 4 + 1];
+              rgb[p * 3 + 2] = data[p * 4 + 2];
+            }
+            pages.push(
+              layoutPageFromRaw(
+                { data: rgb, info: { width, height, channels: 3 } },
+                index + 1,
+                state,
+                "inch",
+                viewport.width,
+                viewport.height,
+              ),
+            );
+          } finally {
+            factory.destroy(target);
+          }
+        } finally {
+          page.cleanup();
+        }
+      }
+      return {
+        text: state.text,
+        pages: pages.length,
+        layout: { pages, handwritten: [] },
+      };
+    } finally {
+      await task.destroy();
+    }
+  }
+  const raw = await pixelsOf(bytes);
+  return {
+    text: state.text,
     pages: 1,
     layout: {
-      pages: [
-        {
-          page: 1,
-          width: raw.info.width,
-          height: raw.info.height,
-          unit: "pixel",
-          angle: 0,
-          words,
-          lines,
-        },
-      ],
+      pages: [layoutPageFromRaw(raw, 1, state, "pixel")],
       handwritten: [],
     },
   };

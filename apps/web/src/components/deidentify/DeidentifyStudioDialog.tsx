@@ -174,6 +174,8 @@ function StudioBody({
     () => typeof window === "undefined" || window.matchMedia("(min-width: 64rem)").matches,
   );
   const [location, setLocation] = useState<Location>(START);
+  // Covering unread graphics changes what the copy covers: the switch waits for the answer.
+  const [coverSending, setCoverSending] = useState(false);
   const inspection: DeidentifyInspection | null = state.phase === "ready" ? state.inspection : null;
   const layer = inspection?.layer ?? null;
   const preview = inspection?.preview ?? null;
@@ -200,12 +202,18 @@ function StudioBody({
         ? { changes: requested, widened: [] }
         : widenToValues(layer, requested);
     const adding = changes.length === 1 && changes[0]?.type === "addItem";
+    const covering = changes.some((entry) => entry.type === "setCoverUnreadMarks");
     const known = new Set(layer?.items.map((item) => item.id));
-    void change(changes).then((next) => {
-      // A box or stretch just made is the thing the person is working on: it stays chosen.
-      const added = adding ? next?.items.find((item) => !known.has(item.id)) : undefined;
-      if (added !== undefined && added.target.type !== "cells") onSelectedId(added.id);
-    });
+    if (covering) setCoverSending(true);
+    void change(changes)
+      .then((next) => {
+        // A box or stretch just made is the thing the person is working on: it stays chosen.
+        const added = adding ? next?.items.find((item) => !known.has(item.id)) : undefined;
+        if (added !== undefined && added.target.type !== "cells") onSelectedId(added.id);
+      })
+      .finally(() => {
+        if (covering) setCoverSending(false);
+      });
     // Said with the way back to the one place.
     setNotice(widened[0] === undefined ? null : { kind: "widened", choice: widened[0] });
   };
@@ -664,6 +672,8 @@ function StudioBody({
             {railOpen ? (
               <DeidentifyItemRail
                 activeCategory={activeCategory}
+                coverUnreadBusy={scanning || coverSending}
+                coverUnreadMarks={layer.coverUnreadMarks}
                 items={layer.items}
                 onCategoryChange={setChosenCategory}
                 onDecideAll={decideAll}

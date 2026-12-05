@@ -7,10 +7,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { combineDetectors, patternDetector } from "../detect.ts";
 import { windowsFileSystem } from "../copy/windowsFiles.ts";
+import { ProviderError } from "../providers/types.ts";
 import { Pseudonymizer } from "../pseudonymizer.ts";
 import {
   codePixels,
   darkShare,
+  layoutAnswer,
   paintPage,
   type Planted,
   plantedReader,
@@ -790,11 +792,13 @@ describe("pictures", () => {
     );
   });
 
-  it("leaves a logo open, and still covers a code it cannot decode", async () => {
+  it("leaves unread marks open unless asked, and then covers a code it cannot decode but not a logo", async () => {
     // A reader that finds no word in either: what is covered is covered for its shapes alone.
     const wordless = () => contextWith([], plantedReader(WIDTH, []));
+    const covering = () => ({ ...wordless(), policy: { coverUnreadInk: true } });
     const logo = { path: "brand/logo.png", bytes: await logoPng() };
     expect((await deidentifyFile(logo, wordless(), { projectId: "p1" })).items).toEqual([]);
+    expect((await deidentifyFile(logo, covering(), { projectId: "p1" })).items).toEqual([]);
     // A code in blue, too blurred to decode: small marks in one soft tone, as unread writing is.
     const code = await codePixels("A1B2", "DataMatrix", 3);
     const blurred = await sharp(code.data, {
@@ -805,9 +809,9 @@ describe("pictures", () => {
       .blur(1.65)
       .png()
       .toBuffer();
-    const unread = await deidentifyFile({ path: "scans/label.png", bytes: blurred }, wordless(), {
-      projectId: "p1",
-    });
+    const label = { path: "scans/label.png", bytes: blurred };
+    expect((await deidentifyFile(label, wordless(), { projectId: "p1" })).items).toEqual([]);
+    const unread = await deidentifyFile(label, covering(), { projectId: "p1" });
     expect(unread.items.map((item) => [item.origin, item.action])).toEqual([["ink", "mask"]]);
   });
 
@@ -846,6 +850,22 @@ describe("pictures", () => {
   });
 });
 
+/** The pages of a PDF of WIDTH by HEIGHT points, drawn one pixel a point. */
+const pagesOfPdf = async (bytes: Buffer) => {
+  const pdf = await openPdf(bytes, { scale: 1 });
+  try {
+    const pages: Array<Buffer> = [];
+    for (let index = 0; index < pdf.pageCount; index += 1) {
+      const page = await pdf.renderPage(index);
+      expect([page.widthPoints, page.heightPoints]).toEqual([WIDTH, HEIGHT]);
+      pages.push(await pngOf(page.raster));
+    }
+    return pages;
+  } finally {
+    await pdf.close();
+  }
+};
+
 describe("PDFs", () => {
   const first = [
     ...line(80, ["Contract", "of", "Sami", "Alharbi", "ends", "in", "March"]),
@@ -869,20 +889,7 @@ describe("PDFs", () => {
     };
   };
 
-  const pagesOf = async (bytes: Buffer) => {
-    const pdf = await openPdf(bytes, { scale: 1 });
-    try {
-      const pages: Array<Buffer> = [];
-      for (let index = 0; index < pdf.pageCount; index += 1) {
-        const page = await pdf.renderPage(index);
-        expect([page.widthPoints, page.heightPoints]).toEqual([WIDTH, HEIGHT]);
-        pages.push(await pngOf(page.raster));
-      }
-      return pages;
-    } finally {
-      await pdf.close();
-    }
-  };
+  const pagesOf = pagesOfPdf;
 
   it("reads every page as a picture, paints found and hand-drawn regions, and writes a PDF of pictures", async () => {
     const { file, symbol, reader } = await build();
@@ -958,10 +965,24 @@ describe("PDFs", () => {
     await builder.addPage(paintPage(WIDTH, HEIGHT, opening), WIDTH, HEIGHT);
     const file = { path: "letters/contract.pdf", bytes: builder.finish() };
     const reader = plantedReader(WIDTH, [...opening, ...closing]);
+    // A reader that takes pictures only: the PDF is refused once, then read page by page.
+    let refused = 0;
+    const picturesOnly = {
+      readLayout: (bytes: Buffer, mediaType: string) => {
+        if (mediaType !== "application/pdf") return reader.readLayout(bytes, mediaType);
+        refused += 1;
+        return Promise.reject(
+          new ProviderError("The reading service takes pictures only.", {
+            kind: "refused",
+            status: 415,
+          }),
+        );
+      },
+    };
     // A detector that knows the name only where the contract introduces it.
     const introduced = `Contract of ${NAME}`;
     const context = {
-      ...contextWith([], reader),
+      ...contextWith([], picturesOnly),
       pseudonymizer: new Pseudonymizer(
         new Vault(),
         combineDetectors([
@@ -995,6 +1016,7 @@ describe("PDFs", () => {
     ]);
     // The first page was marked again once the second was read, without a second reading.
     expect(reader.calls()).toBe(2);
+    expect(refused).toBe(1);
     const [pageOne, pageTwo] = await pagesOf((await applyLayer(file, layer, context)).bytes);
     for (const [page, words] of [
       [pageOne, closing],
@@ -1044,4 +1066,293 @@ describe("PDFs", () => {
     })();
     expect([page?.widthPoints, page?.heightPoints]).toEqual([400, 200]);
   });
+});
+
+describe("PDFs read in one request", () => {
+  const first = [
+    ...line(80, ["Contract", "of", "Sami", "Alharbi", "ends", "in", "March"]),
+    ...line(140, ["Call", PHONE, "after", "noon"]),
+  ];
+  const second = line(420, ["Account", IBAN, "at", "the", "bank"]);
+
+  const twoPages = async (pageOne = first, pageTwo = second) => {
+    const builder = new PagePdfBuilder();
+    await builder.addPage(paintPage(WIDTH, HEIGHT, pageOne), WIDTH, HEIGHT);
+    await builder.addPage(paintPage(WIDTH, HEIGHT, pageTwo), WIDTH, HEIGHT);
+    return { path: "letters/letter.pdf", bytes: builder.finish() };
+  };
+
+  /** Every page in one text, each placed in `unit`s of `perPoint` to a point, as Azure answers. */
+  const documentLayout = (
+    pages: ReadonlyArray<ReadonlyArray<Planted>>,
+    unit = "inch",
+    perPoint = 1 / 72,
+  ) => {
+    let text = "";
+    const placed = pages.map((words, index) => {
+      const one = layoutAnswer(WIDTH * perPoint, HEIGHT * perPoint, words, perPoint);
+      if (text !== "" && one.text !== "") text += "\n";
+      const shift = text.length;
+      text += one.text;
+      const page = one.layout.pages[0] as (typeof one.layout.pages)[number];
+      const moved = <T extends Record<string, unknown>>(entry: T) => ({
+        ...entry,
+        offset: (entry.offset as number) + shift,
+      });
+      return {
+        ...page,
+        page: index + 1,
+        unit,
+        words: page.words.map(moved),
+        lines: page.lines.map(moved),
+      };
+    });
+    return { text, pages: pages.length, layout: { pages: placed, handwritten: [] } };
+  };
+
+  /** Answers a PDF with `pdf`, and a picture as the planted reader does. Counts both. */
+  const documentReader = (
+    pdf: (bytes: Buffer) => Promise<unknown>,
+    pictures = plantedReader(WIDTH, [...first, ...second]),
+  ) => {
+    const asked: Array<string> = [];
+    return {
+      asked,
+      pdfCalls: () => asked.filter((type) => type === "application/pdf").length,
+      pictureCalls: () => asked.filter((type) => type !== "application/pdf").length,
+      readLayout: async (bytes: Buffer, mediaType: string) => {
+        asked.push(mediaType);
+        if (mediaType !== "application/pdf") return pictures.readLayout(bytes, mediaType);
+        return (await pdf(bytes)) as Awaited<ReturnType<typeof pictures.readLayout>>;
+      },
+    };
+  };
+
+  const placesOf = (layer: DeidentificationLayer) =>
+    layer.items.map((item) => [
+      item.target.type === "region" ? item.target.page : -1,
+      item.kind,
+      item.preview,
+    ]);
+
+  it.each([
+    ["inch", 1 / 72, 1],
+    ["inch", 1 / 72, 2],
+    ["pixel", 2, 1],
+    ["point", 1, 2],
+  ] as const)(
+    "sends the file once and places what it found from %ss on pages drawn at %sx",
+    async (unit, perPoint, scale) => {
+      const file = await twoPages();
+      const reader = documentReader(async () => documentLayout([first, second], unit, perPoint));
+      const context = { ...contextWith([NAME], reader), pdf: { scale } };
+      const layer = await deidentifyFile(file, context, { projectId: "p1" });
+      expect(reader.asked).toEqual(["application/pdf"]);
+      expect(layer.warnings).toEqual([]);
+      expect(placesOf(layer)).toEqual([
+        [0, "PERSON", NAME],
+        [0, "PHONE", PHONE],
+        [1, "IBAN", IBAN],
+      ]);
+      // Each box stands on its word, wherever the page was measured and however large it was drawn.
+      const [, phone, iban] = layer.items;
+      for (const [item, word] of [
+        [phone, first.find((planted) => planted.text === PHONE)],
+        [iban, second.find((planted) => planted.text === IBAN)],
+      ] as const) {
+        const polygon = item?.target.type === "region" ? item.target.polygon : [];
+        const xs = polygon.map((point) => point.x * WIDTH);
+        const ys = polygon.map((point) => point.y * HEIGHT);
+        const { x = NaN, y = NaN, width = NaN, height = NaN } = word ?? {};
+        // Over the whole word, with no more than a box's own margin around it.
+        const margins = [
+          x - Math.min(...xs),
+          Math.max(...xs) - (x + width),
+          y - Math.min(...ys),
+          Math.max(...ys) - (y + height),
+        ];
+        for (const margin of margins) {
+          expect(margin).toBeGreaterThanOrEqual(0);
+          expect(margin).toBeLessThan(12);
+        }
+      }
+      if (scale !== 1) return;
+      const [pageOne, pageTwo] = await pagesOfPdf((await applyLayer(file, layer, context)).bytes);
+      const checks: ReadonlyArray<
+        readonly [Buffer | undefined, ReadonlyArray<Planted>, ReadonlyArray<string>]
+      > = [
+        [pageOne, first, ["Sami", "Alharbi", PHONE]],
+        [pageTwo, second, [IBAN]],
+      ];
+      for (const [page, words, sensitive] of checks) {
+        for (const word of words) {
+          expect(await shows(page ?? Buffer.alloc(0), WIDTH, word), word.text).toBe(
+            sensitive.includes(word.text) ? "hidden" : "shown",
+          );
+        }
+      }
+    },
+  );
+
+  it("marks a name found on a later page on the earlier one without asking the reader again", async () => {
+    const closing = line(420, ["Signed", "Sami", "Alharbi", "today"]);
+    const opening = [
+      ...line(80, ["Contract", "of", "Sami", "Alharbi", "ends", "in", "March"]),
+      ...line(140, ["Sami", "Alharbi", "agreed"]),
+    ];
+    const file = await twoPages(closing, opening);
+    const reader = documentReader(async () => documentLayout([closing, opening]));
+    const introduced = `Contract of ${NAME}`;
+    const context = {
+      ...contextWith([], reader),
+      pseudonymizer: new Pseudonymizer(
+        new Vault(),
+        combineDetectors([
+          patternDetector,
+          {
+            detect: (texts) =>
+              Promise.resolve(
+                texts.map((text) => {
+                  const at = text.indexOf(introduced);
+                  const start = at + introduced.length - NAME.length;
+                  return at === -1
+                    ? []
+                    : [{ start, end: start + NAME.length, kind: "PERSON" as const }];
+                }),
+              ),
+          },
+        ]),
+      ),
+    };
+    const layer = await deidentifyFile(file, context, { projectId: "p1" });
+    expect(placesOf(layer)).toEqual([
+      [0, "PERSON", NAME],
+      [1, "PERSON", NAME],
+      [1, "PERSON", NAME],
+    ]);
+    expect(reader.asked).toEqual(["application/pdf"]);
+  });
+
+  it("reads page by page when the file is larger than a reading service takes in one request", async () => {
+    // Of two sizes: two pages drawn alike would be read once.
+    const blank = (width: number) =>
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${HEIGHT}] /Contents 5 0 R >>`;
+    // An object nothing refers to: it makes the file large, and is never drawn.
+    const bytes = rawPdf([
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+      blank(WIDTH),
+      blank(WIDTH / 2),
+      streamObject("", ""),
+      streamObject("", "x".repeat(21 * 1024 * 1024)),
+    ]);
+    const reader = documentReader(() => Promise.reject(new Error("not asked")));
+    const layer = await deidentifyFile({ path: "big.pdf", bytes }, contextWith([], reader), {
+      projectId: "p1",
+    });
+    expect(reader.pdfCalls()).toBe(0);
+    expect(reader.pictureCalls()).toBe(2);
+    expect(layer.warnings).toEqual([]);
+  });
+
+  const fallbacks: ReadonlyArray<readonly [string, (bytes: Buffer) => Promise<unknown>]> = [
+    [
+      "gives text without word positions",
+      async () => ({ ...documentLayout([first, second]), layout: undefined }),
+    ],
+    [
+      "measures in a unit it cannot be checked in",
+      async () => documentLayout([first, second], "furlong", 1),
+    ],
+    [
+      "leaves out a page",
+      async () => {
+        const answer = documentLayout([first]);
+        return { ...answer, pages: 2 };
+      },
+    ],
+    [
+      "measures a page of another shape",
+      async () => {
+        const answer = documentLayout([first, second]);
+        const [one, two] = answer.layout.pages;
+        return {
+          ...answer,
+          layout: {
+            ...answer.layout,
+            pages: [one, { ...two, width: two?.height, height: two?.width }],
+          },
+        };
+      },
+    ],
+    [
+      "refuses the file as one it does not take",
+      () =>
+        Promise.reject(
+          new ProviderError("The reading service does not take PDFs.", {
+            kind: "refused",
+            status: 415,
+          }),
+        ),
+    ],
+  ];
+  it.each(fallbacks)("reads page by page when the reader %s", async (_what, pdf) => {
+    const file = await twoPages();
+    const reader = documentReader(pdf);
+    const layer = await deidentifyFile(file, contextWith([NAME], reader), { projectId: "p1" });
+    expect(reader.pdfCalls()).toBe(1);
+    expect(reader.pictureCalls()).toBe(2);
+    expect(layer.warnings).toEqual([]);
+    expect(placesOf(layer)).toEqual([
+      [0, "PERSON", NAME],
+      [0, "PHONE", PHONE],
+      [1, "IBAN", IBAN],
+    ]);
+  });
+
+  it("stops sending the whole file to a reader that never places words in a PDF", async () => {
+    const reader = documentReader(async () => ({ text: "", pages: 2, layout: undefined }));
+    const context = contextWith([NAME], reader);
+    await deidentifyFile(await twoPages(), context, { projectId: "p1" });
+    await deidentifyFile(
+      await twoPages(line(200, ["Witness", "statement"]), line(300, ["Annex", "B"])),
+      context,
+      { projectId: "p1" },
+    );
+    expect(reader.pdfCalls()).toBe(1);
+    expect(reader.pictureCalls()).toBe(4);
+  });
+
+  const outages: ReadonlyArray<readonly [string, () => unknown]> = [
+    [
+      "is down",
+      () => new ProviderError("The service has a problem.", { kind: "failing", status: 503 }),
+    ],
+    [
+      "refuses the key",
+      () => new ProviderError("The key was refused.", { kind: "auth", status: 401 }),
+    ],
+    ["cannot be reached", () => new TypeError("fetch failed")],
+  ];
+  it.each(outages)(
+    "hides every page whole on one request when the reader %s",
+    async (_what, cause) => {
+      const file = await twoPages();
+      const reader = documentReader(() => Promise.reject(cause()));
+      const layer = await deidentifyFile(file, contextWith([NAME], reader), { projectId: "p1" });
+      expect(reader.asked).toEqual(["application/pdf"]);
+      expect(layer.warnings).toHaveLength(1);
+      expect(layer.warnings[0]).toMatch(/^unread-picture: /);
+      expect(
+        layer.items.map((item) => [
+          item.target.type === "region" ? item.target.page : -1,
+          item.origin,
+          item.action,
+        ]),
+      ).toEqual([
+        [0, "unreadable", "mask"],
+        [1, "unreadable", "mask"],
+      ]);
+    },
+  );
 });

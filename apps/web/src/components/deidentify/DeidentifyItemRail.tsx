@@ -17,6 +17,7 @@ import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
+import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
 
 import { ActionControl } from "./DeidentifyControls";
@@ -320,7 +321,16 @@ export function DeidentifyItemRail({
   activeCategory,
   onCategoryChange,
   onDecideAll,
+  coverUnreadMarks,
+  coverUnreadBusy,
 }: {
+  /**
+   * Whether photos and other marks that are not writing are covered in this file. Undefined for
+   * a file that has none to cover, or a server that does not say.
+   */
+  readonly coverUnreadMarks: boolean | undefined;
+  /** The switch waits while the file is scanned or its last change is on its way. */
+  readonly coverUnreadBusy: boolean;
   /** The one category shown. Null shows every category. */
   readonly activeCategory: FoundCategory | null;
   readonly onCategoryChange: (category: FoundCategory | null) => void;
@@ -529,6 +539,26 @@ export function DeidentifyItemRail({
               <ul>{byList.map(row)}</ul>
             </section>
           )}
+        </div>
+      )}
+      {coverUnreadMarks === undefined ? null : (
+        <div
+          className="flex shrink-0 items-center gap-3 border-t bg-muted/30 px-3 py-2"
+          data-slot="deidentify-cover-unread"
+        >
+          <div className="min-w-0 flex-1">
+            <p className="font-medium text-xs">{gt("Cover unreadable graphics")}</p>
+            <p className="text-muted-foreground text-2xs">
+              {gt("Also hide photos and non-text graphics in this file.")}
+            </p>
+          </div>
+          <Switch
+            aria-label={gt("Cover unreadable graphics")}
+            checked={coverUnreadMarks}
+            disabled={coverUnreadBusy}
+            onCheckedChange={(on) => onChanges([{ type: "setCoverUnreadMarks", on }])}
+            size="sm"
+          />
         </div>
       )}
     </aside>

@@ -80,6 +80,15 @@ const MIN_BOX_SHARE = 0.008;
 export const isBoxLargeEnough = (box: Box): boolean =>
   box.width >= MIN_BOX_SHARE && box.height >= MIN_BOX_SHARE;
 
+/**
+ * Boxes in the order they are drawn: larger first, so a box inside another stays on top of it
+ * and can be chosen. Boxes of one size keep the order they came in.
+ */
+export const sortBoxesForStacking = <Entry extends { readonly box: Box }>(
+  entries: ReadonlyArray<Entry>,
+): ReadonlyArray<Entry> =>
+  entries.toSorted((a, b) => b.box.width * b.box.height - a.box.width * a.box.height);
+
 /** An item shown before the server has answered: it cannot be changed until it has. */
 export const LOCAL_ITEM_PREFIX = "local:";
 
@@ -129,6 +138,9 @@ export const applyChangeLocally = (
       return { ...layer, reviewState: change.state };
     case "setDefaultMode":
       return { ...layer, defaultMode: change.mode };
+    case "setCoverUnreadMarks":
+      // Which marks it covers is for the server to say: its answer brings the items.
+      return { ...layer, coverUnreadMarks: change.on };
     case "addItem":
       // Shown at once under a name of its own; the server's answer brings the item it kept.
       return {

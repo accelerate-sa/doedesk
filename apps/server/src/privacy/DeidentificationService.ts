@@ -394,7 +394,14 @@ const revisionOf = (layer: DeidentificationLayer): string =>
     .digest("hex")
     .slice(0, 16);
 
-const wireLayer = (layer: DeidentificationLayer): DeidentifyLayer => ({
+const VISUAL_FAMILIES: ReadonlySet<DeidentificationLayer["family"]> = new Set([
+  "pdf",
+  "image",
+  "docx",
+  "pptx",
+]);
+
+const wireLayer = (layer: DeidentificationLayer, context?: DeidentifyContext): DeidentifyLayer => ({
   family: layer.family,
   defaultMode: layer.defaultMode,
   reviewState: layer.reviewState,
@@ -413,6 +420,9 @@ const wireLayer = (layer: DeidentificationLayer): DeidentifyLayer => ({
     target: item.target,
   })),
   unchecked: layer.warnings.length > 0,
+  ...(VISUAL_FAMILIES.has(layer.family)
+    ? { coverUnreadMarks: layer.coverUnreadMarks ?? context?.policy?.coverUnreadInk === true }
+    : {}),
   fileRevision: layer.fileHash.slice(0, 16),
   revision: revisionOf(layer),
 });
@@ -858,6 +868,12 @@ const make = Effect.gen(function* () {
         // What was found stays on the list, where a person can keep it: only their own goes.
         return item?.source === "manual" ? removeLayerItem(layer, change.id) : layer;
       }
+      case "setCoverUnreadMarks":
+        return deidentifyFile(source, context, {
+          projectId: layer.projectId,
+          existing: { ...layer, coverUnreadMarks: change.on },
+          refresh: true,
+        });
       case "setReviewState":
         // A file that changed under the review is not approved by a click made before it did.
         return fileChanged && change.state === "reviewed"
@@ -1007,7 +1023,7 @@ const make = Effect.gen(function* () {
           ok: true as const,
           name: place.name,
           canReveal: place.canReveal,
-          layer: wireLayer(layer),
+          layer: wireLayer(layer, context),
           preview: await previewOf(input.file, source, layer, context),
         };
       }),
@@ -1024,7 +1040,7 @@ const make = Effect.gen(function* () {
         const layer = await currentLayer(place, readSource(place), context, {
           rescan: input.rescan,
         });
-        return { name: place.name, layer: wireLayer(layer) };
+        return { name: place.name, layer: wireLayer(layer, context) };
       }),
     );
   });
@@ -1052,7 +1068,7 @@ const make = Effect.gen(function* () {
           );
         }
         store.write(layer);
-        return wireLayer(layer);
+        return wireLayer(layer, context);
       }),
     );
   });
@@ -1240,7 +1256,9 @@ const make = Effect.gen(function* () {
     const context = yield* Effect.option(contextNow(projectId));
     const lists = Option.isSome(context) ? rulesStamp(context.value) : undefined;
     const stampOf = (layer: DeidentificationLayer): string => {
-      const decided = `${layer.reviewState}:${layer.updatedAt}`;
+      const scan = isLayerReadAsNow(layer) ? `s${layer.scan ?? 1}` : "rescan";
+      const ink = layer.coverUnreadMarks === undefined ? "" : `:ink=${layer.coverUnreadMarks}`;
+      const decided = `${layer.reviewState}:${layer.updatedAt}:${scan}${ink}`;
       return lists === undefined ? decided : `${decided}:${lists}`;
     };
     const attached = new Set(attachedIds ?? []);

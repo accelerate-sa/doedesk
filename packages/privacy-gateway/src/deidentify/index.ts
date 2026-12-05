@@ -89,18 +89,26 @@ export interface DeidentifyFileOptions {
   readonly defaultMode?: DeidentificationMode | undefined;
   /** The layer the file already has. It is brought up to the file as it is now. */
   readonly existing?: DeidentificationLayer | undefined;
+  /** Forces re-running detection on the same file bytes (e.g. after toggling per-file options). */
+  readonly refresh?: boolean | undefined;
 }
 
 /**
- * The person's lists as a stamp: the vault's own count of their changes, and the words that are
- * never hidden in this file's folder. Nothing while they have no list: a layer made before
- * there were lists is as good as one made now.
+ * The person's lists and image-graphics policy as a stamp: the vault's own count of their
+ * changes, the words that are never hidden in this file's folder, and whether non-text unread
+ * marks are covered. Nothing while they have no list and unread marks stay off: a layer made
+ * before is as good as one made now.
  */
 export const rulesStamp = (context: DeidentifyContext): string | undefined => {
   const words = (context.neverMask ?? []).map(normalizeForVault).toSorted();
   const revision = context.pseudonymizer.vault.rulesRevision;
-  if (revision === 0 && words.length === 0) return undefined;
-  return `${revision}:${hashOfFile(Buffer.from(words.join("\n"), "utf8")).slice(0, 16)}`;
+  const coverInk = context.policy?.coverUnreadInk === true;
+  if (revision === 0 && words.length === 0 && !coverInk) return undefined;
+  const base =
+    revision === 0 && words.length === 0
+      ? "0"
+      : `${revision}:${hashOfFile(Buffer.from(words.join("\n"), "utf8")).slice(0, 16)}`;
+  return coverInk ? `${base}:ink` : base;
 };
 
 /**
@@ -137,21 +145,35 @@ export const deidentifyFile = async (
   const { existing } = options;
   const scan = handler.revision ?? 1;
   const reread = existing !== undefined && (existing.scan ?? 1) !== scan;
-  const rules = rulesStamp(context);
+  const effectiveCoverInk =
+    existing?.coverUnreadMarks !== undefined
+      ? existing.coverUnreadMarks
+      : context.policy?.coverUnreadInk === true;
+  const effectiveContext: DeidentifyContext =
+    effectiveCoverInk === (context.policy?.coverUnreadInk === true)
+      ? context
+      : { ...context, policy: { ...context.policy, coverUnreadInk: effectiveCoverInk } };
+  const rules = rulesStamp(effectiveContext);
   if (existing !== undefined && existing.fileHash === fileHash && !reread) {
     const same = reconcileLayerOnFileChange(existing, { fileHash, fileMtimeMs, items: [] }).layer;
-    if (same.rules === rules) return same;
-    const again = await handler.detect(file, context, same.defaultMode);
+    if (same.rules === rules && options.refresh !== true) return same;
+    const again = await handler.detect(file, effectiveContext, same.defaultMode);
     const sentAsWritten = (item: LayerItem) =>
-      item.preview !== undefined && isNeverHidden(context, item.preview);
+      (item.preview !== undefined && isNeverHidden(effectiveContext, item.preview)) ||
+      (!effectiveCoverInk && item.origin === "ink" && item.overridden !== true);
     return {
-      ...refreshLayerItems(same, withRules(again.items, context), again.warnings, sentAsWritten),
+      ...refreshLayerItems(
+        same,
+        withRules(again.items, effectiveContext),
+        again.warnings,
+        sentAsWritten,
+      ),
       rules,
     };
   }
   const defaultMode = options.defaultMode ?? existing?.defaultMode ?? "mask";
-  const detection = await handler.detect(file, context, defaultMode);
-  const items = withRules(detection.items, context);
+  const detection = await handler.detect(file, effectiveContext, defaultMode);
+  const items = withRules(detection.items, effectiveContext);
   if (existing === undefined) {
     return {
       version: 1,

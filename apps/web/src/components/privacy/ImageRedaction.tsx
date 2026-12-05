@@ -45,6 +45,25 @@ export function ReadingToolSection({ status }: { readonly status: PrivacyStatus 
           />
         }
       />
+      <SettingsRow
+        title={gt("Cover unreadable graphics and images")}
+        description={gt(
+          "Automatically hide photos, drawings, and non-text marks that the reader could not read as text. Off by default so non-confidential images stay clear; personal details in text and QR codes are always hidden.",
+        )}
+        control={
+          <Switch
+            aria-label={gt("Cover unreadable graphics and images")}
+            checked={status.coverUnreadMarks === true}
+            disabled={busy || !masking}
+            onCheckedChange={(on) => {
+              setBusy(true);
+              void setPrivacyPreference({ kind: "coverUnreadMarks", on }).finally(() =>
+                setBusy(false),
+              );
+            }}
+          />
+        }
+      />
     </SettingsSection>
   );
 }

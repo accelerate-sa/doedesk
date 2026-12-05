@@ -10,10 +10,13 @@ import type {
   DeidentifyTarget,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
+import { flushSync } from "react-dom";
 import { MinusIcon, PlusIcon, QrCodeIcon } from "lucide-react";
 import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type RefObject,
   useEffect,
   useRef,
   useState,
@@ -42,6 +45,7 @@ import {
   moveBox,
   polygonOfBox,
   resizeBox,
+  sortBoxesForStacking,
 } from "./deidentifyModel";
 
 /** One page or picture the canvas shows, and how items and new boxes relate to it. */
@@ -84,9 +88,15 @@ export const mediaPicture = (media: DeidentifyOfficeMedia): CanvasPicture | unde
       };
 
 type Drag =
-  | { readonly kind: "draw"; readonly from: DeidentifyPoint; readonly to: DeidentifyPoint }
+  | {
+      readonly kind: "draw";
+      readonly pictureKey: string;
+      readonly from: DeidentifyPoint;
+      readonly to: DeidentifyPoint;
+    }
   | {
       readonly kind: "move";
+      readonly pictureKey: string;
       readonly id: string;
       readonly origin: Box;
       readonly from: DeidentifyPoint;
@@ -94,6 +104,7 @@ type Drag =
     }
   | {
       readonly kind: "resize";
+      readonly pictureKey: string;
       readonly id: string;
       readonly origin: Box;
       readonly corner: BoxCorner;
@@ -147,11 +158,6 @@ function ItemBox({
 }) {
   const m = useMessages();
   const standInText = useStandInText();
-  const element = useRef<HTMLDivElement | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- brings a box chosen from the list into the scrolled page's view
-  useEffect(() => {
-    if (selected) element.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [selected]);
   const movable = editable && item.source === "manual";
   const name = markName(item, m);
   // A box over a word nobody could read is small: it shows a mark, not its name cut short.
@@ -174,7 +180,6 @@ function ItemBox({
       data-selected={selected}
       data-source={item.source}
       onPointerDown={onPointerDown}
-      ref={element}
       role="button"
       style={placed(box)}
       tabIndex={-1}
@@ -200,7 +205,7 @@ function ItemBox({
         ? CORNERS.map((corner) => (
             <span
               className={cn(
-                "absolute size-3 rounded-full border-2 border-ring bg-background",
+                "absolute z-10 size-3 rounded-full border-2 border-ring bg-background",
                 CORNER_CLASS[corner],
               )}
               data-corner={corner}
@@ -245,6 +250,17 @@ function PageThumbnail({
     observer.observe(target);
     return () => observer.disconnect();
   }, [seen]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the page being read in sight in the strip as the document scrolls
+  useEffect(() => {
+    const target = element.current;
+    const strip = target?.parentElement;
+    if (!current || target === null || strip === null || strip === undefined) return;
+    // The strip alone is scrolled: `scrollIntoView` would stop the pages' own smooth scrolling.
+    const at = target.getBoundingClientRect();
+    const seen = strip.getBoundingClientRect();
+    if (at.top < seen.top) strip.scrollBy({ top: at.top - seen.top });
+    else if (at.bottom > seen.bottom) strip.scrollBy({ top: at.bottom - seen.bottom });
+  }, [current]);
   const { address } = useDeidentifyPicture(
     client,
     seen ? picture.urls.original : null,
@@ -278,9 +294,153 @@ function PageThumbnail({
   );
 }
 
+/** How far beyond the part of the column on screen a page is fetched ahead of being reached. */
+const NEAR_MARGIN = "1200px 0px";
+/** What an arrow key scrolls the pages by, as a browser's own scrolling does. */
+const LINE = 40;
+/** The space above the first page: a page gone to stops below it. */
+const COLUMN_PADDING = 16;
+
+const isTyping = (target: Element): boolean =>
+  (target instanceof HTMLElement && target.isContentEditable) ||
+  target.closest("input, textarea, select") !== null;
+
+type Scroll = { readonly by: ScrollToOptions } | { readonly to: ScrollToOptions };
+
+/** Where a scrolling key takes the pages, or null for any other key. */
+const scrollOf = (key: string, shift: boolean, viewport: HTMLElement): Scroll | null => {
+  const screenful = viewport.clientHeight * 0.875;
+  if (key === " ") return { by: { top: shift ? -screenful : screenful } };
+  if (shift) return null;
+  switch (key) {
+    case "ArrowDown":
+      return { by: { top: LINE } };
+    case "ArrowUp":
+      return { by: { top: -LINE } };
+    case "ArrowRight":
+      return { by: { left: LINE } };
+    case "ArrowLeft":
+      return { by: { left: -LINE } };
+    case "PageDown":
+      return { by: { top: screenful } };
+    case "PageUp":
+      return { by: { top: -screenful } };
+    case "Home":
+      return { to: { top: 0 } };
+    case "End":
+      return { to: { top: viewport.scrollHeight } };
+    default:
+      return null;
+  }
+};
+
 /**
- * A page or picture with everything marked on it. Dragging on the page draws a box; a box a
- * person drew can be moved and resized; choosing any box opens what to do with it.
+ * One page in the column. Its place is kept at its size from the start, so the column does not
+ * jump; its picture is fetched once it comes near the part on screen.
+ */
+function CanvasPage({
+  client,
+  picture,
+  index,
+  label,
+  view,
+  revision,
+  eager,
+  viewport,
+  pages,
+  zoom,
+  editable,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onPointerCancel,
+  children,
+}: {
+  readonly client: DeidentifyClient;
+  readonly picture: CanvasPicture;
+  readonly index: number;
+  readonly label: string;
+  readonly view: "original" | "deidentified";
+  readonly revision: string;
+  /** Fetched wherever it is: the page being read, or the one holding the chosen box. */
+  readonly eager: boolean;
+  readonly viewport: RefObject<HTMLDivElement | null>;
+  readonly pages: Map<string, HTMLDivElement>;
+  readonly zoom: number;
+  readonly editable: boolean;
+  readonly onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  readonly onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  readonly onPointerUp: () => void;
+  readonly onPointerCancel: () => void;
+  readonly children: ReactNode;
+}) {
+  const element = useRef<HTMLDivElement | null>(null);
+  const [near, setNear] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a page of a long document is fetched only while it is near the part of the column on screen
+  useEffect(() => {
+    const target = element.current;
+    if (target === null) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const last = entries.at(-1);
+        if (last !== undefined) setNear(last.isIntersecting);
+      },
+      { root: viewport.current, rootMargin: NEAR_MARGIN },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [viewport]);
+  const { address, loading } = useDeidentifyPicture(
+    client,
+    near || eager ? picture.urls[view] : null,
+    revision,
+  );
+  return (
+    <div
+      aria-label={label}
+      className={cn(
+        "relative isolate mx-auto shrink-0 touch-none bg-white shadow-sm outline-none ring-1 ring-border select-none",
+        editable && "cursor-crosshair",
+      )}
+      data-page-index={index}
+      data-testid="deidentify-page"
+      dir="ltr"
+      onPointerCancel={onPointerCancel}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      ref={(node) => {
+        element.current = node;
+        if (node === null) return;
+        pages.set(picture.key, node);
+        return () => {
+          if (pages.get(picture.key) === node) pages.delete(picture.key);
+        };
+      }}
+      role="group"
+      style={{
+        width: `calc(min(100%, 56rem) * ${zoom})`,
+        aspectRatio: `${picture.width} / ${picture.height}`,
+      }}
+      tabIndex={-1}
+    >
+      {address === null ? null : (
+        <img alt="" className="pointer-events-none size-full" draggable={false} src={address} />
+      )}
+      {children}
+      {loading ? (
+        <div className="pointer-events-none absolute end-2 top-2 rounded-full bg-background/80 p-1.5 shadow-sm">
+          <Spinner />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Every page or picture of a file, one under another, with everything marked on them. Dragging
+ * on a page draws a box; a box a person drew can be moved and resized; choosing any box opens
+ * what to do with it. The pages scroll with the keyboard as soon as they are open.
  */
 export function VisualDeidentifyCanvas({
   client,
@@ -298,6 +458,7 @@ export function VisualDeidentifyCanvas({
   readonly pictures: ReadonlyArray<CanvasPicture>;
   /** The one category the list shows: boxes of any other step back. Null shows all alike. */
   readonly activeCategory: FoundCategory | null;
+  /** The page being read: the one the strip of pages marks. */
   readonly current: number;
   readonly onCurrent: (index: number) => void;
   readonly layer: DeidentifyLayer;
@@ -307,26 +468,87 @@ export function VisualDeidentifyCanvas({
   readonly onChanges: (changes: ReadonlyArray<DeidentifyLayerChange>) => void;
 }) {
   const gt = useGT();
-  const page = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const [pages] = useState(() => new Map<string, HTMLDivElement>());
+  // The page a scroll started from the strip is headed for: pages passed on the way are not
+  // reported as the one being read.
+  const heading = useRef<number | null>(null);
+  const frame = useRef<number | null>(null);
   const [zoom, setZoom] = useState(1);
   const [drag, setDrag] = useState<Drag | null>(null);
-  const picture = pictures[Math.min(current, pictures.length - 1)];
   const editable = view === "original";
-  const { address, loading } = useDeidentifyPicture(
-    client,
-    picture === undefined ? null : picture.urls[view],
-    view === "original" ? layer.fileRevision : layer.revision,
+  const revision = view === "original" ? layer.fileRevision : layer.revision;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the arrow and page keys scroll the pages as soon as they open, without a click first
+  useEffect(() => {
+    const active = document.activeElement;
+    if (active === null || !isTyping(active)) viewportRef.current?.focus({ preventScroll: true });
+    return () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+    };
+  }, []);
+
+  // Scroll keys pressed on the pages, a page or box on them, or the studio around them scroll
+  // the pages, the same wherever the focus is among them and in every browser.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens on the document before the dialog, which keeps its keys from reaching it
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      const viewport = viewportRef.current;
+      const { target } = event;
+      if (viewport === null || event.defaultPrevented || !(target instanceof Element)) return;
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      // Anything beside the pages, such as the list, keeps its keys.
+      if (!target.contains(viewport) && !viewport.contains(target)) return;
+      if (isTyping(target) || target.closest("button, a[href]") !== null) return;
+      const scroll = scrollOf(event.key, event.shiftKey, viewport);
+      if (scroll === null) return;
+      event.preventDefault();
+      heading.current = null;
+      if ("by" in scroll) viewport.scrollBy(scroll.by);
+      else viewport.scrollTo(scroll.to);
+    };
+    document.addEventListener("keydown", onKey, { capture: true });
+    return () => document.removeEventListener("keydown", onKey, { capture: true });
+  }, []);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- brings a box chosen from the list, on whichever page it is, into view
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (selectedId === null || viewport === null) return;
+    const box = viewport.querySelector(`[data-item-id="${CSS.escape(selectedId)}"]`);
+    if (box === null) return;
+    const seen = viewport.getBoundingClientRect();
+    const at = box.getBoundingClientRect();
+    const fitsAcross = at.left >= seen.left && at.right <= seen.right;
+    if (at.top >= seen.top && at.bottom <= seen.bottom && fitsAcross) return;
+    viewport.scrollBy({
+      top: at.top + at.height / 2 - (seen.top + seen.height / 2),
+      left: fitsAcross ? 0 : at.left + at.width / 2 - (seen.left + seen.width / 2),
+    });
+  }, [selectedId]);
+
+  if (pictures.length === 0) return null;
+
+  const onPage = pictures.map((picture) =>
+    sortBoxesForStacking(
+      layer.items.flatMap((item) => {
+        const outline = picture.outlineOf(item);
+        return outline === undefined ? [] : [{ item, box: boxOfPolygon(outline) }];
+      }),
+    ),
   );
-  if (picture === undefined) return null;
+  const selectedPage =
+    selectedId === null
+      ? -1
+      : onPage.findIndex((entries) => entries.some((entry) => entry.item.id === selectedId));
+  const selected = onPage[selectedPage]?.find((entry) => entry.item.id === selectedId);
+  const at = Math.min(current, pictures.length - 1);
 
-  const onPage = layer.items.flatMap((item) => {
-    const outline = picture.outlineOf(item);
-    return outline === undefined ? [] : [{ item, box: boxOfPolygon(outline) }];
-  });
-  const selected = onPage.find((entry) => entry.item.id === selectedId);
-
-  const pointOf = (event: { readonly clientX: number; readonly clientY: number }) => {
-    const bounds = page.current?.getBoundingClientRect();
+  const pointOf = (
+    event: { readonly clientX: number; readonly clientY: number },
+    pictureKey: string,
+  ) => {
+    const bounds = pages.get(pictureKey)?.getBoundingClientRect();
     if (bounds === undefined || bounds.width === 0 || bounds.height === 0) return { x: 0, y: 0 };
     return {
       x: Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width)),
@@ -343,18 +565,21 @@ export function VisualDeidentifyCanvas({
 
   const begin = (event: ReactPointerEvent<HTMLElement>, next: Drag) => {
     try {
-      // Keeps the drag coming here once the pointer leaves the page.
-      page.current?.setPointerCapture(event.pointerId);
+      // Keeps the drag coming to its page once the pointer leaves it.
+      pages.get(next.pictureKey)?.setPointerCapture(event.pointerId);
     } catch {
       // A pointer that is already gone cannot be held; the drag ends with its next event.
     }
-    page.current?.focus({ preventScroll: true });
+    viewportRef.current?.focus({ preventScroll: true });
     setDrag(next);
   };
 
   const finish = () => {
     if (drag === null) return;
     setDrag(null);
+    const index = pictures.findIndex((picture) => picture.key === drag.pictureKey);
+    const picture = pictures[index];
+    if (picture === undefined) return;
     if (drag.kind === "draw") {
       const box = boxBetween(drag.from, drag.to);
       if (!isBoxLargeEnough(box)) return;
@@ -367,7 +592,7 @@ export function VisualDeidentifyCanvas({
       ]);
       return;
     }
-    const entry = onPage.find((candidate) => candidate.item.id === drag.id);
+    const entry = onPage[index]?.find((candidate) => candidate.item.id === drag.id);
     if (entry === undefined) return;
     const box = boxDuring(entry.item, entry.box);
     const moved =
@@ -382,6 +607,7 @@ export function VisualDeidentifyCanvas({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    heading.current = null;
     if (selected === undefined) return;
     if (event.key === "Escape") {
       event.stopPropagation();
@@ -398,7 +624,81 @@ export function VisualDeidentifyCanvas({
     }
   };
 
-  const draft = drag?.kind === "draw" ? boxBetween(drag.from, drag.to) : null;
+  /**
+   * The page being read: the one holding the chosen box while that box is in sight, or else the
+   * one a third of the way down the screen.
+   */
+  const pageInSight = (viewport: HTMLElement): number => {
+    const seen = viewport.getBoundingClientRect();
+    const box =
+      selectedId === null
+        ? null
+        : viewport.querySelector(`[data-item-id="${CSS.escape(selectedId)}"]`);
+    const boxAt = box?.getBoundingClientRect();
+    if (selectedPage !== -1 && boxAt !== undefined) {
+      if (boxAt.bottom > seen.top && boxAt.top < seen.bottom) return selectedPage;
+    }
+    const last = pictures.length - 1;
+    if (viewport.scrollTop <= 1) return 0;
+    if (viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 1) return last;
+    const probe = seen.top + viewport.clientHeight / 3;
+    let low = 0;
+    let high = last;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      const top =
+        pages.get(pictures[middle]?.key ?? "")?.getBoundingClientRect().top ??
+        Number.POSITIVE_INFINITY;
+      if (top <= probe) low = middle;
+      else high = middle - 1;
+    }
+    return low;
+  };
+
+  const report = () => {
+    frame.current = null;
+    const viewport = viewportRef.current;
+    if (viewport === null || pictures.length < 2) return;
+    const index = pageInSight(viewport);
+    if (heading.current !== null) {
+      if (index !== heading.current) return;
+      heading.current = null;
+    }
+    if (index !== current) onCurrent(index);
+  };
+
+  const goTo = (index: number) => {
+    onSelect(null);
+    onCurrent(index);
+    const viewport = viewportRef.current;
+    const target = pages.get(pictures[index]?.key ?? "");
+    if (viewport === null || target === undefined) return;
+    // The page chosen is the one read on: the keys scroll from it.
+    viewport.focus({ preventScroll: true });
+    heading.current = index;
+    viewport.scrollTo({
+      top:
+        target.getBoundingClientRect().top -
+        viewport.getBoundingClientRect().top +
+        viewport.scrollTop -
+        COLUMN_PADDING,
+      behavior: "smooth",
+    });
+  };
+
+  /** Zooms, keeping the column at the same place in the document as the pages grow or shrink. */
+  const zoomTo = (next: number) => {
+    const viewport = viewportRef.current;
+    const anchor =
+      viewport === null || viewport.scrollHeight === 0
+        ? null
+        : viewport.scrollTop / viewport.scrollHeight;
+    flushSync(() => setZoom(next));
+    if (viewport !== null && anchor !== null) {
+      viewport.scrollTo({ top: anchor * viewport.scrollHeight });
+    }
+  };
+
   const zoomIndex = ZOOM_STEPS.indexOf(zoom);
   const zoomOut = gt("Zoom out");
   const zoomIn = gt("Zoom in");
@@ -416,152 +716,194 @@ export function VisualDeidentifyCanvas({
           {pictures.map((entry, index) => (
             <PageThumbnail
               client={client}
-              count={
-                layer.items.filter(
-                  (item) => item.action !== "keep" && entry.outlineOf(item) !== undefined,
-                ).length
-              }
-              current={index === current}
+              count={onPage[index]?.filter(({ item }) => item.action !== "keep").length ?? 0}
+              current={index === at}
               fileRevision={layer.fileRevision}
               key={entry.key}
               number={index + 1}
-              onChoose={() => {
-                onSelect(null);
-                onCurrent(index);
-              }}
+              onChoose={() => goTo(index)}
               picture={entry}
             />
           ))}
         </div>
       ) : null}
       <div className="relative min-h-0 min-w-0 flex-1 bg-muted/40">
-        <div className="size-full overflow-auto p-4 scrollbar-gutter-both">
-          <div
-            aria-label={gt("Page")}
-            className={cn(
-              "relative mx-auto touch-none bg-white shadow-sm outline-none ring-1 ring-border select-none",
-              editable && "cursor-crosshair",
-            )}
-            data-testid="deidentify-page"
-            dir="ltr"
-            onKeyDown={onKeyDown}
-            onPointerCancel={() => setDrag(null)}
-            onPointerDown={(event) => {
-              if (!editable || event.button !== 0) return;
-              onSelect(null);
-              const at = pointOf(event);
-              begin(event, { kind: "draw", from: at, to: at });
-            }}
-            onPointerMove={(event) => {
-              if (drag !== null) setDrag({ ...drag, to: pointOf(event) });
-            }}
-            onPointerUp={finish}
-            ref={page}
-            role="group"
-            style={{
-              width: `calc(min(100%, 56rem) * ${zoom})`,
-              aspectRatio: `${picture.width} / ${picture.height}`,
-            }}
-            tabIndex={0}
-          >
-            {address === null ? null : (
-              <img
-                alt=""
-                className="pointer-events-none size-full"
-                draggable={false}
-                src={address}
-              />
-            )}
-            {editable
-              ? onPage.map(({ item, box }) => (
-                  <ItemBox
-                    box={boxDuring(item, box)}
-                    dimmed={isDimmedMark(item, activeCategory, selectedId)}
-                    editable={editable}
-                    item={item}
-                    key={item.id}
-                    onCornerDown={(corner, event) => {
-                      event.stopPropagation();
-                      begin(event, {
-                        kind: "resize",
-                        id: item.id,
-                        origin: box,
-                        corner,
-                        to: pointOf(event),
-                      });
-                    }}
-                    onPointerDown={(event) => {
-                      event.stopPropagation();
-                      if (event.button !== 0) return;
-                      onSelect(item.id);
-                      const at = pointOf(event);
-                      if (item.source === "manual") {
-                        begin(event, { kind: "move", id: item.id, origin: box, from: at, to: at });
-                      } else {
-                        page.current?.focus({ preventScroll: true });
-                      }
-                    }}
-                    selected={item.id === selectedId}
-                  />
-                ))
-              : null}
-            {draft === null || !editable ? null : (
-              <div
-                className="pointer-events-none absolute rounded-xs border-2 border-dashed border-ring bg-ring/10"
-                data-testid="deidentify-draft"
-                style={placed(draft)}
-              />
-            )}
-            {editable && selected !== undefined && selectedBox !== null && drag === null ? (
-              <div
-                className="absolute z-10 rounded-lg border bg-popover p-1 shadow-md"
-                data-testid="deidentify-box-actions"
-                onPointerDown={(event) => event.stopPropagation()}
-                style={{
-                  // From whichever side the box is nearer, so the bar's words stay on the page.
-                  ...(selectedBox.x + selectedBox.width / 2 > 0.5
-                    ? { right: percent(Math.max(0, 1 - selectedBox.x - selectedBox.width)) }
-                    : { left: percent(selectedBox.x) }),
-                  ...(selectedBox.y + selectedBox.height > 0.85
-                    ? { bottom: `calc(${percent(1 - selectedBox.y)} + 6px)` }
-                    : { top: `calc(${percent(selectedBox.y + selectedBox.height)} + 6px)` }),
-                }}
-              >
-                <ActionControl
-                  worded
-                  action={selected.item.action}
-                  onAction={(action) =>
-                    onChanges([{ type: "setItemAction", id: selected.item.id, action }])
+        <div
+          aria-label={gt("Pages")}
+          className="size-full overflow-auto p-4 outline-none scrollbar-gutter-both"
+          data-testid="deidentify-pages"
+          onKeyDown={onKeyDown}
+          onScroll={() => {
+            if (frame.current === null) frame.current = requestAnimationFrame(report);
+          }}
+          onScrollEnd={() => {
+            heading.current = null;
+          }}
+          onTouchStart={() => {
+            heading.current = null;
+          }}
+          onWheel={() => {
+            heading.current = null;
+          }}
+          ref={viewportRef}
+          role="region"
+          tabIndex={0}
+        >
+          <div className="flex flex-col gap-4">
+            {pictures.map((picture, index) => {
+              const entries = onPage[index] ?? [];
+              const draft =
+                drag?.kind === "draw" && drag.pictureKey === picture.key
+                  ? boxBetween(drag.from, drag.to)
+                  : null;
+              return (
+                <CanvasPage
+                  client={client}
+                  editable={editable}
+                  eager={index === at || index === selectedPage}
+                  index={index}
+                  key={picture.key}
+                  label={
+                    pictures.length > 1 ? gt("Page {number}", { number: index + 1 }) : gt("Page")
                   }
-                  {...(selected.item.source === "manual"
-                    ? {
-                        remove: {
-                          kind: "delete" as const,
-                          onRemove: () => {
-                            onSelect(null);
-                            onChanges([{ type: "removeItem", id: selected.item.id }]);
-                          },
-                        },
-                      }
-                    : {})}
-                />
-              </div>
-            ) : null}
+                  onPointerCancel={() => setDrag(null)}
+                  onPointerDown={(event) => {
+                    if (!editable || event.button !== 0) return;
+                    onSelect(null);
+                    const point = pointOf(event, picture.key);
+                    begin(event, {
+                      kind: "draw",
+                      pictureKey: picture.key,
+                      from: point,
+                      to: point,
+                    });
+                  }}
+                  onPointerMove={(event) => {
+                    if (drag !== null) setDrag({ ...drag, to: pointOf(event, drag.pictureKey) });
+                  }}
+                  onPointerUp={finish}
+                  pages={pages}
+                  picture={picture}
+                  revision={revision}
+                  view={view}
+                  viewport={viewportRef}
+                  zoom={zoom}
+                >
+                  {editable
+                    ? entries.map(({ item, box }) => (
+                        <ItemBox
+                          box={boxDuring(item, box)}
+                          dimmed={isDimmedMark(item, activeCategory, selectedId)}
+                          editable={editable}
+                          item={item}
+                          key={item.id}
+                          onCornerDown={(corner, event) => {
+                            event.stopPropagation();
+                            begin(event, {
+                              kind: "resize",
+                              pictureKey: picture.key,
+                              id: item.id,
+                              origin: box,
+                              corner,
+                              to: pointOf(event, picture.key),
+                            });
+                          }}
+                          onPointerDown={(event) => {
+                            event.stopPropagation();
+                            if (event.button !== 0) return;
+                            onSelect(item.id);
+                            const point = pointOf(event, picture.key);
+                            if (item.source === "manual") {
+                              begin(event, {
+                                kind: "move",
+                                pictureKey: picture.key,
+                                id: item.id,
+                                origin: box,
+                                from: point,
+                                to: point,
+                              });
+                            } else {
+                              viewportRef.current?.focus({ preventScroll: true });
+                            }
+                          }}
+                          selected={item.id === selectedId}
+                        />
+                      ))
+                    : null}
+                  {draft === null || !editable ? null : (
+                    <div
+                      className="pointer-events-none absolute rounded-xs border-2 border-dashed border-ring bg-ring/10"
+                      data-testid="deidentify-draft"
+                      style={placed(draft)}
+                    />
+                  )}
+                  {editable &&
+                  index === selectedPage &&
+                  selected !== undefined &&
+                  selectedBox !== null &&
+                  drag === null ? (
+                    <div
+                      className="absolute z-20 rounded-lg border bg-popover p-1 shadow-md"
+                      data-testid="deidentify-box-actions"
+                      onPointerDown={(event) => event.stopPropagation()}
+                      style={{
+                        // From whichever side the box is nearer, so the bar's words stay on the page.
+                        ...(selectedBox.x + selectedBox.width / 2 > 0.5
+                          ? { right: percent(Math.max(0, 1 - selectedBox.x - selectedBox.width)) }
+                          : { left: percent(selectedBox.x) }),
+                        ...(selectedBox.y + selectedBox.height > 0.85
+                          ? { bottom: `calc(${percent(1 - selectedBox.y)} + 6px)` }
+                          : { top: `calc(${percent(selectedBox.y + selectedBox.height)} + 6px)` }),
+                      }}
+                    >
+                      <ActionControl
+                        worded
+                        action={selected.item.action}
+                        onAction={(action) =>
+                          onChanges([{ type: "setItemAction", id: selected.item.id, action }])
+                        }
+                        {...(selected.item.source === "manual"
+                          ? {
+                              remove: {
+                                kind: "delete" as const,
+                                onRemove: () => {
+                                  onSelect(null);
+                                  onChanges([{ type: "removeItem", id: selected.item.id }]);
+                                },
+                              },
+                            }
+                          : {})}
+                      />
+                    </div>
+                  ) : null}
+                </CanvasPage>
+              );
+            })}
           </div>
         </div>
-        {loading ? (
-          <div className="pointer-events-none absolute end-3 top-3 rounded-full bg-background/80 p-1.5 shadow-sm">
-            <Spinner />
-          </div>
-        ) : null}
         <div className="absolute start-1/2 bottom-3 flex -translate-x-1/2 items-center gap-0.5 rounded-lg border bg-popover p-0.5 shadow-md rtl:translate-x-1/2">
+          {pictures.length > 1 ? (
+            <>
+              <span
+                className="px-1.5 text-muted-foreground text-xs tabular-nums"
+                data-testid="deidentify-page-counter"
+              >
+                {gt("{number} / {count}", {
+                  number: at + 1,
+                  count: pictures.length,
+                  $context: "page counter: the page being read and how many there are",
+                })}
+              </span>
+              <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
+            </>
+          ) : null}
           <SharedTooltipTrigger
             label={zoomOut}
             render={
               <Button
                 aria-label={zoomOut}
                 disabled={zoomIndex <= 0}
-                onClick={() => setZoom(ZOOM_STEPS[zoomIndex - 1] ?? zoom)}
+                onClick={() => zoomTo(ZOOM_STEPS[zoomIndex - 1] ?? zoom)}
                 size="icon-xs"
                 variant="ghost"
               />
@@ -572,7 +914,7 @@ export function VisualDeidentifyCanvas({
           <SharedTooltipTrigger
             label={zoomReset}
             render={
-              <Button aria-label={zoomReset} onClick={() => setZoom(1)} size="xs" variant="ghost" />
+              <Button aria-label={zoomReset} onClick={() => zoomTo(1)} size="xs" variant="ghost" />
             }
           >
             <span className="w-9 text-center tabular-nums">{`${Math.round(zoom * 100)}%`}</span>
@@ -583,7 +925,7 @@ export function VisualDeidentifyCanvas({
               <Button
                 aria-label={zoomIn}
                 disabled={zoomIndex >= ZOOM_STEPS.length - 1}
-                onClick={() => setZoom(ZOOM_STEPS[zoomIndex + 1] ?? zoom)}
+                onClick={() => zoomTo(ZOOM_STEPS[zoomIndex + 1] ?? zoom)}
                 size="icon-xs"
                 variant="ghost"
               />

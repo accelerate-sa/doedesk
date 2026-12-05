@@ -26,6 +26,7 @@ export const regionOf = (
 export const imageHandler: FormatHandler = {
   family: "image",
   extensions: [".png", ".jpg", ".jpeg", ".webp"],
+  revision: 2,
   detect: async (file, context, mode) => {
     const { findings, warnings } = await analysePicture(file.bytes, context);
     return {

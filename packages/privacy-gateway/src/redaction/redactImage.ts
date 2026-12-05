@@ -174,7 +174,7 @@ export const DEFAULT_REDACTION_POLICY: RedactionPolicy = {
   maxLabelAngle: 30,
   maxRounds: 2,
   maxPngBytes: 3_500_000,
-  coverUnreadInk: true,
+  coverUnreadInk: false,
   ink: { minCluster: 4 },
   codes: "identifying",
   verify: true,
@@ -261,6 +261,17 @@ export interface ImageRedactor {
     neverMask?: ReadonlyArray<string>,
     mode?: DeidentificationMode,
     /** Values of the file the picture is part of: covered wherever they stand in it. */
+    known?: ReadonlyArray<KnownValue>,
+  ) => Promise<RedactionResult>;
+  /**
+   * The same as `redact`, for a picture already decoded and read as part of its document (a
+   * page of a PDF read in one request). The words are placed in the picture's own pixels.
+   */
+  readonly redactPrepared?: (
+    raster: Raster,
+    read: { readonly page: PageWords; readonly text: string },
+    neverMask?: ReadonlyArray<string>,
+    mode?: DeidentificationMode,
     known?: ReadonlyArray<KnownValue>,
   ) => Promise<RedactionResult>;
 }
@@ -1072,7 +1083,7 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
     read?: Pick<Kept, "page" | "text">,
   ): Promise<{ readonly kept?: Kept; readonly result: RedactionResult }> => {
     try {
-      return await attempt(bytes, work, read);
+      return await attempt(await decodeImage(bytes), work, read);
     } catch (cause) {
       // Whatever went wrong, the image is not sent. If it was read first, its text is passed on.
       return { result: { kind: "withheld", reason: reasonOf(cause), readText: work.firstText } };
@@ -1080,35 +1091,37 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
   };
 
   const attempt = async (
-    bytes: Buffer,
+    decoded: { readonly raster: Raster; readonly frames: number },
     work: Redaction,
     read?: Pick<Kept, "page" | "text">,
   ): Promise<{ readonly kept?: Kept; readonly result: RedactionResult }> => {
     const started = performance.now();
-    const decoded = await decodeImage(bytes);
     // The reader refuses very small pictures, so a small one sits on a white canvas throughout.
     const original = padRaster(decoded.raster, policy.minReadEdge, policy.minReadEdge);
 
-    // The picture the reader sees: the whole image, enlarged when it is small enough to be, and
-    // scaled down only when it is very large.
-    const readScale = Math.min(
-      policy.maxReadEnlargement,
-      policy.maxReadEdge / Math.max(original.width, original.height),
-      Math.sqrt(policy.maxReadPixels / (original.width * original.height)),
-    );
-    const readRaster = await resizeRaster(
-      original,
-      Math.max(policy.minReadEdge, Math.round(original.width * readScale)),
-      Math.max(policy.minReadEdge, Math.round(original.height * readScale)),
-    );
     work.firstText ??= read?.text;
-    const page =
-      read?.page ??
-      (await work.read(
+    let page: PageWords;
+    if (read?.page !== undefined) {
+      page = read.page;
+    } else {
+      // The picture the reader sees: the whole image, enlarged when it is small enough to be, and
+      // scaled down only when it is very large.
+      const readScale = Math.min(
+        policy.maxReadEnlargement,
+        policy.maxReadEdge / Math.max(original.width, original.height),
+        Math.sqrt(policy.maxReadPixels / (original.width * original.height)),
+      );
+      const readRaster = await resizeRaster(
+        original,
+        Math.max(policy.minReadEdge, Math.round(original.width * readScale)),
+        Math.max(policy.minReadEdge, Math.round(original.height * readScale)),
+      );
+      page = await work.read(
         await encodeRaster(readRaster, 8_000_000),
         readRaster.width,
         readRaster.height,
-      ));
+      );
+    }
 
     // The picture the model gets. Positions found in the first are scaled into the second.
     const outScale = Math.min(
@@ -1121,8 +1134,8 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
       Math.max(policy.minReadEdge, Math.floor(original.width * outScale)),
       Math.max(policy.minReadEdge, Math.floor(original.height * outScale)),
     );
-    const scaleX = clean.width / readRaster.width;
-    const scaleY = clean.height / readRaster.height;
+    const scaleX = clean.width / page.width;
+    const scaleY = clean.height / page.height;
 
     // Codes are decoded from the picture as it came: a code scaled down may no longer decode.
     const codes = policy.codes === "off" ? [] : await work.searchCodes(await detectCodes(original));
@@ -1157,11 +1170,7 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
     );
     const codesAsRead = codes.map((code) =>
       convexHull(
-        scaledPoints(
-          code.polygon,
-          readRaster.width / original.width,
-          readRaster.height / original.height,
-        ),
+        scaledPoints(code.polygon, page.width / original.width, page.height / original.height),
       ),
     );
     unmarkCodes(page, marks, codesAsRead);
@@ -1430,6 +1439,21 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
         return await promise;
       } finally {
         pending.delete(key);
+      }
+    },
+    redactPrepared: async (raster, read, neverMask = [], mode = "mask", known = []) => {
+      const work = new Redaction(options, policy, neverMask, mode, known);
+      // A small page is set on the reader's canvas, white added right and below: the words
+      // stand where they were, on a page as large as the canvas.
+      const padded = padRaster(raster, policy.minReadEdge, policy.minReadEdge);
+      const page =
+        padded === raster
+          ? read.page
+          : { ...read.page, width: padded.width, height: padded.height };
+      try {
+        return (await attempt({ raster, frames: 1 }, work, { ...read, page })).result;
+      } catch (cause) {
+        return { kind: "withheld", reason: reasonOf(cause), readText: work.firstText };
       }
     },
   };

@@ -458,11 +458,40 @@ describe("what cannot be read is covered", () => {
       await makeImageRedactor({
         reader: plantedReader(WIDTH, read),
         pseudonymizer: makePseudonymizer(),
+        policy: { coverUnreadInk: true },
       }).redact(await pngOf(page)),
     );
     expect(result.stats.unreadInkBoxes).toBe(1);
     for (const mark of unread) expect(await shows(result.image.bytes, WIDTH, mark)).toBe("hidden");
     for (const word of read) expect(await shows(result.image.bytes, WIDTH, word)).toBe("shown");
+  });
+
+  it("leaves marks the reader returned no word for open unless asked to cover them", async () => {
+    const read = line(80, ["Invoice", "for", "Khalid", "Al-Otaibi"]);
+    const unread: Array<Planted> = Array.from({ length: 9 }, (_, index) => ({
+      text: "",
+      x: 80 + index * 22,
+      y: 300,
+      width: 12,
+      height: 18,
+    }));
+    const page = paintPage(WIDTH, HEIGHT, [...read, ...unread]);
+    const result = redacted(
+      await makeImageRedactor({
+        reader: plantedReader(WIDTH, read),
+        pseudonymizer: makePseudonymizer(["Khalid Al-Otaibi"]),
+      }).redact(await pngOf(page)),
+    );
+    expect(result.stats.unreadInkBoxes).toBe(0);
+    expect(result.regions.filter((region) => region.source === "ink")).toEqual([]);
+    for (const mark of unread) expect(await shows(result.image.bytes, WIDTH, mark)).toBe("shown");
+    // Values in the writing are still covered.
+    for (const word of read) {
+      const sensitive = ["Khalid", "Al-Otaibi"].includes(word.text);
+      expect(await shows(result.image.bytes, WIDTH, word), word.text).toBe(
+        sensitive ? "hidden" : "shown",
+      );
+    }
   });
 });
 
@@ -754,13 +783,18 @@ describe("what is sent", () => {
 
   it("sets a picture smaller than the reader accepts on a white canvas", async () => {
     const words: Array<Planted> = [{ text: "0551234567", x: 2, y: 4, width: 36, height: 16 }];
-    const reader = plantedReader(40, words);
+    // The reader sees the 50-pixel canvas, so it measures the word against that width.
+    const reader = plantedReader(50, words);
     const result = redacted(
       await makeImageRedactor({ reader, pseudonymizer: makePseudonymizer() }).redact(
         await pngOf(paintPage(40, 28, words)),
       ),
     );
     expect([result.width, result.height]).toEqual([50, 50]);
+    expect((await sharp(reader.seen[0]).metadata()).width).toBe(50);
+    // Covered as the phone number it is, not as unread marks.
+    expect(result.stats).toMatchObject({ valueBoxes: 1, unreadInkBoxes: 0 });
+    expect(result.maskedText).toMatch(/^DOE_PHONE_\w{5}$/);
     expect(await shows(result.image.bytes, 50, words[0] as Planted)).toBe("hidden");
   });
 

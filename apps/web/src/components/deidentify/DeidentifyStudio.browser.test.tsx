@@ -58,6 +58,8 @@ interface FakeFile {
   readonly items: ReadonlyArray<DeidentifyItem>;
   /** A Word or PowerPoint file's layout, piece by piece as the server would send it. */
   readonly layout?: (want: DeidentifyOfficeLayoutWant) => LayoutPiece | undefined;
+  /** Whether unread graphics are covered: set for a file that has pictures to cover. */
+  readonly coverUnreadMarks?: boolean;
 }
 
 /**
@@ -472,6 +474,7 @@ const fakeClient = (files: Readonly<Record<string, FakeFile>>) => {
       reviewState: "unreviewed",
       items: file.items.map(valued),
       unchecked: false,
+      ...(file.coverUnreadMarks === undefined ? {} : { coverUnreadMarks: file.coverUnreadMarks }),
       fileRevision: key,
       revision: "0",
     };
@@ -576,6 +579,8 @@ const fakeClient = (files: Readonly<Record<string, FakeFile>>) => {
         return { ...layer, items: layer.items.filter((item) => item.id !== change.id) };
       case "setReviewState":
         return { ...layer, reviewState: change.state };
+      case "setCoverUnreadMarks":
+        return { ...layer, coverUnreadMarks: change.on };
     }
   };
   const listing = (): ReadonlyArray<DeidentifyWorkspaceFile> =>
@@ -2194,6 +2199,261 @@ describe("narrowing the studio's list to one kind of value", () => {
 
     await userEvent.click(chip("all") as HTMLElement);
     await expect.poll(() => mark("name-1")?.hasAttribute("data-dimmed")).toBe(false);
+  });
+});
+
+/** A scanned PDF of twelve pages, with one value found on the fifth. */
+const SCANNED_PAGES = 12;
+const LATE_IBAN = "SA4420000001234567891234";
+const SCANNED_FILE: FakeFile = {
+  family: "pdf",
+  coverUnreadMarks: false,
+  preview: {
+    type: "pages",
+    pages: Array.from({ length: SCANNED_PAGES }, (_, index) => ({
+      index,
+      width: 400,
+      height: 300,
+      urls: {
+        original: `/page/${index}?view=original`,
+        deidentified: `/page/${index}?view=deidentified`,
+      },
+    })),
+  },
+  items: [
+    found("late", LATE_IBAN, {
+      type: "region",
+      page: 4,
+      polygon: [
+        { x: 0.4, y: 0.7 },
+        { x: 0.7, y: 0.7 },
+        { x: 0.7, y: 0.76 },
+        { x: 0.4, y: 0.76 },
+      ],
+    }),
+  ],
+};
+
+describe("a document of many pages in the studio", () => {
+  const openScan = async () => {
+    const opened = await openStudio("scan.pdf", { "scan.pdf": SCANNED_FILE });
+    const column = page.getByTestId("deidentify-pages");
+    await expect.element(column).toBeVisible();
+    const viewport = column.element() as HTMLElement;
+    const sheets = () => [
+      ...document.querySelectorAll<HTMLElement>("[data-testid=deidentify-page]"),
+    ];
+    const counter = () =>
+      document.querySelector("[data-testid=deidentify-page-counter]")?.textContent;
+    const atBottom = () => viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 1;
+    return { ...opened, viewport, sheets, counter, atBottom };
+  };
+
+  it("shows every page in one column, fetches those near the screen, and follows the page in sight", async () => {
+    const { screen, viewport, sheets, counter, atBottom } = await openScan();
+    await using _screen = screen;
+    await expect.poll(() => sheets().length).toBe(SCANNED_PAGES);
+    expect(sheets().map((sheet) => sheet.getAttribute("data-page-index"))).toEqual(
+      Array.from({ length: SCANNED_PAGES }, (_, index) => String(index)),
+    );
+    // Each page holds its place before its picture comes: the column is as long as the document.
+    expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight * 4);
+    const drawn = () => sheets().map((sheet) => sheet.querySelector("img") !== null);
+    await expect.poll(() => drawn()[0]).toBe(true);
+    // A page far down the column is not fetched until it comes near.
+    expect(drawn().at(-1)).toBe(false);
+    expect(counter()).toBe("1 / 12");
+
+    // The keys scroll the pages at once, without a click first.
+    await expect.poll(() => document.activeElement).toBe(viewport);
+    await userEvent.keyboard("{End}");
+    await expect.poll(atBottom).toBe(true);
+    await expect.poll(counter).toBe("12 / 12");
+    await expect.poll(() => drawn().at(-1)).toBe(true);
+    await expect
+      .element(page.getByRole("button", { name: "Page 12", exact: true }))
+      .toHaveAttribute("aria-current", "page");
+    await userEvent.keyboard("{Home}");
+    await expect.poll(() => viewport.scrollTop).toBe(0);
+    await expect.poll(counter).toBe("1 / 12");
+    for (const key of ["{PageDown}", "{ArrowDown}", " "]) {
+      await userEvent.keyboard(key);
+      await expect.poll(() => viewport.scrollTop).toBeGreaterThan(0);
+      await userEvent.keyboard("{Home}");
+      await expect.poll(() => viewport.scrollTop).toBe(0);
+    }
+
+    // A page of the column, or the studio around it, scrolls the pages too.
+    for (const focused of [sheets()[0], document.querySelector<HTMLElement>("[role=dialog]")]) {
+      await act(() => focused?.focus());
+      expect(document.activeElement).toBe(focused);
+      await userEvent.keyboard("{PageDown}");
+      await expect.poll(() => viewport.scrollTop).toBeGreaterThan(0);
+      await userEvent.keyboard("{End}");
+      await expect.poll(atBottom).toBe(true);
+      await userEvent.keyboard("{Home}");
+      await expect.poll(() => viewport.scrollTop).toBe(0);
+    }
+  });
+
+  it("goes to a page from the strip, and to a box chosen in the list", async () => {
+    const { screen, viewport, sheets, counter } = await openScan();
+    await using _screen = screen;
+    await expect.poll(() => sheets().length).toBe(SCANNED_PAGES);
+
+    await page.getByRole("button", { name: "Page 4", exact: true }).click();
+    await expect.poll(counter).toBe("4 / 12");
+    // The page comes to the top of the column, below its margin.
+    await expect
+      .poll(() =>
+        Math.round(
+          (sheets()[3] as HTMLElement).getBoundingClientRect().top -
+            viewport.getBoundingClientRect().top,
+        ),
+      )
+      .toBe(16);
+    expect(counter()).toBe("4 / 12");
+    // The keys scroll on from the page chosen.
+    expect(document.activeElement).toBe(viewport);
+    // Zooming keeps the same page in sight.
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    await expect.poll(counter).toBe("4 / 12");
+    await page.getByRole("button", { name: "Fit to width" }).click();
+    await expect.poll(counter).toBe("4 / 12");
+
+    await act(() => viewport.focus());
+    await userEvent.keyboard("{Home}");
+    await expect.poll(counter).toBe("1 / 12");
+    const row = document.querySelector<HTMLElement>(
+      '[data-slot=deidentify-value][data-item-id="late"] button',
+    );
+    await userEvent.click(row as HTMLElement);
+    const box = () =>
+      document.querySelector<HTMLElement>('[data-testid=deidentify-page] [data-item-id="late"]');
+    await expect.poll(() => box()?.getAttribute("data-selected")).toBe("true");
+    await expect
+      .poll(() => {
+        const seen = viewport.getBoundingClientRect();
+        const at = (box() as HTMLElement).getBoundingClientRect();
+        return at.top >= seen.top && at.bottom <= seen.bottom;
+      })
+      .toBe(true);
+    await expect.poll(counter).toBe("5 / 12");
+    expect(box()?.closest("[data-page-index]")?.getAttribute("data-page-index")).toBe("4");
+  });
+
+  it("covers a file's unread graphics when asked, and stops", async () => {
+    const { screen, layers } = await openScan();
+    await using _screen = screen;
+    const toggle = page.getByRole("switch", { name: "Cover unreadable graphics" });
+    await expect.element(toggle).toHaveAttribute("aria-checked", "false");
+    await expect
+      .element(page.getByText("Also hide photos and non-text graphics in this file."))
+      .toBeVisible();
+    await toggle.click();
+    await expect.element(toggle).toHaveAttribute("aria-checked", "true");
+    await expect.poll(() => layers.get("scan.pdf")?.coverUnreadMarks).toBe(true);
+    await expect.element(toggle).toBeEnabled();
+    await toggle.click();
+    await expect.element(toggle).toHaveAttribute("aria-checked", "false");
+    await expect.poll(() => layers.get("scan.pdf")?.coverUnreadMarks).toBe(false);
+  });
+
+  it("offers no such switch for a file with nothing to cover", async () => {
+    const { screen } = await openStudio("letter.txt", { "letter.txt": TEXT_FILE });
+    await using _screen = screen;
+    await expect.element(page.getByRole("complementary")).toBeVisible();
+    expect(document.querySelector("[data-slot=deidentify-cover-unread]")).toBeNull();
+  });
+});
+
+const boxAt = (x: number, y: number, width: number, height: number): DeidentifyItem["target"] => ({
+  type: "region",
+  page: 0,
+  polygon: [
+    { x, y },
+    { x: x + width, y },
+    { x: x + width, y: y + height },
+    { x, y: y + height },
+  ],
+});
+
+describe("boxes inside boxes", () => {
+  /** Presses the page where a person would, on whatever is drawn on top there. */
+  const pressAt = async (x: number, y: number) => {
+    const sheet = document.querySelector("[data-testid=deidentify-page]") as HTMLElement;
+    const bounds = sheet.getBoundingClientRect();
+    const point = {
+      bubbles: true,
+      button: 0,
+      pointerId: 1,
+      clientX: bounds.left + bounds.width * x,
+      clientY: bounds.top + bounds.height * y,
+    };
+    const hit = document.elementFromPoint(point.clientX, point.clientY) as HTMLElement;
+    await act(() => {
+      hit.dispatchEvent(new PointerEvent("pointerdown", point));
+      hit.dispatchEvent(new PointerEvent("pointerup", point));
+    });
+  };
+  const box = (id: string) =>
+    document.querySelector<HTMLElement>(`[data-testid=deidentify-page] [data-item-id="${id}"]`);
+  const chosen = () =>
+    document
+      .querySelector("[data-testid=deidentify-page] [data-item-id][data-selected=true]")
+      ?.getAttribute("data-item-id");
+
+  it("chooses the inner box where it is, and the outer one around it, whichever came first", async () => {
+    const { screen } = await openStudio("nested.png", {
+      "nested.png": {
+        family: "image",
+        preview: IMAGE_FILE.preview,
+        items: [
+          { ...found("inner", "Huda", boxAt(0.3, 0.3, 0.1, 0.05)), kind: "PERSON", label: "Name" },
+          // Found after the value it surrounds, as a mark nothing could read is.
+          { ...unreadAt("outer", "ink", 0, 0), target: boxAt(0.1, 0.1, 0.6, 0.6) },
+        ],
+      },
+    });
+    await using _screen = screen;
+    await expect.poll(() => box("outer")).not.toBeNull();
+
+    await pressAt(0.35, 0.325);
+    await expect.poll(chosen).toBe("inner");
+    await pressAt(0.15, 0.6);
+    await expect.poll(chosen).toBe("outer");
+    // The outer box, chosen, still lets the one inside it be chosen.
+    await pressAt(0.35, 0.325);
+    await expect.poll(chosen).toBe("inner");
+  });
+
+  it("chooses a found box inside a box drawn around it", async () => {
+    const { screen } = await openStudio("nested.png", {
+      "nested.png": {
+        family: "image",
+        preview: IMAGE_FILE.preview,
+        items: [
+          { ...found("inner", "Huda", boxAt(0.3, 0.3, 0.1, 0.05)), kind: "PERSON", label: "Name" },
+        ],
+      },
+    });
+    await using _screen = screen;
+    await expect.poll(() => box("inner")).not.toBeNull();
+    const sheet = document.querySelector("[data-testid=deidentify-page]") as HTMLElement;
+    await drag(sheet, { x: 0.2, y: 0.2 }, { x: 0.6, y: 0.6 });
+    const drawn = () =>
+      document.querySelector<HTMLElement>("[data-testid=deidentify-page] [data-source=manual]");
+    // The box just drawn is chosen, and stays behind the one inside it.
+    await expect.poll(() => drawn()?.getAttribute("data-selected")).toBe("true");
+    const id = drawn()?.getAttribute("data-item-id");
+
+    await pressAt(0.35, 0.325);
+    await expect.poll(chosen).toBe("inner");
+    await pressAt(0.25, 0.55);
+    await expect.poll(chosen).toBe(id);
+    await pressAt(0.35, 0.325);
+    await expect.poll(chosen).toBe("inner");
   });
 });
 

@@ -48,10 +48,9 @@ Code: `packages/privacy-gateway/src/redaction/`. Each number is in `DEFAULT_REDA
 5. **Stand-ins are the vault's.** A value gets the stand-in it has in text. Every part of a value
    that wraps or is split across cells carries the same one. Identifiers the vault already knows
    are found whatever the spacing.
-6. **What cannot be read is covered.** A word the reader gives less than 0.6 confidence, a word
-   less than 14 pixels high in the picture the reader saw, and text-like marks the reader
-   returned no word for (letter-sized marks standing in a row or column) are covered and marked
-   `?` or `[UNREADABLE]`. A letter-spaced run with any covered piece is covered whole. Four
+6. **What cannot be read is covered.** A word the reader gives less than 0.6 confidence and a
+   word less than 14 pixels high in the picture the reader saw are covered and marked `?` or
+   `[UNREADABLE]`. A letter-spaced run with any covered piece is covered whole. Four
    narrower limits keep crisp Arabic legal print from being covered wholesale, each measured on
    the reader's own scores (4 December 2026):
    - A printed word of Arabic letters alone (no digit, no letter of another script, not
@@ -67,11 +66,14 @@ Code: `packages/privacy-gateway/src/redaction/`. Each number is in `DEFAULT_REDA
      unsure stretch read as signs alone is. An unread word no longer passes its box to the
      numbers and signs beside it; a covered value still does.
 
-   One
-   kind of mark is let be: fewer than a dozen large marks in colour, each where one flat tone
-   meets another, which is the outline of a logo's shapes. Marks that are many, small, black
-   on white or blurred are covered as before: that is what a code that would not decode is,
-   and a drawing in black line or of many shapes is covered with it.
+   Marks the reader returned no word for (letter-sized marks in a row or column, a code that
+   would not decode, a drawing) are left open by default (`coverUnreadInk: false`, since
+   v2026.12.9): covering them hid stamps, signatures and graphics people needed the AI to see.
+   The user turns covering on for every file in Settings, Privacy, or for one file in the
+   De-identification Studio; the per-file choice is kept on the file's layer and wins. When on,
+   one kind of mark is still let be: fewer than a dozen large marks in colour, each where one
+   flat tone meets another, which is the outline of a logo's shapes. Marks that are many,
+   small, black on white or blurred are covered.
 
 7. **The picture is read again before it is sent.** The bytes that would be sent are read by the
    reader a second time, and the detector is run on what is visible. Two things can follow.
@@ -137,12 +139,27 @@ mentions, none legible. With none in 182, the rate could still be as high as abo
   run into the previous word, the first stroke of an Arabic name, a title before a name.
 - **Faces, ID photos, signatures, logos, drawings, maps.** Not covered automatically; users can draw manual de-identification regions over them in the De-identification Studio.
 - **QR codes and barcodes.** Decoded locally (`packages/privacy-gateway/src/redaction/barcodes.ts`, `zxing-wasm`) on every image and rendered PDF page. Codes carrying personal/account identifiers, Saudi ZATCA TLV payloads, contact cards, airline boarding passes (the passenger's name stands in fixed columns), or document-verification links are covered automatically. Any other payload is text and goes through the same detection as text, so a code that only names someone is covered too; if that detection cannot be asked, the code is covered and says it could not be checked. Benign codes are left open and reported so the user can override them in the Studio.
-- **PDFs.** Rendered locally to page images (`packages/privacy-gateway/src/deidentify/pdfPages.ts`, `pdfjs-dist` + `@napi-rs/canvas`) instead of trusting PDF text layers, at 300 dots an inch (at 200 the digits of 7 pt print fall under rule 6's 14 pixels), then run through the same OCR, barcode, and manual region pipeline and rebuilt into a scrubbed multi-page PDF.
+- **Unread marks, by default.** Text-like marks the reader returned no word for are left open
+  unless the user turns covering on (rule 6). A value written in them reaches the AI as pixels.
+- **PDFs.** See [PDFs](#pdfs).
 - **Vertical writing in scripts other than upright Latin letters and digits** was not tested.
 
 ## PDFs
 
-File de-identification renders each PDF page locally as a picture (`pdfPages.ts`) rather than extracting the PDF text layer—avoiding reversed Arabic glyph streams, missing AcroForm field values, and embedded stamps/signatures. Each page runs through the same OCR layout, local QR/barcode scan, and manual region canvas as images, and exports as a scrubbed multi-page PDF of images.
+File de-identification never trusts a PDF's own text layer (reversed Arabic glyph streams,
+missing form values, stamps and signatures that are only pictures). The reader is sent the PDF
+file itself in one request (`deidentify/formats/pdf.ts`), and each page is still drawn locally
+(`pdfPages.ts`, `pdfjs-dist` + `@napi-rs/canvas`, 300 dots an inch: at 200 the digits of 7 pt
+print fall under rule 6's 14 pixels) for the QR and barcode scan, the Studio, and the copy, which
+is a new multi-page PDF of the painted pages and nothing else.
+
+The reader's positions (pixels, inches or points) are scaled onto each drawn page. They are used
+only when the reader returned every page and each page has the drawn page's shape to within 5%.
+Otherwise, and for files over 20 MB, a reader that refuses PDFs, or one that answers without
+word positions (remembered until the reader changes or the app restarts, so it is not sent the next PDF whole), each page is
+sent as a picture as before. A reader that is down, late, or refuses the key fails the whole
+file closed on that one request: every page is hidden until a person looks, with no request per
+page.
 
 ## The reading tool
 
@@ -164,7 +181,8 @@ new with this feature.
 ## What changed elsewhere
 
 - DoeDesk Cloud: `POST /v1/ocr?layout=1` asks for `layout` (each word's corners, confidence and
-  position in the text). Whenever a detection service returns no positions, the app sends masked
+  position in the text). It takes `application/pdf` too and answers one layout page per PDF
+  page, in inches as Azure Read does (the stand-in in `scripts/packaged-formats.mjs` follows it). Whenever a detection service returns no positions, the app sends masked
   text with a line saying the image could not be redacted. The text is the one that reading returned: the
   image is not read, or counted against the allowance, a second time.
 - The server stages `sharp` (libvips) beside its other native packages. HEIC is opened with

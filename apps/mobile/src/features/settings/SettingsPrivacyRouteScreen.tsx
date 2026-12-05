@@ -169,7 +169,10 @@ function ComputerPrivacy(props: { readonly environmentId: EnvironmentId }) {
       />
       <WhatLeavesSection status={status} />
       {status.mode === "cloud" || status.mode === "selfHosted" ? (
-        <PrivacyVaultSection environmentId={environmentId} status={status} allowed={allowed} />
+        <>
+          <ImagesSection status={status} actions={actions} allowed={allowed} />
+          <PrivacyVaultSection environmentId={environmentId} status={status} allowed={allowed} />
+        </>
       ) : null}
       <SealedFoldersSection environmentId={environmentId} status={status} />
       <UsageDataSection environmentId={environmentId} actions={actions} allowed={allowed} />
@@ -478,6 +481,48 @@ function SealedFoldersSection(props: {
         ))
       )}
     </ListSection>
+  );
+}
+
+/** What the computer covers in pictures and scanned pages beyond the details it finds. */
+function ImagesSection(props: {
+  readonly status: PrivacyStatus;
+  readonly actions: PrivacyActions;
+  readonly allowed: boolean;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const choose = async (on: boolean) => {
+    setBusy(true);
+    setProblem(null);
+    const result = await props.actions.setPreference({ kind: "coverUnreadMarks", on });
+    setBusy(false);
+    if (result === null) setProblem(m(UNREACHABLE));
+  };
+
+  return (
+    <>
+      <ListSection title={gt("Images and documents")}>
+        <SettingsSwitchRow
+          icon="photo"
+          label={gt("Cover unreadable graphics and images")}
+          subtitle={gt(
+            "Automatically hide photos, drawings, and non-text marks that the reader could not read as text. Off by default so non-confidential images stay clear; personal details in text and QR codes are always hidden.",
+          )}
+          disabled={!props.allowed || busy}
+          value={props.status.coverUnreadMarks === true}
+          onValueChange={(on) => void choose(on)}
+        />
+      </ListSection>
+      {problem === null ? null : (
+        <Text accessibilityLiveRegion="polite" className="px-2 text-sm text-danger-foreground">
+          {problem}
+        </Text>
+      )}
+    </>
   );
 }
 

@@ -46,7 +46,7 @@ export interface OfficeFormat {
  * counts into text that is read differently now, and never saw the parts read since: the file
  * is searched again and the layer brought up to it.
  */
-export const OFFICE_SCAN_REVISION = 3;
+export const OFFICE_SCAN_REVISION = 4;
 
 type Spanned = LayerItem & { readonly span: { readonly start: number; readonly end: number } };
 

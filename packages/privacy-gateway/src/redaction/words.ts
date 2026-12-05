@@ -1,5 +1,5 @@
 import { frameOf, type Point, pointsOf, type QuadFrame } from "./geometry.ts";
-import type { LayoutRead } from "./layout.ts";
+import type { LayoutPage, LayoutRead, OcrLayout } from "./layout.ts";
 import { LayoutUnusableError } from "./layout.ts";
 
 /** One word the reader found, with where it is. */
@@ -36,14 +36,18 @@ export interface MappedText {
   }>;
 }
 
-/** The single page of an image, as words and lines. */
-export const pageWords = (read: LayoutRead): PageWords => {
-  const page = read.layout.pages[0];
-  if (page === undefined || read.layout.pages.length !== 1) {
-    throw new LayoutUnusableError("The reading service did not answer with exactly one page.");
-  }
+/** One layout page turned into words and lines, optionally scaled into rendered pixel coordinates. */
+export const pageWordsOf = (
+  page: LayoutPage,
+  handwrittenSpans: OcrLayout["handwritten"],
+  targetSize?: { readonly width: number; readonly height: number },
+): PageWords => {
+  const scaleX = targetSize === undefined ? 1 : targetSize.width / page.width;
+  const scaleY = targetSize === undefined ? 1 : targetSize.height / page.height;
+  const width = targetSize?.width ?? page.width;
+  const height = targetSize?.height ?? page.height;
   const handwritten = (offset: number, length: number) =>
-    read.layout.handwritten.some(
+    handwrittenSpans.some(
       (span) => offset < span.offset + span.length && offset + length > span.offset,
     );
   const ordered = page.words.toSorted((left, right) => left.offset - right.offset);
@@ -59,7 +63,10 @@ export const pageWords = (read: LayoutRead): PageWords => {
       lines.push([]);
     }
     lines[line]?.push(index);
-    const quad = pointsOf(word.polygon);
+    const quad = pointsOf(word.polygon).map((point) => ({
+      x: point.x * scaleX,
+      y: point.y * scaleY,
+    }));
     return {
       index,
       text: word.text,
@@ -71,11 +78,20 @@ export const pageWords = (read: LayoutRead): PageWords => {
     };
   });
   return mergeStackedLines({
-    width: page.width,
-    height: page.height,
+    width,
+    height,
     words,
     lines: lines.filter((line) => line.length > 0),
   });
+};
+
+/** The single page of an image, as words and lines. */
+export const pageWords = (read: LayoutRead): PageWords => {
+  const page = read.layout.pages[0];
+  if (page === undefined || read.layout.pages.length !== 1) {
+    throw new LayoutUnusableError("The reading service did not answer with exactly one page.");
+  }
+  return pageWordsOf(page, read.layout.handwritten);
 };
 
 const boundsOf = (word: Word) => {

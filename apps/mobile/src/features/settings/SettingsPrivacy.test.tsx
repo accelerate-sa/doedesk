@@ -31,6 +31,7 @@ const { Slot, computers, phone, alerts, navigation, row } = vi.hoisted(() => ({
     account: vi.fn(),
     setUsageData: vi.fn(),
     changeVault: vi.fn(),
+    setPreference: vi.fn(),
   },
   phone: { allowed: true },
   alerts: [] as Array<{ title: string; message: string; buttons: ReadonlyArray<AlertButton> }>,
@@ -110,6 +111,7 @@ vi.mock("../../state/privacy", () => ({
       account: to(computers.account),
       setUsageData: to(computers.setUsageData),
       changeVault: to(computers.changeVault),
+      setPreference: to(computers.setPreference),
     };
   },
   useUsageDataStatus: () => computers.usage,
@@ -296,6 +298,7 @@ const reset = () => {
     computers.account,
     computers.setUsageData,
     computers.changeVault,
+    computers.setPreference,
   ]) {
     ask.mockReset();
   }
@@ -566,4 +569,35 @@ it("records the usage-data choice with the wording shown, and asks an account to
     "This device may not change this computer's privacy settings.",
   );
   expect(terms.container.querySelector('button[role="checkbox"]')).toBeNull();
+});
+
+it("covers a computer's unread graphics only when asked, and says when it could not be reached", async () => {
+  reset();
+  computers.targets.push({ environmentId: home, label: "Home PC", serverConfig: null });
+  computers.status[home] = status({ mode: "off", active: false, accountLabel: null });
+  using view = await mount(screen);
+  const label = "Cover unreadable graphics and images";
+  const toggle = () => view.find(label);
+  // Off unless the computer says it is on: a picture's photos stay clear by default.
+  expect(toggle().getAttribute("aria-checked")).toBe("false");
+
+  computers.setPreference.mockResolvedValue(status({ coverUnreadMarks: true }));
+  await view.press(label);
+  expect(computers.setPreference).toHaveBeenCalledExactlyOnceWith({
+    kind: "coverUnreadMarks",
+    on: true,
+  });
+  expect(computers.asked).toEqual([office]);
+
+  computers.status[office] = status({ coverUnreadMarks: true });
+  await view.render();
+  expect(toggle().getAttribute("aria-checked")).toBe("true");
+  computers.setPreference.mockResolvedValue(null);
+  await view.press(label);
+  expect(computers.setPreference).toHaveBeenLastCalledWith({ kind: "coverUnreadMarks", on: false });
+  expect(view.container.textContent).toContain("Could not reach DoeDesk on this computer.");
+
+  // A computer that does not de-identify has nothing to cover.
+  await view.press("Home PC");
+  expect(() => toggle()).toThrow();
 });

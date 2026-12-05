@@ -130,6 +130,11 @@ export interface DeidentificationLayer {
    * Absent while they have none. When it is not the lists' stamp now, the file is searched again.
    */
   readonly rules?: string | undefined;
+  /**
+   * Per-file choice for covering photos, drawings, and non-text marks the reader did not read as
+   * text. Absent: follows the global privacy setting (off by default).
+   */
+  readonly coverUnreadMarks?: boolean | undefined;
   readonly updatedAt: string;
 }
 
