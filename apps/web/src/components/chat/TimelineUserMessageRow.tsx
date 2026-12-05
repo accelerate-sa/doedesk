@@ -41,6 +41,7 @@ import {
   Redo2Icon,
   PencilIcon,
   LinkIcon,
+  ShieldCheckIcon,
 } from "lucide-react";
 import { Button, InlineButton } from "../ui/button";
 import { FreshSessionRow, ModelSwitchRow } from "./V2LifecycleRow";
@@ -96,6 +97,7 @@ import {
   userMessageFileLabel,
 } from "./TimelineUserMessageRow.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { canDeidentify } from "../deidentify/deidentifyModel";
 
 // Drawn inside the media so dark screenshots keep an edge on the dark background.
 const MEDIA_EDGE_CLASS_NAME =
@@ -103,6 +105,43 @@ const MEDIA_EDGE_CLASS_NAME =
 
 const BUBBLE_CHIP_CLASS_NAME =
   "[&_[data-slot=context-chip]]:[--context-chip-message-ink:var(--context-chip-message)]";
+
+/**
+ * Opens a sent file in the De-identification Studio. Drawn only in a chat whose files are
+ * de-identified and can be reviewed from here, for a kind of file the studio reads.
+ */
+function FileDeidentifyButton({
+  file,
+  label,
+  onMedia = false,
+}: {
+  readonly file: { readonly id: string; readonly name: string };
+  /** What the file is called beside the button. */
+  readonly label: string;
+  /** Drawn over a picture, where a plain icon would not be seen. */
+  readonly onMedia?: boolean;
+}) {
+  const ctx = use(TimelineRowCtx);
+  const gt = useGT();
+  const review = ctx.onFileDeidentify;
+  if (review === undefined || !canDeidentify(file.name)) return null;
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          size="icon-xs"
+          variant={onMedia ? "overlay" : "ghost-muted"}
+          aria-label={gt("Review masking for {label}", { label })}
+          data-deidentify-file={file.id}
+          onClick={() => review({ id: file.id, name: file.name })}
+        />
+      }
+      label={gt("Review masking")}
+    >
+      <ShieldCheckIcon />
+    </SharedTooltipTrigger>
+  );
+}
 
 function UserFileCard({
   file,
@@ -168,6 +207,7 @@ function UserFileCard({
           >
             {identity}
           </button>
+          <FileDeidentifyButton file={file} label={label} />
           <SharedTooltipTrigger
             render={
               <Button
@@ -752,7 +792,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           <div
             key={image.id}
             className={cn(
-              "bg-background/70",
+              "group/tile relative bg-background/70",
               image.source?.kind === "snap-shot" && image.previewUrl
                 ? cn(
                     "col-span-2",
@@ -825,6 +865,19 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                 source={image.source}
                 onCopySnapshot={() => copySnapshot(image.id)}
               />
+            ) : null}
+            {image.previewUrl ? (
+              // A pointer shows the button when it reaches the picture; touch has no hover, so
+              // there it stays in view.
+              <span
+                className={cn(
+                  "absolute end-1.5 top-1.5 z-20 flex",
+                  !coarsePointer &&
+                    "opacity-0 transition-opacity focus-within:opacity-100 group-hover/tile:opacity-100",
+                )}
+              >
+                <FileDeidentifyButton file={image} label={image.name} onMedia />
+              </span>
             ) : null}
           </div>
         ))}
@@ -1055,6 +1108,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                           {fileIdentity}
                           <EyeIcon className="size-4 shrink-0" />
                         </button>
+                        <FileDeidentifyButton file={file} label={label} />
                         <SharedTooltipTrigger
                           render={
                             <Button

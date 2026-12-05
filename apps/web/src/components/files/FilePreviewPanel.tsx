@@ -4,9 +4,16 @@ import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { Spinner } from "~/components/ui/spinner";
+import { Button } from "~/components/ui/button";
+import { givenPathsOf, isGivenPath } from "@t3tools/client-runtime/state/chat-copy";
+import { canDeidentify } from "~/components/deidentify/deidentifyModel";
+import { useChatFileStudio } from "~/components/deidentify/useChatFileStudio";
+import { useDeidentificationOffered } from "~/components/deidentify/useDeidentificationOffered";
+import { useChatCopyStatus } from "~/privacy/chatCopy";
 import {
   type AssetResource,
   AuthPreviewOperateScope,
+  type DeidentifyFileRef,
   type EditorId,
   type EnvironmentId,
   type ProjectId,
@@ -47,7 +54,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { mediaFileReference } from "@t3tools/client-runtime/media-reference";
-import { FileLock2Icon, FolderTree, Globe2, WrapTextIcon } from "lucide-react";
+import { FileLock2Icon, FolderTree, Globe2, ShieldCheckIcon, WrapTextIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
 import {
   lazy,
@@ -1287,6 +1294,41 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
   );
 }
 
+/** The way from a file on screen to its review in the De-identification Studio. */
+function ReviewMaskingAction(props: { readonly onPress: () => void }) {
+  const gt = useGT();
+  return (
+    <div className="shrink-0">
+      <Button
+        type="button"
+        size="xs"
+        variant="outline"
+        onClick={props.onPress}
+        data-preview-deidentify
+      >
+        <ShieldCheckIcon />
+        {gt("Review masking")}
+      </Button>
+    </div>
+  );
+}
+
+/** Says the preview is the person's own file, so it is not taken for what the AI received. */
+function MaskingNote(props: { readonly redacted: boolean }) {
+  const gt = useGT();
+  return (
+    <p
+      className="flex shrink-0 items-center gap-2 border-b border-border/60 bg-accent/60 px-3 py-1.5 text-foreground/85 text-xs"
+      data-preview-masking-note
+    >
+      <ShieldCheckIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+      {props.redacted
+        ? gt("Showing your original file. Your AI sees a redacted copy.")
+        : gt("Showing your original file. Your AI sees a masked copy.")}
+    </p>
+  );
+}
+
 function FilePreviewPanelContent({
   environmentId,
   cwd,
@@ -1570,6 +1612,46 @@ function FilePreviewPanelContent({
     sealedHere === undefined &&
     !selectedFilePending;
   const sealWorking = useSealWorking({ path: absolutePath });
+  // A file of the chat on screen, or of its folder, opens in the studio from its preview.
+  const fileStudio = useChatFileStudio(draft ? null : threadRef);
+  const folderReviewOffered = useDeidentificationOffered(environmentId, projectId);
+  const chatCopy = useChatCopyStatus(fileStudio.chatMode === null ? null : threadRef);
+  const folderFilePath =
+    attachment === undefined && previewPath !== null && !isHostFile
+      ? previewPath.replace(/^(?:\.\/)+/u, "")
+      : null;
+  const reviewTarget: { readonly file: DeidentifyFileRef; readonly inChat: boolean } | null =
+    attachment !== undefined
+      ? fileStudio.chatMode !== null &&
+        attachment.downloadable !== false &&
+        canDeidentify(attachment.name)
+        ? {
+            file: { kind: "attachment", attachmentId: attachment.id, name: attachment.name },
+            inChat: true,
+          }
+        : null
+      : folderReviewOffered &&
+          projectId !== undefined &&
+          folderFilePath !== null &&
+          file.isFile &&
+          sealedHere === undefined &&
+          canDeidentify(folderFilePath)
+        ? {
+            file: { kind: "workspace", projectId, path: folderFilePath },
+            inChat: isGivenPath(givenPathsOf(chatCopy), folderFilePath),
+          }
+        : null;
+  const reviewAction =
+    reviewTarget === null ? null : (
+      <ReviewMaskingAction
+        onPress={() => fileStudio.review(reviewTarget.file, reviewTarget.inChat)}
+      />
+    );
+  // Only a file the chat's AI was given has a copy to speak of.
+  const maskingNote =
+    reviewTarget?.inChat === true && fileStudio.chatMode !== null ? (
+      <MaskingNote redacted={fileStudio.chatMode === "redact"} />
+    ) : null;
   const fileLineReveal = useFileLineReveal(relativePath, revealLine, revealRequestId);
   // Mounting the file read under the workspace mutation id refetches it after each mutation.
   useAtomMount(
@@ -1732,6 +1814,7 @@ function FilePreviewPanelContent({
               {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
             </FileSurfaceAction>
           ) : null}
+          {attachment === undefined ? reviewAction : null}
           {canSeal ? (
             <FileSurfaceAction
               label={gt("Seal this file")}
@@ -1782,6 +1865,7 @@ function FilePreviewPanelContent({
           ) : null}
         </div>
       ) : null}
+      {attachment === undefined ? maskingNote : null}
       <FileValueMarksNotice />
       {relativePath && !attachment && !isHostFile && !canWriteFiles && !fileAccess.isPending ? (
         <div className="shrink-0 border-b px-3 py-1.5 text-2xs text-muted-foreground">
@@ -1834,6 +1918,8 @@ function FilePreviewPanelContent({
               asset={{ environmentId, attachmentId: attachment.id }}
               htmlRender={attachment.htmlRender === true}
               threadRef={threadRef}
+              actions={reviewAction}
+              notice={maskingNote}
             />
           ) : relativePath && isVideo && absolutePath ? (
             <WorkspaceVideoPreview
@@ -2041,6 +2127,7 @@ function FilePreviewPanelContent({
           </FileExplorerPane>
         ) : null}
       </div>
+      {fileStudio.dialog}
     </div>
   );
 }

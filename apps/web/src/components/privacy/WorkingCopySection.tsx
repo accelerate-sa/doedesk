@@ -2,9 +2,11 @@ import { chatFilesOf, LEFT_OUT_REASONS } from "@t3tools/client-runtime/state/cha
 import type { PrivacyTurnRecord, ScopedThreadRef } from "@t3tools/contracts";
 import { fileBasename } from "@t3tools/shared/path";
 import { useGT, useMessages } from "gt-react";
+import { ShieldCheckIcon } from "lucide-react";
 
 import { useChatCopyStatus } from "~/privacy/chatCopy";
 import { FileName } from "../FileName";
+import { Button } from "../ui/button";
 
 type CopyTurn = NonNullable<Extract<PrivacyTurnRecord, { state: "masked" }>["copy"]>;
 
@@ -15,9 +17,12 @@ type CopyTurn = NonNullable<Extract<PrivacyTurnRecord, { state: "masked" }>["cop
 export function WorkingCopySection({
   copy,
   threadRef,
+  onReviewFiles,
 }: {
   readonly copy: CopyTurn;
   readonly threadRef: ScopedThreadRef;
+  /** Opens the chat's list of files, where each is reviewed. Unset where there is no list. */
+  readonly onReviewFiles?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const resolve = useMessages();
@@ -76,6 +81,12 @@ export function WorkingCopySection({
             ))}
           </ul>
         </div>
+      ) : null}
+      {status !== null && onReviewFiles !== undefined ? (
+        <Button size="sm" variant="outline" onClick={onReviewFiles} data-working-copy-review>
+          <ShieldCheckIcon />
+          {gt("Review chat files")}
+        </Button>
       ) : null}
     </section>
   );

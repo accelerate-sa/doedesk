@@ -20,6 +20,7 @@ import { useEffect, useState } from "react";
 import { fileNameInText } from "~/lib/fileNameText";
 import { FileName } from "~/components/FileName";
 import { cn } from "~/lib/utils";
+import { useOpenChatFiles } from "~/privacy/chatCopy";
 import {
   fetchSealedTurn,
   fetchTurnValues,
@@ -522,6 +523,7 @@ function TurnPrivacyInspect({
 }) {
   const gt = useGT();
   const navigate = useNavigate();
+  const openChatFiles = useOpenChatFiles();
   const local = usePrimaryEnvironmentId() === environmentId;
   const privacy = usePrivacyStatus();
   const hasSealed = local && privacy.kind === "ready" && (privacy.status.sealedDocuments ?? 0) > 0;
@@ -542,7 +544,18 @@ function TurnPrivacyInspect({
               {record.copy === undefined ? (
                 <NotSentSection record={record} />
               ) : (
-                <WorkingCopySection copy={record.copy} threadRef={threadRef} />
+                <WorkingCopySection
+                  copy={record.copy}
+                  threadRef={threadRef}
+                  onReviewFiles={
+                    openChatFiles === null
+                      ? undefined
+                      : () => {
+                          onClose();
+                          openChatFiles.open();
+                        }
+                  }
+                />
               )}
             </>
           ) : record.state === "unmasked" ? (

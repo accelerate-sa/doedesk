@@ -115,6 +115,8 @@ export function AttachmentFilePreview(props: {
   origin?: string;
   /** Controls a host adds to the header, before the file's own actions. */
   actions?: ReactNode;
+  /** A line a host shows under the header, above the file. */
+  notice?: ReactNode;
   onRemove?: () => void;
   onClose?: () => void;
 }) {
@@ -437,7 +439,7 @@ export function AttachmentFilePreview(props: {
           </span>
           {props.sizeBytes > 0 ? (
             <span className="ms-2 shrink-0 text-muted-foreground">
-              {formatAttachmentSize(props.sizeBytes, messages)}
+              <bdi dir="ltr">{formatAttachmentSize(props.sizeBytes, messages)}</bdi>
             </span>
           ) : null}
         </div>
@@ -527,6 +529,7 @@ export function AttachmentFilePreview(props: {
           </FileSurfaceAction>
         ) : null}
       </div>
+      {props.notice}
       <FileValueMarksNotice />
       {content?.truncated ? (
         <FileSurfaceNotice>

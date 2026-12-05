@@ -320,6 +320,7 @@ interface MessagesTimelineProps {
   onImageExpand: (preview: ExpandedImagePreview) => void;
   onFileOpen?: (attachment: ChatFileAttachment) => void;
   onFileDownload?: (attachment: ChatFileAttachment) => void;
+  onFileDeidentify?: ((file: { readonly id: string; readonly name: string }) => void) | undefined;
   activeThreadEnvironmentId: EnvironmentId;
   markdownCwd: string | undefined;
   resolvedTheme: "light" | "dark";
@@ -423,6 +424,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onImageExpand,
   onFileOpen = NOOP_OPEN_ATTACHMENT,
   onFileDownload = NOOP_OPEN_ATTACHMENT,
+  onFileDeidentify,
   activeThreadEnvironmentId,
   markdownCwd,
   resolvedTheme,
@@ -1155,6 +1157,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onSendAppMessage,
     onAppFullscreenChange,
     onFileDownload,
+    onFileDeidentify,
     openPullRequest,
     onOpenToolDiff,
     onOpenThread,

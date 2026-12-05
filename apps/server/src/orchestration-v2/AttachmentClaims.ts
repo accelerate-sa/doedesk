@@ -87,6 +87,7 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
     const serverConfig = yield* ServerConfig.ServerConfig;
     const fileSystem = yield* FileSystem.FileSystem;
     const claimedPaths: string[] = [];
+    const retainedIds: string[] = [];
     const documents = yield* DocumentText.DocumentText;
     const deidentification = yield* Effect.serviceOption(Deidentification.DeidentificationService);
     const workingCopies = yield* Effect.serviceOption(WorkingCopies.WorkingCopies);
@@ -150,6 +151,17 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
                 })
                 .pipe(Effect.orElseSucceed(() => Option.none<Deidentification.ReviewedCopy>()))
             : Option.none<Deidentification.ReviewedCopy>();
+          // The upload as it is, kept where only the review reads it: what is claimed below may
+          // be the de-identified copy, and the person can review the file again after sending.
+          if (Option.isSome(deidentification)) {
+            yield* deidentification.value.retainClaimedOriginal({
+              pendingId: attachment.id,
+              finalId: claim.finalId,
+              originalPath: claim.currentPath,
+              name: attachment.name,
+            });
+            retainedIds.push(claim.finalId);
+          }
           // Copies isolate edits from the retry source. Keep the uncancellable copy and rollback registration
           // uninterruptible so cleanup always sees completed writes.
           if (Option.isSome(reviewed)) {
@@ -200,7 +212,19 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
           return normalized;
         }),
       { concurrency: 1 },
-    ).pipe(Effect.onError(() => releaseClaimedAttachments(claimedPaths)));
+    ).pipe(
+      Effect.onError(() =>
+        releaseClaimedAttachments(claimedPaths).pipe(
+          Effect.andThen(
+            Option.isSome(deidentification)
+              ? Effect.forEach(retainedIds, deidentification.value.removeClaimedOriginal, {
+                  discard: true,
+                })
+              : Effect.void,
+          ),
+        ),
+      ),
+    );
     return { attachments, claimedPaths } satisfies ClaimedAttachments;
   },
 );

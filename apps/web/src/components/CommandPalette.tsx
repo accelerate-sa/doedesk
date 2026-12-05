@@ -87,6 +87,7 @@ import {
   TextSearchIcon,
   UserPlusIcon,
   WorkflowIcon,
+  ShieldCheckIcon,
   ShieldIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
@@ -260,7 +261,7 @@ import {
   sourceControlHostIcon,
 } from "./CommandPaletteAddProject";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
-import { useOpenChatFiles } from "~/privacy/chatCopy";
+import { useOpenChatFiles, useOpenReviewFiles } from "~/privacy/chatCopy";
 import { UNMASKED_SEALED_TEXT } from "@t3tools/client-runtime/state/thread-privacy";
 import { useOpenChatMode } from "~/privacy/openChatMode";
 import { CHAT_MODE_DESCRIPTIONS, CHAT_MODE_LABELS, CHAT_MODES } from "./privacy/chatModeLabels";
@@ -805,6 +806,7 @@ function OpenCommandPaletteDialog(props: {
   const currentProjectCwd = currentProject?.workspaceRoot ?? null;
   const openChatMode = useOpenChatMode();
   const openChatFiles = useOpenChatFiles();
+  const openReviewFiles = useOpenReviewFiles();
   const currentThreadActionItems = useCommandPaletteThreadActions({
     threadRef: activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
     projectCwd: currentProjectCwd,
@@ -1678,6 +1680,27 @@ function OpenCommandPaletteDialog(props: {
       title: gt("Files your AI can see in this chat"),
       icon: <FilesIcon className={ITEM_ICON_CLASS} />,
       run: async () => openChatFiles.open(),
+    });
+  }
+
+  // The review of the open chat's files, and of its folder's, in the De-identification Studio.
+  if (openReviewFiles !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "action:review-deidentification",
+      searchTerms: [
+        "deidentify",
+        "de-identification",
+        "mask",
+        "redact",
+        "studio",
+        "pii",
+        "privacy",
+        "review files",
+      ],
+      title: gt("Review masking"),
+      icon: <ShieldCheckIcon className={ITEM_ICON_CLASS} />,
+      run: async () => openReviewFiles.open(),
     });
   }
 

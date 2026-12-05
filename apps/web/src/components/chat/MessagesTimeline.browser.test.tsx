@@ -63,7 +63,10 @@ import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
-import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+import {
+  collectComposerContextReferences,
+  formatComposerContextReference,
+} from "@t3tools/shared/composerContextReferences";
 
 const environmentQuery = vi.hoisted(() => ({
   error: "Pull request not found" as string | null,
@@ -1818,6 +1821,87 @@ describe("MessagesTimeline agent messages", () => {
 });
 
 describe("MessagesTimeline attachments", () => {
+  it("offers a sent file's de-identification review where the chat's files can be reviewed", async () => {
+    setup();
+    const file = (id: string, name: string, mimeType: string) =>
+      ({ type: "file", id, name, mimeType, sizeBytes: 2048 }) as const;
+    const sent = [
+      message("", { attachments: [file("att-lease", "lease.pdf", "application/pdf")] }, "cards"),
+      message(
+        "Compare these two",
+        {
+          attachments: [
+            file("att-claim", "claim.docx", "application/msword"),
+            // A kind of file the studio does not read.
+            file("att-archive", "archive.zip", "application/zip"),
+          ],
+        },
+        "rows",
+      ),
+    ];
+    const reviewed: Array<{ readonly id: string; readonly name: string }> = [];
+    await using screen = await renderTimeline(sent, {
+      onFileDeidentify: (target) => reviewed.push(target),
+    });
+    // A file sent alone is a card; one sent with words is a row. Both offer the review.
+    await click(screen.button("Review masking for lease.pdf"));
+    await click(screen.button("Review masking for claim.docx"));
+    expect(reviewed).toEqual([
+      { id: "att-lease", name: "lease.pdf" },
+      { id: "att-claim", name: "claim.docx" },
+    ]);
+    expect(
+      [...screen.container.querySelectorAll<HTMLElement>("[data-deidentify-file]")].map(
+        (button) => button.dataset.deidentifyFile,
+      ),
+    ).toEqual(["att-lease", "att-claim"]);
+    expect(screen.buttons("Download archive.zip")).toHaveLength(1);
+
+    // An Unmasked chat, or one whose files are on another computer, offers none.
+    await using plain = await renderTimeline(sent);
+    expect(plain.buttons("Download lease.pdf")).toHaveLength(1);
+    expect(plain.buttons(/^Review masking/)).toHaveLength(0);
+  });
+
+  it("offers the review beside a file named inside a sent message's words", async () => {
+    setup();
+    const attachment = (id: string, name: string, mimeType: string) =>
+      ({ type: "file", id, name, mimeType, sizeBytes: 2048 }) as const;
+    const record = (id: string, name: string, mimeType: string) => ({
+      version: 1 as const,
+      kind: "file" as const,
+      contextId: ComposerContextId.make(`context-${id}`),
+      label: name,
+      attachmentId: id,
+      name,
+      mimeType,
+      sizeBytes: 2048,
+    });
+    const files = [
+      ["att-lease", "lease.pdf", "application/pdf"],
+      // A kind of file the studio does not read.
+      ["att-archive", "archive.zip", "application/zip"],
+    ] as const;
+    const records = files.map(([id, name, mimeType]) => record(id, name, mimeType));
+    const sent = [
+      message(`Check ${records.map(formatComposerContextReference).join(" and ")} please`, {
+        attachments: files.map(([id, name, mimeType]) => attachment(id, name, mimeType)),
+        context: { version: 1, records },
+      }),
+    ];
+    const reviewed: Array<{ readonly id: string; readonly name: string }> = [];
+    await using screen = await renderTimeline(sent, {
+      onFileDeidentify: (target) => reviewed.push(target),
+    });
+    await click(screen.button("Review masking for lease.pdf"));
+    expect(reviewed).toEqual([{ id: "att-lease", name: "lease.pdf" }]);
+    expect(screen.buttons(/^Review masking/)).toHaveLength(1);
+
+    await using plain = await renderTimeline(sent);
+    expect(plain.buttons(/^File attachment, lease\.pdf/)).toHaveLength(1);
+    expect(plain.buttons(/^Review masking/)).toHaveLength(0);
+  });
+
   it.each(["image", "file"] as const)(
     "copies only matching context records for a wordless %s attachment",
     async (kind) => {

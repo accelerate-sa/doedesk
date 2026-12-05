@@ -13,6 +13,8 @@ import type {
   DeidentifyPreview,
   DeidentifyWorkspaceFile,
 } from "@t3tools/contracts";
+import { chatFilesOf } from "@t3tools/client-runtime/state/chat-copy";
+import { ThreadId, type WorkingCopyStatus } from "@t3tools/contracts";
 import { makeKnownValueMatcher, valueKey } from "@t3tools/shared/privacyKnownValues";
 import { getTranslationsSnapshot, GTProvider } from "gt-react";
 import type { ReactNode } from "react";
@@ -1092,6 +1094,172 @@ describe("de-identification studio", () => {
     await expect.element(last.getByRole("button", { name: "Next file" })).toBeDisabled();
     await userEvent.keyboard("[[");
     await expect.element(page.getByRole("dialog", { name: "people.csv" })).toBeVisible();
+  });
+});
+
+describe("reviewing the files of a chat that is under way", () => {
+  const MID_CHAT_NOTE =
+    "Changes apply to your AI's copy on your next message. Earlier messages keep what was already sent.";
+  const note = () => document.querySelector('[data-slot="deidentify-mid-chat-note"]');
+  const chatOf = (fields: Partial<WorkingCopyStatus>) => ({
+    mode: "redact" as const,
+    files: chatFilesOf({
+      threadId: ThreadId.make("thread-1"),
+      active: true,
+      mode: "redacted",
+      items: [],
+      attached: 0,
+      withheld: [],
+      held: [],
+      approval: false,
+      progress: null,
+      ...fields,
+    }),
+  });
+  const listed = () =>
+    [...document.querySelectorAll<HTMLElement>("[data-review-files-list] > li")].map(
+      (row) => row.dataset.attachedFile ?? row.querySelector("button")?.dataset.path,
+    );
+
+  it("says when a change reaches the AI, only for a file already in a chat's copy", async () => {
+    await page.viewport(1280, 800);
+    const fake = fakeClient({ "letter.txt": TEXT_FILE });
+    await using screen = await render(
+      <DeidentifyStudioDialog
+        client={fake.client}
+        file={workspaceFile("letter.txt")}
+        onOpenChange={() => undefined}
+        open
+      />,
+    );
+    await expect.element(page.getByRole("dialog", { name: "letter.txt" })).toBeVisible();
+    expect(note()).toBeNull();
+
+    await screen.rerender(
+      <DeidentifyStudioDialog
+        chatMode="mask"
+        client={fake.client}
+        file={workspaceFile("letter.txt")}
+        inChatCopy
+        onOpenChange={() => undefined}
+        open
+      />,
+    );
+    await expect.element(page.getByText(MID_CHAT_NOTE)).toBeVisible();
+    // One line under the bar, above the file.
+    const bar = document.querySelector("[data-studio-file]")?.closest("header");
+    expect(note()?.previousElementSibling).toBe(bar);
+  });
+
+  it("starts at the chat's own files, attached ones first, and opens one in the chat's mode", async () => {
+    await page.viewport(1280, 800);
+    const fake = fakeClient({
+      "letter.txt": TEXT_FILE,
+      "people.csv": SHEET_FILE,
+      "scan.png": IMAGE_FILE,
+      "att-lease": TEXT_FILE,
+    });
+    await using _screen = await render(
+      <WorkspaceDeidentifyDrawer
+        chat={chatOf({
+          items: [{ path: "people.csv", kind: "file", files: 1, withheld: 0 }],
+          attached: 1,
+          attachedFiles: [
+            { id: "att-lease", name: "lease.txt", reviewed: false },
+            { id: "att-scan", name: "scan.heic", reviewed: false, withheld: "unsupported" },
+          ],
+        })}
+        client={{
+          ...fake.client,
+          // The folder as the computer lists it: an attachment is not one of its files.
+          workspace: async (projectId) => {
+            const all = await fake.client.workspace(projectId);
+            return all.ok
+              ? { ...all, files: all.files.filter((file) => file.path !== "att-lease") }
+              : all;
+          },
+        }}
+        onOpenChange={() => undefined}
+        open
+        projectId="project"
+      />,
+    );
+    const filters = page.getByRole("group", { name: "Filter" });
+    await expect
+      .element(filters.getByRole("button", { name: "This chat" }))
+      .toHaveAttribute("aria-pressed", "true");
+    // What was attached, then the one file of the folder this chat was given.
+    await expect.poll(listed).toEqual(["att-lease", "att-scan", "people.csv"]);
+    await expect.element(page.getByText("Attached", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByText("Left out: this kind of file cannot be de-identified"))
+      .toBeVisible();
+    // A file the studio cannot read is listed, not offered.
+    expect(document.querySelector('[data-attached-file="att-scan"] button')).toBeNull();
+
+    await page.getByRole("button", { name: /lease\.txt/ }).click();
+    const studio = page.getByRole("dialog", { name: "att-lease" });
+    await expect.element(studio).toBeVisible();
+    await expect.element(studio.getByText(MID_CHAT_NOTE)).toBeVisible();
+    // The chat is Redacted: the file follows it, and the choice is the chat's.
+    await expect
+      .element(studio.getByRole("group", { name: "Mode" }))
+      .toHaveAttribute("data-disabled");
+    await expect.element(studio.getByText("1 / 2")).toBeVisible();
+    await userEvent.keyboard("]");
+    const next = page.getByRole("dialog", { name: "people.csv" });
+    await expect.element(next.getByText("2 / 2")).toBeVisible();
+    await expect.element(next.getByText(MID_CHAT_NOTE)).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+
+    // The folder's other files are a tab away, and open as they did before.
+    await filters.getByRole("button", { name: "All" }).click();
+    await expect.poll(listed).toEqual(["letter.txt", "people.csv", "scan.png"]);
+    await page.getByRole("button", { name: /letter\.txt/ }).click();
+    await expect.element(page.getByRole("dialog", { name: "letter.txt" })).toBeVisible();
+    expect(note()).toBeNull();
+  });
+
+  it("lists what was attached to a chat with no folder, and the folder's files when no chat has any", async () => {
+    await page.viewport(1280, 800);
+    const fake = fakeClient({ "letter.txt": TEXT_FILE, "att-lease": TEXT_FILE });
+    await using screen = await render(
+      <WorkspaceDeidentifyDrawer
+        chat={chatOf({
+          attached: 1,
+          attachedFiles: [{ id: "att-lease", name: "lease.txt", reviewed: true }],
+        })}
+        client={fake.client}
+        onOpenChange={() => undefined}
+        open
+        projectId={null}
+      />,
+    );
+    await expect.poll(listed).toEqual(["att-lease"]);
+    await expect.element(page.getByText("Attached · Reviewed")).toBeVisible();
+    // No folder: nothing to scan, to sort, or to set a rule for.
+    expect(page.getByRole("button", { name: "Scan all" }).query()).toBeNull();
+    expect(page.getByRole("group", { name: "Filter" }).query()).toBeNull();
+    expect(document.querySelector("[data-review-stop-choice]")).toBeNull();
+    await page.getByRole("button", { name: /lease\.txt/ }).click();
+    await expect.element(page.getByRole("dialog", { name: "att-lease" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+
+    // A chat that was given nothing has no tab of its own: the folder's list is as it was.
+    await screen.rerender(
+      <WorkspaceDeidentifyDrawer
+        chat={chatOf({})}
+        client={fake.client}
+        onOpenChange={() => undefined}
+        open
+        projectId="project"
+      />,
+    );
+    const filters = page.getByRole("group", { name: "Filter" });
+    await expect
+      .element(filters.getByRole("button", { name: "Needs review" }))
+      .toHaveAttribute("aria-pressed", "true");
+    expect(filters.getByRole("button", { name: "This chat" }).query()).toBeNull();
   });
 });
 

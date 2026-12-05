@@ -24,6 +24,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-privacy";
 import type {
   ChatPrivacyMode,
+  DeidentifyFileRef,
   EnvironmentId,
   PrivacyStatus,
   ProjectId,
@@ -56,10 +57,12 @@ import {
   useEmptyHandedAskedFor,
   useSettledSeenFor,
 } from "~/privacy/chatCopy";
+import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 import { projectEnvironment } from "~/state/projects";
 import { useEnvironmentQuery } from "~/state/query";
 import type { ComposerBannerStackItem } from "../chat/ComposerBannerStack";
 import { ComposerControl, ComposerControlIcon } from "../chat/ComposerControl";
+import { DeidentifyStudioDialog } from "../deidentify/DeidentifyStudioDialog";
 import { Button } from "../ui/button";
 import { ChatFilesDialog, type PendingChatFile, type SettledRecordRow } from "./ChatFilesDialog";
 import { HeldChangesList } from "./HeldChanges";
@@ -106,6 +109,8 @@ export function useChatCopyComposer(input: {
   readonly sealedRefusal: boolean;
   /** Opens the list of AI tools. Null where the tool cannot be changed. */
   readonly onChooseTool: (() => void) | null;
+  /** What reads and changes a file's review. The computer's own, unless a test gives another. */
+  readonly deidentifyClient?: DeidentifyClient;
 }): {
   /** The chat is Masked or Redacted and de-identification is on: its AI works on a copy. */
   readonly deidentified: boolean;
@@ -130,11 +135,16 @@ export function useChatCopyComposer(input: {
   const addedSinceSend = useAddedSinceSendFor(threadRef);
   const asked = useEmptyHandedAskedFor(chatKey);
   const [filesOpen, setFilesOpen] = useState(false);
+  // A file of the list opened in the studio. The list waits behind it and comes back after.
+  const [reviewFile, setReviewFile] = useState<DeidentifyFileRef | null>(null);
   const [busy, setBusy] = useState(false);
   const [filesProblem, setFilesProblem] = useState<string | null>(null);
   const [heldProblem, setHeldProblem] = useState<string | null>(null);
 
   const deidentified = mode !== "unmasked" && input.status?.mode !== "off";
+  // Files are opened for review on this computer only, with the detection set up on it.
+  const canReview =
+    deidentified && (input.status?.mode === "cloud" || input.status?.mode === "selfHosted");
   const files = copyStatus === null ? null : chatFilesOf(copyStatus);
   const held = copyStatus === null ? [] : heldChangesOf(copyStatus);
   // The server keeps the list, before the first message too: a chat with no folder has none.
@@ -436,30 +446,47 @@ export function useChatCopyComposer(input: {
         <span data-composer-control-label>{gt("All", { $context: "all files" })}</span>
       ) : (whole === undefined ? given : wholeCount) > 0 ? (
         <span data-composer-control-label className="tabular-nums">
-          {whole === undefined ? given : wholeCount}
+          {gt("{count, plural, one {{count} file} other {{count} files}}", {
+            count: whole === undefined ? given : wholeCount,
+          })}
         </span>
       ) : null}
     </ComposerControl>
   ) : null;
 
   const dialog = (
-    <ChatFilesDialog
-      open={filesOpen}
-      onOpenChange={setFilesOpen}
-      environmentId={environmentId}
-      cwd={cwd}
-      folderName={cwd === null ? "" : fileBasename(cwd)}
-      mode={deidentified ? mode : "unmasked"}
-      files={files}
-      pending={pending}
-      settled={settledRecord}
-      canChange={canChange}
-      busy={busy}
-      problem={filesProblem}
-      onAdd={add}
-      onAddWholeFolder={addWholeFolder}
-      onRemove={(path) => void change(() => actions.remove([path === "" ? "." : path]))}
-    />
+    <>
+      <ChatFilesDialog
+        open={filesOpen && reviewFile === null}
+        onOpenChange={setFilesOpen}
+        environmentId={environmentId}
+        cwd={cwd}
+        folderName={cwd === null ? "" : fileBasename(cwd)}
+        mode={deidentified ? mode : "unmasked"}
+        files={files}
+        pending={pending}
+        settled={settledRecord}
+        canChange={canChange}
+        busy={busy}
+        problem={filesProblem}
+        onAdd={add}
+        onAddWholeFolder={addWholeFolder}
+        onRemove={(path) => void change(() => actions.remove([path === "" ? "." : path]))}
+        projectId={input.projectId}
+        onReview={canReview ? setReviewFile : undefined}
+      />
+      <DeidentifyStudioDialog
+        {...(input.deidentifyClient === undefined ? {} : { client: input.deidentifyClient })}
+        chatMode={mode === "redacted" ? "redact" : "mask"}
+        file={reviewFile}
+        // Before the first message nothing has been sent, so there is no earlier copy to speak of.
+        inChatCopy={input.sent}
+        onOpenChange={(open) => {
+          if (!open) setReviewFile(null);
+        }}
+        open={reviewFile !== null}
+      />
+    </>
   );
 
   const newlyGiven = deidentified

@@ -107,7 +107,10 @@ export class WorkingCopySources extends Context.Service<
      */
     readonly reviewed: (file: {
       readonly projectId: string;
+      /** The path in the project's folder, or `attachedKey(id)` for an attached file. */
       readonly path: string;
+      /** An attached file's own name. */
+      readonly name?: string | undefined;
       /** The hash of the bytes about to be copied: a worktree's file may not be the project's. */
       readonly fileHash?: string | undefined;
       readonly alsoRedact: (value: string) => boolean;
@@ -119,9 +122,13 @@ export class WorkingCopySources extends Context.Service<
     >;
     /**
      * For a project's files, a stamp of what the person decided about each in the Studio, which
-     * changes when their decisions do and starts with `reviewed:` for a confirmed review.
+     * changes when their decisions do and starts with `reviewed:` for a confirmed review. The
+     * attached files named by id are answered for too, each by `attachedKey(id)`.
      */
-    readonly decisions?: (projectId: string) => Effect.Effect<(path: string) => string | undefined>;
+    readonly decisions?: (
+      projectId: string,
+      attachedIds?: ReadonlyArray<string>,
+    ) => Effect.Effect<(path: string) => string | undefined>;
     /** The words the person said are never hidden in a folder: sent as written in its chats. */
     readonly neverHidden?: (projectId: string) => Effect.Effect<ReadonlyArray<string>>;
     /** The folder of a project, for a chat that has not been sent yet. */
@@ -928,16 +935,26 @@ const make = Effect.gen(function* () {
     state = yield* settleInterrupted(state, context);
     const services = yield* Effect.context<never>();
     const decided =
-      sources.decisions === undefined ? undefined : yield* sources.decisions(state.projectId);
+      sources.decisions === undefined
+        ? undefined
+        : yield* sources.decisions(
+            state.projectId,
+            state.attached.map((file) => file.id),
+          );
     const { vault } = context.pseudonymizer;
     const once = (signal: AbortSignal) => {
       const redaction = redactionOf(state.threadId, vault);
       const learned: Array<string> = [];
-      const reviewedOf = (file: { readonly real: string; readonly bytes: Buffer }) =>
+      const reviewedOf = (file: {
+        readonly real: string;
+        readonly name: string;
+        readonly bytes: Buffer;
+      }) =>
         Effect.runPromiseWith(services)(
           sources.reviewed({
             projectId: state.projectId,
             path: file.real,
+            name: file.name,
             fileHash: NodeCrypto.createHash("sha256").update(file.bytes).digest("hex"),
             // In a redacted chat there is nothing to put back: every value the person chose
             // to hide, by stand-in or by label, is a label here.
@@ -1295,6 +1312,7 @@ const make = Effect.gen(function* () {
     const under = (path: string, real: string): boolean =>
       path === "" || real === path || real.startsWith(`${path}/`);
     const byCopy = new Map(entries.map((entry) => [entry.copy, entry.real]));
+    const byReal = new Map(entries.map((entry) => [entry.real, entry]));
     return {
       threadId,
       active: copy !== undefined,
@@ -1320,6 +1338,20 @@ const make = Effect.gen(function* () {
       }),
       attached: entries.filter((entry) => entry.attached === true && entry.withheld === undefined)
         .length,
+      attachedFiles: (state?.attached ?? []).flatMap((file) => {
+        // A file the copy never took in is not one the AI has: it is not listed as attached.
+        const entry = byReal.get(attachedKey(file.id));
+        return entry === undefined
+          ? []
+          : [
+              {
+                id: file.id,
+                name: file.name,
+                reviewed: entry.decided?.startsWith("reviewed:") === true,
+                ...(entry.withheld === undefined ? {} : { withheld: entry.withheld }),
+              },
+            ];
+      }),
       withheld: entries
         .flatMap((entry) =>
           entry.withheld === undefined ||
@@ -1624,24 +1656,36 @@ export const layer = Layer.effect(WorkingCopies, make);
  * file they reviewed, one they changed afterwards, and one they only opened and marked: a word
  * they chose to hide never reaches the AI because the file was saved again or not yet confirmed.
  */
+const ATTACHED_PREFIX = attachedKey("");
+
 export const reviewedBy =
   (
     deidentification: Deidentification.DeidentificationService["Service"],
   ): WorkingCopySources["Service"]["reviewed"] =>
   (file) =>
-    deidentification
-      .copyForChat(
-        { kind: "workspace", projectId: file.projectId, path: file.path },
-        { alsoRedact: file.alsoRedact, fileHash: file.fileHash },
-      )
-      .pipe(
-        Effect.map(
-          Option.match({
-            onNone: () => undefined,
-            onSome: (copy) => ({ bytes: copy.bytes, redacted: copy.redacted }),
-          }),
-        ),
-      );
+    (file.path.startsWith(ATTACHED_PREFIX)
+      ? // Made from the file as it was attached, which this chat's stored one may no longer be:
+        // no hash of the stored bytes is asked to match.
+        deidentification.copyForChat(
+          {
+            kind: "attachment",
+            attachmentId: file.path.slice(ATTACHED_PREFIX.length),
+            ...(file.name === undefined ? {} : { name: file.name }),
+          },
+          { alsoRedact: file.alsoRedact },
+        )
+      : deidentification.copyForChat(
+          { kind: "workspace", projectId: file.projectId, path: file.path },
+          { alsoRedact: file.alsoRedact, fileHash: file.fileHash },
+        )
+    ).pipe(
+      Effect.map(
+        Option.match({
+          onNone: () => undefined,
+          onSome: (copy) => ({ bytes: copy.bytes, redacted: copy.redacted }),
+        }),
+      ),
+    );
 
 /** The sources as the running server has them. */
 export const layerSources = Layer.effect(

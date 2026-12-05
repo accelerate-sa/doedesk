@@ -20,6 +20,7 @@ import {
   notMadeSentence,
   settledChangesOf,
   settledSentence,
+  type WorkingCopyAttachedFile,
 } from "@t3tools/client-runtime/state/chat-copy";
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { fileBasename } from "@t3tools/shared/path";
@@ -211,6 +212,35 @@ function FileRow(props: {
   );
 }
 
+/** One file attached to a message of this chat: its name, and whether the AI has it. */
+function AttachedFileRow(props: { readonly file: WorkingCopyAttachedFile }) {
+  const gt = useGT();
+  const m = useMessages();
+  const { file } = props;
+  return (
+    <View className="flex-row items-center gap-3 border-b border-border py-3">
+      <SymbolView
+        name="doc.text"
+        size={15}
+        tintColorClassName="accent-foreground-muted"
+        type="monochrome"
+      />
+      <View className="min-w-0 flex-1">
+        <Text selectable className="text-sm text-foreground">
+          {file.name}
+        </Text>
+        <Text className="text-xs text-foreground-muted">
+          {file.withheld !== undefined
+            ? gt("Left out: {reason}", { reason: m(LEFT_OUT_REASONS[file.withheld]) })
+            : file.reviewed
+              ? gt("Attached · Reviewed")
+              : gt("Attached")}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 /** As many matches as the sheet offers for one search. */
 const MAX_OFFERED_FILES = 8;
 
@@ -296,7 +326,7 @@ function AddFiles(props: {
  * The privacy of one chat, as the computer it runs on reports it: the changes that wait for the
  * person, with what each would do and the ways to settle it, the mode the chat is sent in, and
  * the files the AI has. Files of the chat's folder are given and taken back here; what is
- * attached from this phone is counted once it is sent.
+ * attached to a message is listed by name once it is sent.
  */
 export function ThreadPrivacySheet({ route }: StaticScreenProps<PrivacyTarget>) {
   const navigation = useNavigation();
@@ -479,7 +509,11 @@ export function ThreadPrivacySheet({ route }: StaticScreenProps<PrivacyTarget>) 
                   }
                 />
               ))}
-              {files.attached > 0 ? (
+              {files.attachedFiles.map((file) => (
+                <AttachedFileRow key={file.id} file={file} />
+              ))}
+              {files.attachedFiles.length === 0 && files.attached > 0 ? (
+                // A computer on an older version sends the count without the names.
                 <Text className="border-b border-border py-3 text-sm text-foreground">
                   {gt(
                     "{count, plural, one {{count} file you attached to a message} other {{count} files you attached to messages}}",

@@ -37,7 +37,7 @@ vi.mock("~/state/entities", () => entities);
 const environments = vi.hoisted(() => ({ usePrimaryEnvironmentId: vi.fn() }));
 vi.mock("~/state/environments", () => environments);
 // The chat's copy as its server last said: null where a test has no server to ask.
-const copy = vi.hoisted(() => ({ useChatCopyStatus: vi.fn() }));
+const copy = vi.hoisted(() => ({ useChatCopyStatus: vi.fn(), useOpenChatFiles: vi.fn() }));
 vi.mock("~/privacy/chatCopy", () => copy);
 
 const environmentId = EnvironmentId.make("environment-here");
@@ -88,6 +88,8 @@ const setup = (privacy: PrivacyStatus, record?: PrivacyTurnRecord) => {
   commands.setThreadMode.mockResolvedValue(AsyncResult.success(undefined));
   copy.useChatCopyStatus.mockReset();
   copy.useChatCopyStatus.mockReturnValue(null);
+  copy.useOpenChatFiles.mockReset();
+  copy.useOpenChatFiles.mockReturnValue(null);
   environments.usePrimaryEnvironmentId.mockReturnValue(environmentId);
   client.usePrivacyStatus.mockReturnValue({ kind: "ready", status: privacy });
   client.useSealedDocuments.mockReturnValue(null);
@@ -136,6 +138,41 @@ describe("the badge under a turn and its detail", () => {
 
     await press(screen.getByRole("button", { name: "Hide real values" }));
     await expect.element(screen.getByText("Khalid Al-Otaibi")).not.toBeInTheDocument();
+  });
+
+  it("leads from a turn that ran in a copy to the chat's files, where each is reviewed", async () => {
+    setup(status(), MASKED);
+    const line = () => (
+      <TurnPrivacyLine threadRef={threadRef} runId={runId} environmentId={environmentId} />
+    );
+    const badge = { name: "Your AI worked on a de-identified copy" };
+    {
+      // No list of files on screen, or no copy the server knows of: nothing to lead to.
+      await using bare = await render(line());
+      await press(bare.getByRole("button", badge));
+      await expect.element(bare.getByText("Privacy in this turn")).toBeInTheDocument();
+      expect(document.querySelector("[data-working-copy-review]")).toBeNull();
+    }
+
+    const open = vi.fn();
+    copy.useOpenChatFiles.mockReturnValue({ open });
+    copy.useChatCopyStatus.mockReturnValue({
+      threadId: threadRef.threadId,
+      active: true,
+      mode: "masked",
+      items: [],
+      attached: 0,
+      withheld: [],
+      held: [],
+      approval: false,
+      progress: null,
+    });
+    await using screen = await render(line());
+    await press(screen.getByRole("button", badge));
+    await press(screen.getByRole("button", { name: "Review chat files" }));
+    expect(open).toHaveBeenCalledOnce();
+    // The turn's detail closes, so the list of files is not opened behind it.
+    await expect.element(screen.getByText("Privacy in this turn")).not.toBeInTheDocument();
   });
 
   it("names the sealed files the turn asked about, and lists the answers that reached the AI", async () => {

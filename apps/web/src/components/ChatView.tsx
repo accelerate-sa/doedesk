@@ -75,6 +75,7 @@ import { ChatBannerLane } from "./chat/ChatBannerLane";
 import { usePrivacyComposerBanners } from "./privacy/privacyComposerBanners";
 import { ChatWorksOnCopyContext } from "~/privacy/chatWorksOnCopy";
 import { useNewChatWorksOnCopy } from "~/privacy/chatPrivacyMode";
+import { useChatFileStudio } from "./deidentify/useChatFileStudio";
 import * as Schema from "effect/Schema";
 import {
   AuthOrchestrationOperateScope,
@@ -1677,6 +1678,11 @@ export default function ChatView(props: ChatViewProps) {
     }
   };
   const openFileAttachmentStable = useStableCallback(openFileAttachment);
+  // The studio for a file met in a sent message of this chat.
+  const fileStudio = useChatFileStudio(isServerThread ? activeThreadRef : null);
+  const reviewSentFile = (file: { readonly id: string; readonly name: string }) =>
+    fileStudio.review({ kind: "attachment", attachmentId: file.id, name: file.name }, true);
+  const reviewSentFileStable = useStableCallback(reviewSentFile);
   const { timelineAttachmentUrlById } = useAttachmentPreviewHandoff({
     environmentId,
     threadId,
@@ -3774,6 +3780,7 @@ export default function ChatView(props: ChatViewProps) {
                   onImageExpand={onExpandTimelineImageStable}
                   onFileOpen={openFileAttachmentStable}
                   onFileDownload={downloadFileAttachmentStable}
+                  onFileDeidentify={fileStudio.chatMode === null ? undefined : reviewSentFileStable}
                   markdownCwd={gitCwd ?? undefined}
                   resolvedTheme={resolvedTheme}
                   timestampFormat={timestampFormat}
@@ -4349,6 +4356,7 @@ export default function ChatView(props: ChatViewProps) {
       {embedded ? null : <LinkPullRequestDialogHost />}
       <ThreadVisitWatermark threadRef={routeThreadRef} />
       <ExpandedImageDialogHost threadKey={routeThreadKey} />
+      {fileStudio.dialog}
     </div>
   );
   return (

@@ -134,6 +134,39 @@ describe("chatFilesOf", () => {
     expect(chatFilesOf(status()).empty).toBe(true);
     expect(chatFilesOf(status({ attached: 1 })).empty).toBe(false);
   });
+
+  it("names the attached files, and counts each once", () => {
+    const attachedFiles = [
+      { id: "a1", name: "claim.pdf", reviewed: true },
+      { id: "a2", name: "scan.heic", reviewed: false, withheld: "unsupported" as const },
+    ];
+    const files = chatFilesOf(
+      status({
+        items: [{ path: "notes", kind: "folder", files: 3, withheld: 0 }],
+        attached: 1,
+        attachedFiles,
+      }),
+    );
+    expect(files.attachedFiles).toEqual(attachedFiles);
+    expect(files.attached).toBe(1);
+    expect(filesGivenCount(files)).toBe(4);
+  });
+
+  it("has no named attached files from a server that sends only the count", () => {
+    const files = chatFilesOf(status({ attached: 2 }));
+    expect(files.attachedFiles).toEqual([]);
+    expect(filesGivenCount(files)).toBe(2);
+  });
+
+  it("is not empty when the only attached file was left out", () => {
+    const files = chatFilesOf(
+      status({
+        attachedFiles: [{ id: "a1", name: "scan.heic", reviewed: false, withheld: "unsupported" }],
+      }),
+    );
+    expect(files.empty).toBe(false);
+    expect(filesGivenCount(files)).toBe(0);
+  });
 });
 
 describe("heldChangesOf", () => {

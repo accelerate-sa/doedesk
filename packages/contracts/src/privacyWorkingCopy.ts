@@ -122,6 +122,17 @@ export const WorkingCopySettledChange = Schema.Struct({
 });
 export type WorkingCopySettledChange = typeof WorkingCopySettledChange.Type;
 
+/** One file the person attached to a message of this chat that the copy knows about. */
+export const WorkingCopyAttachedFile = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  /** True when the copy was made from a review the person confirmed in the De-identification Studio. */
+  reviewed: Schema.Boolean,
+  /** Set when the file could not be put in the copy. */
+  withheld: Schema.optional(WorkingCopyWithheldReason),
+});
+export type WorkingCopyAttachedFile = typeof WorkingCopyAttachedFile.Type;
+
 export const WorkingCopyStatus = Schema.Struct({
   threadId: ThreadId,
   /** False while the chat works in the person's own folder: unmasked, or not on this engine. */
@@ -130,6 +141,8 @@ export const WorkingCopyStatus = Schema.Struct({
   items: Schema.Array(WorkingCopyItem),
   /** Files the person attached to messages of this chat that are in the copy. */
   attached: Schema.Number,
+  /** Named files attached to messages of this chat. Optional for older servers that send only `attached`. */
+  attachedFiles: Schema.optional(Schema.Array(WorkingCopyAttachedFile)),
   /** Files the person added that are not in the copy, each with its reason. At most 50. */
   withheld: Schema.Array(Schema.Struct({ path: Schema.String, reason: WorkingCopyWithheldReason })),
   held: Schema.Array(WorkingCopyHeldChange),

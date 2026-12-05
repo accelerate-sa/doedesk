@@ -73,7 +73,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { resolveAttachmentPathById } from "../attachmentStore.ts";
+import { parseAttachmentUuid, resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ExternalLauncher from "../process/externalLauncher.ts";
@@ -102,6 +102,8 @@ const STAGED_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 const SKIPPED_FOLDERS: ReadonlySet<string> = new Set(["node_modules", "dist", "build", "target"]);
 
 const ATTACHMENT_NAMESPACE = "@attachment";
+const ATTACHED_KEY_PREFIX = ":attached/";
+const SAFE_EXTENSION = /^\.[a-z0-9]{1,10}$/u;
 const STAGED_NAMESPACE = "@staged";
 
 // A person at the screen is stopped once before new files are given, unless the folder says
@@ -259,9 +261,26 @@ export class DeidentificationService extends Context.Service<
     /**
      * For a project's files: a stamp of what the person has decided about each here, undefined
      * for a file they never opened. It changes whenever their decisions do, and starts with the
-     * review state (`reviewed:`, `unreviewed:`, `stale:`).
+     * review state (`reviewed:`, `unreviewed:`, `stale:`). An attached file named by id is asked
+     * for as `:attached/<id>`, and has a stamp once a person opened it here.
      */
-    readonly decisions: (projectId: string) => Effect.Effect<(path: string) => string | undefined>;
+    readonly decisions: (
+      projectId: string,
+      attachedIds?: ReadonlyArray<string>,
+    ) => Effect.Effect<(path: string) => string | undefined>;
+    /**
+     * Keeps a sent attachment as it was uploaded, where only this service reads it, so the person
+     * can review it again after it was sent. What the chat stores under the attachment's id may
+     * be a de-identified copy. The review made before sending goes with it. Never fails a send.
+     */
+    readonly retainClaimedOriginal: (input: {
+      readonly pendingId: string;
+      readonly finalId: string;
+      readonly originalPath: string;
+      readonly name: string;
+    }) => Effect.Effect<void>;
+    /** Removes what `retainClaimedOriginal` kept of an attachment, and its review. */
+    readonly removeClaimedOriginal: (attachmentId: string) => Effect.Effect<void>;
   }
 >()("t3/privacy/DeidentificationService") {}
 
@@ -435,6 +454,26 @@ const make = Effect.gen(function* () {
   const store = new LayerStore(NodePath.join(privacyDirectory, "layers"));
   const stagedDirectory = NodePath.join(privacyDirectory, "staged");
   const policiesPath = NodePath.join(privacyDirectory, "deidentify-policies.json");
+  // Sent attachments as they were uploaded. Outside the attachments folder, so nothing that
+  // serves or shares an attachment by its id can reach one.
+  const originalsDirectory = NodePath.join(privacyDirectory, "originals");
+
+  /** The kept originals, each attachment id with its file's name. Read from disk once. */
+  let originalNames: Map<string, string> | undefined;
+  const originals = (): Map<string, string> => {
+    if (originalNames !== undefined) return originalNames;
+    const names = new Map<string, string>();
+    try {
+      for (const name of NodeFS.readdirSync(originalsDirectory)) {
+        const extension = NodePath.extname(name);
+        names.set(extension === "" ? name : name.slice(0, -extension.length), name);
+      }
+    } catch {
+      // Nothing was kept yet.
+    }
+    originalNames = names;
+    return names;
+  };
 
   /** One change at a time for each layer: two requests never write over each other. */
   const queues = new Map<string, Promise<unknown>>();
@@ -507,6 +546,18 @@ const make = Effect.gen(function* () {
         };
       }
       case "attachment": {
+        // A sent attachment is reviewed as it was uploaded: the chat's stored file may be a
+        // de-identified copy. The layer goes by the kept file's name, whatever name is given now.
+        const original = originals().get(file.attachmentId);
+        if (original !== undefined) {
+          return {
+            namespace: ATTACHMENT_NAMESPACE,
+            layerPath: original,
+            absolutePath: NodePath.join(originalsDirectory, original),
+            name: NodePath.basename(file.name ?? original),
+            canReveal: false,
+          };
+        }
         const absolutePath = resolveAttachmentPathById({
           attachmentsDir: sources.attachmentsDir,
           attachmentId: file.attachmentId,
@@ -1182,21 +1233,92 @@ const make = Effect.gen(function* () {
 
   const decisions: DeidentificationService["Service"]["decisions"] = Effect.fn(
     "DeidentificationService.decisions",
-  )(function* (projectId) {
+  )(function* (projectId, attachedIds) {
     const root = yield* sources.projectRoot(projectId);
     // The person's lists are decisions about every file, opened here or not: when they change,
     // each file a chat was given is made again.
     const context = yield* Effect.option(contextNow(projectId));
     const lists = Option.isSome(context) ? rulesStamp(context.value) : undefined;
+    const stampOf = (layer: DeidentificationLayer): string => {
+      const decided = `${layer.reviewState}:${layer.updatedAt}`;
+      return lists === undefined ? decided : `${decided}:${lists}`;
+    };
+    const attached = new Set(attachedIds ?? []);
     return (path: string) => {
+      if (path.startsWith(ATTACHED_KEY_PREFIX)) {
+        const attachmentId = path.slice(ATTACHED_KEY_PREFIX.length);
+        if (!attached.has(attachmentId)) return undefined;
+        // Only a file kept as it was uploaded is made again from a review: any other is made
+        // from what the chat stores, as a file nobody opened.
+        const original = originals().get(attachmentId);
+        const layer =
+          original === undefined ? undefined : store.read(ATTACHMENT_NAMESPACE, original);
+        return layer === undefined ? undefined : stampOf(layer);
+      }
       const place = locate({ kind: "workspace", projectId, path }, root);
       if (isRefusal(place)) return undefined;
       const layer = store.read(place.namespace, place.layerPath);
       if (layer === undefined) return lists === undefined ? undefined : `lists:${lists}`;
-      const decided = `${layer.reviewState}:${layer.updatedAt}`;
-      return lists === undefined ? decided : `${decided}:${lists}`;
+      return stampOf(layer);
     };
   });
+
+  const retainClaimedOriginal: DeidentificationService["Service"]["retainClaimedOriginal"] =
+    Effect.fn("DeidentificationService.retainClaimedOriginal")(function* (input) {
+      const failure = yield* Effect.sync(() => {
+        try {
+          // The same ending the pending upload's review is kept under.
+          const extension = (
+            NodePath.extname(input.name) || NodePath.extname(input.originalPath)
+          ).toLowerCase();
+          if (parseAttachmentUuid(input.finalId) === null || !SAFE_EXTENSION.test(extension)) {
+            return undefined;
+          }
+          const name = `${input.finalId}${extension}`;
+          // A file of a kind that is never reviewed, or too large to be, needs no second copy.
+          if (formatOf(name) === undefined) return undefined;
+          if (NodeFS.statSync(input.originalPath).size > MAX_FILE_BYTES) return undefined;
+          NodeFS.mkdirSync(originalsDirectory, { recursive: true, mode: 0o700 });
+          const target = NodePath.join(originalsDirectory, name);
+          const draft = `${target}.${process.pid}.tmp`;
+          try {
+            NodeFS.copyFileSync(input.originalPath, draft);
+            NodeFS.chmodSync(draft, 0o600);
+            NodeFS.renameSync(draft, target);
+          } catch (cause) {
+            NodeFS.rmSync(draft, { force: true });
+            throw cause;
+          }
+          originals().set(input.finalId, name);
+          const reviewed = store.read(ATTACHMENT_NAMESPACE, `${input.pendingId}${extension}`);
+          if (reviewed !== undefined) store.write({ ...reviewed, filePath: name });
+          return undefined;
+        } catch (cause) {
+          return { cause };
+        }
+      });
+      if (failure !== undefined) {
+        yield* Effect.logWarning("An attachment could not be kept for review after sending.", {
+          attachmentId: input.finalId,
+          cause: failure.cause,
+        });
+      }
+    });
+
+  const removeClaimedOriginal: DeidentificationService["Service"]["removeClaimedOriginal"] =
+    Effect.fn("DeidentificationService.removeClaimedOriginal")(function* (attachmentId) {
+      yield* Effect.sync(() => {
+        const name = originals().get(attachmentId);
+        if (name === undefined) return;
+        try {
+          NodeFS.rmSync(NodePath.join(originalsDirectory, name), { force: true });
+          store.remove(ATTACHMENT_NAMESPACE, name);
+          originals().delete(attachmentId);
+        } catch {
+          // Still there: removed the next time the attachment is cleaned up.
+        }
+      });
+    });
 
   const status: DeidentificationService["Service"]["status"] = Effect.fn(
     "DeidentificationService.status",
@@ -1335,6 +1457,8 @@ const make = Effect.gen(function* () {
     reviewedCopy,
     copyForChat,
     decisions,
+    retainClaimedOriginal,
+    removeClaimedOriginal,
   });
 });
 

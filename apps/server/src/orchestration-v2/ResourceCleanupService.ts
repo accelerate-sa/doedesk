@@ -3,6 +3,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
@@ -10,6 +11,7 @@ import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../atta
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as PreviewManager from "../preview/Manager.ts";
+import * as Deidentification from "../privacy/DeidentificationService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 
@@ -51,6 +53,12 @@ export const layer = Layer.effect(
     const fileSystem = yield* FileSystem.FileSystem;
     const config = yield* ServerConfig.ServerConfig;
     const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
+    const deidentification = yield* Effect.serviceOption(Deidentification.DeidentificationService);
+    /** The upload kept for review goes with the attachment, whether or not its file is found. */
+    const removeOriginal = (attachmentId: string) =>
+      Option.isSome(deidentification)
+        ? deidentification.value.removeClaimedOriginal(attachmentId)
+        : Effect.void;
     return {
       cleanupScheduledTasks: Effect.fn("ResourceCleanupService.cleanupScheduledTasks")(function (
         threadId: ThreadId,
@@ -119,15 +127,23 @@ export const layer = Layer.effect(
                     relativePath: `${attachmentId}.${extension}`,
                   })
                 : null);
-            return path === null
-              ? Effect.void
-              : fileSystem.remove(path, { force: true }).pipe(
-                  Effect.andThen(fileSystem.remove(`${path}.txt`, { force: true })),
-                  Effect.mapError(
-                    (cause) =>
-                      new ResourceCleanupError({ operation: "attachment", attachmentId, cause }),
-                  ),
-                );
+            return removeOriginal(attachmentId).pipe(
+              Effect.andThen(
+                path === null
+                  ? Effect.void
+                  : fileSystem.remove(path, { force: true }).pipe(
+                      Effect.andThen(fileSystem.remove(`${path}.txt`, { force: true })),
+                      Effect.mapError(
+                        (cause) =>
+                          new ResourceCleanupError({
+                            operation: "attachment",
+                            attachmentId,
+                            cause,
+                          }),
+                      ),
+                    ),
+              ),
+            );
           },
           { discard: true, concurrency: 4 },
         );

@@ -465,6 +465,40 @@ it("lists what the AI can see, with what was attached and what was left out, rea
   expect(view.container.textContent).toContain("This chat is Unmasked");
 });
 
+it("names each attached file with whether it was reviewed or left out, and counts them for an older computer", async () => {
+  reset();
+  computer.status = copyStatus({
+    attached: 2,
+    attachedFiles: [
+      { id: "a1", name: "lease.pdf", reviewed: true },
+      { id: "a2", name: "notes.txt", reviewed: false },
+      { id: "a3", name: "locked.pdf", reviewed: false, withheld: "encrypted" },
+    ],
+  });
+  using view = await mount(sheet);
+  const text = () => view.container.textContent ?? "";
+  expect(text()).toContain("lease.pdfAttached · Reviewed");
+  expect(text()).toContain("notes.txtAttached");
+  expect(text()).not.toContain("notes.txtAttached · Reviewed");
+  expect(text()).toContain("locked.pdfLeft out: it is protected with a password");
+  // The names say it: the count is not repeated beside them.
+  expect(text()).not.toContain("you attached to");
+  expect(text()).not.toContain("Your AI has no files in this chat yet.");
+
+  // A file that was left out is still listed when it is the only one.
+  computer.status = copyStatus({
+    attachedFiles: [{ id: "a3", name: "locked.pdf", reviewed: false, withheld: "encrypted" }],
+  });
+  await view.render();
+  expect(text()).toContain("locked.pdfLeft out: it is protected with a password");
+  expect(text()).not.toContain("Your AI has no files in this chat yet.");
+
+  // An older computer sends only how many.
+  computer.status = copyStatus({ attached: 1 });
+  await view.render();
+  expect(text()).toContain("1 file you attached to a message");
+});
+
 it("shows above the message box what waits, what the AI can see, and a tool that computer cannot de-identify", async () => {
   reset();
   const onOpenPrivacy = vi.fn();

@@ -205,7 +205,7 @@ function ValueRow({
             {words === "" ? null : (
               <span
                 className={cn(
-                  "block truncate text-xs leading-4 rtl:text-right",
+                  "line-clamp-2 break-all text-xs leading-4 rtl:text-right",
                   group.action === "redact" && "line-through decoration-foreground/60",
                 )}
                 dir="auto"
@@ -441,10 +441,17 @@ export function DeidentifyItemRail({
             data-category="all"
             onClick={() => onCategoryChange(null)}
             size="xs"
-            variant={activeCategory === null ? "secondary" : "ghost"}
+            variant={activeCategory === null ? "default" : "outline"}
           >
             {gt("All", { $context: "filter, shows every kind of value" })}
-            <span className="text-muted-foreground tabular-nums">{groups.length}</span>
+            <span
+              className={cn(
+                "tabular-nums",
+                activeCategory === null ? "opacity-70" : "text-muted-foreground",
+              )}
+            >
+              {groups.length}
+            </span>
           </Button>
           {summaries.map((summary) => {
             const active = summary.category === activeCategory;
@@ -455,10 +462,14 @@ export function DeidentifyItemRail({
                 key={summary.category}
                 onClick={() => onCategoryChange(active ? null : summary.category)}
                 size="xs"
-                variant={active ? "secondary" : "ghost"}
+                variant={active ? "default" : "outline"}
               >
                 {foundCategoryLabel(summary.category, m)}
-                <span className="text-muted-foreground tabular-nums">{summary.groups}</span>
+                <span
+                  className={cn("tabular-nums", active ? "opacity-70" : "text-muted-foreground")}
+                >
+                  {summary.groups}
+                </span>
               </Button>
             );
           })}

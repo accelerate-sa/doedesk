@@ -245,6 +245,24 @@ export const useOpenChatFiles = (): OpenChatFiles | null => useAtomValue(openCha
 export const setOpenChatFiles = (open: OpenChatFiles): void =>
   appAtomRegistry.set(openChatFilesAtom, open);
 
+/** The review of the open chat's files and folder, offered to the command palette. */
+const openReviewFilesAtom = Atom.make<OpenChatFiles | null>(null).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("privacy:open-review-files"),
+);
+
+export const useOpenReviewFiles = (): OpenChatFiles | null => useAtomValue(openReviewFilesAtom);
+
+export const setOpenReviewFiles = (open: OpenChatFiles): void =>
+  appAtomRegistry.set(openReviewFilesAtom, open);
+
+/** Forgets the review when the chat header that published it goes away. */
+export const clearOpenReviewFiles = (open: OpenChatFiles["open"]): void => {
+  if (appAtomRegistry.get(openReviewFilesAtom)?.open === open) {
+    appAtomRegistry.set(openReviewFilesAtom, null);
+  }
+};
+
 /** Forgets the open chat's list when the composer that published it goes away. */
 export const clearOpenChatFiles = (open: OpenChatFiles["open"]): void => {
   if (appAtomRegistry.get(openChatFilesAtom)?.open === open) {

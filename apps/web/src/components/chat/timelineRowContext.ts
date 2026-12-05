@@ -97,6 +97,11 @@ export interface TimelineRowSharedState {
   onToggleAttemptFold: (attemptId: RunAttemptId) => void;
   onFileOpen: (attachment: ChatFileAttachment) => void;
   onFileDownload: (attachment: ChatFileAttachment) => void;
+  /**
+   * Opens a sent file in the De-identification Studio. Unset where the chat is Unmasked or its
+   * files cannot be reviewed from this window: the rows then offer no review.
+   */
+  onFileDeidentify?: ((file: { readonly id: string; readonly name: string }) => void) | undefined;
   openPullRequest: (event: MouseEvent<HTMLElement>, url: string) => void;
   onToggleWorkGroup: (groupId: string, anchorKey: string) => void;
   onToggleWorkEntry: (anchorKey: string, collapsed: boolean, entryId?: string) => void;

@@ -211,12 +211,19 @@ export interface CopyOptions {
    * goes into the copy in place of what detection alone would make.
    */
   readonly reviewed?:
-    | ((file: { readonly real: string; readonly bytes: Buffer }) => Promise<Buffer | undefined>)
+    | ((file: {
+        /** The path in the real folder, or `attachedKey(id)` for an attached file. */
+        readonly real: string;
+        /** The name that says what kind of file it is: an attached file's own name. */
+        readonly name: string;
+        readonly bytes: Buffer;
+      }) => Promise<Buffer | undefined>)
     | undefined;
   /**
    * What the person has decided about this file where they review files, as a stamp. When it
    * differs from the one the copy was made with, the file is made again: a word hidden after the
-   * file was first given must not stay readable in the copy.
+   * file was first given must not stay readable in the copy. An attached file is asked for by
+   * `attachedKey(id)`.
    */
   readonly decided?: ((real: string) => string | undefined) | undefined;
   /**
@@ -727,7 +734,10 @@ interface Made {
 
 /** One file de-identified: its copy, or why there is none. Never throws: a failure withholds. */
 const deidentify = async (
+  /** The name the file is read by: it says what kind of file it is. */
   path: string,
+  /** What the person's review knows the file by. */
+  real: string,
   bytes: Buffer,
   options: CopyOptions,
   limits: CopyLimits,
@@ -759,7 +769,7 @@ const deidentify = async (
     };
   };
   try {
-    const reviewed = await options.reviewed?.({ real: path, bytes });
+    const reviewed = await options.reviewed?.({ real, name: path, bytes });
     if (reviewed !== undefined) return made(reviewed, true);
     if (formatOf(path) !== undefined && formatOf(path) !== textHandler) {
       if (bytes.length > limits.maxDocumentBytes) return { withheld: "tooLarge" };
@@ -998,8 +1008,7 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
 
   const sourceOf = (entry: Found): string => entry.source ?? onDisk(realRoot, entry.real);
   const redaction = options.redacted?.key ?? "";
-  const decidedOf = (entry: Found): string =>
-    entry.source === undefined ? (options.decided?.(entry.real) ?? "") : "";
+  const decidedOf = (entry: Found): string => options.decided?.(entry.real) ?? "";
   const unchangedSince = (entry: Found, was: CopyEntry | undefined): boolean =>
     was !== undefined &&
     was.realSize === entry.size &&
@@ -1098,6 +1107,7 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
     // An attached file is de-identified by its own name: its id says nothing of its kind.
     const made = await deidentify(
       entry.source === undefined ? entry.real : entry.name,
+      entry.real,
       bytes,
       options,
       limits,

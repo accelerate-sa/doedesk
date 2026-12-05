@@ -416,6 +416,7 @@ export const ChatHeader = memo(function ChatHeader({
       <WorkspaceDeidentifyButton
         environmentId={activeThreadEnvironmentId}
         projectId={activeProject?.isScratch ? null : (activeProject?.id ?? null)}
+        threadRef={isServerThread ? activeThreadRef : null}
       />
     </div>
   );

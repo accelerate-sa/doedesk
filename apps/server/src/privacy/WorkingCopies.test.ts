@@ -4,7 +4,14 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { ProjectId, ThreadId, type ChatPrivacyMode, type RuntimeMode } from "@t3tools/contracts";
+import {
+  type ChatAttachment,
+  ChatAttachmentId,
+  ProjectId,
+  ThreadId,
+  type ChatPrivacyMode,
+  type RuntimeMode,
+} from "@t3tools/contracts";
 import {
   type DeidentifyContext,
   type Detector,
@@ -26,6 +33,11 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import {
+  createAttachmentId,
+  createPendingAttachmentId,
+  resolveAttachmentPath,
+} from "../attachmentStore.ts";
 import { carryInCopies } from "./copySessions.ts";
 import * as Deidentification from "./DeidentificationService.ts";
 import { carriedConfigOf } from "./ToolConfinement.ts";
@@ -1003,6 +1015,110 @@ describe("files chosen before the first message", () => {
         yield* TestClock.adjust("8 days");
         assert.deepStrictEqual(yield* copies.sweep(gone), [draft]);
         assert.deepStrictEqual((yield* copies.status(draft)).items, []);
+      }),
+    ),
+  );
+});
+
+describe("a file attached to a message", () => {
+  it.effect("is listed by name, and made again once the person reviews it after sending", () =>
+    withService(
+      Effect.fn(function* ({ copies, place, real, studio }) {
+        const attachmentsDir = NodePath.join(NodePath.dirname(real), "attachments");
+        NodeFS.mkdirSync(attachmentsDir, { recursive: true });
+        const original = `Client: ${NAME}\nProject Falcon is late.\n`;
+        // What the chat stores is the copy that was sent: the name was redacted before sending.
+        const sent = `Client: ${REDACTED_LABEL}\nProject Falcon is late.\n`;
+        const memo: ChatAttachment = {
+          type: "file",
+          id: ChatAttachmentId.make(createAttachmentId(THREAD, "txt") ?? ""),
+          name: "memo.txt",
+          mimeType: "text/plain",
+          sizeBytes: Buffer.byteLength(sent),
+        };
+        NodeFS.writeFileSync(
+          resolveAttachmentPath({ attachmentsDir, attachment: memo }) ?? "",
+          sent,
+        );
+        const upload = NodePath.join(attachmentsDir, "upload.txt");
+        NodeFS.writeFileSync(upload, original);
+        yield* studio.retainClaimedOriginal({
+          pendingId: createPendingAttachmentId("txt"),
+          finalId: memo.id,
+          originalPath: upload,
+          name: memo.name,
+        });
+
+        const copy = yield* place("masked");
+        const inCopy = () =>
+          NodeFS.readFileSync(NodePath.join(copy?.work ?? "", "attached", "memo.txt"), "utf8");
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Read it.", attachments: [memo] });
+        // Nobody opened it here since: it is made from what was sent.
+        assert.include(inCopy(), REDACTED_LABEL);
+        assert.include(inCopy(), "Falcon");
+        const first = yield* copies.status(THREAD);
+        assert.strictEqual(first.attached, 1);
+        assert.deepStrictEqual(first.attachedFiles, [
+          { id: memo.id, name: "memo.txt", reviewed: false },
+        ]);
+
+        // The person opens the sent file, sees it as it was uploaded, masks the name instead of
+        // redacting it, hides the project's name, and confirms.
+        const ref = { kind: "attachment", attachmentId: memo.id, name: memo.name } as const;
+        const inspected = yield* studio.inspect({ file: ref });
+        assert.deepStrictEqual(inspected.preview, { type: "text", text: original });
+        const start = original.indexOf("Falcon");
+        yield* studio.updateLayer({
+          file: ref,
+          changes: [
+            { type: "addItem", action: "mask", target: { type: "text", start, end: start + 6 } },
+            { type: "setReviewState", state: "reviewed" },
+          ],
+        });
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Go on.", attachments: [] });
+        assert.notInclude(inCopy(), "Falcon");
+        assert.notInclude(inCopy(), NAME);
+        assert.notInclude(inCopy(), REDACTED_LABEL);
+        assert.deepStrictEqual((yield* copies.status(THREAD)).attachedFiles, [
+          { id: memo.id, name: "memo.txt", reviewed: true },
+        ]);
+
+        // They show the project's name again: the next turn has it back.
+        const hidden = (yield* studio.inspect({ file: ref })).layer.items.find(
+          (item) => item.source === "manual",
+        );
+        yield* studio.updateLayer({
+          file: ref,
+          changes: [{ type: "setItemAction", id: hidden?.id ?? "", action: "keep" }],
+        });
+        yield* copies.prepareTurn({ threadId: THREAD, text: "Again.", attachments: [] });
+        assert.include(inCopy(), "Falcon");
+        assert.notInclude(inCopy(), NAME);
+
+        // A file that cannot be de-identified is not sent, and is listed with its reason.
+        const blob: ChatAttachment = {
+          type: "file",
+          id: ChatAttachmentId.make(createAttachmentId(THREAD, "bin") ?? ""),
+          name: "blob.bin",
+          mimeType: "application/octet-stream",
+          sizeBytes: 4,
+        };
+        NodeFS.writeFileSync(
+          resolveAttachmentPath({ attachmentsDir, attachment: blob }) ?? "",
+          Buffer.from([0, 255, 254, 0]),
+        );
+        const refused = yield* Effect.flip(
+          copies.prepareTurn({ threadId: THREAD, text: "And this.", attachments: [blob] }),
+        );
+        assert.strictEqual(refused.reason, "fileNotAdded");
+        const last = yield* copies.status(THREAD);
+        assert.strictEqual(last.attached, 1);
+        assert.deepStrictEqual(last.attachedFiles?.[1], {
+          id: blob.id,
+          name: "blob.bin",
+          reviewed: false,
+          withheld: "unsupported",
+        });
       }),
     ),
   );

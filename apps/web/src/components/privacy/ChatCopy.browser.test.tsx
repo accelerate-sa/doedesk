@@ -1,6 +1,11 @@
 import type { ToolConfinement } from "@t3tools/client-runtime/state/chat-copy";
 import type { ChatModeControl } from "@t3tools/client-runtime/state/thread-privacy";
-import type { ChatPrivacyMode, PrivacyStatus, WorkingCopyStatus } from "@t3tools/contracts";
+import type {
+  ChatPrivacyMode,
+  DeidentifyFileRef,
+  PrivacyStatus,
+  WorkingCopyStatus,
+} from "@t3tools/contracts";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult, type Atom } from "effect/reactivity";
@@ -16,6 +21,7 @@ import englishCatalog from "~/i18n/translations/en.json";
 import { initializeI18n } from "~/i18n/initializeI18n";
 
 import { clearAddedSinceSend, markSettledSeen } from "~/privacy/chatCopy";
+import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
 
 import { render } from "../../../test/render";
@@ -191,6 +197,7 @@ interface ChatProps {
   readonly onLeaveUnmasked?: (next: "masked" | "redacted") => void;
   readonly sealedRefusal?: boolean;
   readonly onChooseTool?: () => void;
+  readonly deidentifyClient?: DeidentifyClient;
 }
 
 /** A message box reduced to what these screens touch: the text, Send, and the notices above. */
@@ -218,6 +225,7 @@ function Chat(props: ChatProps) {
     onLeaveUnmasked: props.onLeaveUnmasked,
     sealedRefusal: props.sealedRefusal ?? false,
     onChooseTool: props.onChooseTool ?? null,
+    ...(props.deidentifyClient === undefined ? {} : { deidentifyClient: props.deidentifyClient }),
   });
   const send = () => {
     if (chat.guardSend()) props.onSent?.(prompt);
@@ -403,6 +411,118 @@ describe("the files the AI can see in a chat", () => {
     },
   );
 
+  it("names each attached file, and opens it or a file of the folder for review from the list", async () => {
+    setServer(
+      copyStatus({
+        mode: "redacted",
+        items: [
+          { path: "contracts", kind: "folder", files: 12, withheld: 0 },
+          { path: "notes/claim.md", kind: "file", files: 1, withheld: 0 },
+          { path: "gone.docx", kind: "missing", files: 0, withheld: 0 },
+        ],
+        attached: 2,
+        attachedFiles: [
+          { id: "att-lease", name: "lease.pdf", reviewed: true },
+          { id: "att-notes", name: "notes.txt", reviewed: false },
+          { id: "att-scan", name: "scan.heic", reviewed: false, withheld: "unsupported" },
+        ],
+      }),
+    );
+    // A computer that reads no file: the studio opens on the file asked for and says so.
+    const asked: Array<DeidentifyFileRef> = [];
+    const policy = {
+      defaultMode: "mask",
+      requireReviewBeforeAi: false,
+      alwaysReviewBeforeSend: true,
+    } as const;
+    const deidentifyClient: DeidentifyClient = {
+      inspect: async (file) => {
+        asked.push(file);
+        return { ok: false, reason: "missing" };
+      },
+      update: async () => ({ ok: false, reason: "missing" }),
+      layout: async () => ({ ok: false, reason: "invalid" }),
+      picture: async () => null,
+      download: async () => false,
+      reveal: async () => false,
+      stage: async () => ({ ok: false, reason: "unsupported" }),
+      workspace: async () => ({ ok: true, policy, files: [], truncated: false }),
+      scan: async () => ({ ok: true, policy, files: [], truncated: false }),
+      policy: async () => policy,
+      rules: async () => ({ ok: true, neverHide: [] }),
+      everywhere: async () => ({ ok: true }),
+    };
+    await using _screen = await renderChat({ mode: "redacted", deidentifyClient });
+    await press(page.getByRole("button", { name: /^What your AI can see in this chat/ }));
+    const list = page.getByRole("heading", { name: "Files your AI can see in this chat" });
+    await expect.element(list).toBeVisible();
+
+    const attached = [...document.querySelectorAll<HTMLElement>("[data-chat-attached-file]")];
+    expect(attached.map((row) => row.textContent)).toEqual([
+      "lease.pdfAttached · ReviewedReview masking",
+      "notes.txtAttachedReview masking",
+      // A kind of file the studio cannot read says why it was left out, and offers no review.
+      "scan.heicLeft out: this kind of file cannot be de-identified",
+    ]);
+    // A file of the folder says where it came from, beside the attached ones.
+    expect(document.querySelector('[data-chat-file-path="notes/claim.md"]')?.textContent).toContain(
+      "From folder · notes",
+    );
+    await expect.element(page.getByText("Add from this folder")).toBeVisible();
+    // The names say it: the count is not repeated beside them.
+    expect(document.body.textContent).not.toContain("you attached to");
+    // One file of the folder can be opened; a folder, or a file that is gone, cannot.
+    const reviewable = [...document.querySelectorAll<HTMLElement>("[data-chat-file-review]")].map(
+      (button) => button.getAttribute("aria-label"),
+    );
+    expect(reviewable).toEqual([
+      "Review masking for claim.md",
+      "Review masking for lease.pdf",
+      "Review masking for notes.txt",
+    ]);
+
+    await press(page.getByRole("button", { name: "Review masking for lease.pdf" }));
+    const studio = page.getByRole("dialog", { name: "lease.pdf" });
+    await expect.element(studio).toBeVisible();
+    expect(asked.at(-1)).toEqual({
+      kind: "attachment",
+      attachmentId: "att-lease",
+      name: "lease.pdf",
+    });
+    await expect
+      .element(
+        studio.getByText(
+          "Changes apply to your AI's copy on your next message. Earlier messages keep what was already sent.",
+        ),
+      )
+      .toBeVisible();
+    // Closing the studio brings the list back.
+    await press(studio.getByRole("button", { name: "Close" }));
+    await expect.element(list).toBeVisible();
+
+    await press(page.getByRole("button", { name: "Review masking for claim.md" }));
+    await expect.element(page.getByRole("dialog", { name: "claim.md" })).toBeVisible();
+    expect(asked.at(-1)).toEqual({
+      kind: "workspace",
+      projectId,
+      path: "notes/claim.md",
+    });
+  });
+
+  it("offers no review where the chat's files are on another computer, and counts for an older one", async () => {
+    setServer(
+      copyStatus({
+        items: [{ path: "notes/claim.md", kind: "file", files: 1, withheld: 0 }],
+        attached: 2,
+      }),
+    );
+    // Another computer's privacy status is not known here.
+    await using _screen = await renderChat({ status: null });
+    await press(page.getByRole("button", { name: /^What your AI can see in this chat/ }));
+    await expect.element(page.getByText("2 files you attached to messages")).toBeVisible();
+    expect(document.querySelector("[data-chat-file-review]")).toBeNull();
+  });
+
   it("says how many files of a folder the person reviewed, and gives the whole folder as one item", async () => {
     setServer(
       copyStatus({
@@ -457,7 +577,11 @@ describe("the files the AI can see in a chat", () => {
         items: [{ path: "archive", kind: "folder", files: 900, withheld: 0 }],
       }),
     );
-    await expect.element(page.getByText("900 files", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByRole("dialog").getByText("900 files", { exact: true }))
+      .toBeVisible();
+    // The control beside the message box says what it counts, not a bare number.
+    expect(document.querySelector("[data-chat-files-control]")?.textContent).toBe("900 files");
     expect(document.querySelector("[data-chat-files-progress]")).toBeNull();
 
     server.update.mockResolvedValue(

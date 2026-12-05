@@ -149,6 +149,19 @@ vi.mock(import("../DiffWorkerPoolProvider"), () => ({
     <>{state.diffWorkersReady ? children : null}</>
   ),
 }));
+// The chat's mode as this window knows it: null where its files cannot be reviewed from here.
+const studio = vi.hoisted(() => ({
+  chatMode: null as "mask" | "redact" | null,
+  review: vi.fn(),
+}));
+vi.mock(import("~/components/deidentify/useChatFileStudio"), async (original) => ({
+  ...(await original()),
+  useChatFileStudio: () => ({ chatMode: studio.chatMode, review: studio.review, dialog: null }),
+}));
+vi.mock(import("~/privacy/chatCopy"), async (original) => ({
+  ...(await original()),
+  useChatCopyStatus: () => null,
+}));
 vi.mock(import("./projectFilesQueryState"), async (original) => ({
   ...(await original()),
   useProjectFileQuery: () => ({
@@ -190,6 +203,8 @@ function setup() {
   state.assetResources = [];
   state.openedBrowserUrls = [];
   state.diffWorkersReady = true;
+  studio.chatMode = null;
+  studio.review.mockReset();
   let mints = 0;
   state.mintUrl.mockReset().mockImplementation(async () => `/assets/report.docx?mint=${++mints}`);
   state.writeFile.mockReset().mockResolvedValue(AsyncResult.success(undefined));
@@ -682,6 +697,66 @@ describe("rendered Markdown task saves", () => {
         contents: "- [x] Keep the rest of this file\n",
       },
     });
+  });
+});
+
+describe("masking review from a sent file's preview", () => {
+  const attachment = {
+    type: "file",
+    id: "att-salaries",
+    name: "salaries.txt",
+    mimeType: "text/plain",
+    sizeBytes: 1024,
+  } as const;
+  const preview = () => (
+    <FilePreviewPanel
+      environmentId={environmentId}
+      cwd="/workspace"
+      projectName="Project"
+      relativePath={attachment.name}
+      attachment={attachment}
+      threadRef={threadRef}
+      composerDraftTarget={threadRef}
+      keybindings={[]}
+      availableEditors={[]}
+      openInShortcutEnabled={false}
+      revealLine={null}
+      revealRequestId={0}
+      onOpenFile={vi.fn()}
+      onNavigateFolder={vi.fn()}
+      folderTrail={undefined}
+      onPendingChange={vi.fn()}
+      selectedFilePending={false}
+      workspaceMutationId={null}
+    />
+  );
+
+  it("says the preview is the original and opens the review, in a Masked or Redacted chat only", async () => {
+    using _settings = setup();
+    await using screen = await render(preview());
+    // An Unmasked chat, or files on another computer: the AI has no copy to speak of.
+    await expect.element(screen.getByText("salaries.txt")).toBeInTheDocument();
+    expect(screen.container.querySelector("[data-preview-masking-note]")).toBeNull();
+    expect(screen.container.querySelector("[data-preview-deidentify]")).toBeNull();
+
+    studio.chatMode = "mask";
+    await screen.rerender(preview());
+    await expect
+      .element(screen.getByText("Showing your original file. Your AI sees a masked copy."))
+      .toBeVisible();
+    // The size reads left to right in a right-to-left language too.
+    expect(screen.container.querySelector('bdi[dir="ltr"]')?.textContent).toBe("1 KB");
+    await screen.getByRole("button", { name: "Review masking" }).click();
+    expect(studio.review).toHaveBeenCalledExactlyOnceWith(
+      { kind: "attachment", attachmentId: "att-salaries", name: "salaries.txt" },
+      true,
+    );
+
+    studio.chatMode = "redact";
+    await screen.rerender(preview());
+    await expect
+      .element(screen.getByText("Showing your original file. Your AI sees a redacted copy."))
+      .toBeVisible();
   });
 });
 

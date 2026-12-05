@@ -5,6 +5,7 @@ import type {
   OrchestrationV2ThreadProjection,
   ServerProvider,
   ThreadId,
+  WorkingCopyAttachedFile,
   WorkingCopyHeldChange,
   WorkingCopyHeldPreview,
   WorkingCopyHeldReason,
@@ -24,6 +25,8 @@ import type { MFunctionType } from "gt-i18n/types";
  * wait for the person, and whether the chosen AI tool can be de-identified on the computer the
  * chat runs on. Web and phone read the server's answers through this file only.
  */
+
+export type { WorkingCopyAttachedFile };
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null;
@@ -60,6 +63,8 @@ export interface ChatFiles {
   readonly rows: ReadonlyArray<ChatFileRow>;
   /** Files attached to messages of this chat that the AI has. */
   readonly attached: number;
+  /** The attached files by id and name, those left out too. Empty from a server that sends only the count. */
+  readonly attachedFiles: ReadonlyArray<WorkingCopyAttachedFile>;
   /** Files inside the folders given that the AI does not have, each with its reason. */
   readonly leftOut: ReadonlyArray<{
     readonly path: string;
@@ -100,15 +105,17 @@ export const chatFilesOf = (status: WorkingCopyStatus): ChatFiles => {
       reason,
     };
   });
+  const attachedFiles = status.attachedFiles ?? [];
   const shownAsRow = new Set(rows.filter((row) => row.state === "leftOut").map((row) => row.path));
   return {
     active: status.active,
     draft: status.draft === true,
     rows,
     attached: status.attached,
+    attachedFiles,
     leftOut: status.withheld.filter((file) => !shownAsRow.has(file.path)),
     progress: status.progress,
-    empty: status.items.length === 0 && status.attached === 0,
+    empty: status.items.length === 0 && status.attached === 0 && attachedFiles.length === 0,
   };
 };
 

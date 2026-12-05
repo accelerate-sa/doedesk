@@ -20,6 +20,7 @@ import {
   DownloadIcon,
   FileIcon,
   FolderOpenIcon,
+  InfoIcon,
   PanelRightIcon,
   RefreshCwIcon,
   ScanSearchIcon,
@@ -131,6 +132,7 @@ function StudioBody({
   client,
   file,
   chatMode,
+  inChatCopy,
   queue,
   selectedId,
   onSelectedId,
@@ -139,6 +141,7 @@ function StudioBody({
   readonly client: DeidentifyClient;
   readonly file: DeidentifyFileRef;
   readonly chatMode: DeidentifyMode | undefined;
+  readonly inChatCopy: boolean;
   readonly queue: StudioQueue | undefined;
   readonly selectedId: string | null;
   readonly onSelectedId: (id: string | null) => void;
@@ -555,6 +558,17 @@ function StudioBody({
           <XIcon />
         </DialogClose>
       </header>
+      {inChatCopy ? (
+        <p
+          className="flex shrink-0 items-center gap-2 border-b bg-accent/60 px-3 py-2 text-foreground/85 text-xs"
+          data-slot="deidentify-mid-chat-note"
+        >
+          <InfoIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          {gt(
+            "Changes apply to your AI's copy on your next message. Earlier messages keep what was already sent.",
+          )}
+        </p>
+      ) : null}
       <div className="flex min-h-0 flex-1">
         {state.phase === "loading" ? (
           <div className="flex flex-1 items-center justify-center">
@@ -731,6 +745,7 @@ export function DeidentifyStudioDialog({
   queue,
   onReviewed,
   chatMode,
+  inChatCopy = false,
 }: {
   readonly client?: DeidentifyClient;
   /** The file to review. Null while nothing is open. */
@@ -740,6 +755,11 @@ export function DeidentifyStudioDialog({
    * be changed here; what is chosen for single values stays. Unset where no chat is involved.
    */
   readonly chatMode?: DeidentifyMode | undefined;
+  /**
+   * The file is already in the copy of a chat that has been sent: the studio says when a change
+   * made now reaches the AI.
+   */
+  readonly inChatCopy?: boolean;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly queue?: StudioQueue;
@@ -774,6 +794,7 @@ export function DeidentifyStudioDialog({
             chatMode={chatMode}
             client={client}
             file={file}
+            inChatCopy={inChatCopy}
             key={fileKey}
             onReviewed={onReviewed}
             onSelectedId={(id) => setSelection(id === null ? null : { key: fileKey, id })}

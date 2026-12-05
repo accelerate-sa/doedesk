@@ -18,6 +18,7 @@ import {
   Vault,
 } from "@t3tools/privacy-gateway";
 import { boardDeckPptx, longContractDocx, payrollXlsx } from "@t3tools/privacy-gateway/fixtures";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -703,69 +704,76 @@ describe("DeidentificationService", () => {
     ),
   );
 
-  it.effect("claims a reviewed pending attachment using its de-identified copy on Send", () =>
-    withService(({ service, stateDir }) =>
-      Effect.gen(function* () {
-        const attachmentsDir = NodePath.join(stateDir, "attachments");
-        NodeFS.mkdirSync(attachmentsDir, { recursive: true });
-        const pendingId = createPendingAttachmentId("txt");
-        const bytes = Buffer.from(LETTER, "utf8");
-        const pending: ChatFileAttachment = {
-          type: "file",
-          id: ChatAttachmentId.make(pendingId),
-          name: "letter.txt",
-          mimeType: "text/plain",
-          sizeBytes: bytes.byteLength,
-        };
-        const pendingPath = resolveAttachmentPath({ attachmentsDir, attachment: pending })!;
-        NodeFS.writeFileSync(pendingPath, bytes);
+  /** Uploads the letter, reviews it as redacted, and sends it: the claim a chat makes. */
+  const claimReviewedLetter = ({ service, stateDir }: Pick<Fixture, "service" | "stateDir">) =>
+    Effect.gen(function* () {
+      const attachmentsDir = NodePath.join(stateDir, "attachments");
+      NodeFS.mkdirSync(attachmentsDir, { recursive: true });
+      const pendingId = createPendingAttachmentId("txt");
+      const bytes = Buffer.from(LETTER, "utf8");
+      const pending: ChatFileAttachment = {
+        type: "file",
+        id: ChatAttachmentId.make(pendingId),
+        name: "letter.txt",
+        mimeType: "text/plain",
+        sizeBytes: bytes.byteLength,
+      };
+      const pendingPath = resolveAttachmentPath({ attachmentsDir, attachment: pending })!;
+      NodeFS.writeFileSync(pendingPath, bytes);
 
-        const ref: DeidentifyFileRef = {
-          kind: "attachment",
-          attachmentId: pendingId,
-          name: "letter.txt",
-        };
-        yield* service.inspect({ file: ref });
-        yield* service.updateLayer({
-          file: ref,
-          changes: [
-            { type: "setDefaultMode", mode: "redact" },
-            { type: "setReviewState", state: "reviewed" },
-          ],
-        });
+      const ref: DeidentifyFileRef = {
+        kind: "attachment",
+        attachmentId: pendingId,
+        name: "letter.txt",
+      };
+      yield* service.inspect({ file: ref });
+      yield* service.updateLayer({
+        file: ref,
+        changes: [
+          { type: "setDefaultMode", mode: "redact" },
+          { type: "setReviewState", state: "reviewed" },
+        ],
+      });
 
-        const claimEnv = Layer.mergeAll(
-          ServerConfig.ServerConfig.layerTest(stateDir, { prefix: "deidentify-claim-" }),
-          Layer.succeed(Deidentification.DeidentificationService, service),
-          Layer.succeed(DocumentText.DocumentText, {
-            ensure: () => Effect.undefined,
-          }),
-        ).pipe(Layer.provide(NodeServices.layer));
-        // Point ServerConfig.attachmentsDir at the fixture's attachmentsDir.
-        const configLayer = Layer.succeed(ServerConfig.ServerConfig, {
-          ...(yield* ServerConfig.ServerConfig.pipe(Effect.provide(claimEnv))),
-          attachmentsDir,
-        });
-        const claimed = yield* AttachmentClaims.claimPendingAttachments({
-          threadId: "thread-1",
-          attachments: [pending],
-        }).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              configLayer,
-              Layer.succeed(Deidentification.DeidentificationService, service),
-              Layer.succeed(DocumentText.DocumentText, { ensure: () => Effect.undefined }),
-              NodeServices.layer,
-            ),
+      const claimEnv = Layer.mergeAll(
+        ServerConfig.ServerConfig.layerTest(stateDir, { prefix: "deidentify-claim-" }),
+        Layer.succeed(Deidentification.DeidentificationService, service),
+        Layer.succeed(DocumentText.DocumentText, {
+          ensure: () => Effect.undefined,
+        }),
+      ).pipe(Layer.provide(NodeServices.layer));
+      // Point ServerConfig.attachmentsDir at the fixture's attachmentsDir.
+      const configLayer = Layer.succeed(ServerConfig.ServerConfig, {
+        ...(yield* ServerConfig.ServerConfig.pipe(Effect.provide(claimEnv))),
+        attachmentsDir,
+      });
+      const claimed = yield* AttachmentClaims.claimPendingAttachments({
+        threadId: "thread-1",
+        attachments: [pending],
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            configLayer,
+            Layer.succeed(Deidentification.DeidentificationService, service),
+            Layer.succeed(DocumentText.DocumentText, { ensure: () => Effect.undefined }),
+            NodeServices.layer,
           ),
-        );
+        ),
+      );
 
-        assert.strictEqual(claimed.attachments.length, 1);
-        const claimedAttachment = claimed.attachments[0]!;
-        const finalPath = resolveAttachmentPath({
-          attachmentsDir,
-          attachment: claimedAttachment,
-        })!;
+      assert.strictEqual(claimed.attachments.length, 1);
+      const claimedAttachment = claimed.attachments[0]!;
+      const finalPath = resolveAttachmentPath({
+        attachmentsDir,
+        attachment: claimedAttachment,
+      })!;
+      return { claimedAttachment, finalPath, pendingPath };
+    });
+
+  it.effect("claims a reviewed pending attachment using its de-identified copy on Send", () =>
+    withService((fixture) =>
+      Effect.gen(function* () {
+        const { claimedAttachment, finalPath, pendingPath } = yield* claimReviewedLetter(fixture);
         const sentText = NodeFS.readFileSync(finalPath, "utf8");
         assert.notInclude(sentText, IBAN);
         assert.notInclude(sentText, EMAIL);
@@ -773,6 +781,77 @@ describe("DeidentificationService", () => {
         assert.strictEqual(claimedAttachment.sizeBytes, Buffer.byteLength(sentText, "utf8"));
         // The pending upload stays untouched so retries/non-destructive layer invariants hold.
         assert.strictEqual(NodeFS.readFileSync(pendingPath, "utf8"), LETTER);
+      }),
+    ),
+  );
+
+  it.effect("reviews a sent attachment again from the upload it kept, not from what was sent", () =>
+    withService((fixture) =>
+      Effect.gen(function* () {
+        const { service, stateDir } = fixture;
+        const { claimedAttachment, finalPath } = yield* claimReviewedLetter(fixture);
+        const sent = NodeFS.readFileSync(finalPath, "utf8");
+        const ref: DeidentifyFileRef = {
+          kind: "attachment",
+          attachmentId: claimedAttachment.id,
+          name: claimedAttachment.name,
+        };
+
+        // The file as it was uploaded, with the review made before it was sent.
+        const inspected = yield* service.inspect({ file: ref });
+        assert.deepStrictEqual(inspected.preview, { type: "text", text: LETTER });
+        assert.strictEqual(inspected.layer.reviewState, "reviewed");
+        assert.strictEqual(inspected.layer.defaultMode, "redact");
+        assert.strictEqual(itemOf(inspected.layer.items, IBAN).action, "redact");
+
+        // Kept where only this service reads, for this user alone.
+        const originals = NodePath.join(stateDir, "privacy", "originals");
+        const [kept] = NodeFS.readdirSync(originals);
+        assert.strictEqual(kept, `${claimedAttachment.id}.txt`);
+        if ((yield* HostProcess.Platform) !== "win32") {
+          assert.strictEqual(NodeFS.statSync(originals).mode & 0o777, 0o700);
+          assert.strictEqual(
+            NodeFS.statSync(NodePath.join(originals, kept ?? "")).mode & 0o777,
+            0o600,
+          );
+        }
+        const stamp = (yield* service.decisions(PROJECT, [claimedAttachment.id]))(
+          `:attached/${claimedAttachment.id}`,
+        );
+        assert.isTrue(stamp?.startsWith("reviewed:"));
+        // An attachment the chat did not name has no stamp.
+        assert.isUndefined(
+          (yield* service.decisions(PROJECT))(`:attached/${claimedAttachment.id}`),
+        );
+
+        // The person keeps a value they had redacted: the next copy has it back.
+        yield* service.updateLayer({
+          file: ref,
+          changes: [
+            {
+              type: "setItemAction",
+              id: itemOf(inspected.layer.items, IBAN).id,
+              action: "keep",
+            },
+          ],
+        });
+        const copy = Option.getOrThrow(yield* service.copyForChat(ref)).bytes.toString("utf8");
+        assert.include(copy, IBAN);
+        assert.notInclude(copy, EMAIL);
+        const changed = (yield* service.decisions(PROJECT, [claimedAttachment.id]))(
+          `:attached/${claimedAttachment.id}`,
+        );
+        assert.notStrictEqual(changed, stamp);
+        // What the chat stores under the attachment's id is still the copy that was sent.
+        assert.strictEqual(NodeFS.readFileSync(finalPath, "utf8"), sent);
+        assert.notInclude(sent, IBAN);
+
+        // Gone with the attachment: the review goes too, and only what was sent is left.
+        yield* service.removeClaimedOriginal(claimedAttachment.id);
+        assert.deepStrictEqual(NodeFS.readdirSync(originals), []);
+        assert.isTrue(Option.isNone(yield* service.copyForChat(ref)));
+        const after = yield* service.inspect({ file: ref });
+        assert.deepStrictEqual(after.preview, { type: "text", text: sent });
       }),
     ),
   );

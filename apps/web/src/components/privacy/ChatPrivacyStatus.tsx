@@ -19,7 +19,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import {
   CheckIcon,
+  ChevronRightIcon,
   EraserIcon,
+  FilesIcon,
+  SettingsIcon,
   ShieldAlertIcon,
   ShieldCheckIcon,
   ShieldOffIcon,
@@ -428,27 +431,32 @@ export function ChatPrivacyStatus({
                   {sentence}
                 </p>
               ))}
-            {state.kind === "masked" ? (
-              <div className="-ms-2.5">
-                <PopoverClose render={<Button variant="link" size="sm" />} onClick={onOpenFiles}>
-                  {gt("Files your AI can see")}
-                </PopoverClose>
-              </div>
-            ) : null}
-            {local ? (
-              <div className="-ms-2.5">
+            <div className="-mx-1 mt-1 flex flex-col gap-1 border-t pt-2">
+              {state.kind === "masked" ? (
                 <PopoverClose
-                  render={<Button variant="link" size="sm" />}
+                  render={<Button variant="ghost" size="sm" className="justify-start" />}
+                  onClick={onOpenFiles}
+                >
+                  <FilesIcon />
+                  {gt("Files your AI can see")}
+                  <ChevronRightIcon className="ms-auto size-3.5 text-muted-foreground rtl:rotate-180" />
+                </PopoverClose>
+              ) : null}
+              {local ? (
+                <PopoverClose
+                  render={<Button variant="ghost" size="sm" className="justify-start" />}
                   onClick={() => void navigate({ to: "/settings/privacy" })}
                 >
+                  <SettingsIcon />
                   {gt("Privacy settings")}
+                  <ChevronRightIcon className="ms-auto size-3.5 text-muted-foreground rtl:rotate-180" />
                 </PopoverClose>
-              </div>
-            ) : (
-              <p className="text-muted-foreground text-xs">
-                {gt("Runs on another computer. Change its privacy settings there.")}
-              </p>
-            )}
+              ) : (
+                <p className="px-1 text-muted-foreground text-xs">
+                  {gt("Runs on another computer. Change its privacy settings there.")}
+                </p>
+              )}
+            </div>
           </div>
         </PopoverPopup>
       </Popover>

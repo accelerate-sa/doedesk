@@ -29,7 +29,12 @@ import ChatMarkdown from "../ChatMarkdown";
 import { EnvironmentContextChip } from "../EnvironmentContextChip";
 import { ThreadContextChip } from "../ThreadContextChip";
 import { ResponseReplyCard } from "./AssistantCitationChip";
-import { MessageCircleIcon, MousePointerClickIcon, PaintbrushIcon } from "lucide-react";
+import {
+  MessageCircleIcon,
+  MousePointerClickIcon,
+  PaintbrushIcon,
+  ShieldCheckIcon,
+} from "lucide-react";
 import type { ComposerContextId, KnownComposerContextRecord } from "@t3tools/contracts";
 import { buildExpandedImagePreview } from "./ExpandedImagePreview";
 import { WorkspaceEntryIcon, WorkspaceEntryTooltip } from "./WorkspaceEntryIcon";
@@ -69,6 +74,8 @@ import {
 import { TimelineRowCtx } from "./timelineRowContext";
 import { userMessageFileLabel } from "./TimelineUserMessageRow.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Button } from "../ui/button";
+import { canDeidentify } from "../deidentify/deidentifyModel";
 
 function UserMessageMentionChip(props: {
   record: Extract<KnownComposerContextRecord, { kind: "mention" }>;
@@ -290,6 +297,8 @@ interface UserMessageContextRenderContext {
   onExpandImage: (image: ChatImageAttachment) => void;
   onExpandVideo: (file: ChatFileAttachment) => void;
   onOpenFile: (file: ChatFileAttachment) => void;
+  /** Opens a sent file's masking review. Unset where the chat's files cannot be reviewed. */
+  onDeidentifyFile: ((file: { readonly id: string; readonly name: string }) => void) | undefined;
   m: MessageResolver;
 }
 
@@ -412,7 +421,7 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
           attachment.downloadable === false
             ? context.m(msg("Sending…"))
             : formatAttachmentSize(record.sizeBytes, context.m);
-        return (
+        const chip = (
           <FileChip
             name={label}
             svgPreview={
@@ -435,6 +444,42 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
             }
             tooltip={`${label}\n${size}`}
           />
+        );
+        const review = context.onDeidentifyFile;
+        if (
+          review === undefined ||
+          isVideo ||
+          attachment.downloadable === false ||
+          !canDeidentify(attachment.name)
+        ) {
+          return chip;
+        }
+        return (
+          <span className="inline-flex max-w-full items-center gap-1 align-bottom">
+            {chip}
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  size="micro"
+                  variant="outline"
+                  aria-label={context.m(msg("Review masking for {label}", { label }))}
+                  data-deidentify-file={attachment.id}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    review({ id: attachment.id, name: attachment.name });
+                  }}
+                />
+              }
+              label={context.m(msg("Review masking"))}
+            >
+              <ShieldCheckIcon />
+              {context.m(
+                msg("Review", {
+                  $context: "short button next to a sent file that opens masking review",
+                }),
+              )}
+            </SharedTooltipTrigger>
+          </span>
         );
       },
     },
@@ -566,7 +611,7 @@ export function UserMessageContextReferenceChip(props: {
   onExpandVideo: (file: ChatFileAttachment) => void;
   onOpenFile: (file: ChatFileAttachment) => void;
 }) {
-  const { resolvedTheme, activeThreadEnvironmentId } = use(TimelineRowCtx);
+  const { resolvedTheme, activeThreadEnvironmentId, onFileDeidentify } = use(TimelineRowCtx);
   const m = useMessages();
   const copyMarkdown = formatComposerContextReference({
     kind: props.reference.kind,
@@ -583,6 +628,7 @@ export function UserMessageContextReferenceChip(props: {
     onExpandImage: props.onExpandImage,
     onExpandVideo: props.onExpandVideo,
     onOpenFile: props.onOpenFile,
+    onDeidentifyFile: onFileDeidentify,
     m,
   });
 }

@@ -3,16 +3,25 @@ import {
   type ChatFiles,
   chatFileNote,
   LEFT_OUT_REASONS,
+  type WorkingCopyAttachedFile,
 } from "@t3tools/client-runtime/state/chat-copy";
-import type { ChatPrivacyMode, EnvironmentId } from "@t3tools/contracts";
+import type { ChatPrivacyMode, DeidentifyFileRef, EnvironmentId } from "@t3tools/contracts";
 import { fileBasename } from "@t3tools/shared/path";
 import { useGT, useMessages } from "gt-react";
-import { FileIcon, FolderIcon, FolderOpenIcon, PlusIcon, XIcon } from "lucide-react";
+import {
+  FileIcon,
+  FolderIcon,
+  FolderOpenIcon,
+  PlusIcon,
+  ShieldCheckIcon,
+  XIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
 import { useProjectPathSearch } from "~/state/queries";
 import { formatRecordTimestamp } from "~/timestampFormat";
+import { canDeidentify } from "../deidentify/deidentifyModel";
 import { FileName } from "../FileName";
 import { Button } from "../ui/button";
 import {
@@ -49,15 +58,71 @@ const SEARCH_LIMIT = 30;
 const ROW_CLASS =
   "flex min-h-9 items-center gap-2 px-1 py-1 [contain-intrinsic-size:auto_2.25rem] [content-visibility:auto]";
 
+/** Opens one file of the chat in the De-identification Studio. */
+function ReviewButton({
+  name,
+  onReview,
+}: {
+  readonly name: string;
+  readonly onReview: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <Button
+      size="xs"
+      variant="ghost"
+      aria-label={gt("Review masking for {label}", { label: name })}
+      onClick={onReview}
+      data-chat-file-review
+    >
+      <ShieldCheckIcon />
+      {gt("Review masking")}
+    </Button>
+  );
+}
+
+/** One file attached to a message of this chat: its name, and whether the AI has it. */
+function AttachedFileRow({
+  file,
+  onReview,
+}: {
+  readonly file: WorkingCopyAttachedFile;
+  readonly onReview: (() => void) | null;
+}) {
+  const gt = useGT();
+  const resolve = useMessages();
+  return (
+    <li className={ROW_CLASS} data-chat-attached-file={file.id}>
+      <FileIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="file-name truncate text-sm">
+          <FileName name={file.name} />
+        </span>
+        <span className="text-muted-foreground text-xs">
+          {file.withheld !== undefined
+            ? gt("Left out: {reason}", { reason: resolve(LEFT_OUT_REASONS[file.withheld]) })
+            : file.reviewed
+              ? gt("Attached · Reviewed")
+              : gt("Attached", { $context: "state of a file: it was attached to a message" })}
+        </span>
+      </span>
+      {onReview === null ? null : <ReviewButton name={file.name} onReview={onReview} />}
+    </li>
+  );
+}
+
 function FileRow({
   row,
   folderName,
   onRemove,
+  onReview,
   busy,
 }: {
   readonly row: ChatFileRow;
   readonly folderName: string;
   readonly onRemove: (() => void) | null;
+  /** Null where this row is not one file the studio can open. */
+  readonly onReview: (() => void) | null;
   readonly busy: boolean;
 }) {
   const gt = useGT();
@@ -83,12 +148,27 @@ function FileRow({
         {note !== null ? (
           // A note is a sentence: it wraps instead of being cut off at the dialog's width.
           <span className="text-muted-foreground text-xs">{note}</span>
-        ) : parent === "" ? null : (
-          <span className="file-name truncate text-muted-foreground text-xs">
-            <bdi dir="ltr">{parent}</bdi>
+        ) : row.kind !== "file" ? (
+          parent === "" ? null : (
+            <span className="file-name truncate text-muted-foreground text-xs">
+              <bdi dir="ltr">{parent}</bdi>
+            </span>
+          )
+        ) : (
+          <span className="truncate text-muted-foreground text-xs">
+            {gt("From folder", { $context: "state of a file: it comes from the chat's folder" })}
+            {parent === "" ? null : (
+              <>
+                {" · "}
+                <bdi dir="ltr" className="file-name">
+                  {parent}
+                </bdi>
+              </>
+            )}
           </span>
         )}
       </span>
+      {onReview === null ? null : <ReviewButton name={name} onReview={onReview} />}
       {onRemove === null ? null : (
         <Button
           size="icon-xs"
@@ -124,6 +204,8 @@ export function ChatFilesDialog({
   onAdd,
   onAddWholeFolder,
   onRemove,
+  projectId = null,
+  onReview,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -145,6 +227,10 @@ export function ChatFilesDialog({
   readonly onAdd: (paths: ReadonlyArray<string>) => void;
   readonly onAddWholeFolder: () => void;
   readonly onRemove: (path: string) => void;
+  /** The chat's folder as a project: what a file of the folder is reviewed under. */
+  readonly projectId?: string | null;
+  /** Opens a file in the De-identification Studio. Unset where files cannot be reviewed here. */
+  readonly onReview?: ((file: DeidentifyFileRef) => void) | undefined;
 }) {
   const gt = useGT();
   const resolve = useMessages();
@@ -219,9 +305,36 @@ export function ChatFilesDialog({
                       folderName={folderName}
                       busy={busy}
                       onRemove={canChange ? () => onRemove(row.path) : null}
+                      onReview={
+                        onReview !== undefined &&
+                        projectId !== null &&
+                        row.kind === "file" &&
+                        row.state !== "missing" &&
+                        row.state !== "preparing" &&
+                        canDeidentify(row.path)
+                          ? () => onReview({ kind: "workspace", projectId, path: row.path })
+                          : null
+                      }
                     />
                   ))}
-                  {files.attached > 0 ? (
+                  {files.attachedFiles.map((file) => (
+                    <AttachedFileRow
+                      key={file.id}
+                      file={file}
+                      onReview={
+                        onReview !== undefined && canDeidentify(file.name)
+                          ? () =>
+                              onReview({
+                                kind: "attachment",
+                                attachmentId: file.id,
+                                name: file.name,
+                              })
+                          : null
+                      }
+                    />
+                  ))}
+                  {/* A computer on an older version sends the count without the names. */}
+                  {files.attachedFiles.length === 0 && files.attached > 0 ? (
                     <li className={ROW_CLASS}>
                       <FileIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                       <span className="text-sm">
@@ -296,6 +409,11 @@ export function ChatFilesDialog({
               )}
               {cwd === null || !canChange ? null : (
                 <div className="flex flex-col gap-2 border-border/60 border-t pt-3">
+                  {wholeFolderGiven ? null : (
+                    <p className="font-medium text-muted-foreground text-xs">
+                      {gt("Add from this folder")}
+                    </p>
+                  )}
                   <div className="flex flex-wrap items-center gap-2">
                     <div className="min-w-40 flex-1">
                       <Input
