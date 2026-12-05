@@ -2455,6 +2455,27 @@ describe("boxes inside boxes", () => {
     await pressAt(0.35, 0.325);
     await expect.poll(chosen).toBe("inner");
   });
+
+  it("leaves no stray draft box after a quick click on the page", async () => {
+    const { screen } = await openStudio("quick-click.png", {
+      "quick-click.png": IMAGE_FILE,
+    });
+    await using _screen = screen;
+    await expect.poll(() => document.querySelector("[data-testid=deidentify-page]")).not.toBeNull();
+    const sheet = document.querySelector("[data-testid=deidentify-page]") as HTMLElement;
+    const rect = sheet.getBoundingClientRect();
+    const x = rect.left + rect.width * 0.5;
+    const y = rect.top + rect.height * 0.5;
+    await act(async () => {
+      sheet.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: x, clientY: y }),
+      );
+      sheet.dispatchEvent(
+        new PointerEvent("pointerup", { bubbles: true, button: 0, clientX: x, clientY: y }),
+      );
+    });
+    expect(document.querySelector("[data-testid=deidentify-draft]")).toBeNull();
+  });
 });
 
 describe.each(INTERFACES)("right-to-left content in the $language interface", (shown) => {

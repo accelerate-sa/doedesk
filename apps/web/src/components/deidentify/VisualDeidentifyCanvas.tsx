@@ -476,6 +476,7 @@ export function VisualDeidentifyCanvas({
   const frame = useRef<number | null>(null);
   const [zoom, setZoom] = useState(1);
   const [drag, setDrag] = useState<Drag | null>(null);
+  const dragRef = useRef<Drag | null>(null);
   const editable = view === "original";
   const revision = view === "original" ? layer.fileRevision : layer.revision;
 
@@ -556,11 +557,11 @@ export function VisualDeidentifyCanvas({
     };
   };
 
-  const boxDuring = (item: DeidentifyItem, box: Box): Box => {
-    if (drag === null || drag.kind === "draw" || drag.id !== item.id) return box;
-    return drag.kind === "move"
-      ? moveBox(drag.origin, drag.to.x - drag.from.x, drag.to.y - drag.from.y)
-      : resizeBox(drag.origin, drag.corner, drag.to);
+  const boxDuring = (item: DeidentifyItem, box: Box, active: Drag | null = drag): Box => {
+    if (active === null || active.kind === "draw" || active.id !== item.id) return box;
+    return active.kind === "move"
+      ? moveBox(active.origin, active.to.x - active.from.x, active.to.y - active.from.y)
+      : resizeBox(active.origin, active.corner, active.to);
   };
 
   const begin = (event: ReactPointerEvent<HTMLElement>, next: Drag) => {
@@ -571,17 +572,20 @@ export function VisualDeidentifyCanvas({
       // A pointer that is already gone cannot be held; the drag ends with its next event.
     }
     viewportRef.current?.focus({ preventScroll: true });
+    dragRef.current = next;
     setDrag(next);
   };
 
   const finish = () => {
-    if (drag === null) return;
+    const active = dragRef.current;
+    dragRef.current = null;
     setDrag(null);
-    const index = pictures.findIndex((picture) => picture.key === drag.pictureKey);
+    if (active === null) return;
+    const index = pictures.findIndex((picture) => picture.key === active.pictureKey);
     const picture = pictures[index];
     if (picture === undefined) return;
-    if (drag.kind === "draw") {
-      const box = boxBetween(drag.from, drag.to);
+    if (active.kind === "draw") {
+      const box = boxBetween(active.from, active.to);
       if (!isBoxLargeEnough(box)) return;
       onChanges([
         {
@@ -592,9 +596,9 @@ export function VisualDeidentifyCanvas({
       ]);
       return;
     }
-    const entry = onPage[index]?.find((candidate) => candidate.item.id === drag.id);
+    const entry = onPage[index]?.find((candidate) => candidate.item.id === active.id);
     if (entry === undefined) return;
-    const box = boxDuring(entry.item, entry.box);
+    const box = boxDuring(entry.item, entry.box, active);
     const moved =
       Math.abs(box.x - entry.box.x) +
         Math.abs(box.y - entry.box.y) +
@@ -602,7 +606,7 @@ export function VisualDeidentifyCanvas({
         Math.abs(box.height - entry.box.height) >
       0.002;
     if (moved && isBoxLargeEnough(box)) {
-      onChanges([{ type: "moveItem", id: drag.id, target: picture.targetOf(polygonOfBox(box)) }]);
+      onChanges([{ type: "moveItem", id: active.id, target: picture.targetOf(polygonOfBox(box)) }]);
     }
   };
 
@@ -766,7 +770,10 @@ export function VisualDeidentifyCanvas({
                   label={
                     pictures.length > 1 ? gt("Page {number}", { number: index + 1 }) : gt("Page")
                   }
-                  onPointerCancel={() => setDrag(null)}
+                  onPointerCancel={() => {
+                    dragRef.current = null;
+                    setDrag(null);
+                  }}
                   onPointerDown={(event) => {
                     if (!editable || event.button !== 0) return;
                     onSelect(null);
@@ -779,7 +786,11 @@ export function VisualDeidentifyCanvas({
                     });
                   }}
                   onPointerMove={(event) => {
-                    if (drag !== null) setDrag({ ...drag, to: pointOf(event, drag.pictureKey) });
+                    const active = dragRef.current;
+                    if (active === null) return;
+                    const updated = { ...active, to: pointOf(event, active.pictureKey) };
+                    dragRef.current = updated;
+                    setDrag(updated);
                   }}
                   onPointerUp={finish}
                   pages={pages}
