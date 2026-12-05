@@ -293,11 +293,12 @@ const readLayout = async (bytes) => {
     }
   }
   const raw = await pixelsOf(bytes);
+  const page = layoutPageFromRaw(raw, 1, state, "pixel");
   return {
     text: state.text,
     pages: 1,
     layout: {
-      pages: [layoutPageFromRaw(raw, 1, state, "pixel")],
+      pages: [page],
       handwritten: [],
     },
   };
