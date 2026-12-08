@@ -110,7 +110,7 @@ export function HostedCloudSignIn({ onSignedIn }: { readonly onSignedIn: () => v
     };
   }, [client, waiting]);
 
-  if (options === null) return <Spinner size="md" tone="muted" aria-label={gt("Loading")} />;
+  if (options === null) return <Spinner size="md" tone="muted" aria-label={gt`Loading`} />;
   const method = chosen ?? options.methods[0] ?? "email";
   const other = options.methods.find((candidate) => candidate !== method);
 
@@ -162,7 +162,7 @@ export function HostedCloudSignIn({ onSignedIn }: { readonly onSignedIn: () => v
           }}
         >
           <p className="text-sm text-muted-foreground">
-            {gt("Enter the 6-digit code sent to")}{" "}
+            {gt`Enter the 6-digit code sent to`}{" "}
             <bdi className="text-foreground">{stage.phone}</bdi>
           </p>
           <Input
@@ -173,7 +173,7 @@ export function HostedCloudSignIn({ onSignedIn }: { readonly onSignedIn: () => v
             required
             maxLength={6}
             placeholder="000000"
-            aria-label={gt("Verification code")}
+            aria-label={gt`Verification code`}
             value={code}
             onChange={(event) => {
               const value = event.target.value.replace(/\D/g, "").slice(0, 6);
@@ -183,10 +183,10 @@ export function HostedCloudSignIn({ onSignedIn }: { readonly onSignedIn: () => v
           />
           <div className="mt-1 flex flex-wrap items-center gap-3">
             <Button type="submit" disabled={busy || code.length < 6}>
-              {gt("Verify")}
+              {gt`Verify`}
             </Button>
             <button type="button" className={LINK_CLASS} onClick={startOver}>
-              {gt("Use another number")}
+              {gt`Use another number`}
             </button>
           </div>
         </form>
@@ -195,12 +195,12 @@ export function HostedCloudSignIn({ onSignedIn }: { readonly onSignedIn: () => v
           <p className="flex items-center gap-2 text-sm text-foreground">
             <Spinner size="sm" tone="muted" />
             <span>
-              {gt("Check your inbox and open the sign-in link sent to")} <bdi>{stage.email}</bdi>
+              {gt`Check your inbox and open the sign-in link sent to`} <bdi>{stage.email}</bdi>
             </span>
           </p>
           <div>
             <button type="button" className={LINK_CLASS} onClick={startOver}>
-              {gt("Use another email")}
+              {gt`Use another email`}
             </button>
           </div>
         </div>
@@ -215,17 +215,17 @@ export function HostedCloudSignIn({ onSignedIn }: { readonly onSignedIn: () => v
             required
             // oxlint-disable-next-line t3code/no-untranslated-copy -- the shape of a Saudi mobile number
             placeholder="05X XXX XXXX"
-            aria-label={gt("Mobile number")}
+            aria-label={gt`Mobile number`}
             value={phone}
             onChange={(event) => setPhone(event.target.value)}
           />
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" disabled={busy}>
-              {gt("Send code")}
+              {gt`Send code`}
             </Button>
             {other === "email" ? (
               <button type="button" className={LINK_CLASS} onClick={() => setChosen("email")}>
-                {gt("Use email instead")}
+                {gt`Use email instead`}
               </button>
             ) : null}
           </div>
@@ -239,17 +239,17 @@ export function HostedCloudSignIn({ onSignedIn }: { readonly onSignedIn: () => v
             autoFocus
             required
             placeholder="name@example.com"
-            aria-label={gt("Email address")}
+            aria-label={gt`Email address`}
             value={email}
             onChange={(event) => setEmail(event.target.value)}
           />
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" disabled={busy}>
-              {gt("Send sign-in link")}
+              {gt`Send sign-in link`}
             </Button>
             {other === "phone" ? (
               <button type="button" className={LINK_CLASS} onClick={() => setChosen("phone")}>
-                {gt("Use phone instead")}
+                {gt`Use phone instead`}
               </button>
             ) : null}
           </div>

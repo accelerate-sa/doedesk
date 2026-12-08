@@ -6,7 +6,7 @@ import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, PullRequestRef, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { MessageSquareIcon } from "lucide-react";
-import { Branch, msg, T, useGT } from "gt-react";
+import { Select, msg, T, useGT, select, plural, part } from "gt-react";
 import { useState } from "react";
 
 import { m } from "~/i18n/messages";
@@ -107,16 +107,24 @@ function EnabledPullRequestThreadLinks({
         type: "error",
         title: remove
           ? m(
-              msg(
-                "Could not unlink the {term, select, mr {merge request} cr {change request} other {pull request}}",
+              msg`Could not unlink the ${select(
                 { term },
-              ),
+                {
+                  mr: "merge request",
+                  cr: "change request",
+                  other: "pull request",
+                },
+              )}`,
             )
           : m(
-              msg(
-                "Could not link the {term, select, mr {merge request} cr {change request} other {pull request}}",
+              msg`Could not link the ${select(
                 { term },
-              ),
+                {
+                  mr: "merge request",
+                  cr: "change request",
+                  other: "pull request",
+                },
+              )}`,
             ),
         description: thrownErrorMessage(error, m) ?? String(error),
       });
@@ -143,10 +151,14 @@ function EnabledPullRequestThreadLinks({
   );
   const linkedThreadsLabel =
     linkedThreads.length > 0
-      ? gt("{count, plural, one {Linked from {count} chat} other {Linked from {count} chats}}", {
-          count: linkedThreads.length,
-        })
-      : gt("Linked chats");
+      ? gt`${plural(
+          { count: linkedThreads.length },
+          {
+            one: part`Linked from ${{ count: linkedThreads.length }} chat`,
+            other: part`Linked from ${{ count: linkedThreads.length }} chats`,
+          },
+        )}`
+      : gt`Linked chats`;
   return (
     <>
       {display === "count" && (linkedThreads.length > 0 || relations.error !== null) ? (
@@ -169,7 +181,7 @@ function EnabledPullRequestThreadLinks({
               <span aria-hidden>{linkedThreads.length || "?"}</span>
             </Button>
           }
-          label={gt("{label}. Search in the command palette.", { label: linkedThreadsLabel })}
+          label={gt`${{ label: linkedThreadsLabel }}. Search in the command palette.`}
         />
       ) : null}
       {display === "menu-item" ? (
@@ -189,10 +201,10 @@ function EnabledPullRequestThreadLinks({
             <PullRequestGlyph.link aria-hidden className="size-3.5" />
           )}
           {linkedHere
-            ? gt("Unlink from this chat")
+            ? gt`Unlink from this chat`
             : currentThreadRef
-              ? gt("Link to this chat")
-              : gt("Link to chat")}
+              ? gt`Link to this chat`
+              : gt`Link to chat`}
         </MenuItem>
       ) : null}
       {display === "picker" ? (
@@ -201,9 +213,9 @@ function EnabledPullRequestThreadLinks({
             <DialogTitle className="sr-only">
               <T>
                 Link{" "}
-                <Branch branch={term} mr="merge request" cr="change request">
+                <Select value={term} mr="merge request" cr="change request">
                   pull request
-                </Branch>{" "}
+                </Select>{" "}
                 to a chat
               </T>
             </DialogTitle>

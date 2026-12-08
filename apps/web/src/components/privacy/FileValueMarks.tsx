@@ -92,7 +92,7 @@ export function FileValueMarksToggle() {
   if (marks === null || nested || marks.surfaces.text + marks.surfaces.textless === 0) return null;
   return (
     <FileSurfaceAction
-      label={marks.on ? gt("Hide highlights") : gt("Highlight what DoeDesk replaces")}
+      label={marks.on ? gt`Hide highlights` : gt`Highlight what DoeDesk replaces`}
       pressed={marks.on}
       onPress={() => marks.setOn(!marks.on)}
     >
@@ -113,7 +113,7 @@ export function FileValueMarksNotice() {
   if (state?.kind === "failed") {
     return (
       <FileSurfaceNotice>
-        {gt("The values DoeDesk replaces could not be read from this computer.")}
+        {gt`The values DoeDesk replaces could not be read from this computer.`}
       </FileSurfaceNotice>
     );
   }
@@ -129,29 +129,21 @@ export function FileValueMarksNotice() {
     >
       {textless ? (
         <>
-          {gt(
-            "This file has no text to highlight. DoeDesk does not read scanned pages or images in the viewer.",
-          )}{" "}
+          {gt`This file has no text to highlight. DoeDesk does not read scanned pages or images in the viewer.`}{" "}
           <Button
             variant="link"
             size="micro"
             onClick={() => void navigate({ to: "/settings/privacy" })}
           >
-            {gt("See what was sent in place of files")}
+            {gt`See what was sent in place of files`}
           </Button>
         </>
       ) : state?.kind === "ready" && state.matcher === null ? (
-        gt(
-          "DoeDesk has not replaced any values on this computer yet, so there is nothing to highlight.",
-        )
+        gt`DoeDesk has not replaced any values on this computer yet, so there is nothing to highlight.`
       ) : stats !== null && stats.units > 0 && stats.marks === 0 ? (
-        gt(
-          "Nothing on screen matches a value DoeDesk has replaced before. This file may still hold personal details; DoeDesk checks it when an agent reads it.",
-        )
+        gt`Nothing on screen matches a value DoeDesk has replaced before. This file may still hold personal details; DoeDesk checks it when an agent reads it.`
       ) : (
-        gt(
-          "Highlights show only values DoeDesk has replaced before. Other details are checked when an agent reads this file, and sent as written if unrecognized.",
-        )
+        gt`Highlights show only values DoeDesk has replaced before. Other details are checked when an agent reads this file, and sent as written if unrecognized.`
       )}
     </div>
   );

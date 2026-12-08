@@ -518,6 +518,7 @@ export const makeClaudeInstallation = Effect.fn("makeClaudeInstallation")(functi
         });
         yield* fs.rename(pointer, activePath);
         yield* pruneInactiveReleases;
+        yield* fs.remove(staging, { recursive: true, force: true }).pipe(Effect.ignore);
         yield* publishInstalled(executable);
       }, Effect.uninterruptible);
       const setPhase = (phase: "extracting" | "verifying", message: string) =>

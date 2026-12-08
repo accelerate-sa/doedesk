@@ -12,7 +12,7 @@ import type {
   DeidentifyMode,
 } from "@t3tools/contracts";
 import { valueKey } from "@t3tools/shared/privacyKnownValues";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, plural, part } from "gt-react";
 import {
   CheckIcon,
   ChevronLeftIcon,
@@ -267,7 +267,7 @@ function StudioBody({
     void change([{ type: "hideValue", phrase: words, action }]).then((next) => {
       if (next === null) {
         toastManager.add(
-          stackedThreadToast({ type: "error", title: gt("The words could not be hidden.") }),
+          stackedThreadToast({ type: "error", title: gt`The words could not be hidden.` }),
         );
         return;
       }
@@ -298,7 +298,7 @@ function StudioBody({
       return;
     }
     toastManager.add(
-      stackedThreadToast({ type: "error", title: gt("The list could not be changed.") }),
+      stackedThreadToast({ type: "error", title: gt`The list could not be changed.` }),
     );
   };
 
@@ -323,48 +323,46 @@ function StudioBody({
     if (target.type === "cells") setLocation({ ...location, sheet: target.sheet });
     if (target.type === "media") setLocation({ ...location, media: target.part });
     if (target.type === "xml" && preview?.type === "office") {
-      const part = preview.parts.find((candidate) => candidate.name === target.part);
-      setLocation({ ...location, media: null, slide: part?.number ?? location.slide });
+      const filePart = preview.parts.find((candidate) => candidate.name === target.part);
+      setLocation({ ...location, media: null, slide: filePart?.number ?? location.slide });
     }
     if (target.type === "xml" && preview?.type === "sheets") {
       // A chart is drawn under its sheet: the sheet comes up with it.
-      const part = preview.parts?.find((candidate) => candidate.name === target.part);
-      const sheet = part?.role === "chart" ? preview.sheets[part.number - 1] : undefined;
+      const filePart = preview.parts?.find((candidate) => candidate.name === target.part);
+      const sheet = filePart?.role === "chart" ? preview.sheets[filePart.number - 1] : undefined;
       if (sheet !== undefined) setLocation({ ...location, sheet: sheet.name });
     }
   };
 
   const placeLabel = (place: ItemPlace): string | null => {
-    if (place.type === "page") return gt("Page {number}", { number: place.page + 1 });
+    if (place.type === "page") return gt`Page ${{ number: place.page + 1 }}`;
     if (place.type === "sheet")
       return preview?.type === "sheets" && preview.sheets.length > 1 ? place.name : null;
     if (place.type === "file" || preview === null || preview === undefined) return null;
     if (preview.type !== "office" && preview.type !== "sheets") return null;
-    const part = preview.parts?.find((candidate) => candidate.name === place.name);
-    if (part?.role === "slide") return gt("Slide {number}", { number: part.number });
-    if (part?.role === "notes") return gt("Notes of slide {number}", { number: part.number });
-    if (part === undefined) return place.name.slice(place.name.lastIndexOf("/") + 1);
+    const filePart = preview.parts?.find((candidate) => candidate.name === place.name);
+    if (filePart?.role === "slide") return gt`Slide ${{ number: filePart.number }}`;
+    if (filePart?.role === "notes") return gt`Notes of slide ${{ number: filePart.number }}`;
+    if (filePart === undefined) return place.name.slice(place.name.lastIndexOf("/") + 1);
     // In a deck, what is drawn on a slide is named with its slide: there may be several.
     if (preview.type === "office" && preview.outline?.type === "slides") {
-      const { number } = part;
-      if (part.role === "chart") return gt("Chart on slide {number}", { number });
-      if (part.role === "diagram") return gt("Diagram on slide {number}", { number });
-      if (part.role === "workbook") return gt("Chart data on slide {number}", { number });
+      const { number } = filePart;
+      if (filePart.role === "chart") return gt`Chart on slide ${{ number }}`;
+      if (filePart.role === "diagram") return gt`Diagram on slide ${{ number }}`;
+      if (filePart.role === "workbook") return gt`Chart data on slide ${{ number }}`;
     }
-    return partRoleLabel(part.role, m);
+    return partRoleLabel(filePart.role, m);
   };
 
   const download = async () => {
     if ((await saveCopy()) !== false) return;
-    toastManager.add(
-      stackedThreadToast({ type: "error", title: gt("The copy could not be made.") }),
-    );
+    toastManager.add(stackedThreadToast({ type: "error", title: gt`The copy could not be made.` }));
   };
 
   const reveal = async () => {
     if (await client.reveal(file)) return;
     toastManager.add(
-      stackedThreadToast({ type: "error", title: gt("The file could not be shown.") }),
+      stackedThreadToast({ type: "error", title: gt`The file could not be shown.` }),
     );
   };
 
@@ -396,23 +394,15 @@ function StudioBody({
     readonly action: DeidentifyAction;
     readonly count: number;
   }): string => {
-    const values = { count: said.count, category: foundCategoryLabel(said.category, m) };
+    const count = said.count;
+    const category = foundCategoryLabel(said.category, m);
     if (said.action === "mask") {
-      return gt(
-        "{count, plural, one {Masked {count} item in {category}.} other {Masked {count} items in {category}.}}",
-        values,
-      );
+      return gt`${plural({ count }, { one: part`Masked ${{ count }} item in ${{ category }}.`, other: part`Masked ${{ count }} items in ${{ category }}.` })}`;
     }
     if (said.action === "redact") {
-      return gt(
-        "{count, plural, one {Redacted {count} item in {category}.} other {Redacted {count} items in {category}.}}",
-        values,
-      );
+      return gt`${plural({ count }, { one: part`Redacted ${{ count }} item in ${{ category }}.`, other: part`Redacted ${{ count }} items in ${{ category }}.` })}`;
     }
-    return gt(
-      "{count, plural, one {Kept {count} item in {category}.} other {Kept {count} items in {category}.}}",
-      values,
-    );
+    return gt`${plural({ count }, { one: part`Kept ${{ count }} item in ${{ category }}.`, other: part`Kept ${{ count }} items in ${{ category }}.` })}`;
   };
 
   const texts = preview === null ? null : searchableTexts(preview);
@@ -421,10 +411,10 @@ function StudioBody({
   const pageCount = preview?.type === "pages" ? preview.pages.length : 1;
   const platform = typeof navigator === "undefined" ? "" : navigator.platform;
   const revealLabel = isMacPlatform(platform)
-    ? gt("Reveal in Finder")
+    ? gt`Reveal in Finder`
     : platform.toLowerCase().startsWith("win")
-      ? gt("Show in Explorer")
-      : gt("Show in folder");
+      ? gt`Show in Explorer`
+      : gt`Show in folder`;
   const stale = layer?.reviewState === "stale";
 
   return (
@@ -434,7 +424,7 @@ function StudioBody({
           <div className="flex items-center">
             <IconAction
               disabled={queue.onPrevious === null}
-              label={gt("Previous file")}
+              label={gt`Previous file`}
               onClick={() => queue.onPrevious?.()}
             >
               <ChevronLeftIcon className="rtl:rotate-180" />
@@ -447,7 +437,7 @@ function StudioBody({
             </span>
             <IconAction
               disabled={queue.onNext === null}
-              label={gt("Next file")}
+              label={gt`Next file`}
               onClick={() => queue.onNext?.()}
             >
               <ChevronRightIcon className="rtl:rotate-180" />
@@ -474,12 +464,10 @@ function StudioBody({
             </Button>
           ) : (
             <SharedTooltipTrigger
-              label={gt("Synced", { $context: "the review matches the file as it is now" })}
+              label={gt({ context: "the review matches the file as it is now" })`Synced`}
               render={
                 <span
-                  aria-label={gt("Synced", {
-                    $context: "the review matches the file as it is now",
-                  })}
+                  aria-label={gt({ context: "the review matches the file as it is now" })`Synced`}
                   className="size-2 shrink-0 rounded-full bg-success"
                   role="img"
                 />
@@ -488,10 +476,10 @@ function StudioBody({
           )}
           {layer?.unchecked === true ? (
             <SharedTooltipTrigger
-              label={gt("Some parts could not be checked. They stay hidden until you decide.")}
+              label={gt`Some parts could not be checked. They stay hidden until you decide.`}
               render={
                 <span
-                  aria-label={gt("Some parts could not be checked")}
+                  aria-label={gt`Some parts could not be checked`}
                   className="shrink-0 text-warning-foreground"
                   role="img"
                 />
@@ -504,7 +492,7 @@ function StudioBody({
         {layer === null ? null : (
           <>
             <ToggleGroup
-              aria-label={gt("View", { $context: "which version of the file is shown" })}
+              aria-label={gt({ context: "which version of the file is shown" })`View`}
               onValueChange={(next) => {
                 if (next[0] === "original" || next[0] === "deidentified") setView(next[0]);
               }}
@@ -518,10 +506,10 @@ function StudioBody({
               </Toggle>
             </ToggleGroup>
             <ToggleGroup
-              aria-label={gt("Mode", { $context: "what is done with values by default" })}
+              aria-label={gt({ context: "what is done with values by default" })`Mode`}
               // A file reviewed for a chat follows the chat: its default is the chat's mode.
               disabled={chatMode !== undefined}
-              title={chatMode === undefined ? undefined : gt("Set by this chat's mode")}
+              title={chatMode === undefined ? undefined : gt`Set by this chat's mode`}
               onValueChange={(next) => {
                 if (next[0] === "mask" || next[0] === "redact") {
                   apply([{ type: "setDefaultMode", mode: next[0] }]);
@@ -539,7 +527,7 @@ function StudioBody({
             <div className="flex items-center">
               <IconAction
                 disabled={downloading}
-                label={gt("Download de-identified copy")}
+                label={gt`Download de-identified copy`}
                 onClick={() => void download()}
               >
                 {downloading ? <Spinner /> : <DownloadIcon />}
@@ -549,11 +537,11 @@ function StudioBody({
                   <FolderOpenIcon />
                 </IconAction>
               ) : null}
-              <IconAction disabled={scanning} label={gt("Re-scan")} onClick={() => void rescan()}>
+              <IconAction disabled={scanning} label={gt`Re-scan`} onClick={() => void rescan()}>
                 {scanning ? <Spinner /> : <ScanSearchIcon />}
               </IconAction>
               <IconAction
-                label={railOpen ? gt("Hide items") : gt("Show items")}
+                label={railOpen ? gt`Hide items` : gt`Show items`}
                 onClick={() => setRailOpen(!railOpen)}
                 pressed={railOpen}
               >
@@ -572,7 +560,7 @@ function StudioBody({
           </>
         )}
         <DialogClose
-          aria-label={gt("Close", { $context: "button, closes the dialog" })}
+          aria-label={gt({ context: "button, closes the dialog" })`Close`}
           render={<Button size="icon-sm" variant="ghost" />}
         >
           <XIcon />
@@ -584,9 +572,7 @@ function StudioBody({
           data-slot="deidentify-mid-chat-note"
         >
           <InfoIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-          {gt(
-            "Changes apply to your AI's copy on your next message. Earlier messages keep what was already sent.",
-          )}
+          {gt`Changes apply to your AI's copy on your next message. Earlier messages keep what was already sent.`}
         </p>
       ) : null}
       <div className="flex min-h-0 flex-1">
@@ -713,29 +699,23 @@ function StudioBody({
         >
           <span className="min-w-0 truncate">
             {notice.kind === "widened"
-              ? gt(
-                  "{count, plural, one {Changed at {count} place of “{words}”.} other {Changed at all {count} places of “{words}”.}}",
-                  { count: notice.choice.places, words: notice.choice.preview },
-                )
+              ? gt`${plural({ count: notice.choice.places }, { one: part`Changed at ${{ count: notice.choice.places }} place of “${{ words: notice.choice.preview }}”.`, other: part`Changed at all ${{ count: notice.choice.places }} places of “${{ words: notice.choice.preview }}”.` })}`
               : notice.kind === "bulk"
                 ? bulkSaid(notice)
-                : gt(
-                    "{count, plural, =0 {“{words}” is hidden in every file and message from now on.} one {“{words}” is hidden at {count} place here, and in every file and message from now on.} other {“{words}” is hidden at {count} places here, and in every file and message from now on.}}",
-                    { count: notice.places, words: notice.words },
-                  )}
+                : gt`${plural({ count: notice.places }, { "=0": part`“${{ words: notice.words }}” is hidden in every file and message from now on.`, one: part`“${{ words: notice.words }}” is hidden at ${{ count: notice.places }} place here, and in every file and message from now on.`, other: part`“${{ words: notice.words }}” is hidden at ${{ count: notice.places }} places here, and in every file and message from now on.` })}`}
           </span>
           {notice.kind === "widened" ? (
             <Button onClick={() => onlyHere(notice.choice)} size="xs" variant="outline">
-              {gt("Only here", { $context: "button, limits a choice to one place" })}
+              {gt({ context: "button, limits a choice to one place" })`Only here`}
             </Button>
           ) : null}
           {notice.kind === "bulk" ? (
             <Button onClick={() => undoDecideAll(notice.before)} size="xs" variant="outline">
-              {gt("Undo", { $context: "button, takes back the last change" })}
+              {gt({ context: "button, takes back the last change" })`Undo`}
             </Button>
           ) : null}
           <Button
-            aria-label={gt("Dismiss", { $context: "button, closes a notice" })}
+            aria-label={gt({ context: "button, closes a notice" })`Dismiss`}
             onClick={() => setNotice(null)}
             size="icon-xs"
             variant="ghost"

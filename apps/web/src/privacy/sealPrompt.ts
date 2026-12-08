@@ -208,7 +208,7 @@ export const unsealedToast = (unsealed: Unsealed): Parameters<typeof toastManage
   if (unsealed.path === null) {
     return {
       type: "success",
-      title: m(msg("{name} is no longer sealed", { name })),
+      title: m(msg`${{ name }} is no longer sealed`),
       description: m(
         msg("DoeDesk no longer keeps a copy. The file on your computer is unchanged."),
       ),
@@ -217,18 +217,12 @@ export const unsealedToast = (unsealed: Unsealed): Parameters<typeof toastManage
   return unsealed.renamed
     ? {
         type: "warning",
-        title: m(msg("{name} is no longer sealed", { name })),
+        title: m(msg`${{ name }} is no longer sealed`),
         description: m(
-          msg(
-            "Another file named {name} is in the folder now, so the unsealed file was saved as {restoredName}.",
-            {
-              name,
-              restoredName: fileNameInText(unsealed.path.split(/[\\/]/).at(-1) ?? unsealed.path),
-            },
-          ),
+          msg`Another file named ${{ name }} is in the folder now, so the unsealed file was saved as ${{ restoredName: fileNameInText(unsealed.path.split(/[\\/]/).at(-1) ?? unsealed.path) }}.`,
         ),
       }
-    : { type: "success", title: m(msg("{name} is back in the folder", { name })) };
+    : { type: "success", title: m(msg`${{ name }} is back in the folder`) };
 };
 
 const undoSeal = (request: SealRequest, handle: string): void => {
@@ -301,7 +295,7 @@ export const performSeal = async (
     ...(staysReadable
       ? {
           type: "warning",
-          title: m(msg("Only the attached copy of {name} is sealed", { name })),
+          title: m(msg`Only the attached copy of ${{ name }} is sealed`),
           description: m(
             msg(
               "The file in the folder stays readable by your AI. To seal it there, open the file list and choose Seal… on the file.",
@@ -311,14 +305,14 @@ export const performSeal = async (
       : unread !== undefined
         ? {
             type: "warning",
-            title: m(msg("{name} is sealed, but cannot be asked about yet", { name })),
+            title: m(msg`${{ name }} is sealed, but cannot be asked about yet`),
             description: `${unreadReason(unread, m)} ${m(
               msg("It moved out of the folder, so your AI cannot open it."),
             )}`,
           }
         : {
             type: "success",
-            title: m(msg("{name} is sealed", { name })),
+            title: m(msg`${{ name }} is sealed`),
             description: movedOut
               ? m(msg("It moved out of the folder. Your AI can ask about it, but cannot open it."))
               : m(
@@ -412,7 +406,7 @@ export const requestSeal = (request: SealRequest): void => {
   if (request.path !== undefined && fileHasUnsavedEdits(request.path)) {
     toastManager.add({
       type: "warning",
-      title: m(msg("{name} has edits that are not saved yet", { name: request.name })),
+      title: m(msg`${{ name: request.name }} has edits that are not saved yet`),
       description: m(msg("Seal it once they are saved, which takes a moment.")),
     });
     return;
@@ -469,7 +463,7 @@ export const requestSeal = (request: SealRequest): void => {
       if (problem !== null) {
         toastManager.add({
           type: "error",
-          title: m(msg("{name} could not be sealed", { name: fileNameInText(request.name) })),
+          title: m(msg`${{ name: fileNameInText(request.name) }} could not be sealed`),
           description: problem,
         });
       }
@@ -528,7 +522,7 @@ export const requestSealFiles = (request: SealFilesRequest): void => {
   if (unsaved !== undefined) {
     toastManager.add({
       type: "warning",
-      title: m(msg("{name} has edits that are not saved yet", { name: lastPart(unsaved) })),
+      title: m(msg`${{ name: lastPart(unsaved) }} has edits that are not saved yet`),
       description: m(msg("Seal the files once they are saved, which takes a moment.")),
     });
     return;
@@ -536,9 +530,7 @@ export const requestSealFiles = (request: SealFilesRequest): void => {
   if (request.paths.length > MAX_SEALED_AT_ONCE) {
     toastManager.add({
       type: "warning",
-      title: m(
-        msg("Seal up to {limit} files at a time", { limit: MAX_SEALED_AT_ONCE.toLocaleString() }),
-      ),
+      title: m(msg`Seal up to ${{ limit: MAX_SEALED_AT_ONCE.toLocaleString() }} files at a time`),
       description: m(msg("To seal everything in a folder, seal the folder.")),
     });
     return;

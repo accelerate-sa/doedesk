@@ -51,7 +51,7 @@ export function RemoveT3ConnectEnvironmentDialog({
       <T>DoeDesk Connect settings</T>
     </InlineButton>
   ) : (
-    gt("DoeDesk Connect settings")
+    gt`DoeDesk Connect settings`
   );
 
   return (
@@ -79,7 +79,7 @@ export function RemoveT3ConnectEnvironmentDialog({
                   in <Var>{accountPageLink}</Var> to free it.
                 </T>
               ) : shown.registration === "unregistered" ? (
-                gt("It's no longer on your DoeDesk Connect account.")
+                gt`It's no longer on your DoeDesk Connect account.`
               ) : (
                 <T>
                   This doesn't change your DoeDesk Connect account. To deregister it there, use{" "}

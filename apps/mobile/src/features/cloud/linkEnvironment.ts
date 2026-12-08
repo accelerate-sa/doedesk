@@ -107,9 +107,7 @@ function decodedRelayClientError(url: string) {
     const traceId = failed?.traceId;
     const detail = failed ? relayRequestFailureDetail(failed, m) : null;
     return new CloudEnvironmentLinkError({
-      message: detail
-        ? m(msg("{url} failed: {detail}", { url, detail }))
-        : m(msg("{url} failed", { url })),
+      message: detail ? m(msg`${{ url }} failed: ${{ detail }}`) : m(msg`${{ url }} failed`),
       cause,
       ...(traceId ? { traceId } : {}),
     });
@@ -199,17 +197,14 @@ export const updateLinkedEnvironmentLiveActivityPreference = Effect.fn(
           return result.ok ? ("updated" as const) : ("unlinked" as const);
         }
         return yield* new CloudEnvironmentLinkError({
-          message: m(msg("Computer returned HTTP {status}."), { status: response.status }),
+          message: m(msg`Computer returned HTTP ${{ status: response.status }}.`),
         });
       }),
     ),
     Effect.mapError(
       cloudEnvironmentLinkError(
         m(msg("Could not update the computer's Live Activity preference.")),
-        (detail) =>
-          m(msg("Could not update the computer's Live Activity preference: {detail}"), {
-            detail,
-          }),
+        (detail) => m(msg`Could not update the computer's Live Activity preference: ${{ detail }}`),
       ),
     ),
   );
@@ -246,7 +241,7 @@ export const linkEnvironmentToCloudWithPreference = Effect.fn(
   }).pipe(
     Effect.mapError(
       cloudEnvironmentLinkError(m(msg("Could not turn on agent activity publishing.")), (detail) =>
-        m(msg("Could not turn on agent activity publishing: {detail}", { detail })),
+        m(msg`Could not turn on agent activity publishing: ${{ detail }}`),
       ),
     ),
   );
@@ -255,7 +250,7 @@ export const linkEnvironmentToCloudWithPreference = Effect.fn(
   const deviceId = yield* storage.loadOrCreateAgentAwarenessDeviceId.pipe(
     Effect.mapError(
       cloudEnvironmentLinkError(m(msg("Could not load the mobile device id.")), (detail) =>
-        m(msg("Could not load the mobile device id: {detail}", { detail })),
+        m(msg`Could not load the mobile device id: ${{ detail }}`),
       ),
     ),
   );
@@ -292,7 +287,7 @@ export const linkEnvironmentToCloudWithPreference = Effect.fn(
   }).pipe(
     Effect.mapError(
       cloudEnvironmentLinkError(m(msg("Could not obtain computer link proof.")), (detail) =>
-        m(msg("Could not obtain computer link proof: {detail}", { detail })),
+        m(msg`Could not obtain computer link proof: ${{ detail }}`),
       ),
     ),
   );
@@ -337,7 +332,7 @@ export const linkEnvironmentToCloudWithPreference = Effect.fn(
     Effect.mapError(
       cloudEnvironmentLinkError(
         m(msg("Could not configure computer relay access.")),
-        (detail) => m(msg("Could not configure computer relay access: {detail}", { detail })),
+        (detail) => m(msg`Could not configure computer relay access: ${{ detail }}`),
         { relayLinkCommitted: true },
       ),
     ),

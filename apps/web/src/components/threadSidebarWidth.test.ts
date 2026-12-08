@@ -9,7 +9,7 @@ import {
 } from "./threadSidebarWidth";
 
 function renderedWidth(sidebarWidth: number, viewportWidth: number): number {
-  const minimumWidth = resolveThreadSidebarMinimumWidth(0);
+  const minimumWidth = resolveThreadSidebarMinimumWidth(0, 16);
   return clampThreadSidebarWidth(
     sidebarWidth,
     minimumWidth,

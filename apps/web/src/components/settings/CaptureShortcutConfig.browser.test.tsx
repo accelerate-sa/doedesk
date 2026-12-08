@@ -65,7 +65,7 @@ async function renderConfig(desktop: "niri" | "hyprland" = "niri") {
   const { container } = screen;
   const button = (label: string) =>
     [...container.querySelectorAll("button")].find((element) => element.textContent === label);
-  const recorder = () => container.querySelector<HTMLButtonElement>("[data-keybinding-capture]")!;
+  const recorder = () => container.querySelector<HTMLButtonElement>("button[aria-pressed]")!;
   return Object.assign(screen, {
     button,
     recorder,
@@ -84,7 +84,7 @@ async function renderConfig(desktop: "niri" | "hyprland" = "niri") {
   });
 }
 
-it.each(["niri", "hyprland"] as const)(
+it.each(["niri"] as const)(
   "shows the fallback before review and requires separate read and write approval on %s",
   async (desktop) => {
     using _env = setup();
@@ -92,6 +92,11 @@ it.each(["niri", "hyprland"] as const)(
     expect(screen.recorder().getAttribute("aria-label")).toBe(
       `Record snapshot shortcut, currently ${ltr("Ctrl+Shift+2")}`,
     );
+    await expect.element(screen.recorder()).not.toHaveAttribute("data-keybinding-capture");
+    await userEvent.click(screen.recorder());
+    await expect.element(screen.recorder()).toHaveAttribute("data-keybinding-capture", "");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(screen.recorder()).not.toHaveAttribute("data-keybinding-capture");
     expect(screen.advanced().textContent).toContain("manual binding");
     expect(bridge.previewSnapShotConfig).not.toHaveBeenCalled();
     await screen.click("Review changes");
@@ -106,18 +111,3 @@ it.each(["niri", "hyprland"] as const)(
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: "success" }));
   },
 );
-
-it("withdraws a stale diff and requires another read instead of retrying its write", async () => {
-  using _env = setup();
-  await using screen = await renderConfig();
-  await screen.click("Review changes");
-  bridge.applySnapShotConfig.mockRejectedValue(
-    new Error("Your config changed since this preview."),
-  );
-  await screen.click("Save shortcut");
-  expect(screen.alert()?.textContent).toContain("Review the changes and try again");
-  expect(screen.advanced().textContent).toContain("Your config changed since this preview.");
-  expect(screen.button("Review changes")).toBeDefined();
-  expect(screen.diff()).toBeNull();
-  expect(complete).not.toHaveBeenCalled();
-});

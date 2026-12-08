@@ -1,5 +1,5 @@
 import { isOfferedProviderDriver } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { msg, type Msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
 
@@ -9,14 +9,16 @@ import { m, type MessageResolver } from "~/i18n/messages";
  * to what.
  */
 export interface ProviderWords {
-  // Each may be a `msg()` string; resolve with `resolveProviderWords` before showing one.
+  // Each may be a `msg` message; resolve with `resolveProviderWords` before showing one.
   /** What the user picks in the app: "Claude". */
-  readonly name: string;
+  readonly name: string | Msg;
   /** The company's own program DoeDesk runs: "Claude Code". */
-  readonly tool: string;
+  readonly tool: string | Msg;
   /** Who receives the requests: "Anthropic". Named in full, so a sentence can start with it. */
-  readonly company: string;
+  readonly company: string | Msg;
 }
+
+export type ResolvedProviderWords = { readonly [K in keyof ProviderWords]: string };
 
 const KNOWN: Readonly<Record<string, ProviderWords>> = {
   claudeAgent: { name: "Claude", tool: "Claude Code", company: "Anthropic" },
@@ -37,14 +39,14 @@ export const providerWords = (driver: string, label: string): ProviderWords =>
   KNOWN[driver] ?? {
     name: label,
     tool: label,
-    company: msg("the AI company {label} uses", { label }),
+    company: msg`the AI company ${{ label }} uses`,
   };
 
 /** The words in the UI language. Names such as "Anthropic" are not in a catalog and stay. */
 export const resolveProviderWords = (
   words: ProviderWords,
   resolve: MessageResolver = m,
-): ProviderWords => ({
+): ResolvedProviderWords => ({
   name: resolve(words.name),
   tool: resolve(words.tool),
   company: resolve(words.company),
@@ -54,10 +56,7 @@ export const resolveProviderWords = (
 export const stopMaskingWarning = (words: ProviderWords, resolve: MessageResolver = m): string => {
   const { tool, company } = resolveProviderWords(words, resolve);
   return resolve(
-    msg(
-      "DoeDesk will send your requests to {company} exactly as {tool} writes them. Names and other personal details in your messages and files will reach {company}.",
-      { company, tool },
-    ),
+    msg`DoeDesk will send your requests to ${{ company }} exactly as ${{ tool }} writes them. Names and other personal details in your messages and files will reach ${{ company }}.`,
   );
 };
 

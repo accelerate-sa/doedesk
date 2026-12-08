@@ -7,7 +7,7 @@ import {
 } from "@t3tools/client-runtime/state/chat-copy";
 import type { ChatPrivacyMode, DeidentifyFileRef, EnvironmentId } from "@t3tools/contracts";
 import { fileBasename } from "@t3tools/shared/path";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useMessages, plural, part } from "gt-react";
 import {
   FileIcon,
   FolderIcon,
@@ -71,12 +71,12 @@ function ReviewButton({
     <Button
       size="xs"
       variant="ghost"
-      aria-label={gt("Review masking for {label}", { label: name })}
+      aria-label={gt`Review masking for ${{ label: name }}`}
       onClick={onReview}
       data-chat-file-review
     >
       <ShieldCheckIcon />
-      {gt("Review masking")}
+      {gt`Review masking`}
     </Button>
   );
 }
@@ -100,10 +100,10 @@ function AttachedFileRow({
         </span>
         <span className="text-muted-foreground text-xs">
           {file.withheld !== undefined
-            ? gt("Left out: {reason}", { reason: resolve(LEFT_OUT_REASONS[file.withheld]) })
+            ? gt`Left out: ${{ reason: resolve(LEFT_OUT_REASONS[file.withheld]) }}`
             : file.reviewed
-              ? gt("Attached · Reviewed")
-              : gt("Attached", { $context: "state of a file: it was attached to a message" })}
+              ? gt`Attached · Reviewed`
+              : gt({ context: "state of a file: it was attached to a message" })`Attached`}
         </span>
       </span>
       {onReview === null ? null : <ReviewButton name={file.name} onReview={onReview} />}
@@ -131,7 +131,7 @@ function FileRow({
   const parent = row.kind === "wholeFolder" ? "" : row.path.slice(0, -name.length - 1);
   const note =
     row.kind === "wholeFolder" && (row.state === "ready" || row.state === "chosen")
-      ? `${gt("The whole folder")} · ${chatFileNote(row, resolve) ?? ""}`
+      ? `${gt`The whole folder`} · ${chatFileNote(row, resolve) ?? ""}`
       : chatFileNote(row, resolve);
   const Icon = row.kind === "file" ? FileIcon : row.kind === "folder" ? FolderIcon : FolderOpenIcon;
   return (
@@ -156,7 +156,7 @@ function FileRow({
           )
         ) : (
           <span className="truncate text-muted-foreground text-xs">
-            {gt("From folder", { $context: "state of a file: it comes from the chat's folder" })}
+            {gt({ context: "state of a file: it comes from the chat's folder" })`From folder`}
             {parent === "" ? null : (
               <>
                 {" · "}
@@ -174,7 +174,7 @@ function FileRow({
           size="icon-xs"
           variant="ghost-muted"
           disabled={busy}
-          aria-label={gt("Remove {name} from this chat", { name })}
+          aria-label={gt`Remove ${{ name }} from this chat`}
           onClick={onRemove}
         >
           <XIcon />
@@ -245,7 +245,7 @@ export function ChatFilesDialog({
   );
   // Hidden entries, such as version history, are never given to the AI, so they are not offered.
   const found = search.entries.filter(
-    (entry) => !entry.path.split("/").some((part) => part.startsWith(".")),
+    (entry) => !entry.path.split("/").some((segment) => segment.startsWith(".")),
   );
   // What the AI has, and what the unsent message already names.
   const given = new Set([
@@ -258,15 +258,11 @@ export function ChatFilesDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup>
         <DialogHeader>
-          <DialogTitle>{gt("Files your AI can see in this chat")}</DialogTitle>
+          <DialogTitle>{gt`Files your AI can see in this chat`}</DialogTitle>
           <DialogDescription>
             {unmasked
-              ? gt(
-                  "This chat is Unmasked: your AI works in your folder itself and can read every file on your computer, as written.",
-                )
-              : gt(
-                  "Your AI sees only the files you give this chat, with personal details already taken out. It sees nothing else in the folder.",
-                )}
+              ? gt`This chat is Unmasked: your AI works in your folder itself and can read every file on your computer, as written.`
+              : gt`Your AI sees only the files you give this chat, with personal details already taken out. It sees nothing else in the folder.`}
           </DialogDescription>
         </DialogHeader>
         {unmasked ? null : (
@@ -275,10 +271,7 @@ export function ChatFilesDialog({
               {files?.progress != null ? (
                 <div className="flex flex-col gap-1" role="status" data-chat-files-progress>
                   <p className="text-sm">
-                    {gt("Preparing {done} of {total} files…", {
-                      done: files.progress.done,
-                      total: files.progress.total,
-                    })}
+                    {gt`Preparing ${{ done: files.progress.done }} of ${{ total: files.progress.total }} files…`}
                   </p>
                   <div className="h-1 overflow-hidden rounded-full bg-muted">
                     <div
@@ -293,7 +286,7 @@ export function ChatFilesDialog({
               {files === null || (files.empty && pending.length === 0) ? (
                 pending.length === 0 ? (
                   <p className="text-muted-foreground text-sm" data-chat-files-empty>
-                    {gt("Your AI has no files in this chat yet.")}
+                    {gt`Your AI has no files in this chat yet.`}
                   </p>
                 ) : null
               ) : (
@@ -338,10 +331,7 @@ export function ChatFilesDialog({
                     <li className={ROW_CLASS}>
                       <FileIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                       <span className="text-sm">
-                        {gt(
-                          "{count, plural, one {{count} file you attached to a message} other {{count} files you attached to messages}}",
-                          { count: files.attached },
-                        )}
+                        {gt`${plural({ count: files.attached }, { one: part`${{ count: files.attached }} file you attached to a message`, other: part`${{ count: files.attached }} files you attached to messages` })}`}
                       </span>
                     </li>
                   ) : null}
@@ -349,9 +339,7 @@ export function ChatFilesDialog({
               )}
               {pending.length > 0 ? (
                 <div className="flex flex-col gap-1" data-chat-files-pending>
-                  <p className="text-muted-foreground text-xs">
-                    {gt("Goes with your next message")}
-                  </p>
+                  <p className="text-muted-foreground text-xs">{gt`Goes with your next message`}</p>
                   <ul className="-mx-1 flex max-h-40 flex-col overflow-y-auto">
                     {pending.map((file) => (
                       <li key={file.key} className={ROW_CLASS}>
@@ -373,7 +361,7 @@ export function ChatFilesDialog({
               ) : null}
               {files !== null && files.leftOut.length > 0 ? (
                 <div className="flex flex-col gap-1" data-chat-files-left-out>
-                  <p className="text-sm">{gt("Not given to your AI")}</p>
+                  <p className="text-sm">{gt`Not given to your AI`}</p>
                   <ul className="flex max-h-32 flex-col gap-0.5 overflow-y-auto text-muted-foreground text-sm">
                     {files.leftOut.map((file) => (
                       <li key={file.path}>
@@ -389,7 +377,7 @@ export function ChatFilesDialog({
               ) : null}
               {settled.length > 0 ? (
                 <div className="flex flex-col gap-1" data-chat-files-settled>
-                  <p className="text-sm">{gt("What was done with your AI's changes")}</p>
+                  <p className="text-sm">{gt`What was done with your AI's changes`}</p>
                   <ul className="flex max-h-32 flex-col gap-0.5 overflow-y-auto text-muted-foreground text-sm">
                     {settled.map((entry) => (
                       <li key={entry.id} className="flex flex-wrap gap-x-2">
@@ -411,7 +399,7 @@ export function ChatFilesDialog({
                 <div className="flex flex-col gap-2 border-border/60 border-t pt-3">
                   {wholeFolderGiven ? null : (
                     <p className="font-medium text-muted-foreground text-xs">
-                      {gt("Add from this folder")}
+                      {gt`Add from this folder`}
                     </p>
                   )}
                   <div className="flex flex-wrap items-center gap-2">
@@ -421,8 +409,8 @@ export function ChatFilesDialog({
                         type="search"
                         value={query}
                         onChange={(event) => setQuery(event.target.value)}
-                        placeholder={gt("Find a file or folder to add")}
-                        aria-label={gt("Find a file or folder to add")}
+                        placeholder={gt`Find a file or folder to add`}
+                        aria-label={gt`Find a file or folder to add`}
                       />
                     </div>
                     {/* Once the whole folder is the choice there is nothing more to add this way. */}
@@ -435,7 +423,7 @@ export function ChatFilesDialog({
                         data-chat-files-add-folder
                       >
                         <FolderOpenIcon />
-                        {gt("Add the whole folder")}
+                        {gt`Add the whole folder`}
                       </Button>
                     )}
                   </div>
@@ -476,15 +464,13 @@ export function ChatFilesDialog({
                             size="xs"
                             variant="ghost"
                             disabled={busy || added}
-                            aria-label={gt("Add {name} to this chat", { name })}
+                            aria-label={gt`Add ${{ name }} to this chat`}
                             onClick={() => onAdd([entry.path])}
                           >
                             {added ? null : <PlusIcon />}
                             {added
-                              ? gt("Added", {
-                                  $context: "state of a file: already given to the AI",
-                                })
-                              : gt("Add", { $context: "verb, gives a file to the AI" })}
+                              ? gt({ context: "state of a file: already given to the AI" })`Added`
+                              : gt({ context: "verb, gives a file to the AI" })`Add`}
                           </Button>
                         </li>
                       );
@@ -493,8 +479,8 @@ export function ChatFilesDialog({
                   {search.isPending ? null : found.length === 0 ? (
                     <p className="text-muted-foreground text-sm">
                       {query.trim() === ""
-                        ? gt("This folder has no files yet.")
-                        : gt("No file or folder by that name.")}
+                        ? gt`This folder has no files yet.`
+                        : gt`No file or folder by that name.`}
                     </p>
                   ) : null}
                 </div>

@@ -2,7 +2,7 @@
 
 > **Confidential files:** this tool cannot be used in a Masked or Redacted chat. See [Which AI tools work on confidential files](./ai-tools.md).
 
-DoeDesk can run any coding agent from the official [ACP Registry](https://agentclientprotocol.com/get-started/registry) or any local ACP-compatible command. Built-in providers (Codex, Claude, Cursor, Grok, OpenCode, Pi, Antigravity) are enabled directly in **Settings → AI accounts** instead.
+DoeDesk can run any coding agent from the official [ACP Registry](https://agentclientprotocol.com/get-started/registry) or any local ACP-compatible command. Built-in providers (Codex, Claude, Grok Build, OpenCode, Pi, Antigravity) are enabled directly in **Settings → AI accounts** instead.
 
 DoeDesk negotiates ACP v2 preview when supported and falls back to ACP v1 automatically. For `claude-agent-acp`, set `CLAUDE_AGENT_ACP_EXPERIMENTAL_V2=0` in the instance's environment overrides if you need ACP v1.
 

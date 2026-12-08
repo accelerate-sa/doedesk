@@ -4,7 +4,7 @@ import type {
   PrivacySealedListing,
 } from "@t3tools/contracts";
 import { formatCommaList } from "@t3tools/client-runtime/list-format";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useMessages, plural, part } from "gt-react";
 import { ChevronRightIcon, FileLock2Icon, FileWarningIcon, FolderLockIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -43,28 +43,28 @@ function UnreadNote({
           result.ok
             ? {
                 type: "success",
-                title: gt("Your AI can now ask about {name}", { name: document.name }),
+                title: gt`Your AI can now ask about ${{ name: document.name }}`,
               }
             : {
                 type: "warning",
-                title: gt("{name} still cannot be asked about", { name: document.name }),
+                title: gt`${{ name: document.name }} still cannot be asked about`,
                 description: result.message ?? undefined,
               },
         ),
       )
       .catch(() =>
-        toastManager.add({ type: "error", title: gt("The file could not be read again.") }),
+        toastManager.add({ type: "error", title: gt`The file could not be read again.` }),
       )
       .finally(() => setReading(false));
   };
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 ps-5.5 text-2xs text-muted-foreground">
       <span className="min-w-0">
-        {gt("Sealed, but cannot be asked about yet.")} {unreadReason(unread, resolve)}
+        {gt`Sealed, but cannot be asked about yet.`} {unreadReason(unread, resolve)}
       </span>
       {worthReadingAgain(unread) ? (
         <Button variant="ghost" size="xs" disabled={reading} onClick={readAgain}>
-          {reading ? gt("Reading…") : gt("Try reading again")}
+          {reading ? gt`Reading…` : gt`Try reading again`}
         </Button>
       ) : null}
     </span>
@@ -142,7 +142,7 @@ function SentLabelRow({
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 ps-5.5 text-2xs text-muted-foreground">
       {/* Shown whole: cut short, a right-to-left row keeps only the label's end, its file type. */}
       <span className="min-w-0 wrap-anywhere">
-        {gt("Your AI company is told:")} <SentLabel label={document.label} />
+        {gt`Your AI company is told:`} <SentLabel label={document.label} />
       </span>
       <Button
         variant="link"
@@ -157,12 +157,12 @@ function SentLabelRow({
             neutral: !neutral,
           })
             .catch(() =>
-              toastManager.add({ type: "error", title: gt("The label could not be changed.") }),
+              toastManager.add({ type: "error", title: gt`The label could not be changed.` }),
             )
             .finally(() => setBusy(false));
         }}
       >
-        {neutral ? gt("Send the name, masked") : gt("Send a neutral label")}
+        {neutral ? gt`Send the name, masked` : gt`Send a neutral label`}
       </Button>
     </span>
   );
@@ -209,30 +209,24 @@ function SealedFolderRows({
           <span className="min-w-0 truncate text-muted-foreground">
             {formatCommaList(
               [
-                gt("{count, plural, one {{count} sealed} other {{count} sealed}}", {
-                  count: sealed,
-                  $context: "after a folder's name: how many of its files are sealed",
-                }),
+                gt({
+                  context: "after a folder's name: how many of its files are sealed",
+                })`${plural({ count: sealed }, { one: part`${{ count: sealed }} sealed`, other: part`${{ count: sealed }} sealed` })}`,
                 ...(unasked === 0
                   ? []
                   : [
-                      gt(
-                        "{count, plural, one {{count} cannot be asked about yet} other {{count} cannot be asked about yet}}",
-                        {
-                          count: unasked,
-                          $context:
-                            "after a folder's name: how many of its sealed files have no text yet",
-                        },
-                      ),
+                      gt({
+                        context:
+                          "after a folder's name: how many of its sealed files have no text yet",
+                      })`${plural({ count: unasked }, { one: part`${{ count: unasked }} cannot be asked about yet`, other: part`${{ count: unasked }} cannot be asked about yet` })}`,
                     ]),
                 ...(group.left.length === 0
                   ? []
                   : [
-                      gt("{count, plural, one {{count} not sealed} other {{count} not sealed}}", {
-                        count: group.left.length,
-                        $context:
+                      gt({
+                        context:
                           "after a folder's name: how many of its files could not be sealed and stay readable",
-                      }),
+                      })`${plural({ count: group.left.length }, { one: part`${{ count: group.left.length }} not sealed`, other: part`${{ count: group.left.length }} not sealed` })}`,
                     ]),
               ],
               resolve,
@@ -244,7 +238,7 @@ function SealedFolderRows({
           size="xs"
           onClick={() => requestUnsealFolder({ ...folder, files: sealed })}
         >
-          {gt("Unseal folder")}
+          {gt`Unseal folder`}
         </Button>
       </div>
       {open ? (
@@ -268,20 +262,20 @@ function SealedFolderRows({
                 <bdi dir="ltr" className="file-name min-w-0 flex-1 truncate">
                   {file.path}
                 </bdi>
-                <span className="shrink-0 text-warning-foreground">{gt("Not sealed")}</span>
+                <span className="shrink-0 text-warning-foreground">{gt`Not sealed`}</span>
               </span>
               <span className="ps-5.5 text-2xs text-muted-foreground">{file.message}</span>
             </li>
           ))}
           {sealed === 0 && group.left.length === 0 ? (
             <li className="text-2xs text-muted-foreground">
-              {gt("No file yet. One that appears in this folder is sealed.")}
+              {gt`No file yet. One that appears in this folder is sealed.`}
             </li>
           ) : null}
           {group.left.length === 0 ? null : (
             <li>
               <Button variant="ghost" size="xs" onClick={() => requestSealFolder(folder)}>
-                {gt("Try sealing these again")}
+                {gt`Try sealing these again`}
               </Button>
             </li>
           )}
@@ -326,7 +320,7 @@ export function SealedFilesList({
           onOpen={onOpen}
           action={
             <Button variant="ghost" size="xs" onClick={() => unseal(projectId, document)}>
-              {gt("Unseal")}
+              {gt`Unseal`}
             </Button>
           }
         />
@@ -356,17 +350,14 @@ export function SealedFilePlaceholder({
       <FileLock2Icon className="size-6" aria-hidden />
       <p>
         {document.unread !== undefined
-          ? `${gt("This file is sealed. Your AI cannot open it, and cannot ask about it yet.")} ${unreadReason(document.unread, resolve)}`
+          ? `${gt`This file is sealed. Your AI cannot open it, and cannot ask about it yet.`} ${unreadReason(document.unread, resolve)}`
           : folder === undefined
-            ? gt("This file is sealed. Your AI can ask about it, but cannot open it.")
-            : gt(
-                "This file is sealed with its folder, {name}. Your AI can ask about it, but cannot open it.",
-                { name: folder.name },
-              )}
+            ? gt`This file is sealed. Your AI can ask about it, but cannot open it.`
+            : gt`This file is sealed with its folder, ${{ name: folder.name }}. Your AI can ask about it, but cannot open it.`}
       </p>
       {folder === undefined ? (
         <Button variant="outline" size="sm" onClick={() => unseal(projectId, document)}>
-          {gt("Unseal")}
+          {gt`Unseal`}
         </Button>
       ) : (
         <Button
@@ -374,7 +365,7 @@ export function SealedFilePlaceholder({
           size="sm"
           onClick={() => requestUnsealFolder({ projectId, ...folder })}
         >
-          {gt("Unseal folder")}
+          {gt`Unseal folder`}
         </Button>
       )}
     </div>
@@ -391,13 +382,8 @@ export function SealingElsewhereNote({ environmentId }: { readonly environmentId
   return (
     <p className="shrink-0 border-t border-border/60 px-3 py-2 text-2xs text-muted-foreground">
       {computer === undefined
-        ? gt(
-            "This folder is on another computer. To seal its files or see what is sealed, open DoeDesk on that computer.",
-          )
-        : gt(
-            "This folder is on {computer}. To seal its files or see what is sealed, open DoeDesk on that computer.",
-            { computer },
-          )}
+        ? gt`This folder is on another computer. To seal its files or see what is sealed, open DoeDesk on that computer.`
+        : gt`This folder is on ${{ computer }}. To seal its files or see what is sealed, open DoeDesk on that computer.`}
     </p>
   );
 }

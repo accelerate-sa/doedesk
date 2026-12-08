@@ -310,7 +310,7 @@ export function SpreadsheetDeidentifyView({
   };
 
   const deciding = pick === null ? undefined : decidingItem(pick);
-  const moreLabel = gt("More rows");
+  const moreLabel = gt`More rows`;
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-muted/40">
@@ -336,7 +336,7 @@ export function SpreadsheetDeidentifyView({
                   return (
                     <th className="border-e border-b p-0 font-normal" key={column} scope="col">
                       <button
-                        aria-label={gt("Column {name}", { name: name === "" ? letter : name })}
+                        aria-label={gt`Column ${{ name: name === "" ? letter : name }}`}
                         aria-pressed={pick?.kind === "column" && pick.column === column}
                         className={cn(
                           "flex h-7 w-full min-w-24 items-center gap-1.5 px-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-inset aria-pressed:ring-ring",
@@ -370,7 +370,7 @@ export function SpreadsheetDeidentifyView({
                       scope="row"
                     >
                       <button
-                        aria-label={gt("Row {number}", { number: row.index + 1 })}
+                        aria-label={gt`Row ${{ number: row.index + 1 }}`}
                         aria-pressed={pick?.kind === "row" && pick.row === row.index}
                         className={cn(
                           "h-7 w-10 text-center tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:ring-2 aria-pressed:ring-inset aria-pressed:ring-ring",
@@ -480,7 +480,7 @@ export function SpreadsheetDeidentifyView({
       <div className="flex h-9 shrink-0 items-center gap-2 border-t bg-background px-2">
         {sheets.length > 1 ? (
           <ToggleGroup
-            aria-label={gt("Sheets")}
+            aria-label={gt`Sheets`}
             onValueChange={(next) => {
               const chosen = next[0];
               if (typeof chosen !== "string") return;

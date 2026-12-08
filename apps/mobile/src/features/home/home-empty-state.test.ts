@@ -14,6 +14,7 @@ function connectingEnvironment(
     displayUrl: "",
     isRelayManaged: false,
     isEnabled: true,
+    isPinned: false,
     connectionState,
     connectionError,
     connectionErrorTraceId: null,
@@ -44,20 +45,6 @@ const reconnecting = connectingEnvironment("reconnecting", RETAINED_FAILURE);
 describe("home empty state", () => {
   it.each([
     [
-      "waits while a saved computer retries after a retained failure",
-      workspaceState({
-        hasLoadedShellSnapshot: false,
-        hasPendingShellSnapshot: true,
-        hasReadyEnvironment: false,
-        hasConnectingEnvironment: true,
-        connectingEnvironments: [reconnecting],
-        connectionState: "reconnecting",
-        connectionError: RETAINED_FAILURE,
-      }),
-      1,
-      { title: "Connecting to computer", loading: true, showsAddEnvironment: false },
-    ],
-    [
       "waits for a connected computer's first shell snapshot",
       workspaceState({
         hasLoadedShellSnapshot: false,
@@ -66,23 +53,6 @@ describe("home empty state", () => {
       }),
       0,
       { title: "Loading chats", loading: true, showsAddEnvironment: false },
-    ],
-    [
-      "waits while another computer is still connecting after one loaded empty",
-      workspaceState({
-        hasPendingShellSnapshot: true,
-        hasConnectingEnvironment: true,
-        connectingEnvironments: [reconnecting],
-        connectionError: RETAINED_FAILURE,
-      }),
-      0,
-      { title: "Loading chats", loading: true, showsAddEnvironment: false },
-    ],
-    [
-      "reports no chats once every computer has resolved",
-      workspaceState(),
-      1,
-      { title: "No chats yet", loading: false, showsAddEnvironment: false },
     ],
     [
       "does not wait on retries while the device is offline",

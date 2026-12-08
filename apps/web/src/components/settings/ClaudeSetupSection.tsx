@@ -156,7 +156,7 @@ function ClaudeSetup({
   const busy = pending || step === "installing" || step === "signingIn";
   const consoleMethod = auth?.methods?.find((method) => method.id === "console");
   const name = displayName || provider?.displayName || "Claude";
-  const computer = environmentLabel ?? gt("this computer");
+  const computer = environmentLabel ?? gt`this computer`;
 
   const run = async <A, E>(
     request: () => Promise<AtomCommandResult<A, E>>,
@@ -170,7 +170,7 @@ function ClaudeSetup({
     pendingRef.current = false;
     setPending(false);
     if (settled._tag === "Failure") {
-      setError(gt("Claude setup failed. Try again."));
+      setError(gt`Claude setup failed. Try again.`);
       return false;
     }
     const result = settled.value;
@@ -180,7 +180,7 @@ function ClaudeSetup({
         setError(
           failure instanceof Error
             ? (thrownErrorMessage(failure, m) ?? failure.message)
-            : gt("Claude setup failed. Try again."),
+            : gt`Claude setup failed. Try again.`,
         );
       }
       return false;
@@ -191,12 +191,12 @@ function ClaudeSetup({
 
   const openPage = async (page: string) => {
     if (!isWebUrl(page)) {
-      setError(gt("This sign-in link is not a web address, so it was not opened."));
+      setError(gt`This sign-in link is not a web address, so it was not opened.`);
       return;
     }
     const opened = await settlePromise(() => ensureLocalApi().shell.openExternal(page));
     if (opened._tag === "Failure") {
-      setError(gt("Could not open the sign-in page. Copy the link and open it in your browser."));
+      setError(gt`Could not open the sign-in page. Copy the link and open it in your browser.`);
     }
   };
 
@@ -279,7 +279,7 @@ function ClaudeSetup({
       (copied) => {
         if (copied) setCopiedFlowId(flowId);
       },
-      () => setError(gt("Could not copy the sign-in link.")),
+      () => setError(gt`Could not copy the sign-in link.`),
     );
   };
 
@@ -305,20 +305,14 @@ function ClaudeSetup({
 
   const signOut = async () => {
     const confirmed = await ensureLocalApi().dialogs.confirm(
-      gt(
-        "Sign out of {provider} on {environment}? This stops running chats that share this sign-in. Chat history is kept.",
-        { provider: name, environment: computer },
-      ),
+      gt`Sign out of ${{ provider: name }} on ${{ environment: computer }}? This stops running chats that share this sign-in. Chat history is kept.`,
     );
     if (confirmed) await run(() => logoutAuth(target));
   };
 
   const removeRuntime = async () => {
     const confirmed = await ensureLocalApi().dialogs.confirm(
-      gt(
-        "Remove the copy of Claude that DoeDesk downloaded to {environment}? Your sign-in and chat history are kept.",
-        { environment: computer },
-      ),
+      gt`Remove the copy of Claude that DoeDesk downloaded to ${{ environment: computer }}? Your sign-in and chat history are kept.`,
     );
     if (confirmed) await run(() => removeInstall(target));
   };
@@ -326,47 +320,42 @@ function ClaudeSetup({
   const installText =
     installation?.phase === "downloading"
       ? installation.totalBytes === null
-        ? gt("Downloading {downloaded} MB.", {
-            downloaded: megabytes(installation.downloadedBytes),
-          })
-        : gt("Downloading {downloaded} MB of {total} MB.", {
-            downloaded: megabytes(installation.downloadedBytes),
-            total: megabytes(installation.totalBytes),
-          })
+        ? gt`Downloading ${{ downloaded: megabytes(installation.downloadedBytes) }} MB.`
+        : gt`Downloading ${{ downloaded: megabytes(installation.downloadedBytes) }} MB of ${{ total: megabytes(installation.totalBytes) }} MB.`
       : installation?.phase === "extracting"
-        ? gt("Extracting Claude.")
-        : gt("Checking Claude.");
+        ? gt`Extracting Claude.`
+        : gt`Checking Claude.`;
   const progress =
     installation?.phase === "downloading" &&
     installation.totalBytes !== null &&
     installation.totalBytes > 0 ? (
       <InstallProgressBar
-        label={gt("Claude download")}
+        label={gt`Claude download`}
         value={installation.downloadedBytes}
         max={installation.totalBytes}
       />
     ) : null;
   const signInText = page
     ? page.byCode
-      ? gt("Open the sign-in page, then paste the code it shows here.")
-      : gt("Finish signing in in your browser.")
+      ? gt`Open the sign-in page, then paste the code it shows here.`
+      : gt`Finish signing in in your browser.`
     : auth?.phase === "starting" || auth === null
-      ? gt("Starting sign-in…")
-      : gt("Finishing sign-in...");
+      ? gt`Starting sign-in…`
+      : gt`Finishing sign-in...`;
   const signedInText = provider?.auth.email?.trim() ? (
     <T>
       Signed in as{" "}
       <RedactedSensitiveText
         value={provider.auth.email.trim()}
-        ariaLabel={gt("Toggle account email visibility")}
-        revealTooltip={gt("Click to reveal email")}
-        hideTooltip={gt("Click to hide email")}
+        ariaLabel={gt`Toggle account email visibility`}
+        revealTooltip={gt`Click to reveal email`}
+        hideTooltip={gt`Click to hide email`}
         className="break-all"
       />
       .
     </T>
   ) : (
-    gt("Signed in to Claude.")
+    gt`Signed in to Claude.`
   );
   const failure =
     error ??
@@ -396,9 +385,7 @@ function ClaudeSetup({
       <div className="flex flex-wrap items-center gap-1">
         <Button size="xs" variant="ghost-muted" disabled={!url} onClick={copyLink}>
           <CopyIcon className="size-3.5" />
-          {copiedFlowId !== null && copiedFlowId === auth?.flowId
-            ? gt("Link copied")
-            : gt("Copy link")}
+          {copiedFlowId !== null && copiedFlowId === auth?.flowId ? gt`Link copied` : gt`Copy link`}
         </Button>
         {page.codeIsOptional ? (
           <Button
@@ -437,8 +424,8 @@ function ClaudeSetup({
             <Input
               dir="ltr"
               size="sm"
-              aria-label={gt("Code from the sign-in page")}
-              placeholder={gt("Paste the code")}
+              aria-label={gt`Code from the sign-in page`}
+              placeholder={gt`Paste the code`}
               autoComplete="off"
               value={code}
               maxLength={16_384}
@@ -492,15 +479,12 @@ function ClaudeSetup({
               : step === "ready"
                 ? signedInText
                 : step === "signIn"
-                  ? gt("Sign in with your Claude account.")
+                  ? gt`Sign in with your Claude account.`
                   : step === "missingProgram"
-                    ? gt("Claude was not found at the program path set for it in Settings.")
+                    ? gt`Claude was not found at the program path set for it in Settings.`
                     : installation?.totalBytes
-                      ? gt(
-                          "DoeDesk downloads Claude for you ({size} MB), then opens sign-in in your browser.",
-                          { size: Math.ceil(installation.totalBytes / 1_000_000) },
-                        )
-                      : gt("DoeDesk downloads Claude for you, then opens sign-in in your browser.")
+                      ? gt`DoeDesk downloads Claude for you (${{ size: Math.ceil(installation.totalBytes / 1_000_000) }} MB), then opens sign-in in your browser.`
+                      : gt`DoeDesk downloads Claude for you, then opens sign-in in your browser.`
         }
         control={
           step === "ready" ? (
@@ -517,12 +501,12 @@ function ClaudeSetup({
               onClick={() => setup()}
             >
               {pending
-                ? gt("Setting up...")
+                ? gt`Setting up...`
                 : retrying
-                  ? gt("Try again")
+                  ? gt`Try again`
                   : step === "signIn"
-                    ? gt("Sign in with Claude")
-                    : gt("Set up Claude")}
+                    ? gt`Sign in with Claude`
+                    : gt`Set up Claude`}
             </Button>
           )
         }
@@ -556,30 +540,28 @@ function ClaudeSetup({
   const managedVersion = installation?.installedVersion ?? null;
   const runtimeText =
     installation === null
-      ? gt("Checking Claude.")
+      ? gt`Checking Claude.`
       : step === "installing"
         ? installText
         : updateVersion !== null
-          ? gt("Update available: v{version}.", { version: updateVersion })
+          ? gt`Update available: v${{ version: updateVersion }}.`
           : managedVersion !== null
-            ? gt("Installed · v{version}.", { version: managedVersion })
+            ? gt`Installed · v${{ version: managedVersion }}.`
             : provider?.installed
-              ? gt("Installed.")
+              ? gt`Installed.`
               : !canInstall
-                ? gt("Claude was not found at the program path below.")
+                ? gt`Claude was not found at the program path below.`
                 : installation.totalBytes
-                  ? gt("{size} MB download.", {
-                      size: Math.ceil(installation.totalBytes / 1_000_000),
-                    })
-                  : gt("Not installed.");
+                  ? gt`${{ size: Math.ceil(installation.totalBytes / 1_000_000) }} MB download.`
+                  : gt`Not installed.`;
   return (
     <section
-      aria-label={gt("Claude setup")}
+      aria-label={gt`Claude setup`}
       className="@container/setup divide-y divide-border/50 text-xs [&_[data-slot=settings-row]]:rounded-none"
     >
       <SettingsRow
-        title={gt("Runtime")}
-        description={gt("DoeDesk downloads Claude and keeps it up to date.")}
+        title={gt`Runtime`}
+        description={gt`DoeDesk downloads Claude and keeps it up to date.`}
         status={
           !canInstall ? (
             <p className="text-muted-foreground">
@@ -612,14 +594,14 @@ function ClaudeSetup({
                     onClick={() => void install(beginOperation())}
                   >
                     {updateVersion !== null
-                      ? gt("Update Claude")
+                      ? gt`Update Claude`
                       : managedVersion !== null
-                        ? gt("Reinstall Claude")
+                        ? gt`Reinstall Claude`
                         : installation?.phase === "failed" || installation?.phase === "cancelled"
-                          ? gt("Retry installation")
+                          ? gt`Retry installation`
                           : provider?.installed
-                            ? gt("Install managed runtime")
-                            : gt("Install Claude")}
+                            ? gt`Install managed runtime`
+                            : gt`Install Claude`}
                   </Button>
                 ) : null}
               </div>
@@ -630,7 +612,7 @@ function ClaudeSetup({
                       size="icon-sm"
                       variant="ghost"
                       className="col-start-1 row-start-1"
-                      aria-label={gt("Remove downloaded runtime")}
+                      aria-label={gt`Remove downloaded runtime`}
                       disabled={unavailable || busy}
                       onClick={() => void removeRuntime()}
                     />
@@ -649,7 +631,7 @@ function ClaudeSetup({
         }
       />
       <SettingsRow
-        title={gt("Account")}
+        title={gt`Account`}
         description={
           <span role="status">
             {step === "signingIn"
@@ -657,10 +639,8 @@ function ClaudeSetup({
               : step === "ready"
                 ? signedInText
                 : !enabled
-                  ? gt("Turn on Claude to sign in.")
-                  : gt(
-                      "Use your Claude subscription, or an Anthropic Console account billed by use.",
-                    )}
+                  ? gt`Turn on Claude to sign in.`
+                  : gt`Use your Claude subscription, or an Anthropic Console account billed by use.`}
           </span>
         }
         control={
@@ -689,7 +669,7 @@ function ClaudeSetup({
                   disabled={unavailable || busy || step === "missingProgram"}
                   onClick={() => setup()}
                 >
-                  {retrying && step === "signIn" ? gt("Retry sign-in") : gt("Sign in with Claude")}
+                  {retrying && step === "signIn" ? gt`Retry sign-in` : gt`Sign in with Claude`}
                 </Button>
                 {consoleMethod ? (
                   <Button

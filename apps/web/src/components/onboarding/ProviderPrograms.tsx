@@ -9,7 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { isRtlLocale } from "@t3tools/client-runtime/locales";
 import { resolveProviderInstanceDisplayName as agentName } from "@t3tools/client-runtime/state/provider-instance-display";
-import { useGT, useLocale } from "gt-react";
+import { useGT, useLocale, plural, part } from "gt-react";
 import { CheckIcon, ChevronDownIcon, FolderSearchIcon, HardDriveIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 
@@ -111,7 +111,7 @@ export function ProviderPrograms({
     if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: gt("Could not save the program path for {agent}", { agent: agentName(provider) }),
+        title: gt`Could not save the program path for ${{ agent: agentName(provider) }}`,
       });
       return;
     }
@@ -134,14 +134,14 @@ export function ProviderPrograms({
             <FolderSearchIcon className="size-4" />
           </span>
           <span className="text-sm text-muted-foreground group-hover:text-foreground">
-            {gt("Find an installed AI program")}
+            {gt`Find an installed AI program`}
           </span>
           <ChevronDownIcon className="ms-auto size-4 text-muted-foreground group-data-panel-open:rotate-180" />
         </CollapsibleTrigger>
         <CollapsiblePanel>
           <div className="grid grid-cols-1 gap-3 pt-3 pb-1">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="text-sm font-medium text-foreground">{gt("Installed AI programs")}</h3>
+              <h3 className="text-sm font-medium text-foreground">{gt`Installed AI programs`}</h3>
               <Button
                 size="xs"
                 variant="ghost-muted"
@@ -152,28 +152,26 @@ export function ProviderPrograms({
                   void runScan();
                 }}
               >
-                {gt("Check again")}
+                {gt`Check again`}
               </Button>
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              {gt(
-                "DoeDesk checked your system PATH, standard install folders, and installed apps for AI programs.",
-              )}
+              {gt`DoeDesk checked your system PATH, standard install folders, and installed apps for AI programs.`}
             </p>
             {automatic === null && !scanFailed ? (
               <p className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Spinner size="sm" tone="muted" />
-                {gt("Checking…", { $context: "looking for AI programs on this computer" })}
+                {gt({ context: "looking for AI programs on this computer" })`Checking…`}
               </p>
             ) : null}
             {scanFailed ? (
               <p role="alert" className="text-sm text-destructive">
-                {gt("Could not finish checking for programs. Try again.")}
+                {gt`Could not finish checking for programs. Try again.`}
               </p>
             ) : null}
             {automatic !== null && groups.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                {gt("No AI programs were found in the usual locations.")}
+                {gt`No AI programs were found in the usual locations.`}
               </p>
             ) : null}
             {groups.map((group) => (
@@ -192,7 +190,7 @@ export function ProviderPrograms({
                 onClick={() => setDrivesOpen((currentlyOpen) => !currentlyOpen)}
               >
                 <HardDriveIcon className="size-3.5" />
-                {gt("Search other drives")}
+                {gt`Search other drives`}
               </Button>
               <Button
                 size="xs"
@@ -201,7 +199,7 @@ export function ProviderPrograms({
                 onClick={() => setManualOpen((currentlyOpen) => !currentlyOpen)}
               >
                 <FolderSearchIcon className="size-3.5" />
-                {gt("Choose a program manually")}
+                {gt`Choose a program manually`}
               </Button>
             </div>
             {drivesOpen ? (
@@ -239,15 +237,15 @@ export function ProviderPrograms({
 function sourceLabel(find: ProviderFind, gt: ReturnType<typeof useGT>): string {
   switch (find.source) {
     case "path":
-      return gt("System PATH");
+      return gt`System PATH`;
     case "knownLocation":
-      return gt("Install folder");
+      return gt`Install folder`;
     case "appBundle":
-      return find.app ? gt("Inside {app}", { app: find.app }) : gt("Inside an app");
+      return find.app ? gt`Inside ${{ app: find.app }}` : gt`Inside an app`;
     case "volume":
-      return gt("Another drive");
+      return gt`Another drive`;
     case "manual":
-      return gt("Selected manually");
+      return gt`Selected manually`;
   }
 }
 
@@ -288,13 +286,13 @@ function ProgramGroup({
                 <p className="text-2xs text-muted-foreground">
                   {sourceLabel(find, gt)}
                   {" · "}
-                  {find.version === null ? gt("version unknown") : <bdi>{find.version}</bdi>}
+                  {find.version === null ? gt`version unknown` : <bdi>{find.version}</bdi>}
                 </p>
               </div>
               {inUse ? (
                 <span className="inline-flex shrink-0 items-center gap-1 text-xs text-success-foreground">
                   <CheckIcon className="size-3.5" />
-                  {gt("In use")}
+                  {gt`In use`}
                 </span>
               ) : (
                 <Button
@@ -302,13 +300,10 @@ function ProgramGroup({
                   variant="outline"
                   className="shrink-0"
                   disabled={saving !== null}
-                  aria-label={gt("Use {path} for {agent}", {
-                    path: find.path,
-                    agent: agentName(group.provider),
-                  })}
+                  aria-label={gt`Use ${{ path: find.path }} for ${{ agent: agentName(group.provider) }}`}
                   onClick={() => onChoose(find.path)}
                 >
-                  {gt("Use")}
+                  {gt`Use`}
                 </Button>
               )}
             </li>
@@ -366,27 +361,23 @@ function DriveSearch({
   return (
     <div className="grid grid-cols-1 gap-3 rounded-lg border border-border/70 p-3">
       <p className="text-xs leading-relaxed text-muted-foreground">
-        {gt(
-          "DoeDesk checks only file and folder names on the drives you select, never the contents of your files. Everything stays on this computer.",
-        )}
+        {gt`DoeDesk checks only file and folder names on the drives you select, never the contents of your files. Everything stays on this computer.`}
       </p>
       {listFailed ? (
         <p role="alert" className="text-sm text-destructive">
-          {gt("Could not list the drives.")}
+          {gt`Could not list the drives.`}
         </p>
       ) : volumes === null ? (
         <Spinner size="sm" tone="muted" />
       ) : !supported ? (
         <p className="text-sm text-muted-foreground">
-          {gt(
-            "Drive search is not available on this operating system. Choose a program manually instead.",
-          )}
+          {gt`Drive search is not available on this operating system. Choose a program manually instead.`}
         </p>
       ) : (
         <fieldset className="grid gap-1.5" disabled={searching}>
-          <legend className="pb-1 text-sm text-foreground">{gt("Select drives to search")}</legend>
+          <legend className="pb-1 text-sm text-foreground">{gt`Select drives to search`}</legend>
           {offered.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{gt("No other drives are connected.")}</p>
+            <p className="text-sm text-muted-foreground">{gt`No other drives are connected.`}</p>
           ) : null}
           {offered.map((volume) => (
             <label key={volume.path} className="flex items-center gap-2.5 text-sm">
@@ -405,7 +396,7 @@ function DriveSearch({
               <bdi className="text-foreground">{volume.name}</bdi>
               {volume.kind !== "local" ? (
                 <span className="text-xs text-muted-foreground">
-                  {volume.kind === "network" ? gt("network drive") : gt("disk image")}
+                  {volume.kind === "network" ? gt`network drive` : gt`disk image`}
                 </span>
               ) : null}
             </label>
@@ -416,7 +407,7 @@ function DriveSearch({
                 checked={showAll}
                 onCheckedChange={(checked) => setShowAll(checked === true)}
               />
-              {gt("Show network drives and disk images")}
+              {gt`Show network drives and disk images`}
             </label>
           ) : null}
         </fieldset>
@@ -425,36 +416,31 @@ function DriveSearch({
         <p className="text-xs text-muted-foreground" role="status">
           {progress.state === "searching" ? (
             <>
-              {gt("Searching")}{" "}
+              {gt`Searching`}{" "}
               <bdi>
                 {progress.volume?.split(/[/\\]/).filter(Boolean).at(-1) ?? progress.volume ?? ""}
               </bdi>
               {" · "}
             </>
           ) : null}
-          {gt("Checked {folders} folders, {found} found.", {
-            folders: progress.foldersChecked.toLocaleString(locale),
-            found: progress.finds.length.toLocaleString(locale),
-          })}
+          {gt`Checked ${{ folders: progress.foldersChecked.toLocaleString(locale) }} folders, ${{ found: progress.finds.length.toLocaleString(locale) }} found.`}
           {progress.stoppedBy === "time"
-            ? ` ${gt("Stopped after {minutes} minutes; some folders were skipped.", {
-                minutes: SEARCH_LIMIT_MINUTES,
-              })}`
+            ? ` ${gt`Stopped after ${{ minutes: SEARCH_LIMIT_MINUTES }} minutes; some folders were skipped.`}`
             : progress.stoppedBy === "folders"
-              ? ` ${gt("Stopped at the folder limit; some folders were skipped.")}`
+              ? ` ${gt`Stopped at the folder limit; some folders were skipped.`}`
               : null}
         </p>
       ) : null}
       {failed ? (
         <p role="alert" className="text-sm text-destructive">
-          {gt("The drive search stopped due to an error. Try again.")}
+          {gt`The drive search stopped due to an error. Try again.`}
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
         {searching ? (
           <Button size="xs" variant="outline" onClick={onStop}>
             <Spinner size="sm" tone="muted" />
-            {gt("Stop")}
+            {gt`Stop`}
           </Button>
         ) : (
           <Button
@@ -463,14 +449,18 @@ function DriveSearch({
             onClick={() => onSearch(tickedOffered.map((volume) => volume.path))}
           >
             {tickedOffered.length <= 1
-              ? gt("Search", { $context: "button that starts the drive search" })
-              : gt("{count, plural, one {Search {count} drive} other {Search {count} drives}}", {
-                  count: tickedOffered.length,
-                })}
+              ? gt({ context: "button that starts the drive search" })`Search`
+              : gt`${plural(
+                  { count: tickedOffered.length },
+                  {
+                    one: part`Search ${{ count: tickedOffered.length }} drive`,
+                    other: part`Search ${{ count: tickedOffered.length }} drives`,
+                  },
+                )}`}
           </Button>
         )}
         <Button size="xs" variant="ghost-muted" onClick={onClose}>
-          {gt("Close")}
+          {gt`Close`}
         </Button>
       </div>
     </div>
@@ -505,7 +495,7 @@ function ManualProgram({
     const result = await inspect({ environmentId, input: { driver, path: value.trim() } });
     setBusy(false);
     if (result._tag === "Failure") {
-      setProblem(gt("Could not check that path. Try again."));
+      setProblem(gt`Could not check that path. Try again.`);
       return;
     }
     if (result.value.ok) {
@@ -515,10 +505,10 @@ function ManualProgram({
     }
     setProblem(
       result.value.reason === "notAbsolute"
-        ? gt("Enter the full path to the program or its folder.")
+        ? gt`Enter the full path to the program or its folder.`
         : result.value.reason === "notFound"
-          ? gt("No runnable program was found at that path.")
-          : gt("That file is not an executable program."),
+          ? gt`No runnable program was found at that path.`
+          : gt`That file is not an executable program.`,
     );
   };
 
@@ -532,7 +522,7 @@ function ManualProgram({
       }}
     >
       <label htmlFor={selectId} className="text-sm text-foreground">
-        {gt("AI tool")}
+        {gt`AI tool`}
       </label>
       <select
         id={selectId}
@@ -551,13 +541,13 @@ function ManualProgram({
       <Input
         dir="ltr"
         placeholder={manualProgramPlaceholder(platformOs)}
-        aria-label={gt("Program path")}
+        aria-label={gt`Program path`}
         value={path}
         onChange={(event) => setPath(event.target.value)}
       />
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" size="xs" disabled={busy || path.trim().length === 0}>
-          {gt("Check")}
+          {gt`Check`}
         </Button>
         {canPick ? (
           <Button
@@ -573,7 +563,7 @@ function ManualProgram({
                 })
             }
           >
-            {gt("Choose a folder…")}
+            {gt`Choose a folder…`}
           </Button>
         ) : null}
       </div>

@@ -166,7 +166,7 @@ export function TermsAcceptanceSheet({
           </Button>
           <Button variant="ghost" disabled={busy} onClick={() => setOwnService(!ownService)}>
             <span lang={locale} className={locale === "ar" ? "font-reading" : undefined}>
-              {ownService ? gt("Hide the service address") : words.ownService}
+              {ownService ? gt`Hide the service address` : words.ownService}
             </span>
           </Button>
           <Button disabled={busy || !ticked || legal === null} onClick={() => void accept()}>

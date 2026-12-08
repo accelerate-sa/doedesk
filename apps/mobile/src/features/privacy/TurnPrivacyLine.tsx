@@ -1,7 +1,7 @@
 import { useNavigation } from "@react-navigation/native";
 import { turnPrivacyHeadline } from "@t3tools/client-runtime/state/thread-privacy";
 import type { RunId, ScopedThreadRef } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useMessages, plural, part } from "gt-react-native";
 import { Pressable } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -38,16 +38,13 @@ export function TurnPrivacyLine(props: {
   const sentence =
     asked === 0
       ? turnHeadlineText(headline, m)
-      : `${turnHeadlineText(headline, m)} · ${gt(
-          "{count, plural, one {{count} sealed file asked} other {{count} sealed files asked}}",
-          { count: asked },
-        )}`;
+      : `${turnHeadlineText(headline, m)} · ${gt`${plural({ count: asked }, { one: part`${{ count: asked }} sealed file asked`, other: part`${{ count: asked }} sealed files asked` })}`}`;
   const tint = calm ? "accent-icon-subtle" : "accent-warning-foreground";
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={sentence}
-      accessibilityHint={gt("Opens what was done for privacy in this turn")}
+      accessibilityHint={gt`Opens what was done for privacy in this turn`}
       hitSlop={8}
       onPress={() =>
         navigation.navigate("ThreadTurnPrivacy", {

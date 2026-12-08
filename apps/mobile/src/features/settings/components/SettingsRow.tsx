@@ -37,6 +37,9 @@ export function SettingsRow(props: {
   const onPress = () => {
     if (props.target) {
       if (inList) openSettings(navigation, props.target);
+      // TypeScript stops matching a union of more than 25 route names against navigate, so the
+      // DoeDesk page is told apart to keep each call under that.
+      else if (props.target === "SettingsPrivacy") navigation.navigate(props.target);
       else navigation.navigate(props.target);
     } else if (props.fullScreenTarget) {
       navigation.navigate(props.fullScreenTarget);

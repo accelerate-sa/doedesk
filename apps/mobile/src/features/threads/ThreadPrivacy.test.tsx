@@ -390,8 +390,8 @@ it("says a waiting change's reason from its code, in the language of the app", a
   });
   using view = await mount(sheet);
   // The catalog's Arabic for the reason, read from the catalog so a reviewer's rewording holds.
-  const reason = arabicCatalog["9ad877ad2a4511bb"];
-  expect(reason).not.toBe(englishCatalog["9ad877ad2a4511bb"]);
+  const reason = arabicCatalog["04ca9457c0ddc841"];
+  expect(reason).not.toBe(englishCatalog["04ca9457c0ddc841"]);
   expect(view.container.textContent).toContain(reason);
   expect(view.container.textContent).not.toContain("The file's name holds a stand-in");
   // The place the reason is about, in the person's own words, under the sentence.

@@ -43,6 +43,7 @@ programmer to use it.
 - [Scheduled tasks and folder settings](./project-settings.md).
 - [Updating DoeDesk](./updating.md).
 - [Usage](./usage.md): how much of your AI subscription you used.
+- [Read replies aloud](./composer.md#read-replies-aloud).
 
 ## For IT and data-protection leads
 
@@ -56,30 +57,48 @@ programmer to use it.
 - [Managed policy](./managed-policy.md): settings an organization fixes for its computers.
 - [Open source licenses](./open-source-licenses.md).
 
+## Power features, for everyone
+
+**DoeDesk stays powerful for technical people who are not programmers.** You do not turn on
+Developer mode to get any of these:
+
+- [MCP servers and skills](./tools.md): giving your AI more tools, in **Settings → Tools**.
+- **Settings → Labs**: features still being tried out. Only simulator pools and fast Git
+  worktrees wait for Developer mode.
+- [Other computers](./remote-access.md): connecting to a computer that runs your chats, and
+  [DoeDesk Connect troubleshooting](./t3-connect-troubleshooting.md).
+- [The phone app](./welcome-page.md#phone) and [mobile notifications](./mobile-notifications.md).
+- [Secrets](./secrets.md), with a [1Password service account](./secrets-1password-service-account.md)
+  or [1Password Connect](./secrets-1password-connect.md).
+- [Usage](./usage.md), and the chat's details: the computer it runs on, that computer's load,
+  and its tasks.
+- [Triage an issue](./triage.md).
+
 ## Developer mode
 
-DoeDesk is built on T3 Code, a tool for software developers. Its programming tools (the
-terminal, Git, pull requests, worktrees, simulators) are hidden until you turn on **Developer
-mode** in **Settings → General**. The pages below describe them and the other parts DoeDesk
-shares with T3 Code.
+DoeDesk is built on T3 Code, a tool for software developers. **Developer mode**, in
+**Settings → General**, turns DoeDesk back into T3 Code with DoeDesk's privacy features added.
+It adds only what programmers use: the terminal, Git with source control, diffs and worktrees,
+pull requests and issues, simulators and devices, and code editor integrations. Everything else
+is there with or without it.
 
-These pages were written for T3 Code and for programmers. Three things to know when reading
-them:
+The pages below, and several of the ones above, were written for T3 Code and for programmers.
+Three things to know when reading them:
 
 - **Words.** A _thread_ is a chat, a _project_ is a folder, a _provider_ is an AI tool, and
   an _environment_ or _host_ is a computer that runs chats.
 - **Names in Settings.** The settings pages are named as DoeDesk names them: **AI accounts**
   (T3 Code's Providers), **Chats** (Threads), **Folders** (Projects) and **Computers**
-  (Environments). Some of them, and some rows on them, show only in Developer mode.
-- **Confidential files.** None of these pages says whether a tool keeps a Masked chat masked.
+  (Environments). Some rows on them show only in Developer mode.
+- **Confidential files.** Few of these pages say whether a tool keeps a Masked chat masked.
   The built-in terminal does not: a program you start there works on your real files. See
   [What DoeDesk does not protect](./limits.md).
 
 ### AI tools
 
-- [Claude](./providers-claude.md) and [Codex](./providers-codex.md): the two for confidential
-  files.
-- [Antigravity (Gemini)](./providers-antigravity.md): Masked and Redacted chats on a Mac, on Windows and on Linux.
+- [Claude](./providers-claude.md), [Codex](./providers-codex.md) and
+  [Antigravity (Gemini)](./providers-antigravity.md): all three work in Masked and Redacted
+  chats on a Mac, on Windows and on Linux.
 - [Subagents and delegation](./subagents.md), [context when switching tools](./portable-handoffs.md),
   [text generation models](./text-generation.md).
 
@@ -95,14 +114,9 @@ them:
 - [Import browser sessions](./browser-import.md),
   [default browser](./default-browser.md), [keyboard focus](./keyboard-focus.md).
 
-### Other computers and the phone
+### Running DoeDesk yourself
 
-- [Remote access](./remote-access.md) and
-  [DoeDesk Connect troubleshooting](./t3-connect-troubleshooting.md).
-- [Mobile notifications](./mobile-notifications.md), [guest links](./guest-links.md),
-  [outside agents](./outside-agents.md).
 - [Running in the background](./background-service.md),
   [maintenance and diagnostics](./diagnostics.md), [CLI reference (`doedesk`)](./cli.md).
-- [Secrets](./secrets.md), [1Password service account](./secrets-1password-service-account.md),
-  [1Password Connect](./secrets-1password-connect.md).
-- [Triage an issue](./triage.md), [threads from older versions](./thread-migration.md).
+- [Guest links](./guest-links.md), [outside agents](./outside-agents.md),
+  [threads from older versions](./thread-migration.md).

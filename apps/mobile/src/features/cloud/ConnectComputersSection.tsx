@@ -22,6 +22,7 @@ import { m, type MessageResolver } from "../../i18n/messages";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { relayEnvironmentDiscovery } from "../../state/relay";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { HostRequestsSection } from "./HostRequestsSection";
 import {
   deregisterManagedRelayEnvironmentCommand,
   useManagedRelayEnvironments,
@@ -36,7 +37,7 @@ function linkedAtLabel(value: string, resolve: MessageResolver): string {
   const linkedAt = new Date(value);
   return Number.isNaN(linkedAt.getTime())
     ? resolve(msg("Link date unavailable"))
-    : resolve(msg("Linked {date}", { date: linkedAtFormatter.format(linkedAt) }));
+    : resolve(msg`Linked ${{ date: linkedAtFormatter.format(linkedAt) }}`);
 }
 
 function endpointLabel(
@@ -51,10 +52,7 @@ function endpointLabel(
 function confirmDeregister(environment: RelayClientEnvironmentRecord, onConfirm: () => void) {
   const title = m(msg("Deregister server?"));
   const message = m(
-    msg(
-      "“{environment}” will be removed from this account. {product} access will be revoked, any managed tunnel will be removed, and a host space will become available. Local connections on your devices are not changed.",
-      { environment: environment.label, product: "DoeDesk Connect" },
-    ),
+    msg`“${{ environment: environment.label }}” will be removed from this account. ${{ product: "DoeDesk Connect" }} access will be revoked, any managed tunnel will be removed, and a host space will become available. Local connections on your devices are not changed.`,
   );
   Dialog.confirm({
     title,
@@ -117,7 +115,7 @@ export function ConnectComputersSection() {
     const message =
       cause instanceof Error
         ? (errorDisplayMessage(cause, m) ?? cause.message)
-        : gt("Could not deregister the server.");
+        : gt`Could not deregister the server.`;
     const traceId = findErrorTraceId(cause);
     console.error("[doedesk-connect] Could not deregister environment", {
       environmentId: environment.environmentId,
@@ -126,15 +124,19 @@ export function ConnectComputersSection() {
       cause,
     });
     Dialog.alert(
-      gt("Could not deregister server"),
-      traceId ? gt("{message}\n\nTrace ID: {traceId}", { message, traceId }) : message,
+      gt`Could not deregister server`,
+      traceId
+        ? gt`${{ message }}
+
+Trace ID: ${{ traceId }}`
+        : message,
       traceId
         ? [
             {
-              text: gt("Copy trace ID"),
+              text: gt`Copy trace ID`,
               onPress: () => copyTextWithHaptic(traceId, { target: "connection-trace-id" }),
             },
-            { text: gt("OK"), style: "cancel" },
+            { text: gt`OK`, style: "cancel" },
           ]
         : undefined,
     );
@@ -154,88 +156,86 @@ export function ConnectComputersSection() {
   const environmentMenuActions = [
     {
       id: "deregister",
-      title: gt("Deregister"),
+      title: gt`Deregister`,
       image: "trash",
       attributes: { destructive: true },
     },
   ] satisfies MenuAction[];
 
   return (
-    <ListSection
-      title={gt("Your computers")}
-      footer={gt("Connections on this device are managed in Settings.")}
-    >
-      {environmentsState.error ? (
-        <>
-          <ListRowLayout
-            label={gt("Could not load {product} computers", { product: "DoeDesk Connect" })}
-            description={environmentsState.error}
-          />
-          {errorTraceId ? (
-            <ListActionRow
-              label={gt("Copy trace ID")}
-              onPress={() => {
-                copyTextWithHaptic(errorTraceId, { target: "connection-trace-id" });
-              }}
+    <>
+      <HostRequestsSection />
+      <ListSection
+        title={gt`Your computers`}
+        footer={gt`Connections on this device are managed in Settings.`}
+      >
+        {environmentsState.error ? (
+          <>
+            <ListRowLayout
+              label={gt`Could not load ${{ product: "DoeDesk Connect" }} computers`}
+              description={environmentsState.error}
             />
-          ) : null}
-        </>
-      ) : isInitialLoad ? (
-        <ListRowLayout
-          label={gt("Loading computers")}
-          accessory={<AppActivityIndicator colorClassName="accent-icon" size="small" />}
-        />
-      ) : environments.length > 0 ? (
-        environments.map((environment) => (
+            {errorTraceId ? (
+              <ListActionRow
+                label={gt`Copy trace ID`}
+                onPress={() => {
+                  copyTextWithHaptic(errorTraceId, { target: "connection-trace-id" });
+                }}
+              />
+            ) : null}
+          </>
+        ) : isInitialLoad ? (
           <ListRowLayout
-            key={environment.environmentId}
-            icon="desktopcomputer"
-            label={environment.label}
-            description={`${linkedAtLabel(environment.linkedAt, m)} · ${endpointLabel(environment, m)}`}
-            accessory={
-              deregisteringEnvironmentId === environment.environmentId ? (
-                <AppActivityIndicator colorClassName="accent-icon" size="small" />
-              ) : (
-                <View pointerEvents={deregisteringEnvironmentId === null ? "auto" : "none"}>
-                  <Menu
-                    actions={environmentMenuActions}
-                    isAnchoredToRight
-                    onPressAction={() =>
-                      confirmDeregister(environment, () => void handleDeregister(environment))
-                    }
-                  >
-                    <Pressable
-                      accessibilityLabel={gt("Actions for {environment}", {
-                        environment: environment.label,
-                      })}
-                      accessibilityRole="button"
-                      disabled={deregisteringEnvironmentId !== null}
-                      className="size-[30px] items-center justify-center active:opacity-60 disabled:opacity-50"
-                    >
-                      <View className="rotate-90">
-                        <SymbolView
-                          name="ellipsis"
-                          size={18}
-                          tintColorClassName="accent-icon"
-                          type="monochrome"
-                        />
-                      </View>
-                    </Pressable>
-                  </Menu>
-                </View>
-              )
-            }
+            label={gt`Loading computers`}
+            accessory={<AppActivityIndicator colorClassName="accent-icon" size="small" />}
           />
-        ))
-      ) : (
-        <ListRowLayout
-          label={gt("No computers linked yet")}
-          description={gt(
-            "Turn on {product} in DoeDesk on a computer, under Settings, to reach it from here.",
-            { product: "DoeDesk Connect" },
-          )}
-        />
-      )}
-    </ListSection>
+        ) : environments.length > 0 ? (
+          environments.map((environment) => (
+            <ListRowLayout
+              key={environment.environmentId}
+              icon="desktopcomputer"
+              label={environment.label}
+              description={`${linkedAtLabel(environment.linkedAt, m)} · ${endpointLabel(environment, m)}`}
+              accessory={
+                deregisteringEnvironmentId === environment.environmentId ? (
+                  <AppActivityIndicator colorClassName="accent-icon" size="small" />
+                ) : (
+                  <View pointerEvents={deregisteringEnvironmentId === null ? "auto" : "none"}>
+                    <Menu
+                      actions={environmentMenuActions}
+                      isAnchoredToRight
+                      onPressAction={() =>
+                        confirmDeregister(environment, () => void handleDeregister(environment))
+                      }
+                    >
+                      <Pressable
+                        accessibilityLabel={gt`Actions for ${{ environment: environment.label }}`}
+                        accessibilityRole="button"
+                        disabled={deregisteringEnvironmentId !== null}
+                        className="size-[30px] items-center justify-center active:opacity-60 disabled:opacity-50"
+                      >
+                        <View className="rotate-90">
+                          <SymbolView
+                            name="ellipsis"
+                            size={18}
+                            tintColorClassName="accent-icon"
+                            type="monochrome"
+                          />
+                        </View>
+                      </Pressable>
+                    </Menu>
+                  </View>
+                )
+              }
+            />
+          ))
+        ) : (
+          <ListRowLayout
+            label={gt`No computers linked yet`}
+            description={gt`Turn on ${{ product: "DoeDesk Connect" }} in DoeDesk on a computer, under Settings, to reach it from here.`}
+          />
+        )}
+      </ListSection>
+    </>
   );
 }

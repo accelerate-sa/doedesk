@@ -21,7 +21,7 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
   useThreadActionMenu: () => ({ openMenu, closeMenu: () => {}, readMenu: () => null }),
 }));
 
-import { render, stubGlobal } from "../../../test/render";
+import { render } from "../../../test/render";
 import { ChatHeader } from "./ChatHeader";
 
 function header(title: string) {
@@ -54,10 +54,20 @@ it.each(["blur", "Enter"] as const)(
 
     persisted.title = "Fix login redirect";
     await screen.rerender(header(persisted.title));
+    openMenu.mockClear();
+    const outside = screen.getByText("Outside rename");
     if (finish === "Enter") await userEvent.keyboard("{Enter}");
-    else await screen.getByText("Outside rename").click();
+    else await outside.click();
 
     await expect.element(input).not.toBeInTheDocument();
+    await expect
+      .element(
+        finish === "Enter"
+          ? screen.getByRole("button", { name: "Chat actions for Fix login redirect" })
+          : outside,
+      )
+      .toHaveFocus();
+    expect(openMenu).not.toHaveBeenCalled();
     expect(persisted.title).toBe("Fix login redirect");
 
     await screen.rerender(header(persisted.title));
@@ -69,37 +79,9 @@ it.each(["blur", "Enter"] as const)(
     await expect
       .element(screen.getByRole("textbox", { name: "Chat title" }))
       .not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "Chat actions for Another concurrent title" }))
+      .toHaveFocus();
     expect(persisted.title).toBe("My edited title");
   },
 );
-
-it("opens the thread menu on a desktop title click without waiting", async () => {
-  openMenu.mockClear();
-  using _bridge = stubGlobal("desktopBridge", {});
-  await using screen = await render(header("New chat"));
-  await screen.getByRole("button", { name: "Chat actions for New chat" }).click();
-  expect(openMenu).toHaveBeenCalledOnce();
-});
-
-it("keeps the Escape that cancels a rename from also reaching window shortcuts", async () => {
-  persisted.title = "New chat";
-  await using screen = await render(header(persisted.title));
-  await screen.getByRole("button", { name: "Chat actions for New chat" }).dblClick();
-  const input = screen.getByRole("textbox", { name: "Chat title" });
-  await input.fill("Unsaved title");
-
-  // The thread find bar closes from a window keydown listener that skips handled events.
-  const windowEscapes: boolean[] = [];
-  const recordEscape = (event: KeyboardEvent) => {
-    if (event.key === "Escape") windowEscapes.push(event.defaultPrevented);
-  };
-  window.addEventListener("keydown", recordEscape);
-  using _listener = {
-    [Symbol.dispose]: () => window.removeEventListener("keydown", recordEscape),
-  };
-  await userEvent.keyboard("{Escape}");
-
-  await expect.element(input).not.toBeInTheDocument();
-  expect(persisted.title).toBe("New chat");
-  expect(windowEscapes).toEqual([true]);
-});

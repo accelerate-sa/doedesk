@@ -1022,7 +1022,9 @@ const make = Effect.gen(function* () {
           return { text: input.text, inCopy: false };
         }
         // What the message names is added, like a file picked from the list.
-        const mentions = collectComposerInlineTokens(`${input.text} `).flatMap((token) => {
+        const mentions = collectComposerInlineTokens(`${input.text} `, {
+          keepTrailingMentionPunctuation: true,
+        }).flatMap((token) => {
           if (token.type !== "mention") return [];
           const named = mentionedPath(before.real, token);
           return named === undefined ? [] : [{ ...token, ...named }];

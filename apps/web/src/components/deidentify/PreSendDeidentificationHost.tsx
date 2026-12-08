@@ -1,6 +1,6 @@
 import { reviewedOfSentence } from "@t3tools/client-runtime/state/chat-copy";
 import type { DeidentifyMode } from "@t3tools/contracts";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, plural, part } from "gt-react";
 import { CheckIcon, FolderIcon, TriangleAlertIcon } from "lucide-react";
 
 import { FileName } from "~/components/FileName";
@@ -53,11 +53,9 @@ function FolderRow({ folder, counted }: { folder: PreSendFolderRow; counted: boo
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="file-name truncate text-sm">
           {folder.kind === "wholeFolder" ? (
-            gt("The whole folder")
+            gt`The whole folder`
           ) : folder.kind === "files" ? (
-            gt("{count, plural, one {{count} file} other {{count} files}}", {
-              count: folder.files ?? 0,
-            })
+            gt`${plural({ count: folder.files ?? 0 }, { one: part`${{ count: folder.files ?? 0 }} file`, other: part`${{ count: folder.files ?? 0 }} files` })}`
           ) : (
             <FileName name={folder.name ?? ""} />
           )}
@@ -106,7 +104,7 @@ export function PreSendDeidentificationHost({
           {stop === null || !listed ? null : (
             <DialogPanel>
               <div className="flex flex-col gap-2 text-start" data-review-stop={stop.kind}>
-                <ul aria-label={gt("Files to review")} className="divide-y">
+                <ul aria-label={gt`Files to review`} className="divide-y">
                   {stop.files.map((entry) => (
                     <WaitingRow entry={entry} key={entry.id} />
                   ))}
@@ -117,12 +115,10 @@ export function PreSendDeidentificationHost({
                 {allReviewed ? null : (
                   <p className="text-muted-foreground text-xs" data-review-stop-note>
                     {stop.elsewhere
-                      ? gt(
-                          "This chat runs on another computer, so its files cannot be opened for review from here. They are checked automatically on that computer. To review them first, open DoeDesk there.",
-                        )
+                      ? gt`This chat runs on another computer, so its files cannot be opened for review from here. They are checked automatically on that computer. To review them first, open DoeDesk there.`
                       : stop.kind === "strict"
-                        ? gt("This folder requires your review before anything in it is sent.")
-                        : gt("Files you have not opened are checked automatically.")}
+                        ? gt`This folder requires your review before anything in it is sent.`
+                        : gt`Files you have not opened are checked automatically.`}
                   </p>
                 )}
               </div>

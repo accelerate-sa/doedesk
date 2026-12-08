@@ -3,21 +3,18 @@ import { localeDirection } from "@t3tools/client-runtime/locales";
 import { GTProvider } from "gt-react";
 import { useSyncExternalStore, type ReactNode } from "react";
 
-import { getFormattingLocale, getI18nSnapshot, persistGTLocale, subscribeI18n } from "./runtime";
-
-const reloadToSetting = (state: { readonly locale: string }) => persistGTLocale(state.locale);
+import { getFormattingLocale, getI18nSnapshot, subscribeI18n } from "./runtime";
 
 export function useFormattingLocale(): string | undefined {
   return useSyncExternalStore(subscribeI18n, getFormattingLocale);
 }
 
 export function I18nProvider({ children }: { readonly children: ReactNode }) {
-  const { locale, translations } = useSyncExternalStore(subscribeI18n, getI18nSnapshot);
+  const { locale } = useSyncExternalStore(subscribeI18n, getI18nSnapshot);
+  // GT loads each catalog itself; the runtime has it cached before it names the locale here.
   return (
     <DirectionProvider direction={localeDirection(locale)}>
-      <GTProvider locale={locale} translations={translations} _reload={reloadToSetting}>
-        {children}
-      </GTProvider>
+      <GTProvider locale={locale}>{children}</GTProvider>
     </DirectionProvider>
   );
 }

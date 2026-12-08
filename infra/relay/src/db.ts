@@ -110,6 +110,7 @@ export const RelayHyperdrive = Effect.gen(function* () {
     caching: {
       disabled: true,
     },
+    // The operator's Postgres is reached directly, so this stays under its max_connections.
     originConnectionLimit: 40,
   });
 });

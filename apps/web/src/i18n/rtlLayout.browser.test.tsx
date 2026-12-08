@@ -43,18 +43,19 @@ describe("RTL layout and i18n direction", () => {
           <DirectionProbe />
         </I18nProvider>,
         {
-          // Direction plumbing does not depend on router state.
+          // Direction plumbing does not depend on router state; I18nProvider mounts its own GTProvider.
           router: false,
+          locale: false,
         },
       );
       await expect.element(screen.getByTestId("base-ui-direction")).toHaveTextContent("rtl");
-      expect(document.documentElement.dir).toBe("rtl");
-      expect(document.documentElement.lang).toBe("ar");
+      await expect.poll(() => document.documentElement.dir).toBe("rtl");
+      await expect.poll(() => document.documentElement.lang).toBe("ar");
 
       updateClientSettings({ language: "en" });
       await expect.element(screen.getByTestId("base-ui-direction")).toHaveTextContent("ltr");
-      expect(document.documentElement.dir).toBe("ltr");
-      expect(document.documentElement.lang).toBe("en");
+      await expect.poll(() => document.documentElement.dir).toBe("ltr");
+      await expect.poll(() => document.documentElement.lang).toBe("en");
     } finally {
       updateClientSettings({ language: "en" });
       document.documentElement.dir = previousDir;
@@ -158,8 +159,9 @@ describe("RTL layout and i18n direction", () => {
           <LanguageStepHarness />
         </I18nProvider>,
         {
-          // Pure i18n/direction check without navigation.
+          // Pure i18n/direction check without navigation; I18nProvider mounts its own GTProvider.
           router: false,
+          locale: false,
         },
       );
       await expect.element(screen.getByText(/Choose your language\./)).toBeVisible();

@@ -1,5 +1,5 @@
 import type { PrivacySealedProvenanceSpan } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, plural, part } from "gt-react";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -40,7 +40,7 @@ export function SealedOutputViewer(props: {
   const documentRef = useRef<HTMLDivElement>(null);
   const segments = segmentOutputWithProvenance(props.text, props.provenance);
   const spans = segments.flatMap((segment) => (segment.kind === "span" ? [segment.span] : []));
-  const origin = gt("Finished file");
+  const origin = gt`Finished file`;
 
   if (spans.length === 0) {
     return (
@@ -73,7 +73,7 @@ export function SealedOutputViewer(props: {
   const actions = (
     <>
       <ToggleGroup
-        aria-label={gt("View")}
+        aria-label={gt`View`}
         size="sm"
         value={[mode]}
         onValueChange={(next) => {
@@ -82,16 +82,16 @@ export function SealedOutputViewer(props: {
         }}
       >
         <Toggle value="verify">
-          {gt("Verify", { $context: "tab, check where values came from" })}
+          {gt({ context: "tab, check where values came from" })`Verify`}
         </Toggle>
         <Toggle value="preview">
-          {gt("Preview", { $context: "tab, shows the file as it looks" })}
+          {gt({ context: "tab, shows the file as it looks" })`Preview`}
         </Toggle>
       </ToggleGroup>
       {props.onRevise !== undefined && props.hasTemplate !== false ? (
         <Button variant="outline" size="xs" onClick={props.onRevise}>
           <PencilLineIcon aria-hidden />
-          {gt("Revise", { $context: "button, asks the AI to change a finished file" })}
+          {gt({ context: "button, asks the AI to change a finished file" })`Revise`}
         </Button>
       ) : null}
     </>
@@ -123,17 +123,15 @@ export function SealedOutputViewer(props: {
             <bdi>{props.name}</bdi>
           </span>
           <span className="ms-2 hidden shrink-0 text-muted-foreground md:inline">
-            {gt("{count, plural, one {{count} verified value} other {{count} verified values}}", {
-              count: spans.length,
-            })}
+            {gt`${plural({ count: spans.length }, { one: part`${{ count: spans.length }} verified value`, other: part`${{ count: spans.length }} verified values` })}`}
           </span>
         </div>
         {actions}
-        <FileSurfaceAction label={gt("Save file")} onPress={props.onSave}>
+        <FileSurfaceAction label={gt`Save file`} onPress={props.onSave}>
           <DownloadIcon className="size-3.5" />
         </FileSurfaceAction>
         <FileSurfaceAction
-          label={gt("Close", { $context: "button, closes the file preview" })}
+          label={gt({ context: "button, closes the file preview" })`Close`}
           onPress={props.onClose}
         >
           <XIcon className="size-3.5" />
@@ -171,21 +169,19 @@ export function SealedOutputViewer(props: {
           </div>
         </ScrollArea>
         <aside
-          aria-label={gt("Where this value came from")}
+          aria-label={gt`Where this value came from`}
           className="flex max-h-[45%] shrink-0 flex-col border-t border-border/60 bg-card md:max-h-none md:w-80 md:border-t-0 md:border-s"
         >
           <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border/60 px-3">
             <p className="flex-1 text-xs text-muted-foreground">
               {selected === null
-                ? gt("{count, plural, one {{count} value} other {{count} values}}", {
-                    count: spans.length,
-                  })
-                : gt("{position} / {total}", { position: selected + 1, total: spans.length })}
+                ? gt`${plural({ count: spans.length }, { one: part`${{ count: spans.length }} value`, other: part`${{ count: spans.length }} values` })}`
+                : gt`${{ position: selected + 1 }} / ${{ total: spans.length }}`}
             </p>
             <Button
               variant="ghost"
               size="icon-xs"
-              aria-label={gt("Previous value")}
+              aria-label={gt`Previous value`}
               onClick={() => step(-1)}
             >
               <ChevronLeftIcon className="rtl:rotate-180" />
@@ -193,7 +189,7 @@ export function SealedOutputViewer(props: {
             <Button
               variant="ghost"
               size="icon-xs"
-              aria-label={gt("Next value")}
+              aria-label={gt`Next value`}
               onClick={() => step(1)}
             >
               <ChevronRightIcon className="rtl:rotate-180" />
@@ -203,10 +199,10 @@ export function SealedOutputViewer(props: {
             {current === undefined ? (
               <div className="grid gap-3 p-4">
                 <p className="text-sm text-muted-foreground">
-                  {gt("Select any highlighted value to check its source quote or calculation.")}
+                  {gt`Select any highlighted value to check its source quote or calculation.`}
                 </p>
                 <Button variant="outline" size="sm" className="w-fit" onClick={() => select(0)}>
-                  {gt("Start review")}
+                  {gt`Start review`}
                 </Button>
               </div>
             ) : (
@@ -225,24 +221,24 @@ function SpanDetails({ span }: { readonly span: PrivacySealedProvenanceSpan }) {
     <div className="grid gap-4 p-4 text-sm">
       <div className="grid gap-1.5">
         <Badge variant={span.kind === "document" ? "info" : "success"} className="w-fit">
-          {span.kind === "document" ? gt("From sealed file") : gt("Calculated locally")}
+          {span.kind === "document" ? gt`From sealed file` : gt`Calculated locally`}
         </Badge>
         <bdi className="text-base font-medium break-words text-foreground">{span.written}</bdi>
       </div>
       {span.kind === "document" ? (
         <>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-            <dt className="text-muted-foreground">{gt("File")}</dt>
+            <dt className="text-muted-foreground">{gt`File`}</dt>
             <dd className="min-w-0 break-words">
               <bdi>{span.documentName}</bdi>
             </dd>
             {span.line === undefined ? null : (
               <>
-                <dt className="text-muted-foreground">{gt("Line")}</dt>
+                <dt className="text-muted-foreground">{gt`Line`}</dt>
                 <dd>{span.line}</dd>
               </>
             )}
-            <dt className="text-muted-foreground">{gt("Field")}</dt>
+            <dt className="text-muted-foreground">{gt`Field`}</dt>
             <dd className="min-w-0 font-mono break-words" dir="ltr">
               {span.field}
             </dd>
@@ -252,14 +248,14 @@ function SpanDetails({ span }: { readonly span: PrivacySealedProvenanceSpan }) {
       ) : (
         <>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-            <dt className="text-muted-foreground">{gt("Field")}</dt>
+            <dt className="text-muted-foreground">{gt`Field`}</dt>
             <dd className="min-w-0 font-mono break-words" dir="ltr">
               {span.reference ?? span.field}
             </dd>
           </dl>
           {span.program === undefined ? null : (
             <div className="grid gap-1.5">
-              <p className="text-xs font-medium text-muted-foreground">{gt("Calculation")}</p>
+              <p className="text-xs font-medium text-muted-foreground">{gt`Calculation`}</p>
               <pre
                 dir="ltr"
                 className="max-h-56 overflow-auto rounded-md border border-border/60 bg-muted/40 p-2.5 font-mono text-xs leading-5 text-foreground"
@@ -270,7 +266,7 @@ function SpanDetails({ span }: { readonly span: PrivacySealedProvenanceSpan }) {
           )}
           {span.inputs === undefined || span.inputs.length === 0 ? null : (
             <div className="grid gap-1.5">
-              <p className="text-xs font-medium text-muted-foreground">{gt("Values it used")}</p>
+              <p className="text-xs font-medium text-muted-foreground">{gt`Values it used`}</p>
               <ul className="grid gap-2">
                 {span.inputs.map((input) => (
                   <li
@@ -280,7 +276,7 @@ function SpanDetails({ span }: { readonly span: PrivacySealedProvenanceSpan }) {
                     <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
                       <bdi className="min-w-0 truncate">{input.documentName}</bdi>
                       {input.line === undefined ? null : (
-                        <span>{gt("Line {line}", { line: input.line })}</span>
+                        <span>{gt`Line ${{ line: input.line }}`}</span>
                       )}
                       <span className="font-mono" dir="ltr">
                         {input.field}
@@ -308,13 +304,13 @@ function SourceQuote({
 }) {
   const gt = useGT();
   if (quote === undefined) {
-    return <p className="text-xs text-muted-foreground">{gt("No source quote was kept.")}</p>;
+    return <p className="text-xs text-muted-foreground">{gt`No source quote was kept.`}</p>;
   }
   const parts = highlightValueInQuote(quote, written);
   return (
     <figure className="grid gap-1.5">
       <figcaption className="text-xs font-medium text-muted-foreground">
-        {gt("Source quote")}
+        {gt`Source quote`}
       </figcaption>
       <blockquote
         dir="auto"

@@ -10,7 +10,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { posixLauncherScript } from "../cloud/pinnedRuntime.ts";
-import { installCli, isForegroundProcStat, isForegroundPs, offerCliInstall } from "./install.ts";
+import { installCli, offerCliInstall } from "./install.ts";
 
 const VERSION = packageJson.version;
 
@@ -297,6 +297,7 @@ it.layer(NodeServices.layer)("doedesk install", (it) => {
         yield* offer(true);
         assert.equal(asked, 1);
 
+        yield* offer(false, { args: ["auth", "session", "issue", "--token-only"] });
         yield* fs.remove(declined);
         yield* fs.remove(link);
         const waiting = yield* Deferred.make<void>();
@@ -309,21 +310,5 @@ it.layer(NodeServices.layer)("doedesk install", (it) => {
         assert.isTrue(yield* fs.exists(declined));
         assert.isFalse(yield* fs.exists(link));
       }),
-  );
-
-  it.effect("reads the terminal's foreground group from /proc and ps", () =>
-    Effect.sync(() => {
-      // The command name can hold spaces and parentheses.
-      const stat = (pgrp: number, tpgid: number) =>
-        `4242 (t3 (serve) x) S 100 ${pgrp} 100 34816 ${tpgid} 4194560 0 0`;
-      assert.isTrue(isForegroundProcStat(stat(4242, 4242)));
-      assert.isFalse(isForegroundProcStat(stat(4242, 4300)));
-      assert.isFalse(isForegroundProcStat(stat(4242, -1)));
-      assert.isFalse(isForegroundProcStat(""));
-      assert.isTrue(isForegroundPs("  4242  4242\n"));
-      assert.isFalse(isForegroundPs(" 4300  4242\n"));
-      assert.isFalse(isForegroundPs("   -1  4242\n"));
-      assert.isFalse(isForegroundPs(""));
-    }),
   );
 });

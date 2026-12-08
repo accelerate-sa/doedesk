@@ -131,7 +131,7 @@ export function ClaudeManagedSetupCard({
     pendingRef.current = false;
     setPending(false);
     if (settled._tag === "Failure") {
-      setError(gt("Claude setup failed. Try again."));
+      setError(gt`Claude setup failed. Try again.`);
       return false;
     }
     const result = settled.value;
@@ -141,7 +141,7 @@ export function ClaudeManagedSetupCard({
         setError(
           failure instanceof Error
             ? (errorDisplayMessage(failure, m) ?? failure.message)
-            : gt("Claude setup failed. Try again."),
+            : gt`Claude setup failed. Try again.`,
         );
       }
       return false;
@@ -197,12 +197,12 @@ export function ClaudeManagedSetupCard({
     if (!url) return;
     // The link comes from the computer, so only a web address is handed to the phone's browser.
     if (!/^https?:\/\//i.test(url)) {
-      setError(gt("This sign-in link is not a web address, so it was not opened."));
+      setError(gt`This sign-in link is not a web address, so it was not opened.`);
       return;
     }
     void tryOpenExternalUrl(url, "provider-auth").then((opened) => {
       if (!opened) {
-        setError(gt("Could not open the sign-in page. Copy the link and open it in your browser."));
+        setError(gt`Could not open the sign-in page. Copy the link and open it in your browser.`);
       }
     });
   };
@@ -212,7 +212,7 @@ export function ClaudeManagedSetupCard({
     const flowId = auth?.flowId ?? null;
     void tryCopyTextWithHaptic(url, { target: "Claude sign-in link" }).then((copied) => {
       if (copied) setCopiedFlowId(flowId);
-      else setError(gt("Could not copy the sign-in link."));
+      else setError(gt`Could not copy the sign-in link.`);
     });
   };
 
@@ -238,24 +238,18 @@ export function ClaudeManagedSetupCard({
 
   const signOut = () =>
     Dialog.confirm({
-      title: gt("Sign out?"),
-      message: gt(
-        "Running chats sharing this sign-in on {environment} will stop. Chat history is kept.",
-        { environment: environment.label },
-      ),
-      confirmText: gt("Sign out"),
+      title: gt`Sign out?`,
+      message: gt`Running chats sharing this sign-in on ${{ environment: environment.label }} will stop. Chat history is kept.`,
+      confirmText: gt`Sign out`,
       destructive: true,
       onConfirm: () => void run(() => logoutAuth(target)),
     });
 
   const removeRuntime = () =>
     Dialog.confirm({
-      title: gt("Remove downloaded Claude?"),
-      message: gt(
-        "This removes the copy of Claude that DoeDesk downloaded to {environment}. Your sign-in and chat history are kept.",
-        { environment: environment.label },
-      ),
-      confirmText: gt("Remove"),
+      title: gt`Remove downloaded Claude?`,
+      message: gt`This removes the copy of Claude that DoeDesk downloaded to ${{ environment: environment.label }}. Your sign-in and chat history are kept.`,
+      confirmText: gt`Remove`,
       destructive: true,
       onConfirm: () => void run(() => removeInstall(target)),
     });
@@ -263,20 +257,15 @@ export function ClaudeManagedSetupCard({
   const installText =
     installation?.phase === "downloading"
       ? installation.totalBytes === null
-        ? gt("Downloading {downloaded} MB.", {
-            downloaded: megabytes(installation.downloadedBytes),
-          })
-        : gt("Downloading {downloaded} MB of {total} MB.", {
-            downloaded: megabytes(installation.downloadedBytes),
-            total: megabytes(installation.totalBytes),
-          })
+        ? gt`Downloading ${{ downloaded: megabytes(installation.downloadedBytes) }} MB.`
+        : gt`Downloading ${{ downloaded: megabytes(installation.downloadedBytes) }} MB of ${{ total: megabytes(installation.totalBytes) }} MB.`
       : installation?.phase === "extracting"
-        ? gt("Extracting Claude.")
-        : gt("Checking Claude.");
+        ? gt`Extracting Claude.`
+        : gt`Checking Claude.`;
   const progress =
     step === "installing" ? (
       <Progress
-        label={gt("Claude download")}
+        label={gt`Claude download`}
         value={
           installation?.phase === "downloading" &&
           installation.totalBytes !== null &&
@@ -288,56 +277,44 @@ export function ClaudeManagedSetupCard({
     ) : null;
   const runtimeText =
     installation === null
-      ? gt("Checking Claude.")
+      ? gt`Checking Claude.`
       : step === "installing"
         ? installText
         : updateVersion !== null
-          ? gt("Update available: v{version}.", { version: updateVersion })
+          ? gt`Update available: v${{ version: updateVersion }}.`
           : managedVersion !== null
-            ? gt("Installed · v{version}.", { version: managedVersion })
+            ? gt`Installed · v${{ version: managedVersion }}.`
             : provider.installed
-              ? gt("Installed.")
+              ? gt`Installed.`
               : !canInstall
-                ? gt("Claude was not found at the program path set for it in Settings.")
+                ? gt`Claude was not found at the program path set for it in Settings.`
                 : installation.totalBytes
-                  ? gt("{size} MB download.", {
-                      size: Math.ceil(installation.totalBytes / 1_000_000),
-                    })
-                  : gt("Not installed.");
+                  ? gt`${{ size: Math.ceil(installation.totalBytes / 1_000_000) }} MB download.`
+                  : gt`Not installed.`;
   const accountText =
     step === "installing"
       ? showRuntime
-        ? gt("You sign in here once Claude is installed.")
+        ? gt`You sign in here once Claude is installed.`
         : installText
       : step === "signingIn"
         ? url
           ? codeField !== null
-            ? gt("Open the sign-in page, then paste the code it shows here.")
-            : gt("Finish signing in in your browser.")
+            ? gt`Open the sign-in page, then paste the code it shows here.`
+            : gt`Finish signing in in your browser.`
           : auth?.phase === "starting" || auth === null
-            ? gt("Starting sign-in…")
-            : gt("Finishing sign-in...")
+            ? gt`Starting sign-in…`
+            : gt`Finishing sign-in...`
         : step === "ready"
-          ? gt("Signed in")
+          ? gt`Signed in`
           : !provider.enabled
-            ? gt("Turned off")
+            ? gt`Turned off`
             : step === "missingProgram"
-              ? gt("Claude was not found at the program path set for it in Settings.")
+              ? gt`Claude was not found at the program path set for it in Settings.`
               : step === "install"
                 ? installation?.totalBytes
-                  ? gt(
-                      "DoeDesk downloads Claude to {environment} ({size} MB). Then you sign in here.",
-                      {
-                        environment: environment.label,
-                        size: Math.ceil(installation.totalBytes / 1_000_000),
-                      },
-                    )
-                  : gt("DoeDesk downloads Claude to {environment}. Then you sign in here.", {
-                      environment: environment.label,
-                    })
-                : gt(
-                    "Use your Claude subscription, or an Anthropic Console account billed by use.",
-                  );
+                  ? gt`DoeDesk downloads Claude to ${{ environment: environment.label }} (${{ size: Math.ceil(installation.totalBytes / 1_000_000) }} MB). Then you sign in here.`
+                  : gt`DoeDesk downloads Claude to ${{ environment: environment.label }}. Then you sign in here.`
+                : gt`Use your Claude subscription, or an Anthropic Console account billed by use.`;
   const email = step === "ready" && provider.enabled ? provider.auth.email?.trim() : undefined;
   const failure =
     error ??
@@ -359,14 +336,14 @@ export function ClaudeManagedSetupCard({
         <View className="gap-2 border-t border-border-subtle px-4 py-3">
           <View className={rowClassName}>
             <ProviderAccountSummary
-              name={gt("Runtime", { $context: "the Claude program DoeDesk downloads" })}
+              name={gt({ context: "the Claude program DoeDesk downloads" })`Runtime`}
               status={runtimeText}
               email={undefined}
             />
             {installation?.canRemove && step !== "installing" ? (
               <ControlPill
                 icon="trash"
-                accessibilityLabel={gt("Remove downloaded runtime")}
+                accessibilityLabel={gt`Remove downloaded runtime`}
                 disabled={unavailable || busy}
                 onPress={removeRuntime}
               />
@@ -374,7 +351,7 @@ export function ClaudeManagedSetupCard({
             {step === "installing" ? (
               <ControlPill
                 variant="pill"
-                label={gt("Cancel installation")}
+                label={gt`Cancel installation`}
                 disabled={cancelDisabled}
                 onPress={cancel}
               />
@@ -383,14 +360,14 @@ export function ClaudeManagedSetupCard({
                 variant="pill"
                 label={
                   updateVersion !== null
-                    ? gt("Update Claude")
+                    ? gt`Update Claude`
                     : managedVersion !== null
-                      ? gt("Reinstall Claude")
+                      ? gt`Reinstall Claude`
                       : installation?.phase === "failed" || installation?.phase === "cancelled"
-                        ? gt("Retry installation")
+                        ? gt`Retry installation`
                         : provider.installed
-                          ? gt("Install managed runtime")
-                          : gt("Install Claude")
+                          ? gt`Install managed runtime`
+                          : gt`Install Claude`
                 }
                 disabled={unavailable || busy}
                 onPress={() => void install(beginOperation())}
@@ -404,7 +381,7 @@ export function ClaudeManagedSetupCard({
         <View className={rowClassName}>
           <ProviderAccountSummary
             key={email}
-            name={gt("Account", { $context: "the account an AI tool is signed in with" })}
+            name={gt({ context: "the account an AI tool is signed in with" })`Account`}
             status={accountText}
             email={email}
           />
@@ -415,7 +392,7 @@ export function ClaudeManagedSetupCard({
           ) : step === "ready" && canSignOut ? (
             <ControlPill
               variant="pill"
-              label={gt("Sign out")}
+              label={gt`Sign out`}
               disabled={unavailable || busy}
               onPress={signOut}
             />
@@ -427,10 +404,10 @@ export function ClaudeManagedSetupCard({
             {codeField !== null ? (
               <View className="flex-row items-center gap-2">
                 <TextInput
-                  accessibilityLabel={gt("Code from the sign-in page")}
+                  accessibilityLabel={gt`Code from the sign-in page`}
                   className="min-w-0 flex-1 rounded-lg border border-border-subtle px-3 py-2 text-base text-foreground"
                   placeholderTextColorClassName="accent-foreground-muted"
-                  placeholder={gt("Paste the code")}
+                  placeholder={gt`Paste the code`}
                   // The code is Latin text; left to right keeps it readable in an Arabic layout.
                   style={{ writingDirection: "ltr", textAlign: "left" }}
                   autoCapitalize="none"
@@ -445,7 +422,7 @@ export function ClaudeManagedSetupCard({
                 />
                 <ControlPill
                   variant={code.trim() ? "primary" : "pill"}
-                  label={gt("Continue")}
+                  label={gt`Continue`}
                   disabled={pending || !code.trim()}
                   onPress={submitCode}
                 />
@@ -456,15 +433,15 @@ export function ClaudeManagedSetupCard({
                 <>
                   <ControlPill
                     variant={code.trim() ? "pill" : "primary"}
-                    label={gt("Open sign-in page")}
+                    label={gt`Open sign-in page`}
                     onPress={openSignInPage}
                   />
                   <ControlPill
                     variant="pill"
                     label={
                       copiedFlowId !== null && copiedFlowId === auth?.flowId
-                        ? gt("Link copied")
-                        : gt("Copy link")
+                        ? gt`Link copied`
+                        : gt`Copy link`
                     }
                     onPress={copyLink}
                   />
@@ -472,7 +449,7 @@ export function ClaudeManagedSetupCard({
               ) : null}
               <ControlPill
                 variant="pill"
-                label={gt("Cancel")}
+                label={gt`Cancel`}
                 disabled={cancelDisabled}
                 onPress={cancel}
               />
@@ -484,10 +461,10 @@ export function ClaudeManagedSetupCard({
               variant="primary"
               label={
                 retrying
-                  ? gt("Try again")
+                  ? gt`Try again`
                   : step === "install"
-                    ? gt("Set up Claude")
-                    : gt("Sign in with Claude")
+                    ? gt`Set up Claude`
+                    : gt`Sign in with Claude`
               }
               disabled={unavailable || busy}
               onPress={() => setup()}
@@ -495,7 +472,7 @@ export function ClaudeManagedSetupCard({
             {consoleMethod ? (
               <ControlPill
                 variant="pill"
-                label={gt("Use an API account")}
+                label={gt`Use an API account`}
                 disabled={unavailable || busy}
                 onPress={() => setup(consoleMethod.id)}
               />

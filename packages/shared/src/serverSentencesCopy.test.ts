@@ -6,14 +6,16 @@ import {
   WorkingCopyRefusalReason,
   WorkingCopyWithheldReason,
 } from "@t3tools/contracts";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import { sealedToolTitle, serverSentence } from "./serverSentencesCopy.ts";
 
 // Stands in for a language: shows which sentences were handed over for translation.
 const translated = ((message: unknown) =>
-  typeof message === "string" ? "<t>" : message) as MFunctionType;
+  typeof message === "string" || (typeof message === "object" && message !== null)
+    ? "<t>"
+    : message) as M;
 
 describe("sentences the server writes in English", () => {
   it("hands over the fixed ones a person meets, with their values, and leaves the rest", () => {
@@ -66,7 +68,7 @@ describe("sentences the server writes in English", () => {
     serverSentence(named, ((message: unknown) => {
       seen.push(message);
       return "";
-    }) as MFunctionType);
+    }) as M);
     expect(JSON.stringify(seen)).toContain("lease.pdf");
     // A next step this version does not know is left as the server wrote it.
     expect(

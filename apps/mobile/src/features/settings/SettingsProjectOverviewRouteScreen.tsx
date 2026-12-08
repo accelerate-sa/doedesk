@@ -1,5 +1,5 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { T, useGT } from "gt-react-native";
+import { T, useGT, plural, part } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -89,7 +89,7 @@ export function SettingsProjectOverviewRouteScreen() {
       .filter((project) => selectedEnvironmentIds.has(project.environmentId)) ?? [];
 
   return (
-    <SettingsScreen title={gt("Folders")} menus={[environmentMenu]}>
+    <SettingsScreen title={gt`Folders`} menus={[environmentMenu]}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -190,7 +190,7 @@ function ProjectOverviewContent(props: {
     setIsOrganizing(true);
     for (const member of allMembers) {
       if (!readEnvironmentScope(member.environmentId, AuthOrchestrationOperateScope)) {
-        Dialog.alert(gt("Failed to update folder"), gt("This connection can no longer change it."));
+        Dialog.alert(gt`Failed to update folder`, gt`This connection can no longer change it.`);
         break;
       }
       const result = await organizeProject({
@@ -201,10 +201,10 @@ function ProjectOverviewContent(props: {
         if (!isAtomCommandInterrupted(result)) {
           const error = squashAtomCommandFailure(result);
           Dialog.alert(
-            gt('Failed to update "{project}"', { project: member.title }),
+            gt`Failed to update "${{ project: member.title }}"`,
             error instanceof Error
               ? (errorDisplayMessage(error, m) ?? error.message)
-              : gt("An error occurred."),
+              : gt`An error occurred.`,
           );
         }
         break;
@@ -224,12 +224,10 @@ function ProjectOverviewContent(props: {
       (entry) => entry.environmentId === denied.environmentId,
     );
     Dialog.alert(
-      gt("Failed to remove folder"),
+      gt`Failed to remove folder`,
       environment
-        ? gt("This connection cannot change folders in {environment}.", {
-            environment: environment.label,
-          })
-        : gt("This connection cannot change folders in this computer."),
+        ? gt`This connection cannot change folders in ${{ environment: environment.label }}.`
+        : gt`This connection cannot change folders in this computer.`,
     );
     return false;
   };
@@ -254,9 +252,9 @@ function ProjectOverviewContent(props: {
       m,
     );
     Dialog.confirm({
-      title: plan.targetKind === "checkout" ? gt("Remove checkout") : gt("Remove folder"),
+      title: plan.targetKind === "checkout" ? gt`Remove checkout` : gt`Remove folder`,
       message: plan.confirmationMessage,
-      confirmText: plan.targetKind === "checkout" ? gt("Remove checkout") : gt("Remove folder"),
+      confirmText: plan.targetKind === "checkout" ? gt`Remove checkout` : gt`Remove folder`,
       destructive: true,
       onCancel: finishRemoval,
       onConfirm: () => {
@@ -273,10 +271,10 @@ function ProjectOverviewContent(props: {
               if (!isAtomCommandInterrupted(result)) {
                 const error = squashAtomCommandFailure(result);
                 Dialog.alert(
-                  gt('Failed to remove "{project}"', { project: member.title }),
+                  gt`Failed to remove "${{ project: member.title }}"`,
                   error instanceof Error
                     ? (errorDisplayMessage(error, m) ?? error.message)
-                    : gt("An error occurred."),
+                    : gt`An error occurred.`,
                 );
               }
               return;
@@ -337,21 +335,25 @@ function ProjectOverviewContent(props: {
             {displayName}
           </Text>
           <Text className="text-sm text-foreground-muted">
-            {gt("{count, plural, one {{count} checkout} other {{count} checkouts}}", {
-              count: props.members.length,
-            })}
+            {gt`${plural(
+              { count: props.members.length },
+              {
+                one: part`${{ count: props.members.length }} checkout`,
+                other: part`${{ count: props.members.length }} checkouts`,
+              },
+            )}`}
           </Text>
         </View>
       </View>
 
-      <SettingsSection title={gt("Folder")}>
+      <SettingsSection title={gt`Folder`}>
         <View className="gap-3 p-4">
           <Text className="text-sm font-t3-medium text-foreground-muted">
             <T>Name</T>
           </Text>
           <View className="flex-row items-center gap-3">
             <AppTextInput
-              accessibilityLabel={gt("Folder name")}
+              accessibilityLabel={gt`Folder name`}
               className="min-h-11 min-w-0 flex-1 rounded-xl border-continuous bg-card px-3 text-base text-foreground"
               value={draftName ?? displayName}
               onChangeText={setDraftName}
@@ -361,8 +363,8 @@ function ProjectOverviewContent(props: {
             />
             {canSave ? (
               <Button
-                label={gt("Save")}
-                accessibilityHint={gt("Save folder name")}
+                label={gt`Save`}
+                accessibilityHint={gt`Save folder name`}
                 tone="secondary"
                 onPress={saveName}
               />
@@ -372,14 +374,14 @@ function ProjectOverviewContent(props: {
       </SettingsSection>
 
       {canOrganize ? (
-        <SettingsSection title={gt("Organize")}>
+        <SettingsSection title={gt`Organize`}>
           <SettingsSwitchRow
             icon="pin"
-            label={gt("Pin", { $context: "verb, keep the project at the top" })}
+            label={gt({ context: "verb, keep the project at the top" })`Pin`}
             subtitle={
               offline
-                ? gt("Connect every machine with this folder to change this.")
-                : gt("Pinned folders come first in folder pickers.")
+                ? gt`Connect every machine with this folder to change this.`
+                : gt`Pinned folders come first in folder pickers.`
             }
             value={props.group.pinned}
             disabled={isOrganizing || offline}
@@ -387,11 +389,11 @@ function ProjectOverviewContent(props: {
           />
           <SettingsActionRow
             icon="archivebox"
-            label={props.group.archived ? gt("Unarchive folder") : gt("Archive folder")}
+            label={props.group.archived ? gt`Unarchive folder` : gt`Archive folder`}
             description={
               props.group.archived
-                ? gt("Hidden from folder pickers. Chats and files are kept.")
-                : gt("Hides the folder from folder pickers. Chats and files are kept.")
+                ? gt`Hidden from folder pickers. Chats and files are kept.`
+                : gt`Hides the folder from folder pickers. Chats and files are kept.`
             }
             disabled={isOrganizing || offline}
             onPress={() => void organize({ archived: !props.group.archived })}
@@ -399,7 +401,7 @@ function ProjectOverviewContent(props: {
         </SettingsSection>
       ) : null}
 
-      <SettingsSection title={gt("Checkouts")}>
+      <SettingsSection title={gt`Checkouts`}>
         {props.members.map((member, index) => {
           const environment = props.environments.find(
             (entry) => entry.environmentId === member.environmentId,
@@ -416,7 +418,7 @@ function ProjectOverviewContent(props: {
                     : "text-lg text-foreground"
                 }
               >
-                {environment?.label ?? gt("Environment")}
+                {environment?.label ?? gt`Environment`}
               </Text>
               {environment?.displayUrl ? (
                 <Text className="text-sm leading-normal text-foreground-muted">
@@ -447,37 +449,33 @@ function ProjectOverviewContent(props: {
             member={member}
             title={
               props.members.length === 1
-                ? gt("Repositories")
-                : gt("Repositories · {environment}", {
-                    environment: environment ?? gt("Environment"),
-                  })
+                ? gt`Repositories`
+                : gt`Repositories · ${{ environment: environment ?? gt`Environment` }}`
             }
           />
         );
       })}
-      <SettingsSection
-        title={gt("Danger", { $context: "section heading for destructive actions" })}
-      >
+      <SettingsSection title={gt({ context: "section heading for destructive actions" })`Danger`}>
         <SettingsActionRow
           icon="trash"
           label={
             props.hasOtherMembers
-              ? gt("Remove checkout")
+              ? gt`Remove checkout`
               : props.members.length > 1
-                ? gt("Remove this folder everywhere")
-                : gt("Remove folder")
+                ? gt`Remove this folder everywhere`
+                : gt`Remove folder`
           }
           description={
             props.hasOtherMembers
-              ? gt(
-                  "Deletes the selected machine's checkout entries and their chats. Other machines and files on disk are not touched.",
-                )
+              ? gt`Deletes the selected machine's checkout entries and their chats. Other machines and files on disk are not touched.`
               : props.members.length > 1
-                ? gt(
-                    "{count, plural, other {Deletes all {count} checkout entries and their chats on every machine. Files on disk are not touched.}}",
+                ? gt`${plural(
                     { count: props.members.length },
-                  )
-                : gt("Deletes the folder entry and its chats. Files on disk are not touched.")
+                    {
+                      other: part`Deletes all ${{ count: props.members.length }} checkout entries and their chats on every machine. Files on disk are not touched.`,
+                    },
+                  )}`
+                : gt`Deletes the folder entry and its chats. Files on disk are not touched.`
           }
           tone="danger"
           disabled={!canRemoveGroup || isRemoving}
@@ -499,7 +497,7 @@ function RemoveCheckoutAction(props: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={gt("Remove checkout {path}", { path: props.member.workspaceRoot })}
+      accessibilityLabel={gt`Remove checkout ${{ path: props.member.workspaceRoot }}`}
       disabled={props.disabled || !canRemove}
       onPress={props.onPress}
       className="self-start rounded-full border border-border bg-card px-3 py-1.5 disabled:opacity-40"

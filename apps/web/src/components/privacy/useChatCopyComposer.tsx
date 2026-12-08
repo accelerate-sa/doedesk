@@ -32,7 +32,7 @@ import type {
 } from "@t3tools/contracts";
 import { collectComposerInlineTokens } from "@t3tools/shared/composerInlineTokens";
 import { fileBasename } from "@t3tools/shared/path";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useMessages, plural, part } from "gt-react";
 import {
   CheckIcon,
   FileClockIcon,
@@ -159,7 +159,7 @@ export function useChatCopyComposer(input: {
   );
   // Hidden entries, such as version history, are never given to the AI.
   const folderHasFiles = (top.data?.entries ?? []).some(
-    (entry) => !entry.path.split("/").some((part) => part.startsWith(".")),
+    (entry) => !entry.path.split("/").some((segment) => segment.startsWith(".")),
   );
 
   const mentions = collectComposerInlineTokens(`${input.prompt} `).flatMap((token) =>
@@ -263,10 +263,10 @@ export function useChatCopyComposer(input: {
         leave === undefined ? undefined : (
           <>
             <Button size="xs" variant="ghost" onClick={() => leave("masked")}>
-              {gt("Switch to Masked")}
+              {gt`Switch to Masked`}
             </Button>
             <Button size="xs" variant="ghost" onClick={() => leave("redacted")}>
-              {gt("Switch to Redacted")}
+              {gt`Switch to Redacted`}
             </Button>
           </>
         ),
@@ -286,21 +286,19 @@ export function useChatCopyComposer(input: {
       icon: <ShieldAlertIcon />,
       title: notConfinableSentence(confinement, input.toolName, resolve),
       description: sealedFolder
-        ? gt(
-            "Your message is not sent. Choose another AI tool: Unmasked is unavailable while this folder has sealed files.",
-          )
-        : gt("Your message is not sent. Choose another AI tool, or send it Unmasked."),
+        ? gt`Your message is not sent. Choose another AI tool: Unmasked is unavailable while this folder has sealed files.`
+        : gt`Your message is not sent. Choose another AI tool, or send it Unmasked.`,
       actions:
         input.onChooseTool === null && !canUnmask ? undefined : (
           <>
             {input.onChooseTool === null ? null : (
               <Button size="xs" variant="ghost" onClick={input.onChooseTool}>
-                {gt("Choose another AI tool")}
+                {gt`Choose another AI tool`}
               </Button>
             )}
             {canUnmask ? (
               <Button size="xs" variant="ghost" onClick={input.onSendUnmasked}>
-                {gt("Send this chat Unmasked")}
+                {gt`Send this chat Unmasked`}
               </Button>
             ) : null}
           </>
@@ -311,14 +309,14 @@ export function useChatCopyComposer(input: {
       id: "privacy-no-files",
       variant: "info",
       icon: <FileQuestionIcon />,
-      title: gt("Your AI has no files in this chat, so it cannot read this folder's documents."),
+      title: gt`Your AI has no files in this chat, so it cannot read this folder's documents.`,
       actions: (
         <>
           <Button size="xs" variant="ghost" onClick={openFiles} data-no-files-action="add">
-            {gt("Add files")}
+            {gt`Add files`}
           </Button>
           <Button size="xs" variant="ghost" onClick={addWholeFolder} data-no-files-action="folder">
-            {gt("Add the whole folder")}
+            {gt`Add the whole folder`}
           </Button>
           <Button
             size="xs"
@@ -326,7 +324,7 @@ export function useChatCopyComposer(input: {
             onClick={input.onSendAnyway}
             data-no-files-action="send"
           >
-            {gt("Send anyway")}
+            {gt`Send anyway`}
           </Button>
         </>
       ),
@@ -338,11 +336,8 @@ export function useChatCopyComposer(input: {
       id: "privacy-held-changes",
       variant: "info",
       icon: <FileClockIcon />,
-      title: gt(
-        "{count, plural, one {{count} change is waiting for you} other {{count} changes are waiting for you}}",
-        { count: held.length },
-      ),
-      description: gt("Nothing in your folder changes until you decide."),
+      title: gt`${plural({ count: held.length }, { one: part`${{ count: held.length }} change is waiting for you`, other: part`${{ count: held.length }} changes are waiting for you` })}`,
+      description: gt`Nothing in your folder changes until you decide.`,
       actions:
         canChange && all.length > 1 ? (
           <Button
@@ -351,7 +346,7 @@ export function useChatCopyComposer(input: {
             data-held-apply-all
             onClick={() => void settle(all, "apply")}
           >
-            {gt("Apply all")}
+            {gt`Apply all`}
           </Button>
         ) : undefined,
       children: (
@@ -394,9 +389,7 @@ export function useChatCopyComposer(input: {
       title:
         sentences.length === 1 && only !== undefined
           ? only.text
-          : gt("{count, plural, one {{count} change settled} other {{count} changes settled}}", {
-              count: sentences.length,
-            }),
+          : gt`${plural({ count: sentences.length }, { one: part`${{ count: sentences.length }} change settled`, other: part`${{ count: sentences.length }} changes settled` })}`,
       children:
         sentences.length > 1 ? (
           <ul className="flex max-h-40 flex-col gap-0.5 overflow-y-auto text-start text-muted-foreground text-sm">
@@ -405,7 +398,7 @@ export function useChatCopyComposer(input: {
             ))}
           </ul>
         ) : undefined,
-      dismissLabel: gt("Dismiss"),
+      dismissLabel: gt`Dismiss`,
       onDismiss: () => markSettledSeen(threadRef, newest.at),
     });
   }
@@ -426,29 +419,21 @@ export function useChatCopyComposer(input: {
     <ComposerControl
       aria-label={
         whole === undefined
-          ? gt(
-              "{count, plural, =0 {What your AI can see in this chat: no files} one {What your AI can see in this chat: {count} file} other {What your AI can see in this chat: {count} files}}",
-              { count: given },
-            )
+          ? gt`${plural({ count: given }, { "=0": "What your AI can see in this chat: no files", one: part`What your AI can see in this chat: ${{ count: given }} file`, other: part`What your AI can see in this chat: ${{ count: given }} files` })}`
           : wholeCounted
-            ? gt(
-                "{count, plural, one {What your AI can see in this chat: the whole folder, {count} file} other {What your AI can see in this chat: the whole folder, {count} files}}",
-                { count: wholeCount },
-              )
-            : gt("What your AI can see in this chat: the whole folder")
+            ? gt`${plural({ count: wholeCount }, { one: part`What your AI can see in this chat: the whole folder, ${{ count: wholeCount }} file`, other: part`What your AI can see in this chat: the whole folder, ${{ count: wholeCount }} files` })}`
+            : gt`What your AI can see in this chat: the whole folder`
       }
-      title={gt("Files your AI can see in this chat")}
+      title={gt`Files your AI can see in this chat`}
       data-chat-files-control={whole === undefined ? given : wholeCounted ? wholeCount : "folder"}
       onClick={openFiles}
     >
       <ComposerControlIcon icon={whole === undefined ? FilesIcon : FolderOpenIcon} />
       {whole !== undefined && !wholeCounted ? (
-        <span data-composer-control-label>{gt("All", { $context: "all files" })}</span>
+        <span data-composer-control-label>{gt({ context: "all files" })`All`}</span>
       ) : (whole === undefined ? given : wholeCount) > 0 ? (
         <span data-composer-control-label className="tabular-nums">
-          {gt("{count, plural, one {{count} file} other {{count} files}}", {
-            count: whole === undefined ? given : wholeCount,
-          })}
+          {gt`${plural({ count: whole === undefined ? given : wholeCount }, { one: part`${{ count: whole === undefined ? given : wholeCount }} file`, other: part`${{ count: whole === undefined ? given : wholeCount }} files` })}`}
         </span>
       ) : null}
     </ComposerControl>

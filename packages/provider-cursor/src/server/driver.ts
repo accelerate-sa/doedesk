@@ -65,7 +65,7 @@ export const CursorDriver: ProviderDriver<
 > = {
   driverKind: DRIVER_KIND,
   metadata: {
-    displayName: "Cursor",
+    displayName: "Grok Build",
     supportsMultipleInstances: true,
   },
   configSchema: CursorSettings,
@@ -107,7 +107,7 @@ export const CursorDriver: ProviderDriver<
     const stampIdentity = withInstanceIdentity({
       instanceId,
       driverKind: DRIVER_KIND,
-      displayName: displayName ?? "Cursor",
+      displayName: displayName ?? "Grok Build",
       accentColor,
       continuationGroupKey: continuationIdentity.continuationKey,
     });
@@ -126,14 +126,14 @@ export const CursorDriver: ProviderDriver<
           new ProviderDriverError({
             driver: DRIVER_KIND,
             instanceId,
-            detail: "Could not open the Cursor credential store.",
+            detail: "Could not open the Grok Build credential store.",
             cause,
           }),
       ),
     );
     const auth = yield* makeCursorAuth({
       instanceId,
-      displayName: displayName ?? "Cursor",
+      displayName: displayName ?? "Grok Build",
       enabled,
       ...(processEnv.CURSOR_API_KEY ? { apiKey: processEnv.CURSOR_API_KEY } : {}),
       store: credentials.store,
@@ -147,7 +147,8 @@ export const CursorDriver: ProviderDriver<
                   new ProviderSetupError({
                     instanceId,
                     operation: "start",
-                    detail: provider.message ?? "Could not verify the Cursor sign-in. Try again.",
+                    detail:
+                      provider.message ?? "Could not verify the Grok Build sign-in. Try again.",
                   }),
                 ),
           ),
@@ -165,6 +166,9 @@ export const CursorDriver: ProviderDriver<
 
     let catalogModels: ReadonlyArray<ServerProviderModel> = [];
     let catalogSdkModels: ReadonlyArray<SDKModel> = [];
+    // The status check needs api.cursor.com, so a failure Cursor did not answer with a 4xx
+    // (a network outage, timeout or 5xx) is retried soon, not after a full interval.
+    let catalogRejected = false;
     const orchestrationAdapter = yield* makeCursorAdapterV2({
       instanceId,
       environment: processEnv,
@@ -202,7 +206,7 @@ export const CursorDriver: ProviderDriver<
           new ProviderDriverError({
             driver: DRIVER_KIND,
             instanceId,
-            detail: "Failed to build Cursor orchestration adapter.",
+            detail: "Failed to build Grok Build orchestration adapter.",
             cause,
           }),
       ),
@@ -246,7 +250,14 @@ export const CursorDriver: ProviderDriver<
           CursorSdkCatalog.CursorSdkCatalog.of({
             // Untraced: CursorSdkCatalog.read already spans this call.
             read: Effect.fnUntraced(function* (apiKey) {
-              const snapshot = yield* catalog.read(apiKey);
+              catalogRejected = false;
+              const snapshot = yield* catalog.read(apiKey).pipe(
+                Effect.tapError((error) =>
+                  Effect.sync(() => {
+                    catalogRejected = error.status !== undefined && error.status < 500;
+                  }),
+                ),
+              );
               if (snapshot.models.length > 0) catalogSdkModels = snapshot.models;
               return snapshot;
             }),
@@ -266,13 +277,18 @@ export const CursorDriver: ProviderDriver<
       initialSnapshot: (settings) =>
         buildInitialCursorProviderSnapshot(settings.provider).pipe(Effect.map(stampSnapshot)),
       checkProvider,
+      retryCheckSoon: (provider) =>
+        provider.enabled &&
+        provider.status === "error" &&
+        provider.auth.status !== "unauthenticated" &&
+        !catalogRejected,
     }).pipe(
       Effect.mapError(
         (cause) =>
           new ProviderDriverError({
             driver: DRIVER_KIND,
             instanceId,
-            detail: "Failed to build Cursor snapshot.",
+            detail: "Failed to build Grok Build snapshot.",
             cause,
           }),
       ),
@@ -300,7 +316,7 @@ export const CursorDriver: ProviderDriver<
                     new ProviderDriverError({
                       driver: DRIVER_KIND,
                       instanceId,
-                      detail: `Failed to discover Cursor skills for '${cwd}'`,
+                      detail: `Failed to discover Grok Build skills for '${cwd}'`,
                       cause,
                     }),
                 ),

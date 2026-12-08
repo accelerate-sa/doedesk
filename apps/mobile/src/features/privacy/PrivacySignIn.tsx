@@ -62,7 +62,7 @@ export function PrivacySignIn(props: {
   const asksAgreement = purpose === "signIn" || agreementDemanded;
 
   if (options === null) {
-    return <Text className="text-sm text-foreground-muted">{gt("Loading…")}</Text>;
+    return <Text className="text-sm text-foreground-muted">{gt`Loading…`}</Text>;
   }
   const { legal } = options;
   const method = chosen ?? options.methods[0] ?? "email";
@@ -125,7 +125,7 @@ export function PrivacySignIn(props: {
   const checkLink = async (requestId: string) => {
     const result = await run({ step: "emailCheck", requestId });
     if (result !== null && !result.signedIn && result.deleted == null) {
-      setError(gt("Not signed in yet. Open the link in the email, then check again."));
+      setError(gt`Not signed in yet. Open the link in the email, then check again.`);
     }
   };
   // The box is empty every time the form is shown again.
@@ -139,7 +139,7 @@ export function PrivacySignIn(props: {
     return (
       <View className="gap-3">
         <Text className="text-sm leading-normal text-foreground-muted">{m(LEGAL_UNKNOWN)}</Text>
-        <Button size="compact" label={gt("Try again")} onPress={refresh} />
+        <Button size="compact" label={gt`Try again`} onPress={refresh} />
       </View>
     );
   }
@@ -158,18 +158,18 @@ export function PrivacySignIn(props: {
             setError(null);
           }}
           options={[
-            { value: "phone", label: gt("Phone", { $context: "sign in with a mobile number" }) },
-            { value: "email", label: gt("Email", { $context: "sign in with an email address" }) },
+            { value: "phone", label: gt({ context: "sign in with a mobile number" })`Phone` },
+            { value: "email", label: gt({ context: "sign in with an email address" })`Email` },
           ]}
         />
       ) : null}
       {stage.kind === "code" ? (
         <>
           <Text className="text-sm leading-normal text-foreground">
-            {gt("Enter the 6-digit code sent to {phone}.", { phone: `\u2066${stage.phone}\u2069` })}
+            {gt`Enter the 6-digit code sent to ${{ phone: `\u2066${stage.phone}\u2069` }}.`}
           </Text>
           <TextInput
-            accessibilityLabel={gt("Verification code")}
+            accessibilityLabel={gt`Verification code`}
             autoFocus
             keyboardType="number-pad"
             textContentType="oneTimeCode"
@@ -190,14 +190,14 @@ export function PrivacySignIn(props: {
               tone="primary"
               disabled={code.length !== 6}
               loading={busy}
-              label={gt("Verify")}
+              label={gt`Verify`}
               onPress={() => void run({ step: "phoneVerify", requestId: stage.requestId, code })}
             />
             <Button
               size="compact"
               tone="text"
               disabled={busy}
-              label={gt("Use another number")}
+              label={gt`Use another number`}
               onPress={startOver}
             />
           </View>
@@ -205,23 +205,21 @@ export function PrivacySignIn(props: {
       ) : stage.kind === "link" ? (
         <>
           <Text className="text-sm leading-normal text-foreground">
-            {gt("Check your inbox and open the sign-in link sent to {email}.", {
-              email: `\u2066${stage.email}\u2069`,
-            })}
+            {gt`Check your inbox and open the sign-in link sent to ${{ email: `\u2066${stage.email}\u2069` }}.`}
           </Text>
           <View className="flex-row flex-wrap gap-2">
             <Button
               size="compact"
               tone="primary"
               loading={busy}
-              label={gt("I opened the link")}
+              label={gt`I opened the link`}
               onPress={() => void checkLink(stage.requestId)}
             />
             <Button
               size="compact"
               tone="text"
               disabled={busy}
-              label={gt("Use another email")}
+              label={gt`Use another email`}
               onPress={startOver}
             />
           </View>
@@ -230,7 +228,7 @@ export function PrivacySignIn(props: {
         <>
           {method === "phone" ? (
             <TextInput
-              accessibilityLabel={gt("Mobile number")}
+              accessibilityLabel={gt`Mobile number`}
               // oxlint-disable-next-line t3code/no-untranslated-copy -- the shape of a number, not words
               placeholder="+966 5X XXX XXXX"
               keyboardType="phone-pad"
@@ -241,7 +239,7 @@ export function PrivacySignIn(props: {
             />
           ) : (
             <TextInput
-              accessibilityLabel={gt("Email", { $context: "sign in with an email address" })}
+              accessibilityLabel={gt({ context: "sign in with an email address" })`Email`}
               placeholder="name@example.com"
               keyboardType="email-address"
               textContentType="emailAddress"
@@ -281,7 +279,7 @@ export function PrivacySignIn(props: {
               tone="primary"
               loading={busy}
               disabled={phone.trim().length === 0}
-              label={asksAgreement ? words.sendCode : gt("Send code")}
+              label={asksAgreement ? words.sendCode : gt`Send code`}
               onPress={() => void sendCode()}
             />
           ) : (
@@ -290,7 +288,7 @@ export function PrivacySignIn(props: {
               tone="primary"
               loading={busy}
               disabled={email.trim().length === 0}
-              label={asksAgreement ? words.sendLink : gt("Send link")}
+              label={asksAgreement ? words.sendLink : gt`Send link`}
               onPress={() => void sendLink()}
             />
           )}

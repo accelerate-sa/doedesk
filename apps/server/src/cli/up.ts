@@ -27,6 +27,11 @@ import {
   runCloudCommand,
   waitForReachability,
 } from "./connect.ts";
+import {
+  connectRequestCommand,
+  hostRequestFlags,
+  requestHostEnrollment,
+} from "./connectRequest.ts";
 import { resolveHostCliCommand } from "./invocation.ts";
 import * as CliService from "./service.ts";
 
@@ -491,18 +496,47 @@ export const upCommand = Command.make("up", {
 
 export const connectCommand = Command.make("connect", {
   ...projectLocationFlags,
+  ...hostRequestFlags,
 }).pipe(
   Command.withDescription(
-    "Set up DoeDesk Connect for this machine. Same as `doedesk up --connect`.",
+    "Set up DoeDesk Connect for this machine. Same as `doedesk up --connect`. With --for, ask a signed-in device to add it instead of signing in here.",
   ),
+  Command.withExamples([
+    { command: "doedesk connect", description: "Sign in here and turn on DoeDesk Connect." },
+    {
+      command: "doedesk connect --for you@example.com --json",
+      description: "Ask to join that account. Approve from a signed-in device, even hours later.",
+    },
+    { command: "doedesk connect request status", description: "Check that request." },
+  ]),
   Command.withHandler((flags) =>
     runCloudCommand(
       flags,
-      setUp({ ...flags, connect: Option.some(true), lan: Option.none(), yes: false }),
+      Effect.gen(function* () {
+        if (Option.isSome(flags.for)) {
+          return yield* requestHostEnrollment({
+            baseDir: flags.baseDir,
+            address: flags.for.value,
+            json: flags.json,
+          });
+        }
+        if (flags.json) {
+          return yield* new CliError.UserError({
+            cause: "connect",
+            userMessage: "--json needs --for.",
+          });
+        }
+        return yield* setUp({
+          ...flags,
+          connect: Option.some(true),
+          lan: Option.none(),
+          yes: false,
+        });
+      }),
       { quietLogs: true },
     ),
   ),
-  Command.withSubcommands(connectSubcommands),
+  Command.withSubcommands([...connectSubcommands, connectRequestCommand]),
 );
 
 /** `doedesk status --json`, for scripts and agents. */

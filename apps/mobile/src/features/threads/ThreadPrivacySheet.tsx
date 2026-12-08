@@ -24,7 +24,7 @@ import {
 } from "@t3tools/client-runtime/state/chat-copy";
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { fileBasename } from "@t3tools/shared/path";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useMessages, plural, part } from "gt-react-native";
 import { useState } from "react";
 import { Alert, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -71,15 +71,15 @@ function ChangePreview(props: { readonly threadRef: ScopedThreadRef; readonly id
   const gt = useGT();
   const state = useHeldPreview(props.threadRef, props.id);
   if (state.kind === "loading") {
-    return <Text className="text-xs text-foreground-muted">{gt("Loading…")}</Text>;
+    return <Text className="text-xs text-foreground-muted">{gt`Loading…`}</Text>;
   }
   const lines = state.kind === "shown" ? heldPreviewLines(state.preview) : null;
   if (lines === null) {
     return (
       <Text className="text-xs text-foreground-muted">
         {state.kind === "failed"
-          ? gt("This change could not be shown.")
-          : gt("This change cannot be shown as text. Open the file to see it.")}
+          ? gt`This change could not be shown.`
+          : gt`This change cannot be shown as text. Open the file to see it.`}
       </Text>
     );
   }
@@ -106,7 +106,7 @@ function ChangePreview(props: { readonly threadRef: ScopedThreadRef; readonly id
       </View>
       {state.kind === "shown" && state.preview.truncated ? (
         <Text className="text-xs text-foreground-muted">
-          {gt("The file is long: only its beginning is shown.")}
+          {gt`The file is long: only its beginning is shown.`}
         </Text>
       ) : null}
     </View>
@@ -150,7 +150,7 @@ function HeldChangeCard(props: {
         <Button
           size="compact"
           tone="text"
-          label={shown ? gt("Hide the change") : gt("Show the change")}
+          label={shown ? gt`Hide the change` : gt`Show the change`}
           onPress={() => setShown(!shown)}
         />
       )}
@@ -182,7 +182,7 @@ function FileRow(props: {
   const gt = useGT();
   const m = useMessages();
   const { row } = props;
-  const name = row.kind === "wholeFolder" ? gt("The whole folder") : fileBasename(row.path);
+  const name = row.kind === "wholeFolder" ? gt`The whole folder` : fileBasename(row.path);
   const note = chatFileNote(row, m);
   return (
     <View className="flex-row items-center gap-3 border-b border-border py-3">
@@ -203,8 +203,8 @@ function FileRow(props: {
           size="compact"
           tone="text"
           disabled={props.busy}
-          accessibilityLabel={gt("Remove {name} from this chat", { name })}
-          label={gt("Remove", { $context: "verb, takes a file back from a chat" })}
+          accessibilityLabel={gt`Remove ${{ name }} from this chat`}
+          label={gt({ context: "verb, takes a file back from a chat" })`Remove`}
           onPress={props.onRemove}
         />
       )}
@@ -231,10 +231,10 @@ function AttachedFileRow(props: { readonly file: WorkingCopyAttachedFile }) {
         </Text>
         <Text className="text-xs text-foreground-muted">
           {file.withheld !== undefined
-            ? gt("Left out: {reason}", { reason: m(LEFT_OUT_REASONS[file.withheld]) })
+            ? gt`Left out: ${{ reason: m(LEFT_OUT_REASONS[file.withheld]) }}`
             : file.reviewed
-              ? gt("Attached · Reviewed")
-              : gt("Attached")}
+              ? gt`Attached · Reviewed`
+              : gt`Attached`}
         </Text>
       </View>
     </View>
@@ -270,10 +270,10 @@ function AddFiles(props: {
     .slice(0, MAX_OFFERED_FILES);
   return (
     <View className="gap-2 pt-3">
-      <Text className="text-sm text-foreground">{gt("Add a file or folder")}</Text>
+      <Text className="text-sm text-foreground">{gt`Add a file or folder`}</Text>
       <TextInput
-        accessibilityLabel={gt("Search this folder's files")}
-        placeholder={gt("Search by name")}
+        accessibilityLabel={gt`Search this folder's files`}
+        placeholder={gt`Search by name`}
         autoCapitalize="none"
         autoCorrect={false}
         value={query}
@@ -283,7 +283,7 @@ function AddFiles(props: {
         <Text className="text-xs text-danger-foreground">{search.error}</Text>
       ) : offered.length === 0 ? (
         <Text className="text-xs text-foreground-muted">
-          {search.isPending ? gt("Searching…") : gt("No file by that name that this chat lacks.")}
+          {search.isPending ? gt`Searching…` : gt`No file by that name that this chat lacks.`}
         </Text>
       ) : (
         offered.map((entry) => (
@@ -309,10 +309,8 @@ function AddFiles(props: {
               size="compact"
               tone="text"
               disabled={props.busy}
-              accessibilityLabel={gt("Add {name} to this chat", {
-                name: fileBasename(entry.path),
-              })}
-              label={gt("Add", { $context: "verb, gives a file to a chat" })}
+              accessibilityLabel={gt`Add ${{ name: fileBasename(entry.path) }} to this chat`}
+              label={gt({ context: "verb, gives a file to a chat" })`Add`}
               onPress={() => props.onAdd(entry.path)}
             />
           </View>
@@ -388,21 +386,19 @@ export function ThreadPrivacySheet({ route }: StaticScreenProps<PrivacyTarget>) 
     // Throwing the AI's version away cannot be undone, so it is asked about first.
     Alert.alert(
       change.path === null
-        ? gt("Discard your AI's change?")
-        : gt("Discard your AI's version of {name}?", { name: fileBasename(change.path) }),
-      gt(
-        "Your own file stays as it is. Your AI's version is thrown away and cannot be brought back.",
-      ),
+        ? gt`Discard your AI's change?`
+        : gt`Discard your AI's version of ${{ name: fileBasename(change.path) }}?`,
+      gt`Your own file stays as it is. Your AI's version is thrown away and cannot be brought back.`,
       [
-        { text: gt("Keep it waiting"), style: "cancel" },
-        { text: gt("Discard it"), style: "destructive", onPress: () => void run([change], action) },
+        { text: gt`Keep it waiting`, style: "cancel" },
+        { text: gt`Discard it`, style: "destructive", onPress: () => void run([change], action) },
       ],
     );
   };
 
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
-      <SheetHeader title={gt("Privacy in this chat")} onClose={() => navigation.goBack()} />
+      <SheetHeader title={gt`Privacy in this chat`} onClose={() => navigation.goBack()} />
       <ScreenContent>
         <ScrollView
           nestedScrollEnabled
@@ -412,23 +408,20 @@ export function ThreadPrivacySheet({ route }: StaticScreenProps<PrivacyTarget>) 
           contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
         >
           {status === null ? (
-            <Text className="pt-6 text-center text-sm text-foreground-muted">{gt("Loading…")}</Text>
+            <Text className="pt-6 text-center text-sm text-foreground-muted">{gt`Loading…`}</Text>
           ) : null}
           {held.length > 0 ? (
             <View className="gap-2.5">
               <View className="flex-row items-center gap-3">
                 <Text className="min-w-0 flex-1 font-t3-bold text-base text-foreground">
-                  {gt(
-                    "{count, plural, one {{count} change is waiting for you} other {{count} changes are waiting for you}}",
-                    { count: held.length },
-                  )}
+                  {gt`${plural({ count: held.length }, { one: part`${{ count: held.length }} change is waiting for you`, other: part`${{ count: held.length }} changes are waiting for you` })}`}
                 </Text>
                 {allowed && all.length > 1 ? (
                   <Button
                     size="compact"
                     tone="primary"
                     disabled={busy}
-                    label={gt("Apply all")}
+                    label={gt`Apply all`}
                     onPress={() => void run(all, "apply")}
                   />
                 ) : null}
@@ -454,7 +447,7 @@ export function ThreadPrivacySheet({ route }: StaticScreenProps<PrivacyTarget>) 
           {record.length > 0 ? (
             <View className="gap-1">
               <Text className="font-t3-bold text-sm text-foreground">
-                {gt("What was done with your AI's changes")}
+                {gt`What was done with your AI's changes`}
               </Text>
               {record.map((entry) => (
                 <Text key={entry.id} className="text-sm text-foreground-muted">
@@ -472,31 +465,24 @@ export function ThreadPrivacySheet({ route }: StaticScreenProps<PrivacyTarget>) 
           ) : null}
           {files === null ? null : !files.active ? (
             <Text className="text-sm leading-normal text-foreground-muted">
-              {gt(
-                "This chat is Unmasked: your AI works in your folder itself and can read every file on your computer, as written.",
-              )}
+              {gt`This chat is Unmasked: your AI works in your folder itself and can read every file on your computer, as written.`}
             </Text>
           ) : (
             <View>
               <Text className="font-t3-bold text-base text-foreground">
-                {gt("Files your AI can see in this chat")}
+                {gt`Files your AI can see in this chat`}
               </Text>
               <Text className="pt-1 text-sm leading-normal text-foreground-muted">
-                {gt(
-                  "Your AI sees only the files you give this chat, with personal details already taken out. It sees nothing else in the folder.",
-                )}
+                {gt`Your AI sees only the files you give this chat, with personal details already taken out. It sees nothing else in the folder.`}
               </Text>
               {files.progress === null ? null : (
                 <Text className="pt-2 text-sm text-foreground">
-                  {gt("Preparing {done} of {total} files…", {
-                    done: files.progress.done,
-                    total: files.progress.total,
-                  })}
+                  {gt`Preparing ${{ done: files.progress.done }} of ${{ total: files.progress.total }} files…`}
                 </Text>
               )}
               {files.empty ? (
                 <Text className="pt-3 text-sm text-foreground-muted">
-                  {gt("Your AI has no files in this chat yet.")}
+                  {gt`Your AI has no files in this chat yet.`}
                 </Text>
               ) : null}
               {files.rows.map((row) => (
@@ -515,15 +501,12 @@ export function ThreadPrivacySheet({ route }: StaticScreenProps<PrivacyTarget>) 
               {files.attachedFiles.length === 0 && files.attached > 0 ? (
                 // A computer on an older version sends the count without the names.
                 <Text className="border-b border-border py-3 text-sm text-foreground">
-                  {gt(
-                    "{count, plural, one {{count} file you attached to a message} other {{count} files you attached to messages}}",
-                    { count: files.attached },
-                  )}
+                  {gt`${plural({ count: files.attached }, { one: part`${{ count: files.attached }} file you attached to a message`, other: part`${{ count: files.attached }} files you attached to messages` })}`}
                 </Text>
               ) : null}
               {files.leftOut.length > 0 ? (
                 <View className="gap-1 pt-3">
-                  <Text className="text-sm text-foreground">{gt("Not given to your AI")}</Text>
+                  <Text className="text-sm text-foreground">{gt`Not given to your AI`}</Text>
                   {files.leftOut.map((file) => (
                     <Text key={file.path} className="text-xs text-foreground-muted">
                       {`${fileBasename(file.path)}: ${m(LEFT_OUT_REASONS[file.reason])}`}
@@ -541,7 +524,7 @@ export function ThreadPrivacySheet({ route }: StaticScreenProps<PrivacyTarget>) 
                 />
               ) : (
                 <Text className="pt-3 text-xs text-foreground-muted">
-                  {gt("This device may not change the files of this chat.")}
+                  {gt`This device may not change the files of this chat.`}
                 </Text>
               )}
             </View>

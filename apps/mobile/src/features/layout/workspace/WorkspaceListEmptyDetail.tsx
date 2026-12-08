@@ -32,12 +32,12 @@ export function WorkspaceListEmptyDetail(props: {
       />
       <Toolbar placement="left">
         <Toolbar.Button
-          accessibilityLabel={gt("New task")}
+          accessibilityLabel={gt`New task`}
           icon="square.and.pencil"
           onPress={props.onStartNewTask}
         />
       </Toolbar>
-      <AppBar embedded title={gt("Chats", { $context: "screen title, list of chat threads" })} />
+      <AppBar embedded title={gt({ context: "screen title, list of chat threads" })`Chats`} />
       <WorkspaceEmptyDetail
         onAddConnection={
           Platform.OS === "android" && !props.hasConnections ? props.onAddConnection : undefined

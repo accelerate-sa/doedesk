@@ -37,6 +37,8 @@ export interface OnboardingFacts {
   /** True when the user has entered a detection service address for "Use my own detection service". */
   readonly ownServiceReady?: boolean;
   readonly developerMode: boolean;
+  /** Settings opened setup to import folders, which is then offered outside Developer mode too. */
+  readonly reviewFolders?: boolean;
   readonly foldersAvailable: boolean;
   readonly phoneAvailable: boolean;
   readonly agentReady: boolean;
@@ -96,9 +98,9 @@ function applies(step: OnboardingStep, state: OnboardingState, facts: Onboarding
           ONBOARDING_STEPS.indexOf(state.step) <= ONBOARDING_STEPS.indexOf("usageData"))
       );
     case "folders":
-      return facts.developerMode && facts.foldersAvailable;
+      return (facts.developerMode || facts.reviewFolders === true) && facts.foldersAvailable;
     case "phone":
-      return facts.developerMode && facts.phoneAvailable;
+      return facts.phoneAvailable;
   }
 }
 

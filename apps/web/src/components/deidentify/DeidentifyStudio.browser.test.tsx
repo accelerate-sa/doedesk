@@ -700,7 +700,7 @@ const INTERFACES = [
 
 /** The app in one of its languages: its words, and the direction its pages run in. */
 const inInterface = async ({ language, dir }: (typeof INTERFACES)[number]) => {
-  initializeI18n(() => {});
+  initializeI18n();
   const translations = language === "en" ? null : await getTranslationsSnapshot(language);
   document.documentElement.dir = dir;
   return {

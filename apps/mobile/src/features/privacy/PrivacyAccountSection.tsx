@@ -4,7 +4,7 @@ import type {
   PrivacyAccountRegion,
   PrivacyStatus,
 } from "@t3tools/contracts";
-import { msg, useGT, useLocale, useMessages } from "gt-react-native";
+import { msg, useGT, useLocale, useMessages, type Msg } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -24,13 +24,13 @@ import { shareTextFile } from "./shareTextFile";
 
 const ACCOUNT_REGION_CHOICES: ReadonlyArray<{
   readonly value: PrivacyAccountRegion;
-  readonly label: string;
+  readonly label: string | Msg;
 }> = [
-  { value: "sa", label: msg("Saudi Arabia", { $context: "an account region" }) },
-  { value: "eu", label: msg("European Union", { $context: "an account region" }) },
+  { value: "sa", label: msg({ context: "an account region" })`Saudi Arabia` },
+  { value: "eu", label: msg({ context: "an account region" })`European Union` },
   {
     value: "global",
-    label: msg("Global", { $context: "an account region with no region restriction" }),
+    label: msg({ context: "an account region with no region restriction" })`Global`,
   },
 ];
 
@@ -50,27 +50,24 @@ export function PrivacyDocumentsSection(props: { readonly status: PrivacyStatus 
   const legal = status.legal ?? null;
   const acceptance = status.mode === "cloud" ? (status.acceptance ?? null) : null;
   const version = (value: string | undefined) =>
-    value === undefined || value === "" ? null : gt("Version {version}", { version: value });
+    value === undefined || value === "" ? null : gt`Version ${{ version: value }}`;
   const accepted =
     acceptance === null
       ? null
       : acceptance.acceptedAt === null || acceptance.termsVersion === null
-        ? gt("This account has not accepted them yet.")
-        : gt("This account accepted version {version} on {date}.", {
-            version: acceptance.termsVersion,
-            date: formatDay(acceptance.acceptedAt, appLocale),
-          });
+        ? gt`This account has not accepted them yet.`
+        : gt`This account accepted version ${{ version: acceptance.termsVersion }} on ${{ date: formatDay(acceptance.acceptedAt, appLocale) }}.`;
   return (
-    <ListSection title={gt("Terms and privacy")}>
+    <ListSection title={gt`Terms and privacy`}>
       <ListRow
         icon="doc.text"
-        label={gt("Terms of Use")}
+        label={gt`Terms of Use`}
         description={[version(legal?.terms.version), accepted].filter(Boolean).join(" ")}
         onPress={() => void tryOpenExternalUrl(legalDocumentUrl(legal, "terms", locale))}
       />
       <ListRow
         icon="doc.text"
-        label={gt("Privacy Policy")}
+        label={gt`Privacy Policy`}
         description={version(legal?.privacy.version) ?? undefined}
         onPress={() => void tryOpenExternalUrl(legalDocumentUrl(legal, "privacy", locale))}
       />
@@ -105,19 +102,17 @@ export function PrivacyAccountSection(props: {
   if (deletion.step === "done") {
     const { deleted } = deletion;
     return (
-      <ListSection title={gt("DoeDesk Cloud deleted the account")}>
+      <ListSection title={gt`DoeDesk Cloud deleted the account`}>
         <View className="gap-2 px-4 py-3">
           <Text className="text-sm leading-normal text-foreground-muted">
-            {gt(
-              "This computer is signed out. Keep the identifier below if you may need to refer to the account.",
-            )}
+            {gt`This computer is signed out. Keep the identifier below if you may need to refer to the account.`}
           </Text>
-          <Text className="text-xs text-foreground-muted">{gt("Account identifier")}</Text>
+          <Text className="text-xs text-foreground-muted">{gt`Account identifier`}</Text>
           <Text selectable className="font-mono text-xs text-foreground">
             {deleted.accountId}
           </Text>
           <Text className="text-xs text-foreground-muted">
-            {gt("Deleted on {date}", { date: formatDay(deleted.deletedAt, appLocale) })}
+            {gt`Deleted on ${{ date: formatDay(deleted.deletedAt, appLocale) }}`}
           </Text>
         </View>
       </ListSection>
@@ -141,13 +136,10 @@ export function PrivacyAccountSection(props: {
       return;
     }
     Dialog.confirm({
-      title: gt("Change region"),
-      message: gt(
-        "Future questions about your sealed files will use {regionLabel}. Already sealed files stay encrypted on this computer.",
-        { regionLabel: label },
-      ),
-      cancelText: gt("Keep the current region"),
-      confirmText: gt("Change region"),
+      title: gt`Change region`,
+      message: gt`Future questions about your sealed files will use ${{ regionLabel: label }}. Already sealed files stay encrypted on this computer.`,
+      cancelText: gt`Keep the current region`,
+      confirmText: gt`Change region`,
       onConfirm: () => void setRegion(next),
     });
   };
@@ -172,7 +164,7 @@ export function PrivacyAccountSection(props: {
       "application/json",
     );
     setBusy(null);
-    if (!shared) setProblem(gt("The file could not be shared from this device."));
+    if (!shared) setProblem(gt`The file could not be shared from this device.`);
   };
 
   const deleteAccount = async () => {
@@ -197,11 +189,9 @@ export function PrivacyAccountSection(props: {
   };
   const confirmDelete = () =>
     Dialog.confirm({
-      title: gt("Delete my account"),
-      message: gt(
-        "DoeDesk Cloud deletes this account and what it holds about it: your mobile number or email address, your answers, every sign-in, and the records of how much the account used DoeDesk Cloud. Your files, your chats and the stand-ins on your computer are not touched. Nobody can undo this.",
-      ),
-      confirmText: gt("Delete my account"),
+      title: gt`Delete my account`,
+      message: gt`DoeDesk Cloud deletes this account and what it holds about it: your mobile number or email address, your answers, every sign-in, and the records of how much the account used DoeDesk Cloud. Your files, your chats and the stand-ins on your computer are not touched. Nobody can undo this.`,
+      confirmText: gt`Delete my account`,
       destructive: true,
       onConfirm: () => void deleteAccount(),
     });
@@ -210,13 +200,11 @@ export function PrivacyAccountSection(props: {
     <>
       {status.hostedWorkerEntitled === true ? (
         <ListSection
-          title={gt("Region", { $context: "the DoeDesk Cloud account's region" })}
+          title={gt({ context: "the DoeDesk Cloud account's region" })`Region`}
           footer={
             region === null
-              ? gt("DoeDesk Cloud has not said yet which region this account is in.")
-              : gt(
-                  "Controls where DoeDesk Cloud runs the model that reads sealed files. Detection, PDF and image reading and your account still pass through DoeDesk Cloud in Saudi Arabia.",
-                )
+              ? gt`DoeDesk Cloud has not said yet which region this account is in.`
+              : gt`Controls where DoeDesk Cloud runs the model that reads sealed files. Detection, PDF and image reading and your account still pass through DoeDesk Cloud in Saudi Arabia.`
           }
         >
           {ACCOUNT_REGION_CHOICES.map((choice, index) => (
@@ -231,11 +219,11 @@ export function PrivacyAccountSection(props: {
           ))}
         </ListSection>
       ) : null}
-      <ListSection title={gt("DoeDesk Cloud account")}>
+      <ListSection title={gt`DoeDesk Cloud account`}>
         <ListActionRow
           icon="square.and.arrow.up"
-          label={gt("Download my data")}
-          description={gt("A file with everything DoeDesk Cloud holds about this account.")}
+          label={gt`Download my data`}
+          description={gt`A file with everything DoeDesk Cloud holds about this account.`}
           disabled={!props.allowed || (busy !== null && busy !== "export")}
           loading={busy === "export"}
           onPress={() => void download()}
@@ -243,8 +231,8 @@ export function PrivacyAccountSection(props: {
         <ListActionRow
           icon="trash"
           tone="danger"
-          label={gt("Delete my account")}
-          description={gt("DoeDesk Cloud deletes this account and what it holds about it.")}
+          label={gt`Delete my account`}
+          description={gt`DoeDesk Cloud deletes this account and what it holds about it.`}
           disabled={!props.allowed || (busy !== null && busy !== "delete")}
           loading={busy === "delete"}
           onPress={confirmDelete}
@@ -252,9 +240,7 @@ export function PrivacyAccountSection(props: {
         {deletion.step === "signIn" ? (
           <View className="gap-3 border-t border-border-subtle px-4 py-3">
             <Text className="text-sm leading-normal text-foreground">
-              {gt(
-                "An account can only be deleted within 10 minutes of signing in. Sign in again to continue.",
-              )}
+              {gt`An account can only be deleted within 10 minutes of signing in. Sign in again to continue.`}
             </Text>
             <PrivacySignIn
               environmentId={props.environmentId}

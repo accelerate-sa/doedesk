@@ -27,7 +27,7 @@ export function SealedFileName({
       data-sealed-file={handle}
     >
       <FileLock2Icon aria-hidden className="size-[0.95em] shrink-0 self-center" />
-      <span className="sr-only">{gt("Sealed file")}</span>
+      <span className="sr-only">{gt`Sealed file`}</span>
       <span className="file-name min-w-0 truncate font-medium">
         <FileName name={name} />
       </span>

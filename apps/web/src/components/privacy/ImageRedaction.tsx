@@ -25,15 +25,13 @@ export function ReadingToolSection({ status }: { readonly status: PrivacyStatus 
   const [busy, setBusy] = useState(false);
   const masking = status.mode !== "off";
   return (
-    <SettingsSection {...searchableSetting("privacy-images")} title={gt("Images and documents")}>
+    <SettingsSection {...searchableSetting("privacy-images")} title={gt`Images and documents`}>
       <SettingsRow
-        title={gt("Reading tool for agents")}
-        description={gt(
-          "Agents can ask DoeDesk to read an image or PDF in their workspace. They get the text with personal details replaced by stand-ins, never the details themselves.",
-        )}
+        title={gt`Reading tool for agents`}
+        description={gt`Agents can ask DoeDesk to read an image or PDF in their workspace. They get the text with personal details replaced by stand-ins, never the details themselves.`}
         control={
           <Switch
-            aria-label={gt("Reading tool for agents")}
+            aria-label={gt`Reading tool for agents`}
             checked={status.readingTool !== false}
             disabled={busy || !masking}
             onCheckedChange={(offered) => {
@@ -46,13 +44,11 @@ export function ReadingToolSection({ status }: { readonly status: PrivacyStatus 
         }
       />
       <SettingsRow
-        title={gt("Cover unreadable graphics and images")}
-        description={gt(
-          "Automatically hide photos, drawings, and non-text marks that the reader could not read as text. Off by default so non-confidential images stay clear; personal details in text and QR codes are always hidden.",
-        )}
+        title={gt`Cover unreadable graphics and images`}
+        description={gt`Automatically hide photos, drawings, and non-text marks that the reader could not read as text. Off by default so non-confidential images stay clear; personal details in text and QR codes are always hidden.`}
         control={
           <Switch
-            aria-label={gt("Cover unreadable graphics and images")}
+            aria-label={gt`Cover unreadable graphics and images`}
             checked={status.coverUnreadMarks === true}
             disabled={busy || !masking}
             onCheckedChange={(on) => {
@@ -93,31 +89,31 @@ export function RedactionsSection() {
     return fetchRedactionFile(id, part)
       .then((file) => {
         if (file === null) {
-          setProblem(gt("That file is no longer kept."));
+          setProblem(gt`That file is no longer kept.`);
           refreshPrivacyRedactions();
         } else save(file.fileName, file.blob);
       })
-      .catch(() => setProblem(gt("The file could not be read.")))
+      .catch(() => setProblem(gt`The file could not be read.`))
       .finally(() => setBusy(null));
   };
   return (
     <SettingsSection
       {...searchableSetting("privacy-redactions")}
-      title={gt("What was sent in place of files")}
+      title={gt`What was sent in place of files`}
       headerAction={
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="sm" onClick={refreshPrivacyRedactions}>
-            {gt("Refresh")}
+            {gt`Refresh`}
           </Button>
           {records !== null && records.length > 0 ? (
             <Button
               variant="ghost"
               size="sm"
               onClick={() =>
-                void clearPrivacyRedactions().catch(() => setProblem(gt("Could not delete.")))
+                void clearPrivacyRedactions().catch(() => setProblem(gt`Could not delete.`))
               }
             >
-              {gt("Delete all")}
+              {gt`Delete all`}
             </Button>
           ) : null}
         </div>
@@ -131,9 +127,9 @@ export function RedactionsSection() {
         </p>
         {problem !== null ? <p className="pb-2 text-sm text-destructive">{problem}</p> : null}
         {records === null ? (
-          <p className="py-2 text-sm text-muted-foreground">{gt("Loading…")}</p>
+          <p className="py-2 text-sm text-muted-foreground">{gt`Loading…`}</p>
         ) : records.length === 0 ? (
-          <p className="py-2 text-sm text-muted-foreground">{gt("Nothing yet.")}</p>
+          <p className="py-2 text-sm text-muted-foreground">{gt`Nothing yet.`}</p>
         ) : (
           <ul className="max-h-96 divide-y divide-border/60 overflow-y-auto">
             {records.map((record) => (
@@ -156,7 +152,7 @@ export function RedactionsSection() {
                       disabled={busy !== null}
                       onClick={() => void download(record.id, "image")}
                     >
-                      {gt("Redacted image", { $context: "download the redacted image" })}
+                      {gt({ context: "download the redacted image" })`Redacted image`}
                     </Button>
                   ) : null}
                   {record.hasText ? (
@@ -166,7 +162,7 @@ export function RedactionsSection() {
                       disabled={busy !== null}
                       onClick={() => void download(record.id, "text")}
                     >
-                      {gt("Masked text", { $context: "download the masked text" })}
+                      {gt({ context: "download the masked text" })`Masked text`}
                     </Button>
                   ) : null}
                 </span>

@@ -194,7 +194,7 @@ export function BootShell() {
     <div className="relative flex min-h-full w-full items-center justify-center overflow-hidden bg-background text-foreground">
       <div
         className="relative z-1 flex size-24 items-center justify-center"
-        aria-label={gt("DoeDesk splash screen")}
+        aria-label={gt`DoeDesk splash screen`}
       >
         <img className="size-16 object-contain" src="/apple-touch-icon.png" alt="DoeDesk" />
       </div>
@@ -215,12 +215,12 @@ function FirstRunRecovery({
     <main className="flex h-dvh min-h-0 items-center justify-center bg-background px-6 text-foreground">
       <div className="flex max-w-sm flex-col items-center text-center">
         <h1 className="font-display text-2xl">
-          {settingsReadFailed ? gt("Could not load settings") : gt("Still connecting")}
+          {settingsReadFailed ? gt`Could not load settings` : gt`Still connecting`}
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
           {settingsReadFailed
-            ? gt("DoeDesk could not load your saved settings. Try again.")
-            : gt("DoeDesk is taking longer than expected to connect to this computer.")}
+            ? gt`DoeDesk could not load your saved settings. Try again.`
+            : gt`DoeDesk is taking longer than expected to connect to this computer.`}
         </p>
         <Button
           className="mt-5"
@@ -236,7 +236,7 @@ function FirstRunRecovery({
           }}
         >
           <RefreshIcon refreshing={retrying} />
-          {settingsReadFailed ? gt("Try again") : gt("Reload")}
+          {settingsReadFailed ? gt`Try again` : gt`Reload`}
         </Button>
       </div>
     </main>

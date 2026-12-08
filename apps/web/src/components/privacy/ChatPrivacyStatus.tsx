@@ -16,7 +16,7 @@ import type {
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useMessages, plural, part } from "gt-react";
 import {
   CheckIcon,
   ChevronRightIcon,
@@ -73,7 +73,7 @@ const labelOf = (state: ChatMaskingState, gt: Translate, resolve: Resolve): stri
     case "notMasked":
       return resolve(CHAT_MODE_LABELS.unmasked);
     case "notSending":
-      return gt("Held", { $context: "status of a chat: its requests are held back, not sent" });
+      return gt({ context: "status of a chat: its requests are held back, not sent" })`Held`;
   }
 };
 
@@ -92,54 +92,38 @@ const sentencesOf = (
     case "masked":
       return [
         state.redacted
-          ? gt(
-              "Personal details are removed before this chat reaches {company}. Nothing is put back in the reply.",
-              { company },
-            )
-          : gt("Personal details are replaced before this chat reaches {company}.", { company }),
-        gt("Your AI works only on the files you give this chat, de-identified."),
+          ? gt`Personal details are removed before this chat reaches ${{ company }}. Nothing is put back in the reply.`
+          : gt`Personal details are replaced before this chat reaches ${{ company }}.`,
+        gt`Your AI works only on the files you give this chat, de-identified.`,
         ...(state.sealed > 0
           ? [
-              gt(
-                "{count, plural, one {{count} sealed file here. Work on it is slower and runs no commands.} other {{count} sealed files here. Work on them is slower and runs no commands.}}",
-                { count: state.sealed },
-              ),
+              gt`${plural({ count: state.sealed }, { one: part`${{ count: state.sealed }} sealed file here. Work on it is slower and runs no commands.`, other: part`${{ count: state.sealed }} sealed files here. Work on them is slower and runs no commands.` })}`,
             ]
           : [
               // Said only without sealed files, so de-identification is not taken for sealing.
-              gt("Amounts, dates and wording still reach {company}. Seal a file to keep it away.", {
-                company,
-              }),
+              gt`Amounts, dates and wording still reach ${{ company }}. Seal a file to keep it away.`,
             ]),
       ];
     case "notMasked":
       if (state.reason === "chat") {
         return [
-          gt("You chose to send this chat to {company} as written.", { company }),
-          ...(sent
-            ? [gt("Each message sends this chat's earlier messages again, as written.")]
-            : []),
-          gt("In this chat your AI can reach your whole computer, DoeDesk's data folder included."),
+          gt`You chose to send this chat to ${{ company }} as written.`,
+          ...(sent ? [gt`Each message sends this chat's earlier messages again, as written.`] : []),
+          gt`In this chat your AI can reach your whole computer, DoeDesk's data folder included.`,
         ];
       }
       return [
-        gt("De-identification is off. This chat reaches {company} as written.", { company }),
-        gt("That is set in Privacy settings, not in this chat."),
+        gt`De-identification is off. This chat reaches ${{ company }} as written.`,
+        gt`That is set in Privacy settings, not in this chat.`,
       ];
     case "notSending":
       switch (state.reason) {
         case "notSetUp":
-          return [
-            gt("Nothing is sent to {company} until de-identification is set up.", { company }),
-          ];
+          return [gt`Nothing is sent to ${{ company }} until de-identification is set up.`];
         case "terms":
-          return [gt("Nothing is sent until you accept the current Terms of Use.")];
+          return [gt`Nothing is sent until you accept the current Terms of Use.`];
         case "stopped":
-          return [
-            gt("Nothing is sent to {company} while de-identification is not running.", {
-              company,
-            }),
-          ];
+          return [gt`Nothing is sent to ${{ company }} while de-identification is not running.`];
         case "cannotConfine":
           return [
             notConfinableSentence(
@@ -150,10 +134,8 @@ const sentencesOf = (
               resolve,
             ),
             sealedFolder
-              ? gt(
-                  "Your message is not sent. Choose another AI tool: Unmasked is unavailable while this folder has sealed files.",
-                )
-              : gt("Your message is not sent. Choose another AI tool, or send it Unmasked."),
+              ? gt`Your message is not sent. Choose another AI tool: Unmasked is unavailable while this folder has sealed files.`
+              : gt`Your message is not sent. Choose another AI tool, or send it Unmasked.`,
           ];
         case "sealed":
           return [resolve(UNMASKED_SEALED_TEXT)];
@@ -180,13 +162,11 @@ function useModeDescription(
   const resolve = useMessages();
   return (mode) =>
     locked && mode !== control.mode
-      ? gt("Apply or discard the changes that are waiting for you first.")
+      ? gt`Apply or discard the changes that are waiting for you first.`
       : refusedBySealing(control, mode)
         ? resolve(UNMASKED_SEALED_TEXT)
         : notSentWith(control, mode)
-          ? gt(
-              "Not sent with the AI tool you chose: it cannot be used in a Masked or Redacted chat.",
-            )
+          ? gt`Not sent with the AI tool you chose: it cannot be used in a Masked or Redacted chat.`
           : resolve(CHAT_MODE_DESCRIPTIONS[mode]);
 }
 
@@ -207,7 +187,7 @@ function ChatModeSegments({
   return (
     <div
       role="group"
-      aria-label={gt("How this chat is sent")}
+      aria-label={gt`How this chat is sent`}
       data-chat-privacy-modes={control.mode}
       className="ms-1 flex shrink-0 items-center gap-0.5 rounded-(--control-radius) bg-input/40 p-0.5"
     >
@@ -251,7 +231,7 @@ function ChatModeOptions({
   const resolve = useMessages();
   const describe = useModeDescription(control, locked);
   return (
-    <div role="radiogroup" aria-label={gt("How this chat is sent")} className="-mx-1 flex flex-col">
+    <div role="radiogroup" aria-label={gt`How this chat is sent`} className="-mx-1 flex flex-col">
       {CHAT_MODES.map((mode) => {
         const checked = control.mode === mode;
         const Icon = MODE_ICONS[mode];
@@ -386,7 +366,7 @@ export function ChatPrivacyStatus({
         <PopoverTrigger
           render={
             <ComposerControl
-              aria-label={gt("Privacy of this chat: {label}", { label })}
+              aria-label={gt`Privacy of this chat: ${{ label }}`}
               data-chat-privacy-status={state.kind}
               className={cn(exposed && EXPOSED_CLASS)}
             />
@@ -438,7 +418,7 @@ export function ChatPrivacyStatus({
                   onClick={onOpenFiles}
                 >
                   <FilesIcon />
-                  {gt("Files your AI can see")}
+                  {gt`Files your AI can see`}
                   <ChevronRightIcon className="ms-auto size-3.5 text-muted-foreground rtl:rotate-180" />
                 </PopoverClose>
               ) : null}
@@ -448,12 +428,12 @@ export function ChatPrivacyStatus({
                   onClick={() => void navigate({ to: "/settings/privacy" })}
                 >
                   <SettingsIcon />
-                  {gt("Privacy settings")}
+                  {gt`Privacy settings`}
                   <ChevronRightIcon className="ms-auto size-3.5 text-muted-foreground rtl:rotate-180" />
                 </PopoverClose>
               ) : (
                 <p className="px-1 text-muted-foreground text-xs">
-                  {gt("Runs on another computer. Change its privacy settings there.")}
+                  {gt`Runs on another computer. Change its privacy settings there.`}
                 </p>
               )}
             </div>

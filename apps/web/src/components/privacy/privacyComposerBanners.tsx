@@ -1,5 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, plural, part } from "gt-react";
 import { FileLock2Icon } from "lucide-react";
 import { useEffect } from "react";
 
@@ -44,10 +44,7 @@ export function usePrivacyComposerBanners(
             id: "privacy-sealing-before-turn",
             variant: "info",
             icon: <FileLock2Icon />,
-            title: gt(
-              "{count, plural, one {Sealing {count} new file in {folder}…} other {Sealing {count} new files in {folder}…}}",
-              { count: hold.files, folder: hold.folder },
-            ),
+            title: gt`${plural({ count: hold.files }, { one: part`Sealing ${{ count: hold.files }} new file in ${{ folder: hold.folder }}…`, other: part`Sealing ${{ count: hold.files }} new files in ${{ folder: hold.folder }}…` })}`,
           },
         ];
   return holdNote;

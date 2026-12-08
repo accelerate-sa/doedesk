@@ -58,11 +58,7 @@ export function useProjectGroupUpdate() {
         failureTitle,
         unavailable.environmentLabel == null
           ? m(msg("Connect the selected computer and try again."))
-          : m(
-              msg("Connect {environment} and try again.", {
-                environment: unavailable.environmentLabel,
-              }),
-            ),
+          : m(msg`Connect ${{ environment: unavailable.environmentLabel }} and try again.`),
       );
     }
     for (const member of members) {
@@ -83,13 +79,8 @@ export function useProjectGroupUpdate() {
         reportProjectFailure(
           members.length > 1
             ? member.environmentLabel == null
-              ? m(msg("{title} on the current computer", { title: failureTitle }))
-              : m(
-                  msg("{title} on {environment}", {
-                    title: failureTitle,
-                    environment: member.environmentLabel,
-                  }),
-                )
+              ? m(msg`${{ title: failureTitle }} on the current computer`)
+              : m(msg`${{ title: failureTitle }} on ${{ environment: member.environmentLabel }}`)
             : failureTitle,
           result,
         );
@@ -155,9 +146,7 @@ export function checkProjectAccess(
         denied.environmentLabel == null
           ? m(msg("This connection cannot change folders in this computer."))
           : m(
-              msg("This connection cannot change folders in {environment}.", {
-                environment: denied.environmentLabel,
-              }),
+              msg`This connection cannot change folders in ${{ environment: denied.environmentLabel }}.`,
             ),
       )
     : null;

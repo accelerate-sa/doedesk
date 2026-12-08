@@ -1,7 +1,7 @@
 import { useDirection } from "@base-ui/react/direction-provider";
 import { type FoundCategory, matchesFoundCategory } from "@t3tools/client-runtime/state/chat-copy";
 import type { DeidentifyAction, DeidentifyItem } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useMessages, plural, part } from "gt-react";
 import { EraserIcon, EyeIcon, Trash2Icon, VenetianMaskIcon } from "lucide-react";
 import {
   type ComponentProps,
@@ -100,34 +100,34 @@ export function ActionControl({
   // file shown in an Arabic window.
   const direction = useDirection();
   const words: Readonly<Record<DeidentifyAction, string>> = {
-    mask: gt("Mask", { $context: "verb, replaces a value with a stand-in" }),
-    redact: gt("Redact", { $context: "verb, removes a value for good" }),
-    keep: gt("Keep", { $context: "verb, leaves a value as it is" }),
+    mask: gt({ context: "verb, replaces a value with a stand-in" })`Mask`,
+    redact: gt({ context: "verb, removes a value for good" })`Redact`,
+    keep: gt({ context: "verb, leaves a value as it is" })`Keep`,
   };
   const labels: Readonly<Record<DeidentifyAction, string>> =
     scope === "column"
-      ? { mask: gt("Mask column"), redact: gt("Redact column"), keep: gt("Keep column") }
+      ? { mask: gt`Mask column`, redact: gt`Redact column`, keep: gt`Keep column` }
       : scope === "row"
-        ? { mask: gt("Mask row"), redact: gt("Redact row"), keep: gt("Keep row") }
+        ? { mask: gt`Mask row`, redact: gt`Redact row`, keep: gt`Keep row` }
         : scope === "cells"
-          ? { mask: gt("Mask cells"), redact: gt("Redact cells"), keep: gt("Keep cells") }
+          ? { mask: gt`Mask cells`, redact: gt`Redact cells`, keep: gt`Keep cells` }
           : scope === "all"
-            ? { mask: gt("Mask all"), redact: gt("Redact all"), keep: gt("Keep all") }
+            ? { mask: gt`Mask all`, redact: gt`Redact all`, keep: gt`Keep all` }
             : words;
   const removeLabel =
     remove === undefined
       ? ""
       : remove.kind === "delete"
-        ? gt("Delete", { $context: "verb, removes a mark a person made" })
+        ? gt({ context: "verb, removes a mark a person made" })`Delete`
         : scope === "column"
-          ? gt("Clear column")
+          ? gt`Clear column`
           : scope === "row"
-            ? gt("Clear row")
-            : gt("Clear", { $context: "verb, removes marks from cells" });
+            ? gt`Clear row`
+            : gt({ context: "verb, removes marks from cells" })`Clear`;
   return (
     <div className="flex items-center gap-1" data-slot="deidentify-action-control" dir={direction}>
       <ToggleGroup
-        aria-label={gt("Action", { $context: "what is done with a value" })}
+        aria-label={gt({ context: "what is done with a value" })`Action`}
         value={action === null ? [] : [action]}
         onValueChange={(next) => {
           const chosen = next[0];
@@ -228,15 +228,12 @@ export function FoundCount({ count }: { readonly count: number }) {
   const gt = useGT();
   return (
     <span
-      aria-label={gt(
-        "{count, plural, one {{count} personal detail found} other {{count} personal details found}}",
-        { count },
-      )}
+      aria-label={gt`${plural({ count }, { one: part`${{ count }} personal detail found`, other: part`${{ count }} personal details found` })}`}
       className="shrink-0 rounded-full bg-warning/20 px-1.5 text-warning-foreground text-xs tabular-nums"
       data-slot="deidentify-found-count"
       role="img"
     >
-      {gt("{count, plural, one {{count} found} other {{count} found}}", { count })}
+      {gt`${plural({ count }, { one: part`${{ count }} found`, other: part`${{ count }} found` })}`}
     </span>
   );
 }
@@ -253,9 +250,7 @@ export function ListKeptCount({ count }: { readonly count: number }) {
       className="shrink-0 rounded-full border border-dashed px-1.5 text-muted-foreground text-xs tabular-nums"
       data-slot="deidentify-list-kept-count"
     >
-      {gt("{count, plural, one {{count} kept by your list} other {{count} kept by your list}}", {
-        count,
-      })}
+      {gt`${plural({ count }, { one: part`${{ count }} kept by your list`, other: part`${{ count }} kept by your list` })}`}
     </span>
   );
 }

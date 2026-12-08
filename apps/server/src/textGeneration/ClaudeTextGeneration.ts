@@ -9,6 +9,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { type ClaudeSettings, TextGenerationError } from "@t3tools/contracts";
+import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { resolveClaudeSpawnCommand } from "../provider/Drivers/ClaudeExecutable.ts";
 import { deepMerge } from "@t3tools/shared/Struct";
 
@@ -199,7 +200,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         type: "image",
         source: {
           type: "base64",
-          media_type: attachment.mimeType,
+          media_type: imageMimeTypeFromBytes(bytes) ?? attachment.mimeType,
           data: Buffer.from(bytes).toString("base64"),
         },
       });
@@ -223,16 +224,26 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
   > {
     // Loads no settings file or instruction file of the person's: see `isolated` below.
     const isolated = investigate !== undefined || appMasked === true;
+    // One fixed folder: Claude Code keeps a ~/.claude/projects entry for every cwd it runs in.
+    const titleDirectory = path.join(serverConfig.providerStatusCacheDir, "claude-title");
     const workingDirectory =
-      operation === "generateThreadTitle" || appMasked === true
-        ? yield* fileSystem
+      appMasked === true
+        ? // A masked chat's run gets a folder of its own, never one another run has used.
+          yield* fileSystem
             .makeTempDirectoryScoped({ prefix: "t3code-claude-title-" })
             .pipe(
               Effect.mapError((cause) =>
                 normalizeCliError("claude", operation, cause, "Failed to create title directory"),
               ),
             )
-        : cwd;
+        : operation === "generateThreadTitle"
+          ? yield* fileSystem.makeDirectory(titleDirectory, { recursive: true }).pipe(
+              Effect.as(titleDirectory),
+              Effect.mapError((cause) =>
+                normalizeCliError("claude", operation, cause, "Failed to create title directory"),
+              ),
+            )
+          : cwd;
     const catalog = yield* routeModelCatalog(yield* scopedModelCatalog, workingDirectory);
     const resolvedModelSelection = {
       ...modelSelection,

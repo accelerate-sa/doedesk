@@ -39,7 +39,7 @@ export function LocalEnvironmentSetting() {
       setError(
         cause instanceof Error
           ? (thrownErrorMessage(cause, m) ?? cause.message)
-          : gt("Couldn't change this setting."),
+          : gt`Couldn't change this setting.`,
       );
       setIsUpdating(false);
     }
@@ -51,15 +51,15 @@ export function LocalEnvironmentSetting() {
         {...searchableSetting("local-environment")}
         description={
           enabled
-            ? gt("Run agents on this computer. Turn off to use DoeDesk only with remote computers.")
-            : gt("Turned off. Agents only run in remote computers.")
+            ? gt`Run agents on this computer. Turn off to use DoeDesk only with remote computers.`
+            : gt`Turned off. Agents only run in remote computers.`
         }
         control={
           <Switch
             checked={enabled}
             disabled={isUpdating}
             onCheckedChange={() => setConfirmOpen(true)}
-            aria-label={gt("Local computer")}
+            aria-label={gt`Local computer`}
           />
         }
       />
@@ -74,14 +74,12 @@ export function LocalEnvironmentSetting() {
         <AlertDialogPopup>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {enabled ? gt("Turn off local computer?") : gt("Turn on local computer?")}
+              {enabled ? gt`Turn off local computer?` : gt`Turn on local computer?`}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {enabled
-                ? gt(
-                    "DoeDesk will restart without running a server on this computer. Any agents and terminals running here will stop, and other devices will no longer be able to connect to this computer. Your folders, history, and remote computers are unaffected.",
-                  )
-                : gt("DoeDesk will restart and start running a server on this computer again.")}
+                ? gt`DoeDesk will restart without running a server on this computer. Any agents and terminals running here will stop, and other devices will no longer be able to connect to this computer. Your folders, history, and remote computers are unaffected.`
+                : gt`DoeDesk will restart and start running a server on this computer again.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {error ? <p className="px-6 pb-4 text-sm text-destructive">{error}</p> : null}
@@ -100,9 +98,9 @@ export function LocalEnvironmentSetting() {
                   <T>Restarting…</T>
                 </>
               ) : enabled ? (
-                gt("Restart and turn off")
+                gt`Restart and turn off`
               ) : (
-                gt("Restart and turn on")
+                gt`Restart and turn on`
               )}
             </Button>
           </AlertDialogFooter>

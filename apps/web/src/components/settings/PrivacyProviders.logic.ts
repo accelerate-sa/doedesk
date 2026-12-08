@@ -6,7 +6,7 @@ import type {
   PrivacyProviderRequest,
   PrivacyService,
 } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { msg, type Msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
 
@@ -25,11 +25,11 @@ export const SERVICE_TITLES: Readonly<Record<PrivacyService, string>> = {
 export const DOEDESK_CLOUD = "doedeskCloud";
 
 /** Providers that are not a company's product. The rest are shown by the name the server gives. */
-const PROVIDER_NAMES: Readonly<Record<string, string>> = {
+const PROVIDER_NAMES: Readonly<Record<string, string | Msg>> = {
   custom: msg("Custom API"),
   openaiCompatible: msg("OpenAI-compatible"),
   localOnly: msg("Local rules only"),
-  off: msg("Off", { $context: "no model reads sealed files" }),
+  off: msg({ context: "no model reads sealed files" })`Off`,
 };
 
 export const providerName = (
@@ -69,7 +69,7 @@ export const offeredProviders = (
     : catalog.filter((entry) => entry.id !== DOEDESK_CLOUD || entry.id === current);
 
 /** The server's field labels, which it sends in English. Any other label is shown as sent. */
-const FIELD_LABELS: Readonly<Record<string, string>> = {
+const FIELD_LABELS: Readonly<Record<string, string | Msg>> = {
   "Service address": msg("Service address"),
   "Access token": msg("Access token"),
   "AWS region": msg("AWS region"),
@@ -87,7 +87,7 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   "Resource endpoint": msg("Resource endpoint"),
   "Resource key": msg("Resource key"),
   "Project ID": msg("Project ID"),
-  Location: msg("Location", { $context: "the cloud region a service runs in" }),
+  Location: msg({ context: "the cloud region a service runs in" })`Location`,
   "Processor ID": msg("Processor ID"),
   "Processor version": msg("Processor version"),
   "Analyzer address": msg("Analyzer address"),
@@ -95,7 +95,7 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   "Entity types": msg("Entity types"),
   "Minimum score": msg("Minimum score"),
   "Key header": msg("Key header"),
-  Domain: msg("Domain", { $context: "the subject area a detection service is tuned for" }),
+  Domain: msg({ context: "the subject area a detection service is tuned for" })`Domain`,
   "PII categories": msg("PII categories"),
   "Processing location": msg("Processing location"),
   "Minimum likelihood": msg("Minimum likelihood"),
@@ -108,8 +108,8 @@ export const fieldLabel = (field: PrivacyProviderField, resolve: MessageResolver
   return known === undefined ? field.label : resolve(known);
 };
 
-const HEALTH_LABELS: Readonly<Record<PrivacyProviderHealth["kind"], string>> = {
-  ok: msg("Connected", { $context: "a service answered a connection test" }),
+const HEALTH_LABELS: Readonly<Record<PrivacyProviderHealth["kind"], string | Msg>> = {
+  ok: msg({ context: "a service answered a connection test" })`Connected`,
   auth: msg("Key not accepted"),
   busy: msg("Busy. Try again."),
   timeout: msg("Timed out"),

@@ -10,7 +10,23 @@ While it is on, traffic between your other devices and the host passes through a
 
 - **Desktop host**: Open **Settings → Sharing & access** and turn on **DoeDesk Connect**. If you are already signed in to DoeDesk, that is the only step (note: closing the desktop app's last window stops its local server—use the [background service](./background-service.md) for unattended access).
 - **CLI / headless host**: Run `doedesk up` (or `doedesk connect` / `doedesk up --connect --lan --yes` for non-interactive scripts) . On a host where nobody has signed in yet, it asks for your email or phone number in the terminal and signs you in with a code or an emailed link, which also works over SSH. Check status with `doedesk status [--json]`.
-- **Other devices**: Sign in with the same DoeDesk account and pick the environment.
+- **Other devices**: Sign in with the same DoeDesk account. Every environment on the account is added and connects by itself. To leave one out on a device, switch it off or remove it in **Settings → Computers**. A removed environment stays removed on that device until you add it again or sign out.
+
+### Add a machine without signing in on it
+
+On the machine you want to add, run this command with a verified email address on your DoeDesk account. Check the address carefully. Whoever owns it can approve the request and control this machine.
+
+```sh
+doedesk connect --for you@example.com
+```
+
+Save the code the command prints. You can close the terminal. Within 7 days, open your account menu → **DoeDesk Connect** on a signed-in device. Check that the code matches before you approve the machine. The background service connects it automatically.
+
+Run `doedesk connect request status` to check progress or `doedesk connect request cancel` to withdraw the request. If setup fails after the machine uses your approval, run the command again and approve the new code.
+
+### Name your environments
+
+Environments use their machine's name. To rename one on every device, choose **Rename…** from its menu in **Settings → Computers**, run `doedesk environment name "Big Box"` on the host, or set `"environmentName"` in its `userdata/settings.json`. Connected devices show the new name right away.
 
 ### Approve new devices
 
@@ -29,18 +45,22 @@ An account can link up to **2 host machines** through DoeDesk Connect (phones an
 
 ### Reach one machine several ways
 
-A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH, DoeDesk Connect). DoeDesk automatically learns LAN and Tailscale routes when network access is enabled, connects over the fastest working route, and switches back to higher-priority routes when you return home. Reorder or add routes in **Settings → Computers** (**Add route**).
+A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH, DoeDesk Connect). DoeDesk automatically learns LAN and Tailscale routes when network access is enabled, connects over the fastest working route, and switches back to higher-priority routes when you return home. On Android, connections follow the saved order. For example, placing LAN and Tailscale above DoeDesk Connect gives both direct routes time to respond before the app tries the relay. Reorder or add routes in **Settings → Computers** (**Add route**).
 
 ### Tailscale HTTPS
 
 Join both devices to a tailnet with [MagicDNS and HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) enabled (on Linux, grant [operator permission](https://tailscale.com/docs/reference/troubleshooting/linux/linux-operator-permission)).
 
-- **Desktop**: Enable **Settings → Sharing & access → Tailscale HTTPS**.
+- **Desktop**: Enable **Settings → Sharing & access → Tailscale HTTPS**. In WSL-only mode, sign in to Tailscale on Windows and keep WSL localhost forwarding enabled.
 - **CLI**: Run `doedesk serve --tailscale-serve` or `doedesk pair --tailscale` (use `--tailscale-serve-port` if 443 is taken; remove with `tailscale serve --https=443 --set-path=/ off`).
 
 ### Balance new threads across machines
 
 On web and desktop with 2+ connected machines, enable **Settings → Computers → Load balancing** (per client) to auto-select a host for new threads in shared projects. Set each machine to **Prefer**, **Normal**, **Less often**, or **Manual only**.
+
+### Machines that are often offline
+
+DoeDesk learns which machines stay online. A machine that is online less than 22 hours on most days, such as a laptop, counts as often offline after two days of use. While another machine is connected or connecting, mobile loads without waiting for it and does not report it as failing to connect. Load balancing picks it only when no other machine can take the thread, also while it is online. There is no setting.
 
 ## Desktop-managed SSH
 
@@ -85,6 +105,20 @@ Link two DoeDesk machines (beta) so agents on one can launch, message, delegate 
 ### Read a linked machine's threads
 
 Open a delegated task or thread link on a linked machine to follow it live (read-only) in the right panel without pairing your client directly. Click **Connect to interact** to pair and take action (one-click if the link has Full access and you can manage access). Files, images, and HTML renders stay on the remote machine until you connect directly.
+
+### Continue a thread on another machine
+
+A thread can move to a linked machine with its conversation and its code: commits you have not pushed, uncommitted edits and new files. Choose **Continue on another machine** from the thread's menu or the command palette (the thread's long-press menu on mobile), then pick the machine. The thread has to be idle.
+
+You can also tell the agent to move it, for example "I need to wrap up, move this to my VPS". The agent can only ask: a card in the thread lets you pick the machine and confirm, or decline. Once you accept, the agent finishes its reply, then the thread moves and picks up where it said it would. Sending a message before then cancels the move.
+
+If you choose a machine this app is connected to and it still needs a link, you can set up that link from the move card. If the project is missing, choose **Add project and move** to clone it on the destination as part of the move.
+
+The thread continues there in a new worktree of the project with the same repository, and the copy here becomes read-only with a way to open it there. Ignored files such as `.env` stay behind, and a move larger than 50 MB asks you to push the branch first. A long conversation arrives with its most recent messages. Submodules are checked out on the other machine from their remotes according to its worktree submodule setting (a move with uncommitted submodule or parent gitlink changes is refused if that setting is **Skip**—commit the parent gitlink change or choose another submodule setting on the other machine), so commit and push any changes inside a submodule first; run `git submodule init -- <path>` there if you later run Git submodule commands in the moved worktree.
+
+If the other machine's branch has commits this one lacks, the move is refused and nothing changes on either side. Repositories with Git LFS files stay on the source machine, and a thread whose folder is not a Git repository with at least one commit cannot move.
+
+Over a link with less than full access, the thread arrives limited the way that link's delegated work is: it runs at most in the link's mode, and its agent cannot change your other threads there or use that machine's links. Moving it from an app that is also connected to the other machine lifts this. Otherwise open the thread there and choose **Make it a normal thread**.
 
 ## Manage or revoke access
 

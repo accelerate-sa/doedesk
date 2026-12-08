@@ -1,24 +1,18 @@
 import { DEIDENTIFY_REDACTED_LABEL, type DeidentifyItem } from "@t3tools/contracts";
-import { decodeOptions, gtFallback } from "gt-react";
+import { getCurrentMessages, initializeGT } from "gt-react/testing";
 import { describe, expect, it } from "vite-plus/test";
 
 import { m, type MessageResolver, setActiveLocale } from "~/i18n/messages";
+import { DEFAULT_LOCALE } from "~/i18n/locales";
 import arabic from "~/i18n/translations/ar.json";
-import english from "~/i18n/translations/en.json";
 
 import { redactedAsShown } from "~/privacy/redactedShown";
 
 import { itemLabel, REDACTED_SHOWN } from "./deidentifyLabels";
 
-/** Says a message as the Arabic catalog has it, found there by its English text. */
-const inArabic = ((message: string, variables: Record<string, unknown> = {}) => {
-  const source = decodeOptions(message)?.$_source ?? message;
-  const keys = Object.entries(english).flatMap(([key, text]) => (text === source ? [key] : []));
-  const said = keys.map((key) => (arabic as Record<string, unknown>)[key]);
-  // The same English with two meanings has two entries: the one that was translated is taken.
-  const target = said.find((text) => typeof text === "string" && text !== source) ?? source;
-  return gtFallback(target as string, { ...variables, $locale: "ar" });
-}) as MessageResolver;
+initializeGT({ defaultLocale: DEFAULT_LOCALE, locale: "ar", translations: { ar: arabic } });
+/** Says a message as the shipped Arabic catalog has it. */
+const inArabic: MessageResolver = getCurrentMessages();
 
 const code = (said: NonNullable<DeidentifyItem["code"]>, label: string): DeidentifyItem => ({
   id: "c1",

@@ -63,6 +63,7 @@ import * as ApnsDeliveries from "./agentActivity/ApnsDeliveries.ts";
 import * as CloudflareApiPause from "./environments/CloudflareApiPause.ts";
 import * as EnvironmentConnector from "./environments/EnvironmentConnector.ts";
 import * as EnvironmentLinker from "./environments/EnvironmentLinker.ts";
+import * as HostRequests from "./environments/HostRequests.ts";
 import * as EnvironmentPublishSignatures from "./environments/EnvironmentPublishSignatures.ts";
 import * as ManagedEndpointProvider from "./environments/ManagedEndpointProvider.ts";
 import * as ManagedEndpointReaper from "./environments/ManagedEndpointReaper.ts";
@@ -73,6 +74,7 @@ import * as HookForwarder from "./hooks/HookForwarder.ts";
 import * as ManagedTunnelBinding from "./environments/ManagedTunnelBinding.ts";
 import * as AccountAdminApi from "./accounts/AccountAdminApi.ts";
 import * as AccountDeletion from "./accounts/AccountDeletion.ts";
+import * as AccountEmails from "./accounts/AccountEmails.ts";
 import * as AccountExport from "./accounts/AccountExport.ts";
 import * as HeldHooks from "./hooks/HeldHooks.ts";
 import * as HookInbox from "./hooks/HookInbox.ts";
@@ -106,6 +108,7 @@ const layerRelayApi = Layer.mergeAll(
   RelayHttpApi.layerTokenApi,
   RelayHttpApi.layerDpopClientApi,
   RelayHttpApi.layerServerApi,
+  RelayHttpApi.layerHostEnrollmentApi,
 );
 
 const CloudMintKeyPair = Alchemy.KeyPair("CloudMintKeyPair");
@@ -218,7 +221,45 @@ export const layer = Api.make(
       },
     });
     const hookInboxes = yield* HookInboxObject.HookInboxObject;
+    const hostRequestCreateRateLimit = yield* Cloudflare.RateLimit(
+      "HOST_REQUEST_CREATE_RATE_LIMIT",
+      {
+        namespaceId: 1004,
+        simple: {
+          limit: HostRequests.HOST_REQUEST_CREATE_RATE_LIMIT.limit,
+          period: HostRequests.HOST_REQUEST_CREATE_RATE_LIMIT.periodSeconds,
+        },
+      },
+    );
+    const agentActivityPublishRateLimit = yield* Cloudflare.RateLimit(
+      "AGENT_ACTIVITY_PUBLISH_RATE_LIMIT",
+      {
+        namespaceId: 1005,
+        simple: {
+          limit: AgentActivityPublisher.AGENT_ACTIVITY_PUBLISH_RATE_LIMIT.limit,
+          period: AgentActivityPublisher.AGENT_ACTIVITY_PUBLISH_RATE_LIMIT.periodSeconds,
+        },
+      },
+    );
     const alchemyRuntimeContext: Alchemy.BaseRuntimeContext = yield* Cloudflare.Worker;
+
+    // DoeDesk Cloud writes to its own account holders. The relay is given no address with a
+    // deletion, so it holds no notice to send and needs no sending domain.
+    const layerAccountEmails = Layer.succeed(AccountEmails.AccountEmails, {
+      sendDeletionNotice: Effect.fn("AccountEmails.sendDeletionNotice")(function* () {
+        return yield* new AccountEmails.AccountEmailFailed({
+          cause: "This relay sends no account email",
+        });
+      }),
+    });
+    // A DoeDesk Cloud token names the account and carries no verified email address, and a host
+    // request is shown only to the address it names. Until the relay can read an account's
+    // verified addresses, no account is shown or can approve one.
+    const layerAccountAddresses = Layer.succeed(HostRequests.AccountAddresses, {
+      verifiedDigests: Effect.fn("AccountAddresses.verifiedDigests")(function* () {
+        return [];
+      }),
+    });
 
     const loadSettings = Effect.gen(function* () {
       return RelayConfiguration.RelayConfiguration.of({
@@ -278,13 +319,18 @@ export const layer = Api.make(
       Layer.provideMerge(MobileRegistrations.layer),
       Layer.provideMerge(AgentActivityPublisher.layer),
       Layer.provideMerge(EnvironmentConnector.layer),
-      Layer.provideMerge(EnvironmentLinker.layer),
+      Layer.provideMerge(
+        HostRequests.layer.pipe(
+          Layer.provideMerge(EnvironmentLinker.layer),
+          Layer.provideMerge(Layer.mergeAll(HostRequests.layerStore, layerAccountAddresses)),
+        ),
+      ),
       Layer.provideMerge(
         Layer.mergeAll(
           EnvironmentPublishSignatures.layer,
           ManagedEndpointReaper.layer,
           HeldHooks.layer,
-          AccountDeletion.layer,
+          AccountDeletion.layer.pipe(Layer.provide(layerAccountEmails)),
           AccountExport.layer,
         ),
       ),
@@ -366,9 +412,27 @@ export const layer = Api.make(
       allowHook: allowWith(hookRateLimit),
       allowEndpoint: allowWith(hookEndpointRateLimit),
     });
+    const layerHostRequestRateLimiter = Layer.succeed(HostRequests.HostRequestRateLimiter, {
+      allowCreate: allowWith(
+        hostRequestCreateRateLimit,
+        "relay.host_requests.rate_limiter_failed_open",
+      ),
+    });
+    const layerAgentActivityPublishRateLimiter = Layer.succeed(
+      AgentActivityPublisher.AgentActivityPublishRateLimiter,
+      {
+        allow: allowWith(
+          agentActivityPublishRateLimit,
+          "relay.agent_activity.rate_limiter_failed_open",
+        ),
+      },
+    );
 
     const layerApp = Layer.mergeAll(
-      layerRelayApi,
+      layerRelayApi.pipe(
+        Layer.provide(layerHostRequestRateLimiter),
+        Layer.provide(layerAgentActivityPublishRateLimiter),
+      ),
       HookForwarder.layerApi.pipe(
         Layer.provide(HookForwarder.layer),
         Layer.provide(layerHookRateLimiter),
@@ -431,6 +495,9 @@ export const layer = Api.make(
               DeliveryAttempts.DeliveryAttempts.pipe(
                 Effect.flatMap((attempts) => attempts.pruneExpired),
               ),
+            ),
+            Effect.andThen(
+              HostRequests.HostRequests.pipe(Effect.flatMap((requests) => requests.pruneExpired)),
             ),
             Effect.catchCause((cause) =>
               Cause.hasInterrupts(cause)

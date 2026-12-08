@@ -261,7 +261,7 @@ export function ComposerControlsBar(props: {
       className="shrink-0"
     >
       <CircleAlertIcon className="size-4" />
-      {providerSetupInstanceId ? gt("Set up an AI tool") : gt("No AI tool connected")}
+      {providerSetupInstanceId ? gt`Set up an AI tool` : gt`No AI tool connected`}
     </ComposerControl>
   ) : (
     <>

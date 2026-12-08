@@ -101,9 +101,9 @@ export function PrivacyServiceRow({
       ? healthLabel(health, resolve)
       : waitingForAccount
         ? signedIn
-          ? gt("Not included in this account")
-          : gt("Sign in to use DoeDesk Cloud")
-        : gt("Not tested yet");
+          ? gt`Not included in this account`
+          : gt`Sign in to use DoeDesk Cloud`
+        : gt`Not tested yet`;
 
   const edit = (change: Partial<Form>) => {
     setHealth(null);
@@ -126,11 +126,11 @@ export function PrivacyServiceRow({
           result.health !== undefined
             ? healthLabel(result.health, resolve)
             : result.message === null
-              ? gt("Could not save.")
+              ? gt`Could not save.`
               : serverSentence(result.message, resolve),
         );
       })
-      .catch(() => setProblem(gt("Could not save.")))
+      .catch(() => setProblem(gt`Could not save.`))
       .finally(() => setBusy(null));
   };
 
@@ -142,7 +142,7 @@ export function PrivacyServiceRow({
         setHealth(result);
         setProblem(result.ok ? null : healthLabel(result, resolve));
       })
-      .catch(() => setProblem(gt("Could not test.")))
+      .catch(() => setProblem(gt`Could not test.`))
       .finally(() => setBusy(null));
   };
 
@@ -220,7 +220,7 @@ export function PrivacyServiceRow({
                 <Button
                   size="icon-sm"
                   variant="outline"
-                  aria-label={gt("Test {service}", { service: title })}
+                  aria-label={gt`Test ${{ service: title }}`}
                   disabled={busy !== null || missing || waitingForAccount || entry.id === "off"}
                   onClick={test}
                 >
@@ -229,7 +229,7 @@ export function PrivacyServiceRow({
               }
             />
             <TooltipPopup side="top">
-              {gt("Test", { $context: "check that a service answers" })}
+              {gt({ context: "check that a service answers" })`Test`}
             </TooltipPopup>
           </Tooltip>
           {/* Kept in place when there is nothing to set, so the three rows line up. */}
@@ -240,7 +240,7 @@ export function PrivacyServiceRow({
                   <Button
                     size="icon-sm"
                     variant="ghost"
-                    aria-label={gt("{service} settings", { service: title })}
+                    aria-label={gt`${{ service: title }} settings`}
                     aria-expanded={expanded}
                     aria-hidden={hasFields ? undefined : true}
                     tabIndex={hasFields ? undefined : -1}
@@ -251,7 +251,7 @@ export function PrivacyServiceRow({
                   </Button>
                 }
               />
-              <TooltipPopup side="top">{gt("Settings")}</TooltipPopup>
+              <TooltipPopup side="top">{gt`Settings`}</TooltipPopup>
             </Tooltip>
           </span>
         </>
@@ -285,7 +285,7 @@ export function PrivacyServiceRow({
                   onClick={() => setMore(!more)}
                 >
                   {more ? <ChevronDownIcon /> : <ChevronRightIcon className="rtl:rotate-180" />}
-                  {gt("More options")}
+                  {gt`More options`}
                 </Button>
               </div>
               {more ? (
@@ -303,7 +303,7 @@ export function PrivacyServiceRow({
           )}
           <div className="flex items-center gap-2">
             <Button type="submit" size="sm" disabled={busy !== null || missing || !dirty}>
-              {busy === "save" ? gt("Checking…") : gt("Save")}
+              {busy === "save" ? gt`Checking…` : gt`Save`}
             </Button>
             {form === null ? null : (
               <Button
@@ -317,7 +317,7 @@ export function PrivacyServiceRow({
                   setProblem(null);
                 }}
               >
-                {gt("Cancel")}
+                {gt`Cancel`}
               </Button>
             )}
             {entry.docsUrl === undefined ? null : (
@@ -328,14 +328,14 @@ export function PrivacyServiceRow({
                       <Button
                         size="icon-sm"
                         variant="ghost"
-                        aria-label={gt("Documentation")}
+                        aria-label={gt`Documentation`}
                         render={<a href={entry.docsUrl} target="_blank" rel="noreferrer" />}
                       >
                         <ExternalLinkIcon />
                       </Button>
                     }
                   />
-                  <TooltipPopup side="top">{gt("Documentation")}</TooltipPopup>
+                  <TooltipPopup side="top">{gt`Documentation`}</TooltipPopup>
                 </Tooltip>
               </span>
             )}

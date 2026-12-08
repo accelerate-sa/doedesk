@@ -17,8 +17,8 @@ import type {
 import { providerNotConfinableReason } from "@t3tools/contracts";
 import { collectComposerInlineTokens } from "@t3tools/shared/composerInlineTokens";
 import { valueKey } from "@t3tools/shared/privacyKnownValues";
-import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { mFallback, msg, part, plural } from "gt-i18n";
+import type { M, Msg } from "gt-i18n";
 
 /**
  * What the screens show of a chat's de-identified copy: the files the AI has, the changes that
@@ -144,14 +144,11 @@ export const LEFT_OUT_REASONS: Readonly<Record<WorkingCopyWithheldReason, string
 export const reviewedOfSentence = (
   reviewed: number,
   files: number,
-  resolve: MFunctionType = mFallback,
-): string => resolve(msg("{reviewed} of {files} reviewed by you", { reviewed, files }));
+  resolve: M = mFallback,
+): string => resolve(msg`${{ reviewed }} of ${{ files }} reviewed by you`);
 
 /** What a row of the list says under the file's name. Null when the name alone says it. */
-export const chatFileNote = (
-  row: ChatFileRow,
-  resolve: MFunctionType = mFallback,
-): string | null => {
+export const chatFileNote = (row: ChatFileRow, resolve: M = mFallback): string | null => {
   switch (row.state) {
     case "missing":
       return resolve(msg("No longer in the folder"));
@@ -162,23 +159,19 @@ export const chatFileNote = (
     case "leftOut":
       return row.reason === null
         ? resolve(msg("Left out"))
-        : resolve(msg("Left out: {reason}", { reason: resolve(LEFT_OUT_REASONS[row.reason]) }));
+        : resolve(msg`Left out: ${{ reason: resolve(LEFT_OUT_REASONS[row.reason]) }}`);
     case "ready": {
       if (row.kind === "file") {
         return row.reviewed > 0 ? resolve(msg("Reviewed by you")) : null;
       }
+      const { files, leftOut } = row;
       const count =
-        row.leftOut > 0
+        leftOut > 0
           ? resolve(
-              msg("{files, plural, one {{files} file} other {{files} files}}, {leftOut} left out", {
-                files: row.files,
-                leftOut: row.leftOut,
-              }),
+              msg`${plural({ files }, { one: part`${{ files }} file`, other: part`${{ files }} files` })}, ${{ leftOut }} left out`,
             )
           : resolve(
-              msg("{files, plural, one {{files} file} other {{files} files}}", {
-                files: row.files,
-              }),
+              msg`${plural({ files }, { one: part`${{ files }} file`, other: part`${{ files }} files` })}`,
             );
       return row.reviewed > 0
         ? `${count} · ${reviewedOfSentence(row.reviewed, row.files, resolve)}`
@@ -219,10 +212,7 @@ const COPY_REFUSALS: Readonly<Record<string, string>> = {
 };
 
 /** What to say when a change to a chat's files, or to a waiting change, was refused. */
-export const copyRefusalSentence = (
-  failure: unknown,
-  resolve: MFunctionType = mFallback,
-): string => {
+export const copyRefusalSentence = (failure: unknown, resolve: M = mFallback): string => {
   const reason =
     isRecord(failure) && failure._tag === "WorkingCopyError" && typeof failure.reason === "string"
       ? failure.reason
@@ -427,12 +417,15 @@ export const settledAndStillWaiting = (
 };
 
 /** Said when the person asked for a change and the server held it again instead. */
-export const notMadeSentence = (count: number, resolve: MFunctionType = mFallback): string =>
+export const notMadeSentence = (count: number, resolve: M = mFallback): string =>
   resolve(
-    msg(
-      "{count, plural, one {{count} change was not made: something changed in your folder since. It is still waiting, and now says why.} other {{count} changes were not made: something changed in your folder since. They are still waiting, and now say why.}}",
+    msg`${plural(
       { count },
-    ),
+      {
+        one: part`${{ count }} change was not made: something changed in your folder since. It is still waiting, and now says why.`,
+        other: part`${{ count }} changes were not made: something changed in your folder since. They are still waiting, and now say why.`,
+      },
+    )}`,
   );
 
 /** Why a change waits for the person, and what they can do about it. */
@@ -499,19 +492,19 @@ const HELD_REASONS: Readonly<Record<WorkingCopyHeldReason, string>> = {
 /** The sentence under a waiting change. A reason from a newer server is said in general words. */
 export const heldReasonSentence = (
   change: Pick<HeldChange, "reason">,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string =>
   resolve(
     HELD_REASONS[change.reason] ??
       msg("This change was not made to your files. You decide what happens to it."),
   );
 
-export const HELD_KIND_LABELS: Readonly<Record<HeldChange["kind"], string>> = {
-  edited: msg("Edited", { $context: "label on a file: the AI changed it" }),
-  created: msg("New file", { $context: "label on a file: the AI made it" }),
-  deleted: msg("Deleted", { $context: "label on a file: the AI removed it" }),
-  renamed: msg("Renamed", { $context: "label on a file: the AI gave it another name" }),
-  link: msg("Link", { $context: "label on a file: the AI made a link to another file" }),
+export const HELD_KIND_LABELS: Readonly<Record<HeldChange["kind"], string | Msg>> = {
+  edited: msg({ context: "label on a file: the AI changed it" })`Edited`,
+  created: msg({ context: "label on a file: the AI made it" })`New file`,
+  deleted: msg({ context: "label on a file: the AI removed it" })`Deleted`,
+  renamed: msg({ context: "label on a file: the AI gave it another name" })`Renamed`,
+  link: msg({ context: "label on a file: the AI made a link to another file" })`Link`,
 };
 
 /**
@@ -521,7 +514,7 @@ export const HELD_KIND_LABELS: Readonly<Record<HeldChange["kind"], string>> = {
 export const heldActionLabel = (
   action: HeldAction,
   change: Pick<HeldChange, "reason">,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string => {
   switch (action) {
     case "apply":
@@ -541,44 +534,39 @@ export const heldActionLabel = (
 export const settledSentence = (
   settled: Pick<SettledChange, "outcome"> & { readonly savedName?: string | null },
   name: string | null,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string => {
   switch (settled.outcome) {
     case "applied":
       return name === null
         ? resolve(msg("Your AI's change was made to your folder."))
-        : resolve(msg("{name}: your AI's version is now in your folder.", { name }));
+        : resolve(msg`${{ name }}: your AI's version is now in your folder.`);
     case "discarded":
       return name === null
         ? resolve(msg("Your AI's change was discarded. Your folder is unchanged."))
-        : resolve(
-            msg("{name}: your AI's version was discarded. Your file is unchanged.", { name }),
-          );
+        : resolve(msg`${{ name }}: your AI's version was discarded. Your file is unchanged.`);
     case "savedAsNew":
       if (name !== null && settled.savedName != null) {
         return resolve(
-          msg("{name}: your AI's version was saved beside yours as {savedName}.", {
-            name,
-            savedName: settled.savedName,
-          }),
+          msg`${{ name }}: your AI's version was saved beside yours as ${{ savedName: settled.savedName }}.`,
         );
       }
       return name === null
         ? resolve(msg("Your AI's version was saved as a new file beside yours."))
-        : resolve(msg("{name}: your AI's version was saved as a new file beside yours.", { name }));
+        : resolve(msg`${{ name }}: your AI's version was saved as a new file beside yours.`);
   }
 };
 
 /** Said before a chat is deleted while changes of its AI still wait: they go with it. */
-export const deleteDiscardsWaitingSentence = (
-  count: number,
-  resolve: MFunctionType = mFallback,
-): string =>
+export const deleteDiscardsWaitingSentence = (count: number, resolve: M = mFallback): string =>
   resolve(
-    msg(
-      "{count, plural, one {{count} change your AI made is still waiting for you. Deleting discards it; your folder stays as it is. Delete anyway?} other {{count} changes your AI made are still waiting for you. Deleting discards them; your folder stays as it is. Delete anyway?}}",
+    msg`${plural(
       { count },
-    ),
+      {
+        one: part`${{ count }} change your AI made is still waiting for you. Deleting discards it; your folder stays as it is. Delete anyway?`,
+        other: part`${{ count }} changes your AI made are still waiting for you. Deleting discards them; your folder stays as it is. Delete anyway?`,
+      },
+    )}`,
   );
 
 /** Whether the computer a chat runs on can de-identify an AI tool. */
@@ -646,52 +634,31 @@ export const confinementInChat = (
     : ofTool;
 
 /** Why a tool gets no Masked or Redacted chat, for each reason the server gives. */
-const NOT_CONFINABLE_REASONS: Readonly<Record<string, (tool: string) => string>> = {
+const NOT_CONFINABLE_REASONS: Readonly<Record<string, (tool: string) => string | Msg>> = {
   noDescription: (tool) =>
-    msg(
-      "{tool} cannot be used in a Masked or Redacted chat yet: DoeDesk cannot keep it to the files you give a chat.",
-      { tool },
-    ),
+    msg`${{ tool }} cannot be used in a Masked or Redacted chat yet: DoeDesk cannot keep it to the files you give a chat.`,
   notProven: (tool) =>
-    msg(
-      "{tool} cannot be used in a Masked or Redacted chat yet: it has not been tested on the kind of computer this chat runs on.",
-      { tool },
-    ),
+    msg`${{ tool }} cannot be used in a Masked or Redacted chat yet: it has not been tested on the kind of computer this chat runs on.`,
   operatingSystem: (tool) =>
-    msg(
-      "{tool} cannot be used in a Masked or Redacted chat on the operating system of the computer this chat runs on.",
-      { tool },
-    ),
+    msg`${{ tool }} cannot be used in a Masked or Redacted chat on the operating system of the computer this chat runs on.`,
   sandboxMissing: (tool) =>
-    msg(
-      "{tool} cannot be used in a Masked or Redacted chat: the computer this chat runs on is missing a program DoeDesk needs for it.",
-      { tool },
-    ),
+    msg`${{ tool }} cannot be used in a Masked or Redacted chat: the computer this chat runs on is missing a program DoeDesk needs for it.`,
   sandboxBlocked: (tool) =>
-    msg(
-      "{tool} cannot be used in a Masked or Redacted chat: the computer this chat runs on does not allow the protection that keeps it inside the copy of your files. On Ubuntu, an administrator can allow it.",
-      { tool },
-    ),
+    msg`${{ tool }} cannot be used in a Masked or Redacted chat: the computer this chat runs on does not allow the protection that keeps it inside the copy of your files. On Ubuntu, an administrator can allow it.`,
   signInUnreachable: (tool) =>
-    msg(
-      "{tool} cannot be used in a Masked or Redacted chat: its sign-in cannot be reached from one. Sign in to {tool} again in Settings, under AI accounts, then send again.",
-      { tool },
-    ),
+    msg`${{ tool }} cannot be used in a Masked or Redacted chat: its sign-in cannot be reached from one. Sign in to ${{ tool }} again in Settings, under AI accounts, then send again.`,
 };
 
 /** One plain sentence saying why a Masked or Redacted message to this tool is not sent. */
 export const notConfinableSentence = (
   confinement: Extract<ToolConfinement, { kind: "notConfinable" }>,
   tool: string,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string => {
   const known = NOT_CONFINABLE_REASONS[confinement.reason];
   return resolve(
     known === undefined
-      ? msg(
-          "{tool} cannot be used in a Masked or Redacted chat on the computer this chat runs on.",
-          { tool },
-        )
+      ? msg`${{ tool }} cannot be used in a Masked or Redacted chat on the computer this chat runs on.`
       : known(tool),
   );
 };
@@ -936,8 +903,8 @@ export const reviewStopWaiting = (
     .map((file) => file.path);
 
 /** What a found value is, in the app's language. The server's own label is English. */
-export const FOUND_KIND_LABELS: Readonly<Record<string, string>> = {
-  PERSON: msg("Name", { $context: "a person's name" }),
+export const FOUND_KIND_LABELS: Readonly<Record<string, string | Msg>> = {
+  PERSON: msg({ context: "a person's name" })`Name`,
   ORG: msg("Organisation"),
   LOCATION: msg("Place"),
   ADDRESS: msg("Address"),
@@ -947,12 +914,12 @@ export const FOUND_KIND_LABELS: Readonly<Record<string, string>> = {
   IBAN: msg("IBAN"),
   ACCOUNT: msg("Account number"),
   DATE: msg("Date"),
-  URL: msg("Link", { $context: "a web address" }),
-  AMOUNT: msg("Amount", { $context: "an amount of money" }),
-  PARCEL: msg("Parcel", { $context: "a parcel of land" }),
-  DEED: msg("Deed", { $context: "a title deed" }),
-  CASE: msg("Case", { $context: "a court case" }),
-  OTHER: msg("Other", { $context: "a personal detail of no named kind" }),
+  URL: msg({ context: "a web address" })`Link`,
+  AMOUNT: msg({ context: "an amount of money" })`Amount`,
+  PARCEL: msg({ context: "a parcel of land" })`Parcel`,
+  DEED: msg({ context: "a title deed" })`Deed`,
+  CASE: msg({ context: "a court case" })`Case`,
+  OTHER: msg({ context: "a personal detail of no named kind" })`Other`,
 };
 
 const MARKED_BY_HAND = msg("Marked by hand");
@@ -965,7 +932,7 @@ const UNREAD_MARKS = msg("Unread marks");
  */
 export const foundValueLabel = (
   item: Pick<DeidentifyItem, "source" | "origin" | "kind" | "label">,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string => {
   if (item.source === "manual") return resolve(MARKED_BY_HAND);
   if (item.origin === "unreadable") return resolve(UNREAD_WRITING);
@@ -1056,19 +1023,16 @@ export const foundGroupCategory = (group: Pick<FoundValueGroup, "items">): Found
 export const isPrecautionaryCategory = (category: FoundCategory): boolean =>
   category === "unreadable";
 
-const FOUND_CATEGORY_LABELS: Readonly<Record<string, string>> = {
+const FOUND_CATEGORY_LABELS: Readonly<Record<string, string | Msg>> = {
   ...FOUND_KIND_LABELS,
-  unreadable: msg("Unread", {
-    $context: "filter label for writing or marks that could not be read",
-  }),
+  unreadable: msg({
+    context: "filter label for writing or marks that could not be read",
+  })`Unread`,
   code: msg("QR & barcodes"),
   manual: MARKED_BY_HAND,
 };
 
-export const foundCategoryLabel = (
-  category: FoundCategory,
-  resolve: MFunctionType = mFallback,
-): string => {
+export const foundCategoryLabel = (category: FoundCategory, resolve: M = mFallback): string => {
   const known = FOUND_CATEGORY_LABELS[category];
   return known === undefined ? category : resolve(known);
 };

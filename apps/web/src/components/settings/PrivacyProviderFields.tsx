@@ -91,14 +91,14 @@ function ProviderField({
           <SelectTrigger id={id} size="sm" aria-label={label}>
             <SelectValue>
               {value === UNSET ? (
-                <span className="text-muted-foreground">{gt("Default")}</span>
+                <span className="text-muted-foreground">{gt`Default`}</span>
               ) : (
                 <bdi dir="ltr">{value}</bdi>
               )}
             </SelectValue>
           </SelectTrigger>
           <SelectPopup>
-            {field.required ? null : <SelectItem value={UNSET}>{gt("Default")}</SelectItem>}
+            {field.required ? null : <SelectItem value={UNSET}>{gt`Default`}</SelectItem>}
             {(field.options ?? []).map((option) => (
               <SelectItem key={option} value={option}>
                 <bdi dir="ltr">{option}</bdi>
@@ -116,9 +116,7 @@ function ProviderField({
           autoComplete="off"
           disabled={disabled}
           aria-required={field.required}
-          placeholder={
-            saved ? gt("Saved", { $context: "a key is already stored" }) : HEADER_EXAMPLE
-          }
+          placeholder={saved ? gt({ context: "a key is already stored" })`Saved` : HEADER_EXAMPLE}
           value={value}
           onChange={(event) => onChange(event.target.value)}
         />
@@ -134,7 +132,7 @@ function ProviderField({
             disabled={disabled}
             aria-required={field.required}
             // The key itself never reaches the app: only that one is saved.
-            placeholder={saved ? gt("Saved", { $context: "a key is already stored" }) : undefined}
+            placeholder={saved ? gt({ context: "a key is already stored" })`Saved` : undefined}
             value={value}
             onChange={(event) => onChange(event.target.value)}
           />
@@ -147,14 +145,14 @@ function ProviderField({
                     size="icon-sm"
                     variant="ghost"
                     disabled={disabled}
-                    aria-label={gt("Remove saved {label}", { label })}
+                    aria-label={gt`Remove saved ${{ label }}`}
                     onClick={onRemoveSecret}
                   >
                     <XIcon />
                   </Button>
                 }
               />
-              <TooltipPopup side="top">{gt("Remove saved {label}", { label })}</TooltipPopup>
+              <TooltipPopup side="top">{gt`Remove saved ${{ label }}`}</TooltipPopup>
             </Tooltip>
           ) : null}
         </div>

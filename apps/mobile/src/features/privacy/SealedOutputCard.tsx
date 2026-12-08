@@ -57,14 +57,14 @@ export function SealedOutputCard(props: {
       setBusy(false);
       setProblem(
         result === null
-          ? gt("This finished file could not be read from the computer.")
-          : gt("This finished file is no longer stored."),
+          ? gt`This finished file could not be read from the computer.`
+          : gt`This finished file is no longer stored.`,
       );
       return;
     }
     const shared = await shareTextFile(name, result.output, sealedOutputMimeType(name));
     setBusy(false);
-    if (!shared) setProblem(gt("The file could not be shared from this device."));
+    if (!shared) setProblem(gt`The file could not be shared from this device.`);
   };
 
   return (
@@ -72,7 +72,7 @@ export function SealedOutputCard(props: {
       <View className="flex-row items-center gap-3">
         <SymbolView name="doc.text" size={18} tintColorClassName="accent-icon-muted" />
         <View className="min-w-0 flex-1">
-          <Text className="text-2xs text-foreground-muted">{gt("Finished file")}</Text>
+          <Text className="text-2xs text-foreground-muted">{gt`Finished file`}</Text>
           <Text selectable numberOfLines={2} className="font-t3-medium text-sm text-foreground">
             {name}
           </Text>
@@ -80,17 +80,15 @@ export function SealedOutputCard(props: {
       </View>
       <Text className="text-xs text-foreground-muted">
         {fetchable
-          ? gt("This file holds the real values. Your AI cannot read it.")
-          : gt(
-              "This file holds the real values. Your AI cannot read it. Open it in DoeDesk on the computer.",
-            )}
+          ? gt`This file holds the real values. Your AI cannot read it.`
+          : gt`This file holds the real values. Your AI cannot read it. Open it in DoeDesk on the computer.`}
       </Text>
       {fetchable ? (
         <View className="flex-row flex-wrap gap-2">
           <Button
             size="compact"
             tone="primary"
-            label={gt("Open", { $context: "verb, opens a file" })}
+            label={gt({ context: "verb, opens a file" })`Open`}
             onPress={() =>
               navigation.navigate("SealedOutputViewer", {
                 environmentId,
@@ -102,16 +100,14 @@ export function SealedOutputCard(props: {
           />
           <Button
             size="compact"
-            label={gt("Revise", { $context: "button, asks the AI to change a finished file" })}
-            onPress={() =>
-              reviseSealedOutput(environmentId, threadId, gt("Revise {name}: ", { name }))
-            }
+            label={gt({ context: "button, asks the AI to change a finished file" })`Revise`}
+            onPress={() => reviseSealedOutput(environmentId, threadId, gt`Revise ${{ name }}: `)}
           />
           <Button
             size="compact"
             icon="square.and.arrow.up"
             loading={busy}
-            label={gt("Share", { $context: "verb, hands a file to the share sheet" })}
+            label={gt({ context: "verb, hands a file to the share sheet" })`Share`}
             onPress={() => void share()}
           />
         </View>

@@ -41,6 +41,8 @@ const state = vi.hoisted(() => ({
   importThreads: vi.fn(),
   refreshProviders: vi.fn(),
   scanProviderPrograms: vi.fn(),
+  mutateProviderInstance: vi.fn(),
+  startProviderInstall: vi.fn(),
   completeOnboarding: vi.fn(),
   onDone: vi.fn(),
   scan: vi.fn(),
@@ -141,14 +143,20 @@ vi.mock(import("../../state/environments"), async (original) => ({
 }));
 vi.mock(import("../../state/server"), async (original) => {
   const actual = await original();
+  // An install or sign-in the server has nothing to say about yet.
+  const idle = Atom.make(AsyncResult.success(null)).pipe(Atom.keepAlive);
   return {
     ...actual,
     serverEnvironment: {
       ...actual.serverEnvironment,
       providersValueAtom: (() => state.providers) as never,
       configValueAtom: (() => state.config) as never,
+      providerInstallState: (() => idle) as never,
+      providerAuthState: (() => idle) as never,
+      startProviderInstall: "startProviderInstall" as never,
       refreshProviders: "refreshProviders" as never,
       scanProviderPrograms: "scanProviderPrograms" as never,
+      mutateProviderInstance: "mutateProviderInstance" as never,
     },
   };
 });
@@ -222,6 +230,8 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
       | "importThreads"
       | "refreshProviders"
       | "scanProviderPrograms"
+      | "mutateProviderInstance"
+      | "startProviderInstall"
       | "openTerminal"
       | "writeTerminal"
       | "closeTerminal",
@@ -393,12 +403,20 @@ function resumeAt(step: OnboardingStep) {
 // Like the real completion, which clears the stored step once setup is saved.
 const clearProgress = () => void updateClientSettings({ onboardingProgress: null });
 
-async function mountWelcome() {
-  return render(
-    <RegistryContext.Provider value={appAtomRegistry}>
-      <WelcomePage environmentId={primaryId} onDone={state.onDone} />
-    </RegistryContext.Provider>,
+// Chat history from other AI tools is read only after "Find folders", so most cases press it
+// right away.
+async function mountWelcome({ findProjects = true } = {}) {
+  await using stack = new AsyncDisposableStack();
+  const screen = stack.use(
+    await render(
+      <RegistryContext.Provider value={appAtomRegistry}>
+        <WelcomePage environmentId={primaryId} onDone={state.onDone} />
+      </RegistryContext.Provider>,
+    ),
   );
+  if (findProjects && pageText().includes("Find folders")) await click("Find folders");
+  const owned = stack.move();
+  return Object.assign(screen, { [Symbol.asyncDispose]: () => owned.disposeAsync() });
 }
 
 // The mocked modules read `state`, so every test starts by replacing all of it.
@@ -429,6 +447,8 @@ function setup() {
     .mockResolvedValue(AsyncResult.success({ importedCount: 1, skippedCount: 0 }));
   state.refreshProviders.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.scanProviderPrograms.mockReset().mockResolvedValue(AsyncResult.success({ finds: [] }));
+  state.mutateProviderInstance.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  state.startProviderInstall.mockReset();
   state.completeOnboarding.mockReset().mockImplementation(async () => clearProgress());
   state.onDone.mockReset();
   state.scan.mockReset();
@@ -463,6 +483,34 @@ function setup() {
   resumeAt("folders");
   return now;
 }
+
+it("reads no chat history until Find folders is pressed, which can also allow usage stats", async () => {
+  using _now = setup();
+  appAtomRegistry.set(state.config as Atom.Writable<unknown>, {
+    environment: { platform: { os: "darwin" } },
+    settings: { providerInstances: {} },
+  });
+  await using screen = await mountWelcome({ findProjects: false });
+  expect(pageText()).toContain("Bring in your folders");
+  expect(state.scan).not.toHaveBeenCalled();
+
+  // Reading a sign-in for usage is its own permission, off until the person turns it on.
+  await userEvent.click(screen.getByRole("checkbox"));
+  await click("Find folders");
+  expect(state.scan).toHaveBeenCalledWith({ environmentId: primaryId });
+  expect(state.mutateProviderInstance).toHaveBeenCalledWith({
+    environmentId: primaryId,
+    input: {
+      patch: {},
+      providerInstanceMutation: {
+        operation: "upsert",
+        instanceId: readyClaude.instanceId,
+        instance: { driver: readyClaude.driver, usageAccess: "allowed" },
+      },
+    },
+  });
+  await vi.waitFor(() => button("Import 2 folders and start"));
+});
 
 it("rechecks after project creation and can retry its history without recreating the project", async () => {
   using _now = setup();
@@ -542,7 +590,11 @@ it("finishes setup without landing when the imported project never reaches the c
 it("waits for a ready agent to continue, and going on without one still imports or finishes", async () => {
   using _now = setup();
   resumeAt("welcome");
-  appAtomRegistry.set(state.providers as Atom.Writable<ReadonlyArray<ServerProvider>>, []);
+  const providers = state.providers as Atom.Writable<ReadonlyArray<ServerProvider>>;
+  // Claude Code is on but signed out: its chat history can be imported, and no AI tool is ready.
+  appAtomRegistry.set(providers, [
+    { ...readyClaude, status: "error", auth: { status: "unauthenticated" } },
+  ]);
   {
     await using _screen = await mountWelcome();
     await continueTo("Connect an AI tool");
@@ -550,13 +602,16 @@ it("waits for a ready agent to continue, and going on without one still imports 
     // Skipping the AI still imports the folders checked on the next step.
     await click("Skip for now");
     await vi.waitFor(() => expect(heading()).toBe("Import folders"));
+    await click("Find folders");
     await click("Import 2 folders and start");
     await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
     expect(state.createProject).toHaveBeenCalledTimes(2);
   }
 
-  // With no folders to offer, the AI step is the last one and its skip finishes setup.
+  // With no AI tool whose history could be imported, the AI step is the last one and its skip
+  // finishes setup.
   state.onDone.mockReset();
+  appAtomRegistry.set(providers, []);
   appAtomRegistry.set(candidatesAtom(), []);
   await using _screen = await mountWelcome();
   await continueTo("Connect an AI tool");
@@ -657,6 +712,7 @@ it("keeps the project choice across a visit to Settings until setup finishes", a
   // Opened again from Settings after setup finished: it starts over, with the default picks.
   await using _third = await mountWelcome();
   await continueTo("Import folders");
+  await click("Find folders");
   expect(button("Import 2 folders and start").disabled).toBe(false);
 });
 
@@ -798,11 +854,33 @@ it("sets Claude up in its own card instead of a terminal when the computer can i
       setup: { canAuthenticate: true, canInstall: true },
     },
   ]);
+  state.startProviderInstall.mockResolvedValue(
+    AsyncResult.success({
+      driver: readyClaude.driver,
+      operationId: "install",
+      phase: "downloading",
+      downloadedBytes: 0,
+      totalBytes: null,
+      version: null,
+      installedVersion: null,
+      canRemove: false,
+      message: null,
+    }),
+  );
   await using _screen = await mountWelcome();
   await vi.waitFor(() => button("Set up"));
   expect(() => button("Install")).toThrow();
   await click("Set up");
-  await vi.waitFor(() => button("Set up Claude"));
+  // Set up installs Claude in its own row, with the official installer.
+  await vi.waitFor(() =>
+    expect(state.startProviderInstall).toHaveBeenCalledWith({
+      environmentId: primaryId,
+      input: { instanceId: readyClaude.instanceId },
+    }),
+  );
+  await vi.waitFor(() => expect(pageText()).toContain("Installing…"));
+  expect(pageText()).toContain("Step 1 of 2");
+  expect(() => button("Open terminal")).toThrow();
   expect(state.openTerminal).not.toHaveBeenCalled();
   expect(document.querySelector("[data-thread-terminal-drawer]")).toBeNull();
 });
@@ -825,8 +903,10 @@ it("checks an agent again once its install command finishes in the setup termina
     { ...readyClaude, installed: false, status: "error", auth: { status: "unknown" } },
   ]);
   await using _screen = await mountWelcome();
-  await vi.waitFor(() => button("Install"));
-  await click("Install");
+  // An older server cannot install Claude Code itself, so its install step opens the terminal.
+  await vi.waitFor(() => button("Set up"));
+  await click("Set up");
+  await click("Open terminal");
   await vi.waitFor(() => expect(state.writeTerminal).toHaveBeenCalledOnce());
   const { terminalId } = state.openTerminal.mock.calls[0]![0].input;
   const runningTerminalIds = state.runningTerminalIds as Atom.Writable<ReadonlyArray<string>>;
@@ -962,7 +1042,7 @@ it("says the phone is set up only once this computer is shared with the signed-i
 
 it("does not silently settle usage data on Start when the country answer arrived after the person passed that step", async () => {
   using _now = setup();
-  // User is already on the last step (`agents`) without having seen `usageData` because country
+  // The person is already on the AI step without having seen `usageData`, because country
   // detection had not returned yet when they advanced past it.
   state.candidates = Atom.make<ReadonlyArray<AgentSessionProjectCandidate>>([]).pipe(
     Atom.keepAlive,
@@ -977,6 +1057,9 @@ it("does not silently settle usage data on Start when the country answer arrived
   };
   await using _screen = await mountWelcome();
 
+  // Claude Code's history could be imported, so the folders step follows; Start is on it.
+  await click("Continue");
+  await vi.waitFor(() => expect(heading()).toBe("Import folders"));
   await click("Start");
   await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
   // Leaving without having shown the notice must keep usage data unset so PrivacyPrompts asks next.

@@ -47,12 +47,9 @@ function ConfiguredSettingsAuthRouteScreen() {
 
   const confirmSignOut = () => {
     Dialog.confirm({
-      title: gt("Sign out of DoeDesk?"),
-      message: gt(
-        "Computers this device reaches through {product} are removed from it. Computers you paired directly stay.",
-        { product: "DoeDesk Connect" },
-      ),
-      confirmText: gt("Sign out"),
+      title: gt`Sign out of DoeDesk?`,
+      message: gt`Computers this device reaches through ${{ product: "DoeDesk Connect" }} are removed from it. Computers you paired directly stay.`,
+      confirmText: gt`Sign out`,
       destructive: true,
       onConfirm: () => void signOut(),
     });
@@ -61,12 +58,12 @@ function ConfiguredSettingsAuthRouteScreen() {
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
       <AppBar
-        title={isSignedIn ? gt("DoeDesk account") : gt("Sign in to DoeDesk")}
+        title={isSignedIn ? gt`DoeDesk account` : gt`Sign in to DoeDesk`}
         onClose={() => navigation.goBack()}
         refresh={
           isSignedIn
             ? {
-                accessibilityLabel: gt("Refresh computers"),
+                accessibilityLabel: gt`Refresh computers`,
                 onPress: refreshManagedRelayEnvironments,
               }
             : undefined
@@ -88,17 +85,15 @@ function ConfiguredSettingsAuthRouteScreen() {
       >
         {!isLoaded ? (
           <View className="items-center py-8">
-            <AppActivityIndicator accessibilityLabel={gt("Loading…")} />
+            <AppActivityIndicator accessibilityLabel={gt`Loading…`} />
           </View>
         ) : isSignedIn ? (
           <>
             <ListSection>
               <ListRowLayout
                 icon="person.crop.circle"
-                label={label === null ? gt("Signed in") : `⁦${label}⁩`}
-                description={gt("Signed in to DoeDesk Cloud and {product}", {
-                  product: "DoeDesk Connect",
-                })}
+                label={label === null ? gt`Signed in` : `⁦${label}⁩`}
+                description={gt`Signed in to DoeDesk Cloud and ${{ product: "DoeDesk Connect" }}`}
               />
             </ListSection>
             <ConnectComputersSection />
@@ -106,7 +101,7 @@ function ConfiguredSettingsAuthRouteScreen() {
             <ListSection>
               <ListActionRow
                 tone="danger"
-                label={gt("Sign out")}
+                label={gt`Sign out`}
                 loading={signingOut}
                 onPress={confirmSignOut}
               />
@@ -115,10 +110,7 @@ function ConfiguredSettingsAuthRouteScreen() {
         ) : (
           <>
             <Text className="px-2 text-sm leading-normal text-foreground-muted">
-              {gt(
-                "One DoeDesk account covers DoeDesk Cloud and {product}. Sign in to reach your computers from this device.",
-                { product: "DoeDesk Connect" },
-              )}
+              {gt`One DoeDesk account covers DoeDesk Cloud and ${{ product: "DoeDesk Connect" }}. Sign in to reach your computers from this device.`}
             </Text>
             <ListSection>
               <View className="px-4 py-4">

@@ -133,11 +133,11 @@ export function TermsAcceptanceSheet({ route }: StaticScreenProps<TermsTarget>) 
         >
           {status === null ? (
             <Text className="pt-6 text-center text-sm text-foreground-muted">
-              {loading ? gt("Loading…") : m(UNREACHABLE)}
+              {loading ? gt`Loading…` : m(UNREACHABLE)}
             </Text>
           ) : !due ? (
             <Text className="pt-2 text-sm leading-normal text-foreground-muted">
-              {gt("This computer's account has accepted the current Terms of Use.")}
+              {gt`This computer's account has accepted the current Terms of Use.`}
             </Text>
           ) : (
             <>

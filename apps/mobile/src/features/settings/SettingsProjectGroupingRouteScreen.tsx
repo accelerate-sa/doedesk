@@ -52,7 +52,7 @@ export function SettingsProjectGroupingRouteScreen() {
     : null;
 
   return (
-    <SettingsScreen title={gt("General")}>
+    <SettingsScreen title={gt`General`}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -61,7 +61,7 @@ export function SettingsProjectGroupingRouteScreen() {
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
         <LanguageSettingsSection />
-        <SettingsSection title={gt("Folder grouping")}>
+        <SettingsSection title={gt`Folder grouping`}>
           {GROUPING_OPTIONS.map((option, index) => (
             <SettingsChoiceRow
               key={option.mode}
@@ -78,11 +78,11 @@ export function SettingsProjectGroupingRouteScreen() {
         </SettingsSection>
         <WorkingSectionSettings />
         <NewThreadSettingsSection />
-        <SettingsSection title={gt("Advanced")}>
+        <SettingsSection title={gt`Advanced`}>
           <SettingsSwitchRow
             icon="terminal"
-            label={gt("Developer mode")}
-            subtitle={gt("Shows the terminal, git and pull requests.")}
+            label={gt`Developer mode`}
+            subtitle={gt`Shows the terminal, git and pull requests.`}
             value={
               AsyncResult.isSuccess(preferencesResult) &&
               preferencesResult.value.developerMode === true

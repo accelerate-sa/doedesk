@@ -65,10 +65,10 @@ export function AccountRegionSelect({ change }: { readonly change: RegionChange 
         if (next !== undefined) change.choose(next);
       }}
     >
-      <SelectTrigger aria-label={gt("Account region")} className="w-44" size="sm">
+      <SelectTrigger aria-label={gt`Account region`} className="w-44" size="sm">
         <SelectValue>
           {shown === null
-            ? gt("Not known yet", { $context: "the account's region has not been read yet" })
+            ? gt({ context: "the account's region has not been read yet" })`Not known yet`
             : accountRegionLabel(shown, resolve)}
         </SelectValue>
       </SelectTrigger>
@@ -93,17 +93,14 @@ export function AccountRegionNotice({ change }: { readonly change: RegionChange 
       {change.pending === null ? null : (
         <>
           <p className="text-sm">
-            {gt(
-              "Future questions about your sealed files will use {regionLabel}. Already sealed files stay encrypted on this computer.",
-              { regionLabel: accountRegionLabel(change.pending, resolve) },
-            )}
+            {gt`Future questions about your sealed files will use ${{ regionLabel: accountRegionLabel(change.pending, resolve) }}. Already sealed files stay encrypted on this computer.`}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" disabled={change.busy} onClick={change.confirm}>
-              {gt("Change region")}
+              {gt`Change region`}
             </Button>
             <Button size="sm" variant="outline" disabled={change.busy} onClick={change.cancel}>
-              {gt("Keep the current region")}
+              {gt`Keep the current region`}
             </Button>
           </div>
         </>

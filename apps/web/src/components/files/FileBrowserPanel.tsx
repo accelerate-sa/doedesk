@@ -12,7 +12,7 @@ import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, plural, part } from "gt-react";
 import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
 import { type Ref, useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -52,6 +52,7 @@ import {
   type SealAi,
 } from "~/privacy/sealPrompt";
 import { joinHostPath } from "./filePath";
+import { isMarkdownPreviewFile } from "./filePreviewMode";
 import { createFileTreeDragMentionController } from "./fileTreeDragMention";
 import {
   areAllDirectoriesExpanded,
@@ -64,7 +65,9 @@ import {
 import { buildFileTreePathUpdates, shouldRebuildFileTree } from "./fileTreePathReconciliation";
 import { loadFileAncestors } from "./loadFileAncestors";
 import { useDirectoryEntries } from "./useDirectoryEntries";
+import { useFileDownload } from "./useFileDownload";
 import { useProjectPathSearch } from "~/state/queries";
+import type { FileTabMode } from "~/rightPanelStore";
 import { isMacPlatform } from "~/lib/utils";
 import { type PreviewAction, subscribePreviewAction } from "../preview/previewActionBus";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
@@ -79,7 +82,8 @@ interface FileBrowserPanelProps {
   projectName: string;
   selectedPath: string | null;
   selectedPathRevealId: number;
-  onOpenFile: (relativePath: string) => void;
+  onOpenFile: (relativePath: string, tabMode?: FileTabMode) => void;
+  onOpenFilePreview?: (relativePath: string) => void;
   /** Host-folder entries use absolute paths. Avoid full traversal: disable expand-all and search only
    * loaded folders. */
   hostFolder?: boolean;
@@ -101,11 +105,11 @@ function RefreshFilesButton(props: { isPending: boolean; onRefresh: () => void }
           type="button"
           variant="ghost"
           size="icon-xs"
-          aria-label={gt("Refresh workspace files")}
+          aria-label={gt`Refresh workspace files`}
           onClick={props.onRefresh}
         />
       }
-      label={props.isPending ? gt("Refreshing…") : gt("Refresh files")}
+      label={props.isPending ? gt`Refreshing…` : gt`Refresh files`}
     >
       <RefreshIcon refreshing={props.isPending} />
     </SharedTooltipTrigger>
@@ -135,7 +139,7 @@ function FileSearchField({
         size="sm"
         value={props.value}
         aria-label={props.ariaLabel}
-        placeholder={gt("Search files")}
+        placeholder={gt`Search files`}
         data-workspace-focus-default
         spellCheck={false}
         onChange={(event) => props.onValueChange(event.target.value)}
@@ -198,6 +202,7 @@ export default function FileBrowserPanel({
   selectedPath,
   selectedPathRevealId,
   onOpenFile,
+  onOpenFilePreview,
   onRefreshSelectedFile,
   workspaceMutationId,
   hostFolder = false,
@@ -217,6 +222,7 @@ export default function FileBrowserPanel({
     const relativePath = treeItemPath.replace(/\/$/, "");
     return hostFolder ? panelPath(relativePath) : joinHostPath(cwd, relativePath);
   };
+  const downloadFile = useFileDownload(environmentId);
   const {
     entries: directoryEntries,
     load,
@@ -291,32 +297,43 @@ export default function FileBrowserPanel({
         !sealing.offered || projectId === undefined
           ? []
           : sealedFolder !== undefined
-            ? [{ id: "unseal-folder", label: gt("Unseal folder…") }]
+            ? [{ id: "unseal-folder", label: gt`Unseal folder…` }]
             : isDirectory
               ? // A folder inside a sealed one is sealed already, with it.
                 sealedFolderHolding(sealing.listing, hostPath(item.path)) === undefined
-                ? [{ id: "seal-folder", label: gt("Seal folder…") }]
+                ? [{ id: "seal-folder", label: gt`Seal folder…` }]
                 : []
               : sealsSelection
                 ? [
                     {
                       id: "seal-selected",
-                      label: gt(
-                        "{count, plural, one {Seal {count} file…} other {Seal {count} files…}}",
+                      label: gt`${plural(
                         { count: selectedFiles.length },
-                      ),
+                        {
+                          one: part`Seal ${{ count: selectedFiles.length }} file…`,
+                          other: part`Seal ${{ count: selectedFiles.length }} files…`,
+                        },
+                      )}`,
                     },
                   ]
-                : [{ id: "seal", label: gt("Seal…") }];
+                : [{ id: "seal", label: gt`Seal…` }];
+      const canOpenPreview =
+        onOpenFilePreview !== undefined &&
+        entryKindsRef.current.get(relativePath) === "file" &&
+        isMarkdownPreviewFile(relativePath);
       // The app menu owns focus; the tree's outside-click handler would dismiss it before click.
       context.close({ restoreFocus: !pointerIsFresh });
       void settlePromise(async () => {
         const clicked = await api.contextMenu.show(
           [
+            ...(canOpenPreview ? [{ id: "open-preview", label: gt`Open preview` }] : []),
             ...fileMenuItems,
-            { id: "copy-path", label: gt("Copy path") },
-            { id: "copy-mention", label: gt("Copy mention") },
-            { id: "add-to-chat", label: gt("Add to chat") },
+            ...(downloadFile && item.kind !== "directory"
+              ? [{ id: "download", label: gt({ context: "verb, saves a file" })`Download` }]
+              : []),
+            { id: "copy-path", label: gt`Copy path` },
+            { id: "copy-mention", label: gt`Copy mention` },
+            { id: "add-to-chat", label: gt`Add to chat` },
             ...sealItems,
           ],
           position,
@@ -328,6 +345,14 @@ export default function FileBrowserPanel({
           fileMenuItems.some((entry) => entry.id === clicked) || clicked.startsWith("editor:");
         if (isFileMenuAction) {
           await fileContextMenu.activate(clicked as FileContextMenuAction, fileTarget);
+          return;
+        }
+        if (clicked === "open-preview") {
+          onOpenFilePreview?.(panelPath(relativePath));
+          return;
+        }
+        if (clicked === "download") {
+          downloadFile?.(cwd, relativePath);
           return;
         }
         if (clicked === "seal" && projectId !== undefined) {
@@ -364,8 +389,8 @@ export default function FileBrowserPanel({
           } catch (error) {
             toastManager.add({
               type: "error",
-              title: copyingPath ? gt("Failed to copy path") : gt("Failed to copy mention"),
-              description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+              title: copyingPath ? gt`Failed to copy path` : gt`Failed to copy mention`,
+              description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
             });
           }
           return;
@@ -375,8 +400,8 @@ export default function FileBrowserPanel({
           if (!composer) {
             toastManager.add({
               type: "error",
-              title: gt("Unable to add to chat"),
-              description: gt("Open a chat for this folder and try again."),
+              title: gt`Unable to add to chat`,
+              description: gt`Open a chat for this folder and try again.`,
             });
             return;
           }
@@ -384,8 +409,8 @@ export default function FileBrowserPanel({
           if (!inserted) {
             toastManager.add({
               type: "error",
-              title: gt("Unable to add to chat"),
-              description: gt("The chat isn't ready to accept input right now."),
+              title: gt`Unable to add to chat`,
+              description: gt`The chat isn't ready to accept input right now.`,
             });
           }
         }
@@ -418,7 +443,7 @@ export default function FileBrowserPanel({
     flattenEmptyDirectories: true,
     initialExpansion: "closed",
     icons: T3_PIERRE_ICONS,
-    labels: { contextMenuTrigger: gt("Options") },
+    labels: { contextMenuTrigger: gt`Options` },
     onSelectionChange: (selectedPaths) => {
       selectedTreePathsRef.current = selectedPaths;
       // Update drag selection even for reveals so subsequent drags cannot use stale paths.
@@ -430,7 +455,7 @@ export default function FileBrowserPanel({
       const selectedPath = selectedPaths.at(-1)?.replace(/\/$/, "");
       if (selectedPath && entryKindsRef.current.get(selectedPath) === "file") {
         treeSelectionPathRef.current = selectedPath;
-        onOpenFile(panelPath(selectedPath));
+        onOpenFile(panelPath(selectedPath), "preview");
       }
     },
     paths: [],
@@ -440,12 +465,12 @@ export default function FileBrowserPanel({
       // Pierre calls this for the rows it renders, which is the only sign of what is on screen.
       revalidateDirectory(open ? path : path.slice(0, Math.max(0, path.lastIndexOf("/"))));
       if (open && loadingDirectoriesRef.current.has(path)) {
-        return { icon: "t3-tree-icon-loading", title: gt("Loading…") };
+        return { icon: "t3-tree-icon-loading", title: gt`Loading…` };
       }
       if (row.kind !== "directory") return null;
       // Sealed files leave the folder: its row says they are sealed, not gone.
       const sealed = sealedFolderLabelsRef.current.get(item.path);
-      return sealed === undefined ? null : { text: sealed, title: gt("Sealed folder") };
+      return sealed === undefined ? null : { text: sealed, title: gt`Sealed folder` };
     },
     search: false,
     onSearchChange: (value) => setQuery(value ?? ""),
@@ -467,10 +492,13 @@ export default function FileBrowserPanel({
           const inside = path.startsWith(`${root}/`);
           return [
             `${inside ? path.slice(root.length + 1) : path}/`,
-            gt("{count, plural, one {{count} sealed} other {{count} sealed}}", {
-              count: group.documents.length,
-              $context: "after a folder's name: how many of its files are sealed",
-            }),
+            gt({ context: "after a folder's name: how many of its files are sealed" })`${plural(
+              { count: group.documents.length },
+              {
+                one: part`${{ count: group.documents.length }} sealed`,
+                other: part`${{ count: group.documents.length }} sealed`,
+              },
+            )}`,
           ];
         }),
   );
@@ -782,6 +810,7 @@ export default function FileBrowserPanel({
       ref={markRightToLeftTreeNames}
       className="flex min-h-0 flex-1 flex-col bg-background"
       data-file-browser-panel={`${environmentId}:${cwd}`}
+      data-panel-find-responder={answersPanelFind ? "" : undefined}
       // Capture runs before the tree's shadow-internal row handler opens the menu.
       onContextMenuCapture={(event) => {
         contextMenuPointerRef.current = {
@@ -814,7 +843,7 @@ export default function FileBrowserPanel({
         <FileSearchField
           ref={searchInputRef}
           name="project-files-search"
-          ariaLabel={gt("Search {projectName} files", { projectName })}
+          ariaLabel={gt`Search ${{ projectName }} files`}
           value={search.value}
           onValueChange={handleSearchValueChange}
           onClose={closeSearch}
@@ -828,16 +857,16 @@ export default function FileBrowserPanel({
                 variant="ghost"
                 aria-label={
                   expandAll || allDirectoriesExpanded
-                    ? gt("Collapse all folders")
-                    : gt("Expand all folders")
+                    ? gt`Collapse all folders`
+                    : gt`Expand all folders`
                 }
                 onClick={toggleAllDirectories}
               />
             }
             label={
               expandAll || allDirectoriesExpanded
-                ? gt("Collapse all folders")
-                : gt("Expand all folders")
+                ? gt`Collapse all folders`
+                : gt`Expand all folders`
             }
           >
             {allDirectoriesExpanded ? (
@@ -854,7 +883,7 @@ export default function FileBrowserPanel({
           onClick={handleRefresh}
           className="p-4 text-start text-xs leading-relaxed text-destructive"
         >
-          {gt("{error} Click to retry.", { error: error ?? pathSearch.error })}
+          {gt`${{ error: error ?? pathSearch.error }} Click to retry.`}
         </button>
       ) : null}
       {query.trim() && pathSearch.truncated && !pathSearch.isPending ? (
@@ -883,7 +912,7 @@ export default function FileBrowserPanel({
       ) : (
         <FileTree
           model={model}
-          aria-label={gt("{projectName} files", { projectName })}
+          aria-label={gt`${{ projectName }} files`}
           className="min-h-0 flex-1 overflow-hidden"
           onClickCapture={(event) => {
             if (
@@ -909,7 +938,7 @@ export default function FileBrowserPanel({
               );
             if (!clickedSelectedRow) return;
             treeSelectionPathRef.current = path;
-            onOpenFile(panelPath(path));
+            onOpenFile(panelPath(path), event.detail >= 2 ? "kept" : "preview");
           }}
           style={pierreTreeStyle(resolvedTheme)}
           onPointerOver={titleClippedPierreTreeRow}
@@ -918,9 +947,13 @@ export default function FileBrowserPanel({
       {sealing.offered && projectId !== undefined && selectedFileCount > 1 ? (
         <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border/60 px-3 py-1.5 text-xs">
           <span className="min-w-0 truncate text-muted-foreground">
-            {gt("{count, plural, one {{count} file selected} other {{count} files selected}}", {
-              count: selectedFileCount,
-            })}
+            {gt`${plural(
+              { count: selectedFileCount },
+              {
+                one: part`${{ count: selectedFileCount }} file selected`,
+                other: part`${{ count: selectedFileCount }} files selected`,
+              },
+            )}`}
           </span>
           <Button
             variant="outline"
@@ -933,9 +966,13 @@ export default function FileBrowserPanel({
               })
             }
           >
-            {gt("{count, plural, one {Seal {count} file} other {Seal {count} files}}", {
-              count: selectedFileCount,
-            })}
+            {gt`${plural(
+              { count: selectedFileCount },
+              {
+                one: part`Seal ${{ count: selectedFileCount }} file`,
+                other: part`Seal ${{ count: selectedFileCount }} files`,
+              },
+            )}`}
           </Button>
         </div>
       ) : null}
@@ -943,10 +980,10 @@ export default function FileBrowserPanel({
       sealing.listing !== null &&
       sealing.listing.documents.length + (sealing.listing.folders?.length ?? 0) > 0 ? (
         <section
-          aria-label={gt("Sealed files")}
+          aria-label={gt`Sealed files`}
           className="max-h-40 shrink-0 overflow-y-auto border-t border-border/60 px-3 py-2"
         >
-          <h3 className="pb-1 text-2xs font-medium text-muted-foreground">{gt("Sealed files")}</h3>
+          <h3 className="pb-1 text-2xs font-medium text-muted-foreground">{gt`Sealed files`}</h3>
           <SealedFilesList
             projectId={projectId}
             listing={sealing.listing}

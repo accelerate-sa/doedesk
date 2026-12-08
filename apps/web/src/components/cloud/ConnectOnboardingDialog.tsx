@@ -226,10 +226,10 @@ function ConfiguredConnectOnboardingDialog() {
     if (!ok) return;
     toastManager.add({
       type: "success",
-      title: gt("DoeDesk Connect enabled"),
+      title: gt`DoeDesk Connect enabled`,
       description: exposeEnvironment
-        ? gt("This computer is available to your other devices through DoeDesk Connect.")
-        : gt("This computer publishes agent activity to your mobile clients."),
+        ? gt`This computer is available to your other devices through DoeDesk Connect.`
+        : gt`This computer publishes agent activity to your mobile clients.`,
     });
     setStep("devices");
   };
@@ -252,7 +252,7 @@ function ConfiguredConnectOnboardingDialog() {
     >
       <WizardPopup>
         <WizardHeader
-          title={gt("Set up DoeDesk Connect")}
+          title={gt`Set up DoeDesk Connect`}
           description={
             <T>
               Mesh your devices together. Publish this computer and connect the rest, all in one
@@ -318,7 +318,7 @@ function ConfiguredConnectOnboardingDialog() {
                 disabled={isApplying || !canManageRelay || linkStateData === null}
                 onClick={() => void applyPublishSelection()}
               >
-                {isApplying ? gt("Enabling…") : gt("Continue")}
+                {isApplying ? gt`Enabling…` : gt`Continue`}
               </Button>
             </>
           ) : (
@@ -369,29 +369,23 @@ function PublishStep({
     <div className="space-y-3">
       <div className="rounded-lg border">
         <OnboardingToggleRow
-          title={gt("Publish this computer")}
-          description={gt(
-            "Make this computer available to your other devices through DoeDesk Connect.",
-          )}
+          title={gt`Publish this computer`}
+          description={gt`Make this computer available to your other devices through DoeDesk Connect.`}
           checked={exposeEnvironment}
           disabled={disabled}
           onCheckedChange={onExposeEnvironmentChange}
         />
         <OnboardingToggleRow
-          title={gt("Publish agent activity")}
-          description={gt(
-            "Send activity from this computer to your mobile clients for push notifications and Live Activities.",
-          )}
+          title={gt`Publish agent activity`}
+          description={gt`Send activity from this computer to your mobile clients for push notifications and Live Activities.`}
           checked={publishAgentActivity}
           disabled={disabled}
           onCheckedChange={onPublishAgentActivityChange}
         />
         {requireDeviceApproval !== null ? (
           <OnboardingToggleRow
-            title={gt("Require approval for new devices")}
-            description={gt(
-              "Devices that sign in to your DoeDesk Connect account wait until someone already connected here approves them.",
-            )}
+            title={gt`Require approval for new devices`}
+            description={gt`Devices that sign in to your DoeDesk Connect account wait until someone already connected here approves them.`}
             checked={requireDeviceApproval}
             disabled={disabled || requireDeviceApprovalLocked}
             onCheckedChange={onRequireDeviceApprovalChange}

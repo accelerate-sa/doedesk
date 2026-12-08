@@ -40,7 +40,11 @@ it("marks the cells that hold a known value, names the stand-in on hover, and cl
     stats: null,
     report,
   });
-  const view = { hiddenGridlines: [], themeFonts: { major: "Calibri Light", minor: "Calibri" } };
+  const view = {
+    digitWidth: 7,
+    hiddenGridlines: [],
+    themeFonts: { major: "Calibri Light", minor: "Calibri" },
+  };
   const sheet = (on: boolean) => (
     <FileValueMarksContext value={marks(on)}>
       <Spreadsheet bytes={bytes} view={view} onDetails={onDetails} onError={onError} />

@@ -9,7 +9,6 @@ import { openCloudSignIn, useCloudAuth } from "~/cloud/cloudAccount";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { isElectron } from "../env";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
-import { useRelayEnvironmentDiscovery } from "../state/environments";
 import { InstallT3Commands } from "./InstallT3Commands";
 import { CloudEnvironmentConnectRows } from "./cloud/CloudEnvironmentConnectList";
 import { Button } from "./ui/button";
@@ -67,13 +66,9 @@ export function HostedEmptyState() {
 
 function T3ConnectSteps() {
   const { isLoaded, isSignedIn } = useCloudAuth();
-  // Adding the first computer unmounts this screen. Wait for all health checks
-  // so every compatible registration is queued before that happens.
-  const [autoAddedComputers] = useState(() => new Set<EnvironmentId>());
+  // The connection runtime adds compatible computers by itself, which unmounts this screen.
+  // A checkbox adds one it left out: a computer removed on this device earlier.
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<EnvironmentId>>(() => new Set());
-  const discovered = [...useRelayEnvironmentDiscovery().environments.values()];
-  const discoverySettled =
-    discovered.length > 0 && discovered.every(({ availability }) => availability !== "checking");
   return (
     <>
       <SetupStep number={1}>
@@ -97,7 +92,6 @@ function T3ConnectSteps() {
               savedEnvironments={[]}
               refreshWhileEmpty
               selection={{
-                ...(discoverySettled ? { autoSelectedComputers: autoAddedComputers } : {}),
                 selectedIds,
                 onChange: (environmentId, selected) =>
                   setSelectedIds((current) => {

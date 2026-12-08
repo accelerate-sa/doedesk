@@ -54,14 +54,14 @@ export function PrivacySettingsPanel() {
         <SettingsSection {...searchableSetting("privacy-masking")}>
           <div className="px-4 py-2">
             {state.kind === "loading" ? (
-              <p className="py-2 text-sm text-muted-foreground">{gt("Checking…")}</p>
+              <p className="py-2 text-sm text-muted-foreground">{gt`Checking…`}</p>
             ) : (
               <div className="flex items-center gap-3 py-2">
                 <p className="text-sm text-destructive">
-                  {gt("Could not read the privacy settings.")}
+                  {gt`Could not read the privacy settings.`}
                 </p>
                 <Button variant="outline" size="sm" onClick={refreshPrivacyStatus}>
-                  {gt("Retry")}
+                  {gt`Retry`}
                 </Button>
               </div>
             )}
@@ -84,7 +84,7 @@ export function PrivacySettingsPanel() {
         <VaultSection />
       </AdvancedSettings>
       {state.kind === "ready" ? <AccountRightsSection status={state.status} /> : null}
-      <SettingsSection {...searchableSetting("usage-data")} title={gt("Usage data")}>
+      <SettingsSection {...searchableSetting("usage-data")} title={gt`Usage data`}>
         <UsageDataSettings status={usageData} />
       </SettingsSection>
       {state.kind === "ready" ? <LegalDocumentsSection status={state.status} /> : null}
@@ -113,7 +113,7 @@ function AdvancedSettings({ children }: { readonly children: ReactNode }) {
       <div className="flex">
         <Button variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? <ChevronDownIcon /> : <ChevronRightIcon className="rtl:rotate-180" />}
-          {gt("Advanced", { $context: "group of privacy settings that few people change" })}
+          {gt({ context: "group of privacy settings that few people change" })`Advanced`}
         </Button>
       </div>
       {open ? children : null}
@@ -126,16 +126,14 @@ function UsageReportsSection({ status }: { readonly status: PrivacyStatus }) {
   const gt = useGT();
   if (status.mode === "off") return null;
   return (
-    <SettingsSection id="privacy-providers" title={gt("AI companies")}>
+    <SettingsSection id="privacy-providers" title={gt`AI companies`}>
       <SettingsRow
-        title={gt("Claude Code usage reports")}
-        description={gt(
-          "Timings and error counts sent to Anthropic. Never your messages or files.",
-        )}
+        title={gt`Claude Code usage reports`}
+        description={gt`Timings and error counts sent to Anthropic. Never your messages or files.`}
         control={
           <Switch
             checked={status.usageReports !== false}
-            aria-label={gt("Let Claude Code send usage reports to Anthropic")}
+            aria-label={gt`Let Claude Code send usage reports to Anthropic`}
             onCheckedChange={(checked) =>
               void setPrivacyPreference({ kind: "usageReports", send: Boolean(checked) })
             }
@@ -160,7 +158,7 @@ function VaultSection() {
   return (
     <SettingsSection
       id="privacy-vault"
-      title={gt("Stand-ins on this computer")}
+      title={gt`Stand-ins on this computer`}
       headerAction={
         <Button
           variant="ghost"
@@ -172,7 +170,7 @@ function VaultSection() {
             setShown(!shown);
           }}
         >
-          {shown ? gt("Hide") : gt("Show")}
+          {shown ? gt`Hide` : gt`Show`}
         </Button>
       }
     >
@@ -181,12 +179,10 @@ function VaultSection() {
           {pinned.length === 0 ? null : (
             <>
               <h4 className="pt-2 pb-1 text-xs font-medium text-muted-foreground">
-                {gt("Always hidden, added by you")}
+                {gt`Always hidden, added by you`}
               </h4>
               <p className="pb-1 text-xs text-muted-foreground">
-                {gt(
-                  "Words you asked to hide wherever they stand, in any capital letters. Taken off this list, a word stays hidden like any value found before.",
-                )}
+                {gt`Words you asked to hide wherever they stand, in any capital letters. Taken off this list, a word stays hidden like any value found before.`}
               </p>
               <ul className="max-h-48 divide-y divide-border/60 overflow-y-auto" data-vault-pinned>
                 {pinned.map((entry) => (
@@ -196,13 +192,11 @@ function VaultSection() {
             </>
           )}
           {visible.entries.length === 0 ? (
-            <p className="py-2 text-sm text-muted-foreground">{gt("Nothing masked yet.")}</p>
+            <p className="py-2 text-sm text-muted-foreground">{gt`Nothing masked yet.`}</p>
           ) : found.length === 0 ? null : (
             <>
               <p className="py-2 text-xs text-muted-foreground">
-                {gt(
-                  "If a word here is not personal, such as a word of code, stop masking it. From the next request it is sent to the AI as written, in every conversation.",
-                )}
+                {gt`If a word here is not personal, such as a word of code, stop masking it. From the next request it is sent to the AI as written, in every conversation.`}
               </p>
               <ul className="max-h-96 divide-y divide-border/60 overflow-y-auto">
                 {found.map((entry) => (
@@ -219,7 +213,7 @@ function VaultSection() {
           {unmasked.length === 0 ? null : (
             <>
               <h4 className="pt-4 pb-1 text-xs font-medium text-muted-foreground">
-                {gt("No longer masked")}
+                {gt`No longer masked`}
               </h4>
               <ul className="max-h-48 divide-y divide-border/60 overflow-y-auto">
                 {unmasked.map((entry) => (
@@ -255,7 +249,7 @@ function StopMaskingDialog({
     <AlertDialog open={entry !== null} onOpenChange={(next) => (next ? undefined : onClose())}>
       <AlertDialogPopup>
         <AlertDialogHeader>
-          <AlertDialogTitle>{gt("Stop masking this value?")}</AlertDialogTitle>
+          <AlertDialogTitle>{gt`Stop masking this value?`}</AlertDialogTitle>
           <AlertDialogDescription render={<div />}>
             {shownEntry === null ? null : (
               <p className="text-start">
@@ -277,7 +271,7 @@ function StopMaskingDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="outline" />}>{gt("Cancel")}</AlertDialogClose>
+          <AlertDialogClose render={<Button variant="outline" />}>{gt`Cancel`}</AlertDialogClose>
           <Button
             variant="destructive"
             onClick={() => {
@@ -286,7 +280,7 @@ function StopMaskingDialog({
               onClose();
             }}
           >
-            {gt("Stop masking")}
+            {gt`Stop masking`}
           </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>
@@ -330,10 +324,10 @@ function VaultRow({
           }}
         >
           {action === "stopMasking"
-            ? gt("Stop masking")
+            ? gt`Stop masking`
             : action === "unpin"
-              ? gt("Take off my list")
-              : gt("Mask again")}
+              ? gt`Take off my list`
+              : gt`Mask again`}
         </Button>
       )}
     </li>

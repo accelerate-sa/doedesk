@@ -28,7 +28,7 @@ function ServerCloudSignIn({ onSignedIn }: { readonly onSignedIn: () => void }) 
   const status = usePrivacyStatus();
   const options = useSignInOptions();
   if (status.kind !== "ready") {
-    return <Spinner size="md" tone="muted" aria-label={gt("Loading")} />;
+    return <Spinner size="md" tone="muted" aria-label={gt`Loading`} />;
   }
   return (
     <CloudSignIn

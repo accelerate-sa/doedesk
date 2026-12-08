@@ -1,5 +1,5 @@
 import type { PrivacyAccountRegion, PrivacyStatus } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { msg, plural, part, type Msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
 import { sealReaderHost } from "./sealedFiles.logic";
@@ -120,13 +120,13 @@ export type SealSubject =
 /** Global is not called a country: OpenRouter's global endpoint has no region restriction. */
 export const ACCOUNT_REGION_CHOICES: ReadonlyArray<{
   readonly value: PrivacyAccountRegion;
-  readonly label: string;
+  readonly label: string | Msg;
 }> = [
-  { value: "sa", label: msg("Saudi Arabia", { $context: "an account region" }) },
-  { value: "eu", label: msg("European Union", { $context: "an account region" }) },
+  { value: "sa", label: msg({ context: "an account region" })`Saudi Arabia` },
+  { value: "eu", label: msg({ context: "an account region" })`European Union` },
   {
     value: "global",
-    label: msg("Global", { $context: "an account region with no region restriction" }),
+    label: msg({ context: "an account region with no region restriction" })`Global`,
   },
 ];
 
@@ -144,16 +144,16 @@ export const servedFromLabel = (servedFrom: string, resolve: MessageResolver = m
   return choice === undefined ? servedFrom : resolve(choice.label);
 };
 
-const DESTINATION: Readonly<Record<PrivacyAccountRegion, string>> = {
-  sa: msg("the worker model at deep.sa, in Saudi Arabia according to deep.sa", {
-    $context: "where a sealed file's text is sent; follows 'sends it to' or 'read by'",
-  }),
-  eu: msg("the worker model for the European Union region", {
-    $context: "where a sealed file's text is sent; follows 'sends it to' or 'read by'",
-  }),
-  global: msg("OpenRouter's global endpoint", {
-    $context: "where a sealed file's text is sent; follows 'sends it to' or 'read by'",
-  }),
+const DESTINATION: Readonly<Record<PrivacyAccountRegion, string | Msg>> = {
+  sa: msg({
+    context: "where a sealed file's text is sent; follows 'sends it to' or 'read by'",
+  })`the worker model at deep.sa, in Saudi Arabia according to deep.sa`,
+  eu: msg({
+    context: "where a sealed file's text is sent; follows 'sends it to' or 'read by'",
+  })`the worker model for the European Union region`,
+  global: msg({
+    context: "where a sealed file's text is sent; follows 'sends it to' or 'read by'",
+  })`OpenRouter's global endpoint`,
 };
 
 /** Where DoeDesk Cloud sends a sealed file's text, as a phrase for the longer sentences. */
@@ -163,17 +163,15 @@ const destinationOf = (
 ): string =>
   reader.operator !== null
     ? resolve(
-        msg("the worker model at {host} ({location})", {
-          host: reader.operator.host,
-          location: reader.operator.location,
-          $context: "where a sealed file's text is sent; follows 'sends it to' or 'read by'",
-        }),
+        msg({
+          context: "where a sealed file's text is sent; follows 'sends it to' or 'read by'",
+        })`the worker model at ${{ host: reader.operator.host }} (${{ location: reader.operator.location }})`,
       )
     : reader.region === null
       ? resolve(
-          msg("the worker model for your account's region", {
-            $context: "where a sealed file's text is sent; follows 'sends it to' or 'read by'",
-          }),
+          msg({
+            context: "where a sealed file's text is sent; follows 'sends it to' or 'read by'",
+          })`the worker model for your account's region`,
         )
       : resolve(DESTINATION[reader.region]);
 
@@ -237,16 +235,10 @@ export const readFirstSentence = (
   }
   return cloud
     ? resolve(
-        msg(
-          "{count, plural, one {One of them is a PDF or an image, so DoeDesk Cloud reads its text first in Saudi Arabia (without storing it), as it does for masking. The worker then reads that text.} other {{count} of them are PDFs or images, so DoeDesk Cloud reads their text first in Saudi Arabia (without storing them), as it does for masking. The worker then reads that text.}}",
-          { count: readFirst },
-        ),
+        msg`${plural({ count: readFirst }, { one: "One of them is a PDF or an image, so DoeDesk Cloud reads its text first in Saudi Arabia (without storing it), as it does for masking. The worker then reads that text.", other: part`${{ count: readFirst }} of them are PDFs or images, so DoeDesk Cloud reads their text first in Saudi Arabia (without storing them), as it does for masking. The worker then reads that text.` })}`,
       )
     : resolve(
-        msg(
-          "{count, plural, one {One of them is a PDF or an image, so your reading service reads its text first, as it does for masking. The model then reads that text.} other {{count} of them are PDFs or images, so your reading service reads their text first, as it does for masking. The model then reads that text.}}",
-          { count: readFirst },
-        ),
+        msg`${plural({ count: readFirst }, { one: "One of them is a PDF or an image, so your reading service reads its text first, as it does for masking. The model then reads that text.", other: part`${{ count: readFirst }} of them are PDFs or images, so your reading service reads their text first, as it does for masking. The model then reads that text.` })}`,
       );
 };
 
@@ -258,13 +250,11 @@ export const answerRouteLabel = (route: string, resolve: MessageResolver = m): s
   const region = ACCOUNT_REGION_CHOICES.find((candidate) => candidate.value === route);
   if (region !== undefined) {
     return resolve(
-      msg("Answered by DoeDesk Cloud's worker, {regionLabel}", {
-        regionLabel: resolve(region.label),
-      }),
+      msg`Answered by DoeDesk Cloud's worker, ${{ regionLabel: resolve(region.label) }}`,
     );
   }
   return route.startsWith("custom:")
-    ? resolve(msg("Answered by your own server at {host}", { host: route.slice("custom:".length) }))
+    ? resolve(msg`Answered by your own server at ${{ host: route.slice("custom:".length) }}`)
     : route;
 };
 
@@ -283,13 +273,11 @@ const READ_BY_HOSTED: Readonly<Record<PrivacyAccountRegion, string>> = {
 /** Where sealed files are read, in one line: the disclosure every seal confirmation keeps. */
 export const whereSealedFilesAreRead = (reader: SealReader, resolve: MessageResolver = m): string =>
   reader.kind === "ownServer"
-    ? resolve(msg("Sealed files are read by your own server at {host}.", { host: reader.host }))
+    ? resolve(msg`Sealed files are read by your own server at ${{ host: reader.host }}.`)
     : reader.operator === null && reader.region !== null
       ? resolve(READ_BY_HOSTED[reader.region])
       : resolve(
-          msg("Sealed files are read through DoeDesk Cloud in Saudi Arabia by {destination}.", {
-            destination: destinationOf(reader, resolve),
-          }),
+          msg`Sealed files are read through DoeDesk Cloud in Saudi Arabia by ${{ destination: destinationOf(reader, resolve) }}.`,
         );
 
 /** Beside a chat with sealed files: who reads them now, and whether that worker is answering. */
@@ -322,10 +310,7 @@ export const sealedReaderSentences = (
         ? [
             // Busy is a state, not a failure: the worker is answering other people first.
             resolve(
-              msg(
-                "{count, plural, one {The worker in this region is busy, with {count} waiting.} other {The worker in this region is busy, with {count} waiting.}} DoeDesk does not route sealed files to another region.",
-                { count: status.worker.busy.waiting },
-              ),
+              msg`${plural({ count: status.worker.busy.waiting }, { one: part`The worker in this region is busy, with ${{ count: status.worker.busy.waiting }} waiting.`, other: part`The worker in this region is busy, with ${{ count: status.worker.busy.waiting }} waiting.` })} DoeDesk does not route sealed files to another region.`,
             ),
           ]
         : []),
@@ -353,10 +338,7 @@ export const hostedWorkerDisclosure = (
   return reader.operator === null && reader.region !== null
     ? resolve(HOSTED_DISCLOSURE[reader.region])
     : resolve(
-        msg(
-          "Sealed files are sent whole, with nothing masked, through DoeDesk Cloud in Saudi Arabia to {destination}. DoeDesk Cloud does not store them.",
-          { destination: destinationOf(reader, resolve) },
-        ),
+        msg`Sealed files are sent whole, with nothing masked, through DoeDesk Cloud in Saudi Arabia to ${{ destination: destinationOf(reader, resolve) }}. DoeDesk Cloud does not store them.`,
       );
 };
 
@@ -382,9 +364,6 @@ export const accountRegionExplained = (
   return operator === null
     ? resolve(REGION_EXPLAINED[region])
     : resolve(
-        msg(
-          "Controls where DoeDesk Cloud runs the worker model for sealed files: {host} ({location}). Detection, PDF and image reading, your account, and worker requests in transit still pass through DoeDesk Cloud in Saudi Arabia.",
-          { host: operator.host, location: operator.location },
-        ),
+        msg`Controls where DoeDesk Cloud runs the worker model for sealed files: ${{ host: operator.host }} (${{ location: operator.location }}). Detection, PDF and image reading, your account, and worker requests in transit still pass through DoeDesk Cloud in Saudi Arabia.`,
       );
 };

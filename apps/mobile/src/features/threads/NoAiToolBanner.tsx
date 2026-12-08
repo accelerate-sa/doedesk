@@ -35,17 +35,17 @@ export function NoAiToolBanner({ environmentId }: { readonly environmentId: Envi
         </View>
         <View accessible accessibilityRole="alert" className="min-w-0 flex-1 gap-0.5">
           <Text textRole="footnote" className="font-t3-medium text-foreground">
-            {gt("Connect an AI tool to start chatting")}
+            {gt`Connect an AI tool to start chatting`}
           </Text>
           <Text textRole="footnote" className="text-foreground-muted">
-            {gt("Claude, ChatGPT, or Gemini answers your messages here.")}
+            {gt`Claude, ChatGPT, or Gemini answers your messages here.`}
           </Text>
         </View>
       </View>
       <Button
         tone="primary"
         size="compact"
-        label={action === "setUpClaude" ? gt("Set up Claude") : gt("Open AI accounts")}
+        label={action === "setUpClaude" ? gt`Set up Claude` : gt`Open AI accounts`}
         onPress={() =>
           navigation.dispatch(
             StackActions.push("SettingsProviderAccounts", {

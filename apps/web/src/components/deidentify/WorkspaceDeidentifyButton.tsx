@@ -46,7 +46,7 @@ export function WorkspaceDeidentifyButton({
     return () => clearOpenReviewFiles(openDrawer);
   }, [shown, openDrawer]);
   if (!shown) return null;
-  const label = gt("Review files");
+  const label = gt`Review files`;
   return (
     <span className="shrink-0 [-webkit-app-region:no-drag]">
       <SharedTooltipTrigger

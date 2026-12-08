@@ -4,7 +4,7 @@ import {
   type PrivacyVault,
   type UsageDataStatus,
 } from "@t3tools/contracts";
-import { act, type ReactNode } from "react";
+import { act, type ReactNode, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -16,44 +16,61 @@ interface AlertButton {
 }
 
 // Each connected computer as this phone reads it, and what the phone asks of it.
-const { Slot, computers, phone, alerts, navigation, row } = vi.hoisted(() => ({
-  Slot: ({ children }: { children?: ReactNode }) => children,
-  computers: {
-    targets: [] as Array<{ environmentId: string; label: string; serverConfig: null }>,
-    status: {} as Record<string, PrivacyStatus | null>,
-    usage: null as UsageDataStatus | null,
-    vault: null as PrivacyVault | null,
-    vaultAsked: [] as Array<boolean>,
-    options: null as SignInOptions | null,
-    asked: [] as Array<string>,
-    configure: vi.fn(),
-    signIn: vi.fn(),
-    account: vi.fn(),
-    setUsageData: vi.fn(),
-    changeVault: vi.fn(),
-    setPreference: vi.fn(),
-  },
-  phone: { allowed: true },
-  alerts: [] as Array<{ title: string; message: string; buttons: ReadonlyArray<AlertButton> }>,
-  navigation: { navigate: vi.fn(), goBack: vi.fn() },
-  // A list row of any kind: its label is what the person presses.
-  row: (props: {
-    label: string;
-    description?: string;
-    selected?: boolean;
-    disabled?: boolean;
-    onPress: () => void;
-  }) => (
-    <button
-      aria-pressed={props.selected}
-      aria-description={props.description}
-      disabled={props.disabled}
-      onClick={props.onPress}
-    >
-      {props.label}
-    </button>
-  ),
-}));
+const { Slot, computers, phone, changes, alerts, navigation, row } = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  let count = 0;
+  return {
+    // The real hooks re-render the component that reads them when a computer's answer changes.
+    // These read plain objects, so each render() announces a change to the components holding them.
+    changes: {
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+      read: () => count,
+      announce: () => {
+        count += 1;
+        for (const listener of listeners) listener();
+      },
+    },
+    Slot: ({ children }: { children?: ReactNode }) => children,
+    computers: {
+      targets: [] as Array<{ environmentId: string; label: string; serverConfig: null }>,
+      status: {} as Record<string, PrivacyStatus | null>,
+      usage: null as UsageDataStatus | null,
+      vault: null as PrivacyVault | null,
+      vaultAsked: [] as Array<boolean>,
+      options: null as SignInOptions | null,
+      asked: [] as Array<string>,
+      configure: vi.fn(),
+      signIn: vi.fn(),
+      account: vi.fn(),
+      setUsageData: vi.fn(),
+      changeVault: vi.fn(),
+      setPreference: vi.fn(),
+    },
+    phone: { allowed: true },
+    alerts: [] as Array<{ title: string; message: string; buttons: ReadonlyArray<AlertButton> }>,
+    navigation: { navigate: vi.fn(), goBack: vi.fn() },
+    // A list row of any kind: its label is what the person presses.
+    row: (props: {
+      label: string;
+      description?: string;
+      selected?: boolean;
+      disabled?: boolean;
+      onPress: () => void;
+    }) => (
+      <button
+        aria-pressed={props.selected}
+        aria-description={props.description}
+        disabled={props.disabled}
+        onClick={props.onPress}
+      >
+        {props.label}
+      </button>
+    ),
+  };
+});
 
 vi.mock("react-native", () => ({
   ScrollView: Slot,
@@ -90,14 +107,22 @@ vi.mock("./settings-environment-filter", () => ({
 vi.mock("../../state/entities", () => ({
   useProjects: () => [{ environmentId: "office", id: "project-1", title: "Case files" }],
 }));
-vi.mock("../../state/session", () => ({ useEnvironmentScope: () => phone.allowed }));
+vi.mock("../../state/session", () => ({
+  useEnvironmentScope: () => {
+    useSyncExternalStore(changes.subscribe, changes.read);
+    return phone.allowed;
+  },
+}));
 vi.mock("../../state/privacy", () => ({
-  usePrivacyStatus: (environmentId: string) => ({
-    status: computers.status[environmentId] ?? null,
-    loading: false,
-    error: null,
-    refresh: () => {},
-  }),
+  usePrivacyStatus: (environmentId: string) => {
+    useSyncExternalStore(changes.subscribe, changes.read);
+    return {
+      status: computers.status[environmentId] ?? null,
+      loading: false,
+      error: null,
+      refresh: () => {},
+    };
+  },
   usePrivacyActions: (environmentId: string) => {
     const to =
       (ask: (input: unknown) => unknown) =>
@@ -114,7 +139,10 @@ vi.mock("../../state/privacy", () => ({
       setPreference: to(computers.setPreference),
     };
   },
-  useUsageDataStatus: () => computers.usage,
+  useUsageDataStatus: () => {
+    useSyncExternalStore(changes.subscribe, changes.read);
+    return computers.usage;
+  },
   usePrivacyVault: (_environmentId: string, shown: boolean) => {
     computers.vaultAsked.push(shown);
     return { vault: shown ? computers.vault : null, loading: false, failed: false };
@@ -251,7 +279,11 @@ const mount = async (ui: () => ReactNode) => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   const root = createRoot(container);
-  const render = () => act(() => root.render(ui()));
+  const render = () =>
+    act(() => {
+      changes.announce();
+      root.render(ui());
+    });
   await render();
   const find = (label: string, nth = 0) => {
     const button = [...container.querySelectorAll("button")].filter(

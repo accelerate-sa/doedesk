@@ -246,7 +246,14 @@ export const manualItem = (input: {
 const touched = (
   layer: DeidentificationLayer,
   change: Partial<DeidentificationLayer>,
-): DeidentificationLayer => ({ ...layer, ...change, updatedAt: new Date().toISOString() });
+): DeidentificationLayer => {
+  // A chat's copy is made again when this time changes, so a change in the same millisecond as
+  // the last one still has to move it.
+  const previous = Date.parse(layer.updatedAt);
+  const now = Date.now();
+  const at = Number.isFinite(previous) && previous >= now ? previous + 1 : now;
+  return { ...layer, ...change, updatedAt: new Date(at).toISOString() };
+};
 
 export const addLayerItem = (
   layer: DeidentificationLayer,

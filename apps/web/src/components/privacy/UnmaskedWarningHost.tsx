@@ -41,25 +41,20 @@ export function UnmaskedWarningHost() {
         {warning === null || words === null ? null : (
           <>
             <AlertDialogHeader>
-              <AlertDialogTitle>{gt("Send this chat unmasked?")}</AlertDialogTitle>
+              <AlertDialogTitle>{gt`Send this chat unmasked?`}</AlertDialogTitle>
               <AlertDialogDescription>{stopMaskingWarning(words, resolve)}</AlertDialogDescription>
               {warning.existingChat ? (
                 <AlertDialogDescription>
-                  {gt(
-                    "Your next message sends this chat's earlier messages again, as written, to {company}.",
-                    { company: resolveProviderWords(words, resolve).company },
-                  )}
+                  {gt`Your next message sends this chat's earlier messages again, as written, to ${{ company: resolveProviderWords(words, resolve).company }}.`}
                 </AlertDialogDescription>
               ) : null}
               <AlertDialogDescription>
-                {gt(
-                  "In an Unmasked chat your AI can reach your whole computer, DoeDesk's data folder included. A new chat starts in the mode you used last, so your next one starts unmasked too, except in a folder with sealed files.",
-                )}
+                {gt`In an Unmasked chat your AI can reach your whole computer, DoeDesk's data folder included. A new chat starts in the mode you used last, so your next one starts unmasked too, except in a folder with sealed files.`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogClose render={<Button variant="outline" />}>
-                {gt("Keep it masked")}
+                {gt`Keep it masked`}
               </AlertDialogClose>
               <Button
                 variant="destructive"
@@ -69,7 +64,7 @@ export function UnmaskedWarningHost() {
                   confirm();
                 }}
               >
-                {gt("Switch to Unmasked")}
+                {gt`Switch to Unmasked`}
               </Button>
             </AlertDialogFooter>
           </>

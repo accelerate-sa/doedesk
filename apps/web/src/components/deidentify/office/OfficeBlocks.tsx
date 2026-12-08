@@ -26,10 +26,10 @@ import {
 import { borderCss, colorOf, edgesCss, textStyleCss, u } from "./officeStyle";
 
 const PICTURE_LABELS = {
-  chart: msg("Chart", { $context: "a chart inside a document, shown as a box" }),
-  diagram: msg("Diagram", { $context: "a diagram inside a document, shown as a box" }),
-  object: msg("Embedded object", { $context: "a file embedded inside a document" }),
-  picture: msg("Picture", { $context: "a picture inside a document that cannot be shown" }),
+  chart: msg({ context: "a chart inside a document, shown as a box" })`Chart`,
+  diagram: msg({ context: "a diagram inside a document, shown as a box" })`Diagram`,
+  object: msg({ context: "a file embedded inside a document" })`Embedded object`,
+  picture: msg({ context: "a picture inside a document that cannot be shown" })`Picture`,
 } as const;
 
 /**

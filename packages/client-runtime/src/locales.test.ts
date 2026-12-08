@@ -6,6 +6,7 @@ import {
   nativeLanguageName,
   resolveBootLocale,
   resolveLocale,
+  resolveLocaleSelection,
   SYSTEM_LANGUAGE,
 } from "./locales.ts";
 
@@ -128,5 +129,17 @@ describe("locales", () => {
         fallback: "en",
       }),
     ).toEqual({ locale: "en", dir: "ltr" });
+  });
+});
+
+describe("resolveLocaleSelection", () => {
+  it.each([
+    [["pt-BR-u-nu-latn", "en-GB"], "pt-BR", "pt-BR-u-nu-latn"],
+    [["zh-TW-u-nu-latn", "en-US"], "en", "en-US"],
+  ] as const)("system languages %j", (systemLocales, catalogLocale, formattingLocale) => {
+    expect(resolveLocaleSelection("system", systemLocales, ["en", "pt-BR", "zh"], "en")).toEqual({
+      catalogLocale,
+      formattingLocale,
+    });
   });
 });

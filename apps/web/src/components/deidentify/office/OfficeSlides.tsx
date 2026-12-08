@@ -280,7 +280,7 @@ function SlideThumb({
   return (
     <button
       aria-current={current ? "page" : undefined}
-      aria-label={gt("Slide {number}", { number: index + 1 })}
+      aria-label={gt`Slide ${{ number: index + 1 }}`}
       className={cn(
         "relative shrink-0 overflow-hidden rounded-md border bg-white outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         current ? "border-ring ring-2 ring-ring" : "border-border hover:border-foreground/30",
@@ -375,7 +375,7 @@ export function OfficeSlidesView({
     <div className="flex min-h-0 min-w-0 flex-1">
       {outline.slides.length > 1 ? (
         <div
-          aria-label={gt("Slides")}
+          aria-label={gt`Slides`}
           className="flex shrink-0 flex-col gap-2 overflow-y-auto border-e bg-muted/30 p-2"
           role="navigation"
         >
@@ -426,7 +426,7 @@ export function OfficeSlidesView({
                 ))}
                 {slide.notes === null ? null : (
                   <section
-                    aria-label={gt("Speaker notes")}
+                    aria-label={gt`Speaker notes`}
                     className="bg-white p-4 text-black shadow-sm ring-1 ring-black/10"
                     data-office-region="notes"
                     data-part={slide.notes.part}

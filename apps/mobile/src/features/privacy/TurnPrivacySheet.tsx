@@ -9,7 +9,7 @@ import {
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useMessages, plural, part } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -71,14 +71,14 @@ function ReplacedSection(props: {
   };
   const listed = values.kind === "shown" ? values.values : null;
   return (
-    <Section title={gt("De-identified values")}>
+    <Section title={gt`De-identified values`}>
       {count === 0 ? (
-        <Note>{gt("Nothing to de-identify in this turn.")}</Note>
+        <Note>{gt`Nothing to de-identify in this turn.`}</Note>
       ) : (
         <>
           {record.removed === true ? (
             <Note>
-              {gt("This chat was redacted: each value was removed, not replaced by a stand-in.")}
+              {gt`This chat was redacted: each value was removed, not replaced by a stand-in.`}
             </Note>
           ) : null}
           {listed === null ? (
@@ -101,8 +101,8 @@ function ReplacedSection(props: {
                     className="flex-row items-baseline gap-3 border-b border-border py-2"
                   >
                     <Text selectable className="min-w-0 flex-1 text-sm text-foreground">
-                      {entry.value ?? gt("No longer on the computer")}
-                      {entry.sealed ? ` · ${gt("Sealed file")}` : ""}
+                      {entry.value ?? gt`No longer on the computer`}
+                      {entry.sealed ? ` · ${gt`Sealed file`}` : ""}
                     </Text>
                     <Text selectable className="font-mono text-xs text-foreground-muted">
                       {entry.token}
@@ -113,23 +113,21 @@ function ReplacedSection(props: {
             ))
           )}
           {!props.allowed ? (
-            <Note>{gt("The real values stay on the computer this chat runs on.")}</Note>
+            <Note>{gt`The real values stay on the computer this chat runs on.`}</Note>
           ) : values.kind === "shown" && values.values === null ? (
-            <Note>{gt("This turn's values are no longer kept on the computer.")}</Note>
+            <Note>{gt`This turn's values are no longer kept on the computer.`}</Note>
           ) : values.kind === "failed" ? (
-            <Note>{gt("The values could not be read from the computer.")}</Note>
+            <Note>{gt`The values could not be read from the computer.`}</Note>
           ) : (
             <View className="gap-2">
               <Button
                 size="compact"
                 loading={values.kind === "loading"}
-                label={listed === null ? gt("Show real values") : gt("Hide real values")}
+                label={listed === null ? gt`Show real values` : gt`Hide real values`}
                 onPress={listed === null ? () => void show() : () => setValues({ kind: "hidden" })}
               />
               <Note>
-                {gt(
-                  "The real values are read from the computer this chat runs on and shown only here.",
-                )}
+                {gt`The real values are read from the computer this chat runs on and shown only here.`}
               </Note>
             </View>
           )}
@@ -144,28 +142,19 @@ function CopySection(props: { readonly copy: NonNullable<MaskedRecord["copy"]> }
   const gt = useGT();
   const { copy } = props;
   return (
-    <Section title={gt("Your AI worked on a de-identified copy")}>
+    <Section title={gt`Your AI worked on a de-identified copy`}>
       <Note>
-        {gt(
-          "It could read only the files you added to this chat, with personal details already replaced. Nothing was changed on the way to the AI company.",
-        )}
+        {gt`It could read only the files you added to this chat, with personal details already replaced. Nothing was changed on the way to the AI company.`}
       </Note>
       <Text className="text-sm text-foreground">
-        {gt("{count, plural, one {{count} file in the copy} other {{count} files in the copy}}", {
-          count: copy.files,
-        })}
+        {gt`${plural({ count: copy.files }, { one: part`${{ count: copy.files }} file in the copy`, other: part`${{ count: copy.files }} files in the copy` })}`}
       </Text>
       <Text className="text-sm text-foreground">
-        {gt(
-          "{count, plural, one {{count} change carried to your folder, with your real values} other {{count} changes carried to your folder, with your real values}}",
-          { count: copy.carried },
-        )}
+        {gt`${plural({ count: copy.carried }, { one: part`${{ count: copy.carried }} change carried to your folder, with your real values`, other: part`${{ count: copy.carried }} changes carried to your folder, with your real values` })}`}
       </Text>
       {copy.held > 0 ? (
         <Text className="text-sm text-foreground">
-          {gt("{count, plural, one {{count} change held back} other {{count} changes held back}}", {
-            count: copy.held,
-          })}
+          {gt`${plural({ count: copy.held }, { one: part`${{ count: copy.held }} change held back`, other: part`${{ count: copy.held }} changes held back` })}`}
         </Text>
       ) : null}
     </Section>
@@ -178,20 +167,15 @@ function NotSentSection(props: { readonly record: MaskedRecord }) {
   const { record } = props;
   if (record.withheld === 0 && record.refused === 0) return null;
   return (
-    <Section title={gt("Not sent", { $context: "heading: what DoeDesk held back in a turn" })}>
+    <Section title={gt({ context: "heading: what DoeDesk held back in a turn" })`Not sent`}>
       {record.withheld > 0 ? (
         <Text className="text-sm text-foreground">
-          {gt(
-            "{count, plural, one {{count} image or file withheld} other {{count} images or files withheld}}",
-            { count: record.withheld },
-          )}
+          {gt`${plural({ count: record.withheld }, { one: part`${{ count: record.withheld }} image or file withheld`, other: part`${{ count: record.withheld }} images or files withheld` })}`}
         </Text>
       ) : null}
       {record.refused > 0 ? (
         <Text className="text-sm text-foreground">
-          {gt("{count, plural, one {{count} request not sent} other {{count} requests not sent}}", {
-            count: record.refused,
-          })}
+          {gt`${plural({ count: record.refused }, { one: part`${{ count: record.refused }} request not sent`, other: part`${{ count: record.refused }} requests not sent` })}`}
         </Text>
       ) : null}
     </Section>
@@ -223,7 +207,7 @@ function SealedFilesSection(props: {
   }> = turn?.asked ?? sealedFiles.asked.map((handle) => ({ handle, name: "" }));
   const unlisted = sealedFiles.askedCount - asked.length;
   return (
-    <Section title={gt("Sealed files asked")}>
+    <Section title={gt`Sealed files asked`}>
       {asked.map((document) => (
         <View key={document.handle} className="gap-0.5 border-b border-border py-2">
           <Text selectable className="text-sm text-foreground">
@@ -233,23 +217,21 @@ function SealedFilesSection(props: {
           </Text>
           {document.label === undefined ? null : (
             <Text className="text-xs text-foreground-muted">
-              {gt("Your AI company was told: {label}", { label: `\u2066${document.label}\u2069` })}
+              {gt`Your AI company was told: ${{ label: `\u2066${document.label}\u2069` }}`}
             </Text>
           )}
         </View>
       ))}
       {unlisted > 0 ? (
         <Note>
-          {gt("{count, plural, one {And {count} more file.} other {And {count} more files.}}", {
-            count: unlisted,
-          })}
+          {gt`${plural({ count: unlisted }, { one: part`And ${{ count: unlisted }} more file.`, other: part`And ${{ count: unlisted }} more files.` })}`}
         </Note>
       ) : null}
       <Text className="pt-1 text-xs text-foreground-muted">
-        {`${gt("Answers sent as they are")} \u2066${sealedFiles.clear}\u2069`}
+        {`${gt`Answers sent as they are`} \u2066${sealedFiles.clear}\u2069`}
       </Text>
       {sealedFiles.clear === 0 ? (
-        <Note>{gt("None. Every answer was de-identified or not stated.")}</Note>
+        <Note>{gt`None. Every answer was de-identified or not stated.`}</Note>
       ) : turn !== null ? (
         turn.answers.map((answer) => (
           <View
@@ -272,16 +254,14 @@ function SealedFilesSection(props: {
         ))
       ) : null}
       {!readable ? (
-        <Note>{gt("File names and answers stay on the computer this chat runs on.")}</Note>
+        <Note>{gt`File names and answers stay on the computer this chat runs on.`}</Note>
       ) : state.kind === "failed" ? (
-        <Note>{gt("The answers could not be read from the computer.")}</Note>
+        <Note>{gt`The answers could not be read from the computer.`}</Note>
       ) : state.kind === "shown" && state.turn === null ? (
-        <Note>{gt("No longer kept. Every answer is listed in Settings, under Privacy.")}</Note>
+        <Note>{gt`No longer kept. Every answer is listed in Settings, under Privacy.`}</Note>
       ) : (
         <Note>
-          {gt(
-            'A yes or no, a choice from a list and "Not stated" are sent as they are. Numbers, dates and reference numbers are de-identified.',
-          )}
+          {gt`A yes or no, a choice from a list and "Not stated" are sent as they are. Numbers, dates and reference numbers are de-identified.`}
         </Note>
       )}
     </Section>
@@ -302,7 +282,7 @@ export function TurnPrivacySheet({ route }: StaticScreenProps<TurnTarget>) {
   const sealedFiles = record?.sealedFiles;
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
-      <SheetHeader title={gt("Privacy in this turn")} onClose={() => navigation.goBack()} />
+      <SheetHeader title={gt`Privacy in this turn`} onClose={() => navigation.goBack()} />
       <ScreenContent>
         <ScrollView
           nestedScrollEnabled
@@ -312,7 +292,7 @@ export function TurnPrivacySheet({ route }: StaticScreenProps<TurnTarget>) {
           contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
         >
           {record === undefined ? (
-            <Note>{gt("Nothing is recorded for this turn.")}</Note>
+            <Note>{gt`Nothing is recorded for this turn.`}</Note>
           ) : record.state === "masked" ? (
             <>
               <ReplacedSection
@@ -328,13 +308,11 @@ export function TurnPrivacySheet({ route }: StaticScreenProps<TurnTarget>) {
               )}
             </>
           ) : (
-            <Section title={gt("Sent as written")}>
+            <Section title={gt`Sent as written`}>
               <Note>
                 {record.reason === "chat"
-                  ? gt("This chat was unmasked, so your messages and files were sent as they are.")
-                  : gt(
-                      "De-identification was off, so your messages and files were sent as they are.",
-                    )}
+                  ? gt`This chat was unmasked, so your messages and files were sent as they are.`
+                  : gt`De-identification was off, so your messages and files were sent as they are.`}
               </Note>
             </Section>
           )}

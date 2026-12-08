@@ -77,13 +77,13 @@ export function LanguageStep({
   return (
     <div className="grid gap-3">
       <p className="text-sm text-muted-foreground">
-        {gt("Choose your language. You can change it later in Settings.")}
+        {gt`Choose your language. You can change it later in Settings.`}
       </p>
       {/* Choosing a language turns the page around. The two cards keep their places and each its
           own direction, so the one just pressed does not move from under the pointer. */}
       <div
         role="radiogroup"
-        aria-label={gt("App language")}
+        aria-label={gt`App language`}
         dir="ltr"
         className="grid grid-cols-1 gap-2 sm:grid-cols-2"
       >
@@ -141,7 +141,7 @@ export function MaskingStep({
 }) {
   const gt = useGT();
 
-  if (loading) return <Spinner size="md" tone="muted" aria-label={gt("Loading")} />;
+  if (loading) return <Spinner size="md" tone="muted" aria-label={gt`Loading`} />;
   if (status === null) return <PrivacyUnavailable />;
   if (isPrivacyDecided(status)) {
     return <PrivacySetup status={status} onStatus={setPrivacyStatus} />;
@@ -151,23 +151,23 @@ export function MaskingStep({
 
   return (
     <div className="grid gap-4">
-      <div role="radiogroup" aria-label={gt("De-identification")} className="grid gap-2">
+      <div role="radiogroup" aria-label={gt`De-identification`} className="grid gap-2">
         <ChoiceCard
           selected={selected === "account"}
-          title={gt("Use a DoeDesk account")}
-          detail={gt("Recommended. Checked in Saudi Arabia and never stored.")}
+          title={gt`Use a DoeDesk account`}
+          detail={gt`Recommended. Checked in Saudi Arabia and never stored.`}
           onSelect={() => onChoice("account")}
         />
         <ChoiceCard
           selected={selected === "ownService"}
-          title={gt("Use my own detection service")}
-          detail={gt("For teams with their own server. Sent only to the address you enter.")}
+          title={gt`Use my own detection service`}
+          detail={gt`For teams with their own server. Sent only to the address you enter.`}
           onSelect={() => onChoice("ownService")}
         />
         <ChoiceCard
           selected={selected === "off"}
-          title={gt("Use DoeDesk without de-identification")}
-          detail={gt("Your messages and files reach the AI as written.")}
+          title={gt`Use DoeDesk without de-identification`}
+          detail={gt`Your messages and files reach the AI as written.`}
           onSelect={() => onChoice("off")}
         />
       </div>
@@ -206,10 +206,10 @@ function PrivacyUnavailable() {
   return (
     <div className="flex flex-wrap items-center gap-3">
       <p className="text-sm text-destructive">
-        {gt("Could not reach the DoeDesk service on this computer.")}
+        {gt`Could not reach the DoeDesk service on this computer.`}
       </p>
       <Button variant="outline" size="sm" onClick={refreshPrivacyStatus}>
-        {gt("Try again")}
+        {gt`Try again`}
       </Button>
     </div>
   );
@@ -228,7 +228,7 @@ export function AccountStep({
 }) {
   const gt = useGT();
   const options = useSignInOptions();
-  if (loading) return <Spinner size="md" tone="muted" aria-label={gt("Loading")} />;
+  if (loading) return <Spinner size="md" tone="muted" aria-label={gt`Loading`} />;
   if (status === null) return <PrivacyUnavailable />;
   if (status.mode !== "cloud") {
     return (
@@ -254,22 +254,22 @@ export function AccountStep({
               </bdi>
             </T>
           ) : (
-            gt("Signed in")
+            gt`Signed in`
           )}
         </span>
       </p>
       {outstanding ? (
         <p className="text-sm text-muted-foreground">
-          {gt("Accept the updated Terms of Use to continue.")}
+          {gt`Accept the updated Terms of Use to continue.`}
         </p>
       ) : (
         <p className="flex items-center gap-2 text-sm text-foreground">
           <CheckIcon className="size-4 shrink-0 text-success-foreground" />
-          {gt("Terms of Use accepted")}
+          {gt`Terms of Use accepted`}
         </p>
       )}
       <p className="text-xs text-muted-foreground">
-        {gt("To switch accounts, sign out in Settings → Privacy.")}
+        {gt`To switch accounts, sign out in Settings → Privacy.`}
       </p>
     </div>
   );
@@ -297,7 +297,7 @@ export function UsageDataStep({ status }: { readonly status: UsageDataStatus | n
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
         <Spinner size="sm" tone="muted" />
-        {gt("Checking…")}
+        {gt`Checking…`}
       </p>
     );
   }

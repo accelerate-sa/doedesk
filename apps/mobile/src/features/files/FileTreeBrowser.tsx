@@ -4,7 +4,7 @@ import { LegendList } from "@legendapp/list/react-native";
 import type { ProjectEntry } from "@t3tools/contracts";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { T, useGT } from "gt-react-native";
+import { T, useGT, plural, part } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { RefreshControl } from "../../components/ui/RefreshControl";
@@ -52,11 +52,10 @@ const FileTreeRow = function FileTreeRow(props: {
     props.sealed === undefined
       ? null
       : props.sealed.count === 0
-        ? gt("Sealed", { $context: "badge on a sealed folder in the file list" })
-        : gt("{count, plural, one {{count} sealed} other {{count} sealed}}", {
-            count: props.sealed.count,
-            $context: "after a folder's name: how many of its files are sealed",
-          });
+        ? gt({ context: "badge on a sealed folder in the file list" })`Sealed`
+        : gt({
+            context: "after a folder's name: how many of its files are sealed",
+          })`${plural({ count: props.sealed.count }, { one: part`${{ count: props.sealed.count }} sealed`, other: part`${{ count: props.sealed.count }} sealed` })}`;
 
   return (
     <Pressable
@@ -123,7 +122,7 @@ const FileTreeRow = function FileTreeRow(props: {
       {node.kind === "directory" && props.expanded && props.loading ? (
         <AppActivityIndicator
           size="small"
-          accessibilityLabel={gt("Loading {name}", { name: node.name })}
+          accessibilityLabel={gt`Loading ${{ name: node.name }}`}
         />
       ) : null}
     </Pressable>
@@ -301,7 +300,7 @@ export function FileTreeBrowser(props: {
               </Text>
               <View className="mt-3">
                 <Button
-                  label={gt("Try again")}
+                  label={gt`Try again`}
                   tone="secondary"
                   onPress={props.onRefresh}
                   disabled={props.isPending}
@@ -317,8 +316,8 @@ export function FileTreeBrowser(props: {
               </Text>
               <Text className="mt-1 text-xs leading-normal text-foreground-muted">
                 {props.searchQuery.trim().length > 0
-                  ? gt("Try a different search.")
-                  : gt("The workspace is empty.")}
+                  ? gt`Try a different search.`
+                  : gt`The workspace is empty.`}
               </Text>
             </>
           )}

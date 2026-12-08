@@ -54,10 +54,7 @@ export const workerDisclosure = (
             ),
           )
         : resolve(
-            msg(
-              "Sealed files are sent whole, with nothing masked, to {address}. If that is not a server you control, they leave your control.",
-              { address: worker.address },
-            ),
+            msg`Sealed files are sent whole, with nothing masked, to ${{ address: worker.address }}. If that is not a server you control, they leave your control.`,
           );
   }
 };
@@ -106,26 +103,22 @@ export const describeClearAnswer = (
 ): string => {
   switch (answer.kind) {
     case "yes":
-      return resolve(msg("Yes", { $context: "the answer to a yes-or-no question" }));
+      return resolve(msg({ context: "the answer to a yes-or-no question" })`Yes`);
     case "no":
-      return resolve(msg("No", { $context: "the answer to a yes-or-no question" }));
+      return resolve(msg({ context: "the answer to a yes-or-no question" })`No`);
     case "notStated":
-      return resolve(msg("Not stated", { $context: "the document does not state the answer" }));
+      return resolve(msg({ context: "the document does not state the answer" })`Not stated`);
     case "unchecked":
       return resolve(
-        msg("Could not be checked", {
-          $context: "no answer passed the check against the document",
-        }),
+        msg({ context: "no answer passed the check against the document" })`Could not be checked`,
       );
     case "ran":
       return answer.value === null
         ? resolve(msg("Program ran; every result stayed sealed"))
-        : resolve(msg("Program ran and showed: {shown}", { shown: answer.value }));
+        : resolve(msg`Program ran and showed: ${{ shown: answer.value }}`);
     case "failed":
       return resolve(
-        msg("Program failed, and your AI was not told why: {reason}", {
-          reason: answer.value ?? "",
-        }),
+        msg`Program failed, and your AI was not told why: ${{ reason: answer.value ?? "" }}`,
       );
     case "value":
       return answer.value ?? "";

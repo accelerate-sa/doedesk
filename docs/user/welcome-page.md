@@ -1,20 +1,28 @@
 # Welcome page
 
-DoeDesk shows setup when you open a new installation. Existing workspaces skip
-it. Setup asks one thing per step, in English or Arabic: the language, how names
-and numbers are masked, your DoeDesk account, two optional questions about your
-work, usage data where it applies, and the AI to use. In Developer mode it also
-offers folders from your Claude Code and Codex history, and the phone app.
-Steps that do not apply are left out.
+DoeDesk shows setup when you open a new installation. Existing workspaces skip it. Setup puts
+privacy first and asks one thing per step, in English or Arabic:
 
-Setup remembers where you are. If you quit, it reopens at the same step with
-your answers kept. **Back** returns to an earlier step to change the masking or
-usage-data choice or to check the AI again. An account you created or Terms you
-accepted cannot be undone from setup, so that step shows them as done; to use
-another account, sign out in **Settings → Privacy**.
+1. **Language.**
+2. **De-identification**: how names and addresses are found, with DoeDesk Cloud or your own
+   detection service. See [Finding the names](./privacy.md#finding-the-names).
+3. **Account**: sign in to DoeDesk or create an account, and accept the Terms.
+4. **About your work**: two optional questions.
+5. **Usage data**, where the choice applies. See [Product usage data](./telemetry.md).
+6. **Connect an AI tool**: Claude, Codex or Antigravity (Gemini). See [AI tools](#ai-tools).
+7. **Phone**: optional. See [Phone](#phone).
 
-To see the page again, go to **Settings → About → Welcome page** and select
-**Open**. Direct links, such as Settings, open normally before setup is done.
+In Developer mode, setup also offers to [import folders](#folders) from your Claude Code and
+Codex history, before the phone step. Steps that do not apply are left out.
+
+Setup remembers where you are. If you quit, it reopens at the same step with your answers
+kept. **Back** returns to an earlier step to change the de-identification or usage-data choice
+or to check the AI tools again. An account you created or Terms you accepted cannot be undone
+from setup, so that step shows them as done; to use another account, sign out in
+**Settings → Privacy**.
+
+To see the page again, go to **Settings → About → Welcome page** and select **Open**. Direct
+links, such as Settings, open normally before setup is done.
 
 The hosted app at app.doedesk.com does not open the page. With no computer connected,
 it asks you to sign in to DoeDesk Connect, then to install DoeDesk and run
@@ -28,57 +36,69 @@ If DoeDesk cannot read your saved settings, it shows **Could not read settings**
 Select **Retry** after storage becomes available. Setup does not replace
 unreadable settings with defaults.
 
-## Agents
+## AI tools
 
-DoeDesk lists the agents it found on the computer first, ready ones on top.
-**Add more** lists every other agent DoeDesk supports, A to Z. When no agent
-is found, it reads **Set up an AI** and opens by itself:
+DoeDesk uses the AI subscription you already have. The step lists Claude, Codex and
+Antigravity (Gemini) with what each still needs: **Ready**, **Installed · up next** or **Not
+set up**. Other AI tools DoeDesk found on the computer come after them.
 
-- **Turn on** enables an agent that is off on this computer, including one only
-  some projects use. DoeDesk then checks whether it is installed and signed in.
-- For Claude, **Set up** downloads Claude and then opens sign-in in your browser.
-  Nothing is typed in a terminal. If Claude is already on the computer, **Sign in**
-  goes straight to the browser, and DoeDesk finishes by itself once you approve.
-  When you use DoeDesk from another device, the page shows a code instead: paste
-  it into the box on the card. If your browser does not come back to DoeDesk,
-  choose **Sign in with a code instead**.
-- For Codex, **Set up** offers sign-in with your ChatGPT account or your own
-  Codex CLI. **Use existing CLI** opens the terminal to install or sign in, and
-  **Continue with ChatGPT** stays available until Codex is signed in.
-- When DoeDesk knows an installed version does not work with it, **Update** opens
-  the agent in **Settings → AI accounts**, which shows the version to use and updates it
-  when it can.
-- Other agents, and agents that could not load, open their page in
-  **Settings → AI accounts**.
+Select **Set up** on one tool, or **Set up all** to do every tool that needs it, one after
+another. The tool's row opens into numbered steps, and the same steps serve all three tools:
 
-In Developer mode on the desktop app, when the folder of the `doedesk` command is not
-on your `PATH`, **Add to PATH** adds one line to your shell's startup file.
+1. **Install.** DoeDesk downloads the tool with its official installer and shows the progress.
+   A tool already on the computer skips this step.
+2. **Open the sign-in page.** Select **Open** to sign in at the vendor's own page (claude.ai,
+   ChatGPT or Google) in your browser. DoeDesk never asks for that account's password. When the
+   browser is on the computer that runs DoeDesk, setup finishes by itself once you approve.
+3. **Paste the code.** When you use DoeDesk from another device, the sign-in page cannot hand
+   back to DoeDesk. Claude's page shows a code to paste into the box on the row. Codex works the
+   other way: copy the code DoeDesk shows and enter it on OpenAI's page. The first time, turn on
+   device code sign-in in your ChatGPT security settings.
 
-### Finding AI programs
+**Cancel** stops a setup in progress, and **Copy link** lets you open the sign-in page in a
+different browser.
 
-Open **Find an installed AI program** to see each AI program DoeDesk found,
-with its path and version. It looks without asking in your terminal's `PATH`, the
-usual install folders (Homebrew, `~/.local/bin`, npm, nvm, fnm, Volta, Bun, asdf,
-mise, pnpm), and inside the ChatGPT, Codex and Claude apps. Select **Use** to run a
-different copy; DoeDesk saves it as the AI's program path in **Settings → AI accounts**.
+**Other ways to sign in**, under the current step, offers the tool's other methods, such as an
+API key, and **Use a terminal** for people who prefer the tool's own commands. Where the
+computer cannot install a tool for you, the step says so and offers a terminal instead.
 
-If your tools live on another drive, select **Look on other drives**, tick the
-drives to search, and select **Search**. Nothing else is searched. Network drives
-and disk images are listed only after **Show network drives and disk images**.
-DoeDesk reads file and folder names only, skips caches, version control folders,
-package folders and virtual machines, and stops after two minutes or **Stop**.
-What it finds stays on this computer. To name a program yourself, select
-**Point to a program** and enter its full path.
+Also in the list:
 
-The setup terminal, which only Codex's **Use existing CLI** opens, uses the home
-directory and environment configured for the provider instance. Sensitive values remain redacted in Settings and
-terminal metadata while the terminal process can use them.
+- **Turn on** enables a tool that is off on this computer. DoeDesk then checks whether it is
+  installed and signed in.
+- **Update** appears when an installed version does not work with DoeDesk. It opens the tool in
+  **Settings → AI accounts**, which shows the version to use and updates it when it can.
+- **Add another AI tool** lists the other tools DoeDesk supports. When nothing was found, it
+  reads **Set up an AI tool** and opens by itself.
 
-**Continue** waits for one ready AI. Select **Skip for now** (or **Start without
-an AI** on the last step) to go on without one. Checked folders are still imported.
-A chat then shows **Connect an AI tool to start chatting** above the message box,
-with **Set up Claude** right there, until one tool is ready. **Find an installed AI
-program** is also at the bottom of the list in **Settings → AI accounts**.
+**Continue** waits for one ready AI tool. Select **Skip for now** (or **Start without an AI
+tool** on the last step) to go on without one.
+
+### In a chat
+
+With no AI tool ready, a chat shows **Connect an AI tool to start chatting** above the message
+box, with a **Set up** button for the tool (**Set up Claude**, for example). It opens the same
+numbered steps, so you never need a terminal to recover. **Other AI tools** opens
+**Settings → AI accounts**.
+
+### Find an installed AI program
+
+If DoeDesk does not see a tool you already installed, open **Find an installed AI program**,
+on this step and at the bottom of the list in **Settings → AI accounts**. It shows each AI
+program DoeDesk found, with its path and version. It looks without asking in your terminal's
+`PATH`, the usual install folders (Homebrew, `~/.local/bin`, npm, nvm, fnm, Volta, Bun, asdf,
+mise, pnpm), and inside the ChatGPT, Codex and Claude apps. Select **Use** to run a different
+copy; DoeDesk saves it as that tool's program path.
+
+If your tools live on another drive, select **Search other drives**, tick the drives to search,
+and select **Search**. Nothing else is searched. Network drives and disk images are listed only
+after **Show network drives and disk images**. DoeDesk reads file and folder names only, skips
+caches, version control folders, package folders and virtual machines, and stops after two
+minutes or **Stop**. What it finds stays on this computer. To name a program yourself, select
+**Choose a program manually** and enter its full path.
+
+In Developer mode on the desktop app, when the folder of the `doedesk` command is not on your
+`PATH`, **Add to PATH** adds one line to your shell's startup file.
 
 ## Phone
 
@@ -86,17 +106,22 @@ Scan the code with your phone to open the App Store on an iPhone or Google Play
 on Android. Then select **Sign in to DoeDesk Connect**, which uses your DoeDesk
 account, and allow this computer when DoeDesk asks, so the app can reach
 it. Sign in to the mobile app with that same DoeDesk account. If you are
-signed in but this computer is not shared yet, select **Set up DoeDesk Connect**. If DoeDesk Connect is on but the app cannot reach this computer,
-select **Check DoeDesk Connect** to see why. The page leaves the phone out on builds
-without DoeDesk Connect, or when your organization turns it off. You can still pair the
-app with a code from **Settings → Sharing & access**.
+signed in but this computer is not shared yet, select **Set up DoeDesk Connect**. If DoeDesk
+Connect is on but the app cannot reach this computer, select **Check DoeDesk Connect** to see
+why. Setup leaves the phone step out on builds without DoeDesk Connect, or when your
+organization turns it off. You can still pair the app with a code from
+**Settings → Sharing & access**. The phone step needs no Developer mode.
 
-## Projects
+## Folders
 
-DoeDesk finds directories that Claude Code or Codex has used. Git repositories
-are listed first, newest activity on top. When the remote is on GitHub, the
-group shows the repository as `owner/name`. Clones with the same remote share
-one group. Directories that are not git repositories sit under "Other folders".
+In Developer mode, setup offers folders that Claude Code or Codex has used. Outside Developer
+mode, or to import more later, open **Settings → Folders → Import folders and their chats**.
+It scans the computer shown there and opens the full list; pick another computer in Settings to
+import from it.
+
+Git repositories are listed first, newest activity on top. When the remote is on GitHub, the
+group shows the repository as `owner/name`. Clones with the same remote share one group.
+Directories that are not git repositories sit under "Other folders".
 
 The page offers git repositories active within the last 30 days with at least
 three conversations, already checked. Projects already in DoeDesk are not checked

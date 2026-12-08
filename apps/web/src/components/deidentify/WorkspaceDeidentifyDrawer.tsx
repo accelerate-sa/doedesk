@@ -14,7 +14,7 @@ import type {
   DeidentifyWorkspace,
   DeidentifyWorkspaceFile,
 } from "@t3tools/contracts";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages, type Msg } from "gt-react";
 import {
   ChevronRightIcon,
   FileIcon,
@@ -54,17 +54,17 @@ type DrawerFilter = QueueFilter | "inChat";
 
 const IN_CHAT_FILTER = {
   value: "inChat",
-  label: msg("This chat", { $context: "filter: the files of the chat on screen" }),
+  label: msg({ context: "filter: the files of the chat on screen" })`This chat`,
 } as const;
 
-const FILTERS: ReadonlyArray<{ readonly value: DrawerFilter; readonly label: string }> = [
+const FILTERS: ReadonlyArray<{ readonly value: DrawerFilter; readonly label: string | Msg }> = [
   { value: "needsReview", label: msg("Needs review") },
   {
     value: "changed",
-    label: msg("Changed", { $context: "files that changed since their review" }),
+    label: msg({ context: "files that changed since their review" })`Changed`,
   },
   { value: "reviewed", label: msg("Reviewed") },
-  { value: "all", label: msg("All", { $context: "all files" }) },
+  { value: "all", label: msg({ context: "all files" })`All` },
 ];
 
 /** What happens before a message gives the AI new files of this folder: one of three. */
@@ -114,7 +114,7 @@ function ReviewCue() {
       className="flex shrink-0 items-center gap-0.5 text-muted-foreground text-xs group-hover:text-foreground group-focus-visible:text-foreground"
       data-review-cue
     >
-      {gt("Review masking")}
+      {gt`Review masking`}
       <ChevronRightIcon aria-hidden className="size-3.5 rtl:rotate-180" />
     </span>
   );
@@ -126,10 +126,10 @@ function AttachedRow({ file, onOpen }: { file: WorkingCopyAttachedFile; onOpen: 
   const m = useMessages();
   const note =
     file.withheld !== undefined
-      ? gt("Left out: {reason}", { reason: m(LEFT_OUT_REASONS[file.withheld]) })
+      ? gt`Left out: ${{ reason: m(LEFT_OUT_REASONS[file.withheld]) }}`
       : file.reviewed
-        ? gt("Attached · Reviewed")
-        : gt("Attached", { $context: "state of a file: it was attached to a message" });
+        ? gt`Attached · Reviewed`
+        : gt({ context: "state of a file: it was attached to a message" })`Attached`;
   const identity = (
     <>
       <FileIcon className="size-4 shrink-0 text-muted-foreground" />
@@ -197,7 +197,7 @@ function FileRow({
           </span>
           {inChatLabel ? (
             <span className="block truncate text-muted-foreground text-xs">
-              {gt("From folder", { $context: "state of a file: it comes from the chat's folder" })}
+              {gt({ context: "state of a file: it comes from the chat's folder" })`From folder`}
               {folder === "" ? null : (
                 <>
                   {" · "}
@@ -376,7 +376,7 @@ function DrawerBody({
     openFile !== undefined &&
     (openFile.kind === "attachment" ||
       (openFile.kind === "workspace" && inChatPath(openFile.path)));
-  const scanLabel = gt("Scan all");
+  const scanLabel = gt`Scan all`;
 
   return (
     <>
@@ -405,7 +405,7 @@ function DrawerBody({
       <div className="flex shrink-0 flex-col gap-2 border-b px-4 pb-3">
         {projectId === null ? null : (
           <ToggleGroup
-            aria-label={gt("Filter", { $context: "which files are listed" })}
+            aria-label={gt({ context: "which files are listed" })`Filter`}
             className="w-full flex-wrap *:flex-auto"
             onValueChange={(next) => {
               if (isFilter(next[0])) setFilter(next[0]);
@@ -420,9 +420,9 @@ function DrawerBody({
           </ToggleGroup>
         )}
         <Input
-          aria-label={gt("Search files")}
+          aria-label={gt`Search files`}
           onChange={(event) => setQuery(event.currentTarget.value)}
-          placeholder={gt("Search", { $context: "placeholder of a search box" })}
+          placeholder={gt({ context: "placeholder of a search box" })`Search`}
           size="compact"
           type="search"
           value={query}

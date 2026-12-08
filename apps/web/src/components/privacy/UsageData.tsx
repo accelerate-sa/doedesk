@@ -152,7 +152,7 @@ export function UsageDataChoiceOnce({
     <AlertDialog open>
       <AlertDialogPopup>
         <AlertDialogHeader>
-          <AlertDialogTitle>{gt("Usage data")}</AlertDialogTitle>
+          <AlertDialogTitle>{gt`Usage data`}</AlertDialogTitle>
           <UsageDataChoice status={status} />
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -165,7 +165,7 @@ export function UsageDataChoiceOnce({
                 .then(onDone);
             }}
           >
-            {gt("Continue")}
+            {gt`Continue`}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogPopup>
@@ -184,15 +184,13 @@ export function UsageDataSettings({ status }: { readonly status: UsageDataStatus
   const words = CONSENT_WORDS[locale];
 
   if (status === null) {
-    return <p className="px-4 py-3 text-sm text-muted-foreground">{gt("Checking…")}</p>;
+    return <p className="px-4 py-3 text-sm text-muted-foreground">{gt`Checking…`}</p>;
   }
   if (status.blockedBy !== null) {
     return (
       <p className="px-4 py-3 text-sm text-muted-foreground">
         {policyOff ??
-          gt(
-            "This computer's settings turn usage data off. DoeDesk sends none, whatever is chosen here.",
-          )}
+          gt`This computer's settings turn usage data off. DoeDesk sends none, whatever is chosen here.`}
       </p>
     );
   }
@@ -241,14 +239,14 @@ export function UsageDataSettings({ status }: { readonly status: UsageDataStatus
                   <Button
                     variant="ghost"
                     size="icon-xs"
-                    aria-label={gt("Copy the installation identifier")}
+                    aria-label={gt`Copy the installation identifier`}
                     onClick={() => copyToClipboard(status.installId ?? "", undefined)}
                   />
                 }
               >
                 {isCopied ? <CheckIcon /> : <CopyIcon />}
               </TooltipTrigger>
-              <TooltipPopup>{isCopied ? gt("Copied") : gt("Copy")}</TooltipPopup>
+              <TooltipPopup>{isCopied ? gt`Copied` : gt`Copy`}</TooltipPopup>
             </Tooltip>
           </div>
         </div>

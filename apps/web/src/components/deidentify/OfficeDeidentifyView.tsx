@@ -51,8 +51,8 @@ function MediaThumbnail({
   );
   const label =
     media.size === null
-      ? gt("{name} cannot be opened", { name: media.name })
-      : gt("Open {name}", { name: media.name });
+      ? gt`${{ name: media.name }} cannot be opened`
+      : gt`Open ${{ name: media.name }}`;
   return (
     <SharedTooltipTrigger
       label={label}
@@ -229,7 +229,7 @@ export function OfficeDeidentifyView({
       />
     );
 
-  const backLabel = gt("Back to the document");
+  const backLabel = gt`Back to the document`;
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -241,7 +241,7 @@ export function OfficeDeidentifyView({
             <>
               {isDeck && slides.length > 1 ? (
                 <div
-                  aria-label={gt("Slides")}
+                  aria-label={gt`Slides`}
                   className="flex w-24 shrink-0 flex-col gap-2 overflow-y-auto border-e bg-muted/30 p-2"
                   role="navigation"
                 >
@@ -250,7 +250,7 @@ export function OfficeDeidentifyView({
                     return (
                       <button
                         aria-current={part.number === slide ? "page" : undefined}
-                        aria-label={gt("Slide {number}", { number: part.number })}
+                        aria-label={gt`Slide ${{ number: part.number }}`}
                         className={cn(
                           "relative aspect-video w-full shrink-0 rounded-md border bg-background text-muted-foreground text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                           part.number === slide
@@ -339,7 +339,7 @@ export function OfficeDeidentifyView({
       </div>
       {media.length > 0 ? (
         <div
-          aria-label={gt("Pictures in this file")}
+          aria-label={gt`Pictures in this file`}
           className="flex h-16 shrink-0 items-center gap-2 overflow-x-auto border-t bg-background px-2"
           role="group"
         >

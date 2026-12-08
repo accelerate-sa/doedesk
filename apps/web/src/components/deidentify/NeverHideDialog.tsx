@@ -71,18 +71,14 @@ export function NeverHideDialog({
     refusal === undefined
       ? null
       : refusal === "fixedFormat"
-        ? gt(
-            "A detail like this is always hidden: an ID or account number, a phone number or an email address.",
-          )
+        ? gt`A detail like this is always hidden: an ID or account number, a phone number or an email address.`
         : refusal === "tooShort"
-          ? gt("These words are too short to be sent as written wherever they stand.")
+          ? gt`These words are too short to be sent as written wherever they stand.`
           : refusal === "sealed"
-            ? gt("This is a value of a sealed file, which is never sent as written.")
+            ? gt`This is a value of a sealed file, which is never sent as written.`
             : refusal === "forbidden"
-              ? gt(
-                  "This device may not change what is hidden on the whole computer. Choose this folder, or do it on the computer that runs DoeDesk.",
-                )
-              : gt("The list could not be changed. Try again in a moment.");
+              ? gt`This device may not change what is hidden on the whole computer. Choose this folder, or do it on the computer that runs DoeDesk.`
+              : gt`The list could not be changed. Try again in a moment.`;
 
   return (
     <AlertDialog
@@ -100,9 +96,7 @@ export function NeverHideDialog({
             <span className="mb-2 block font-medium text-foreground" dir="auto">
               {words}
             </span>
-            {gt(
-              "They will be sent to your AI as written, in files and in messages, from now on. Do this only for words that identify no one, such as a city, a ministry or a term your documents define.",
-            )}
+            {gt`They will be sent to your AI as written, in files and in messages, from now on. Do this only for words that identify no one, such as a city, a ministry or a term your documents define.`}
           </AlertDialogDescription>
           {said === null ? null : (
             <p className="text-destructive text-sm" role="alert">

@@ -67,59 +67,36 @@ export const serviceProblemSentence = (
   switch (problem.kind) {
     case "address":
       return resolve(
-        msg("Enter the service address as a full URL, such as {example}.", {
-          example: "\u2066http://localhost:8080\u2069",
-        }),
+        msg`Enter the service address as a full URL, such as ${{ example: "\u2066http://localhost:8080\u2069" }}.`,
       );
     case "unreachable":
       return resolve(
-        msg(
-          "DoeDesk could not reach a detection service at {host}. Check the address and that the service is running, then try again.",
-          { host },
-        ),
+        msg`DoeDesk could not reach a detection service at ${{ host }}. Check the address and that the service is running, then try again.`,
       );
     case "timeout":
       return resolve(
-        msg(
-          "The detection service at {host} did not answer in time. Check that it is running, then try again.",
-          { host },
-        ),
+        msg`The detection service at ${{ host }} did not answer in time. Check that it is running, then try again.`,
       );
     case "allowance":
       return resolve(
-        msg(
-          "The detection service at {host} has no allowance left for this account. Add more allowance on the service, then try again.",
-          { host },
-        ),
+        msg`The detection service at ${{ host }} has no allowance left for this account. Add more allowance on the service, then try again.`,
       );
     case "busy":
     case "failing":
       return resolve(
-        msg(
-          "The detection service at {host} answered with an error ({status}). Check the service, then try again.",
-          { host, status },
-        ),
+        msg`The detection service at ${{ host }} answered with an error (${{ status }}). Check the service, then try again.`,
       );
     case "signIn":
       return resolve(
-        msg(
-          "The detection service at {host} did not accept the access token. Check the token, then try again.",
-          { host },
-        ),
+        msg`The detection service at ${{ host }} did not accept the access token. Check the token, then try again.`,
       );
     case "refused":
       return resolve(
-        msg(
-          "The detection service at {host} refused the request ({status}). Check the address and the access token.",
-          { host, status },
-        ),
+        msg`The detection service at ${{ host }} refused the request (${{ status }}). Check the address and the access token.`,
       );
     case "unreadable":
       return resolve(
-        msg(
-          "The service at {host} answered, but not in the format DoeDesk expects. Check that it follows the detection format.",
-          { host },
-        ),
+        msg`The service at ${{ host }} answered, but not in the format DoeDesk expects. Check that it follows the detection format.`,
       );
   }
 };

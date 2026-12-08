@@ -1,7 +1,7 @@
 import type { PrivacyStatus, PrivacyWorkerKind } from "@t3tools/contracts";
 import { useClientSettings } from "~/hooks/useSettings";
 import { formatRecordTimestamp } from "~/timestampFormat";
-import { msg, useGT, useLocale, useMessages } from "gt-react";
+import { msg, useGT, useLocale, useMessages, plural, part } from "gt-react";
 import { ShieldCheckIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -50,57 +50,45 @@ export function WorkerSection({ status }: { readonly status: PrivacyStatus }) {
   const regionChange = useAccountRegionChange(status);
   const note = managedWorkerNote(status, resolve);
   return (
-    <SettingsSection {...searchableSetting("privacy-worker")} title={gt("Who reads sealed files")}>
+    <SettingsSection {...searchableSetting("privacy-worker")} title={gt`Who reads sealed files`}>
       <div className="grid gap-2 px-4 py-3">
         <p className="text-sm">{workerDisclosure(worker, status, resolve)}</p>
         {worker.kind !== "off" ? (
           <p className="flex flex-wrap gap-x-1 text-xs text-muted-foreground">
             {worker.kind === "cloud" && worker.region != null ? (
               <span>
-                {gt("Region: {regionLabel}.", {
-                  regionLabel: accountRegionLabel(worker.region, resolve),
-                })}
+                {gt`Region: ${{ regionLabel: accountRegionLabel(worker.region, resolve) }}.`}
               </span>
             ) : null}
             <span>
               {worker.available && worker.busy != null
-                ? gt(
-                    "{count, plural, one {Busy, {count} waiting.} other {Busy, {count} waiting.}}",
-                    {
-                      count: worker.busy.waiting,
-                      $context: "the worker model is answering other people first",
-                    },
-                  )
+                ? gt({
+                    context: "the worker model is answering other people first",
+                  })`${plural({ count: worker.busy.waiting }, { one: part`Busy, ${{ count: worker.busy.waiting }} waiting.`, other: part`Busy, ${{ count: worker.busy.waiting }} waiting.` })}`
                 : worker.available
-                  ? gt("Connected.", { $context: "the worker model answers" })
+                  ? gt({ context: "the worker model answers" })`Connected.`
                   : worker.kind === "cloud" && hostedWorkerNotInRegion(status)
-                    ? gt("Not available in this region yet.", {
-                        $context: "DoeDesk Cloud offers no worker model in the account's region",
-                      })
+                    ? gt({
+                        context: "DoeDesk Cloud offers no worker model in the account's region",
+                      })`Not available in this region yet.`
                     : worker.kind === "cloud"
-                      ? gt("Not answering. DoeDesk does not route sealed files to another region.")
-                      : gt("Not answering.", { $context: "the worker model does not answer" })}
+                      ? gt`Not answering. DoeDesk does not route sealed files to another region.`
+                      : gt({ context: "the worker model does not answer" })`Not answering.`}
             </span>
-            {worker.model === null ? null : (
-              <span>{gt("Model: {model}.", { model: worker.model })}</span>
-            )}
+            {worker.model === null ? null : <span>{gt`Model: ${{ model: worker.model }}.`}</span>}
             {worker.servedFrom === null ? null : worker.kind === "cloud" ? (
               <span>
-                {gt("Last answer came from {servedFrom}.", {
-                  servedFrom: servedFromLabel(worker.servedFrom, resolve),
-                })}
+                {gt`Last answer came from ${{ servedFrom: servedFromLabel(worker.servedFrom, resolve) }}.`}
               </span>
             ) : (
-              <span>
-                {gt("Its last answer came from region {region}.", { region: worker.servedFrom })}
-              </span>
+              <span>{gt`Its last answer came from region ${{ region: worker.servedFrom }}.`}</span>
             )}
           </p>
         ) : null}
         {worker.kind === "cloud" ? (
           <div className="grid gap-2">
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span>{gt("Account region")}</span>
+              <span>{gt`Account region`}</span>
               <AccountRegionSelect change={regionChange} />
             </div>
             <AccountRegionNotice change={regionChange} />
@@ -110,12 +98,12 @@ export function WorkerSection({ status }: { readonly status: PrivacyStatus }) {
       </div>
       {worker.kind !== "off" && status.active ? (
         <SettingsRow
-          title={gt("Second check before masking")}
+          title={gt`Second check before masking`}
           description={resolve(SECOND_CHECK)}
           control={
             <Switch
               checked={status.secondPass === true}
-              aria-label={gt("Let the worker check messages before they are masked")}
+              aria-label={gt`Let the worker check messages before they are masked`}
               onCheckedChange={(checked) =>
                 void setPrivacyPreference({ kind: "secondPass", on: Boolean(checked) })
               }
@@ -171,11 +159,11 @@ export function SealedDocumentsSection({
     setProblem(null);
     return changeSealedDocuments(request)
       .then((result) => {
-        if (!result.ok) setProblem(result.message ?? gt("That did not work."));
+        if (!result.ok) setProblem(result.message ?? gt`That did not work.`);
         return result;
       })
       .catch(() => {
-        setProblem(gt("The sealed files could not be changed."));
+        setProblem(gt`The sealed files could not be changed.`);
         return null;
       })
       .finally(() => setBusy(false));
@@ -184,13 +172,11 @@ export function SealedDocumentsSection({
   return (
     <SettingsSection
       {...searchableSetting("privacy-sealed")}
-      title={gt("This folder's sealed files")}
+      title={gt`This folder's sealed files`}
     >
       <SettingsRow
-        title={gt("Folder")}
-        description={gt(
-          "Sealed files belong to one folder. Its agents can ask about them and cannot open them.",
-        )}
+        title={gt`Folder`}
+        description={gt`Sealed files belong to one folder. Its agents can ask about them and cannot open them.`}
         control={
           <Select
             value={projectId ?? ""}
@@ -200,8 +186,8 @@ export function SealedDocumentsSection({
               setAnswersOpen(false);
             }}
           >
-            <SelectTrigger aria-label={gt("Folder")} className="w-44" size="sm">
-              <SelectValue>{project?.title ?? gt("No folder")}</SelectValue>
+            <SelectTrigger aria-label={gt`Folder`} className="w-44" size="sm">
+              <SelectValue>{project?.title ?? gt`No folder`}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
               {projects.map((candidate) => (
@@ -216,49 +202,39 @@ export function SealedDocumentsSection({
       <div className="grid gap-2 px-4 py-3">
         <p className="text-xs text-muted-foreground">
           {reader === "off"
-            ? gt(
-                "Seal a file from the folder's file list, from an open file, or from a file attached to a message. A sealed file is kept encrypted on this computer, outside your folder. Nothing reads it until you choose who reads sealed files, so your AI cannot ask about it yet.",
-              )
+            ? gt`Seal a file from the folder's file list, from an open file, or from a file attached to a message. A sealed file is kept encrypted on this computer, outside your folder. Nothing reads it until you choose who reads sealed files, so your AI cannot ask about it yet.`
             : reader === "cloud"
-              ? gt(
-                  "Seal a file from the folder's file list, from an open file, or from a file attached to a message. A sealed file is kept encrypted on this computer, outside your folder, and is sent through DoeDesk Cloud to your region's worker each time your AI asks about it. PDFs and images are read by DoeDesk Cloud in Saudi Arabia before they are sealed.",
-                )
-              : gt(
-                  "Seal a file from the folder's file list, from an open file, or from a file attached to a message. A sealed file is kept encrypted on this computer, outside your folder, and is sent to your own server each time your AI asks about it. PDFs and images are read by your reading service before they are sealed.",
-                )}{" "}
+              ? gt`Seal a file from the folder's file list, from an open file, or from a file attached to a message. A sealed file is kept encrypted on this computer, outside your folder, and is sent through DoeDesk Cloud to your region's worker each time your AI asks about it. PDFs and images are read by DoeDesk Cloud in Saudi Arabia before they are sealed.`
+              : gt`Seal a file from the folder's file list, from an open file, or from a file attached to a message. A sealed file is kept encrypted on this computer, outside your folder, and is sent to your own server each time your AI asks about it. PDFs and images are read by your reading service before they are sealed.`}{" "}
           <a
             className="underline decoration-current/40 underline-offset-2 hover:text-foreground"
             href={locale.startsWith("ar") ? SEALED_ARTICLE_URL.ar : SEALED_ARTICLE_URL.en}
             target="_blank"
             rel="noreferrer noopener"
           >
-            {gt("How it works and what we measured")}
+            {gt`How it works and what we measured`}
           </a>
         </p>
         {foldersElsewhere ? (
           <p className="text-xs text-muted-foreground">
-            {gt(
-              "Folders on another connected computer are not listed. Their sealed files are in DoeDesk on that computer.",
-            )}
+            {gt`Folders on another connected computer are not listed. Their sealed files are in DoeDesk on that computer.`}
           </p>
         ) : null}
         {problem !== null ? <p className="text-sm text-destructive">{problem}</p> : null}
         {listing === null ? (
           <p className="text-sm text-muted-foreground">
-            {projectId === null ? gt("Add a folder first.") : gt("Loading…")}
+            {projectId === null ? gt`Add a folder first.` : gt`Loading…`}
           </p>
         ) : listing.documents.length + (listing.folders?.length ?? 0) === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            {gt("Nothing is sealed for this folder.")}
-          </p>
+          <p className="text-sm text-muted-foreground">{gt`Nothing is sealed for this folder.`}</p>
         ) : projectId === null ? null : (
           <SealedFilesList projectId={projectId} listing={listing} />
         )}
         {listing !== null && listing.outputs.length > 0 ? (
           <>
-            <p className="pt-2 text-sm font-medium">{gt("Finished files")}</p>
+            <p className="pt-2 text-sm font-medium">{gt`Finished files`}</p>
             <p className="text-xs text-muted-foreground">
-              {gt("Files an agent wrote with sealed values put in. They hold the real values.")}
+              {gt`Files an agent wrote with sealed values put in. They hold the real values.`}
             </p>
             <ul className="grid gap-1">
               {listing.outputs.map((output) => (
@@ -267,10 +243,7 @@ export function SealedDocumentsSection({
                   {output.verifiedSpans !== undefined && output.verifiedSpans > 0 ? (
                     <span className="hidden items-center gap-1 text-xs text-muted-foreground sm:inline-flex">
                       <ShieldCheckIcon className="size-3.5 text-success" aria-hidden />
-                      {gt(
-                        "{count, plural, one {{count} verified value} other {{count} verified values}}",
-                        { count: output.verifiedSpans },
-                      )}
+                      {gt`${plural({ count: output.verifiedSpans }, { one: part`${{ count: output.verifiedSpans }} verified value`, other: part`${{ count: output.verifiedSpans }} verified values` })}`}
                     </span>
                   ) : null}
                   <span className="text-xs text-muted-foreground">
@@ -292,7 +265,7 @@ export function SealedDocumentsSection({
                           )
                     }
                   >
-                    {gt("Open", { $context: "verb, opens a file" })}
+                    {gt({ context: "verb, opens a file" })`Open`}
                   </Button>
                   <Button
                     variant="ghost"
@@ -310,7 +283,7 @@ export function SealedDocumentsSection({
                           )
                     }
                   >
-                    {gt("Download")}
+                    {gt`Download`}
                   </Button>
                 </li>
               ))}
@@ -327,13 +300,7 @@ export function SealedDocumentsSection({
         {listing !== null && listing.documents.length > 0 ? (
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <p className="text-xs text-muted-foreground">
-              {gt(
-                'Yes-or-no, multiple-choice and "Not stated" answers reach your AI as they are; numbers, dates and reference numbers reach it as stand-ins. Each sealed file may give {perDocument} answers that reach your AI as they are; the most asked has given {used}. Every such answer is kept here for you to read.',
-                {
-                  perDocument: listing.clear.perDocument,
-                  used: listing.clear.mostOnOneDocument,
-                },
-              )}
+              {gt`Yes-or-no, multiple-choice and "Not stated" answers reach your AI as they are; numbers, dates and reference numbers reach it as stand-ins. Each sealed file may give ${{ perDocument: listing.clear.perDocument }} answers that reach your AI as they are; the most asked has given ${{ used: listing.clear.mostOnOneDocument }}. Every such answer is kept here for you to read.`}
             </p>
             <Button
               variant="ghost"
@@ -342,7 +309,7 @@ export function SealedDocumentsSection({
               aria-expanded={answersOpen}
               onClick={() => setAnswersOpen((open) => !open)}
             >
-              {answersOpen ? gt("Hide answers") : gt("Show answers")}
+              {answersOpen ? gt`Hide answers` : gt`Show answers`}
             </Button>
             <Button
               variant="ghost"
@@ -352,17 +319,17 @@ export function SealedDocumentsSection({
                 projectId === null ? undefined : void act({ action: "resetLimits", projectId })
               }
             >
-              {gt("Reset limit")}
+              {gt`Reset limit`}
             </Button>
           </div>
         ) : null}
         {answers === null ? null : answers.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            {gt("No answer about these files has reached your AI as it is.")}
+            {gt`No answer about these files has reached your AI as it is.`}
           </p>
         ) : (
           <ul
-            aria-label={gt("Answers that reached your AI as they are")}
+            aria-label={gt`Answers that reached your AI as they are`}
             className="grid max-h-80 gap-2 overflow-y-auto"
           >
             {answers.toReversed().map((answer) => (

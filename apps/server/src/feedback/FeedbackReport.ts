@@ -86,6 +86,10 @@ export const MAX_REPORTS_PER_TURN = 3;
 // Reports from no turn, such as `doedesk feedback`, have no turn to count in.
 export const MAX_REPORTS_OUTSIDE_TURNS_PER_HOUR = 10;
 
+// One machine sends a problem (a subject and the failed call it follows) once in this long, so a
+// day's reports of a problem count machines. Repeats are kept here and not sent.
+export const REPEAT_REPORT_WINDOW_HOURS = 24;
+
 export class FeedbackLimitError extends Schema.TaggedError<FeedbackLimitError>()(
   "FeedbackLimitError",
   { scope: Schema.Literals(["turn", "hour", "cards"]) },
@@ -146,6 +150,7 @@ export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "doedesk auth session list",
   "doedesk auth session revoke",
   "doedesk environment",
+  "doedesk environment name",
   "doedesk environment link",
   "doedesk environment list",
   "doedesk environment unlink",
@@ -205,15 +210,15 @@ export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "doedesk connect login",
   "doedesk connect logout",
   "doedesk connect publish",
+  "doedesk connect request",
+  "doedesk connect request status",
+  "doedesk connect request cancel",
   "doedesk connect status",
   "doedesk connect unlink",
 ];
 
 export type FeedbackInput = typeof FeedbackInput.Type;
 export type FeedbackReport = typeof FeedbackReport.Type;
-
-export const FEEDBACK_SUBJECT_MESSAGE =
-  "Set subject to the exact T3 tool name, the doedesk command, or `general`.";
 
 // The shared resolver knows the presented tools; the prefix covers the rest, such as these.
 // Codex also registers `t3-code-direct` for T3 tools it keeps out of Code Mode.
@@ -230,9 +235,13 @@ export const resolveT3ToolName = (name: string, toolNames: ReadonlyArray<string>
     .toSorted((a, b) => b.length - a.length)[0];
 };
 
-/** The stored subject, or undefined when the value names no T3 tool, `doedesk` command, or `general`. */
+/**
+ * The stored subject: a T3 tool, a `doedesk` command, or `general` for anything else. An agent names
+ * what it had trouble with, such as a bundled CLI; refusing that loses the report, and storing it
+ * would send its free text.
+ */
 export const resolveFeedbackSubject = (value: string, toolNames: ReadonlyArray<string>) => {
   const subject = value.trim();
-  if (subject === "general" || T3_CLI_COMMANDS.includes(subject)) return subject;
-  return resolveT3ToolName(subject, toolNames);
+  if (T3_CLI_COMMANDS.includes(subject)) return subject;
+  return resolveT3ToolName(subject, toolNames) ?? "general";
 };

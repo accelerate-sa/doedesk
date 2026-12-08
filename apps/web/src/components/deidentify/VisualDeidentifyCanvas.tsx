@@ -269,7 +269,7 @@ function PageThumbnail({
   return (
     <button
       aria-current={current ? "page" : undefined}
-      aria-label={gt("Page {number}", { number })}
+      aria-label={gt`Page ${{ number }}`}
       className={cn(
         "relative w-full shrink-0 overflow-hidden rounded-md border bg-background outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         current ? "border-ring ring-1 ring-ring" : "border-border hover:border-foreground/30",
@@ -704,16 +704,16 @@ export function VisualDeidentifyCanvas({
   };
 
   const zoomIndex = ZOOM_STEPS.indexOf(zoom);
-  const zoomOut = gt("Zoom out");
-  const zoomIn = gt("Zoom in");
-  const zoomReset = gt("Fit to width");
+  const zoomOut = gt`Zoom out`;
+  const zoomIn = gt`Zoom in`;
+  const zoomReset = gt`Fit to width`;
   const selectedBox = selected === undefined ? null : boxDuring(selected.item, selected.box);
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1" data-slot="deidentify-canvas">
       {pictures.length > 1 ? (
         <div
-          aria-label={gt("Pages")}
+          aria-label={gt`Pages`}
           className="flex w-24 shrink-0 flex-col gap-2 overflow-y-auto border-e bg-muted/30 p-2"
           role="navigation"
         >
@@ -733,7 +733,7 @@ export function VisualDeidentifyCanvas({
       ) : null}
       <div className="relative min-h-0 min-w-0 flex-1 bg-muted/40">
         <div
-          aria-label={gt("Pages")}
+          aria-label={gt`Pages`}
           className="size-full overflow-auto p-4 outline-none scrollbar-gutter-both"
           data-testid="deidentify-pages"
           onKeyDown={onKeyDown}
@@ -767,9 +767,7 @@ export function VisualDeidentifyCanvas({
                   eager={index === at || index === selectedPage}
                   index={index}
                   key={picture.key}
-                  label={
-                    pictures.length > 1 ? gt("Page {number}", { number: index + 1 }) : gt("Page")
-                  }
+                  label={pictures.length > 1 ? gt`Page ${{ number: index + 1 }}` : gt`Page`}
                   onPointerCancel={() => {
                     dragRef.current = null;
                     setDrag(null);
@@ -899,11 +897,9 @@ export function VisualDeidentifyCanvas({
                 className="px-1.5 text-muted-foreground text-xs tabular-nums"
                 data-testid="deidentify-page-counter"
               >
-                {gt("{number} / {count}", {
-                  number: at + 1,
-                  count: pictures.length,
-                  $context: "page counter: the page being read and how many there are",
-                })}
+                {gt({
+                  context: "page counter: the page being read and how many there are",
+                })`${{ number: at + 1 }} / ${{ count: pictures.length }}`}
               </span>
               <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
             </>

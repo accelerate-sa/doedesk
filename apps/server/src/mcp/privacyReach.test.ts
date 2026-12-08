@@ -26,6 +26,7 @@ import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import * as ThreadHandoff from "../peer/handoff/ThreadHandoff.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as WorkingCopies from "../privacy/WorkingCopies.ts";
@@ -183,6 +184,11 @@ const layerTools = (copies?: Partial<WorkingCopies.WorkingCopies["Service"]>) =>
     Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
     Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
     Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
+    Layer.provide(
+      Layer.mock(ThreadHandoff.ThreadHandoff)({
+        propose: () => Effect.die("A private chat must not ask to move to another machine."),
+      }),
+    ),
     Layer.provide(
       Layer.mock(RemoteDelegation.RemoteDelegation)({
         delegate: (scope) =>
@@ -394,6 +400,15 @@ it.effect("a Redacted chat cannot start an empty thread, which would start maske
       threads: [{ title: "Empty" }],
     });
     expect(code).toBe("invalid_request");
+  }).pipe(Effect.provide(layerTools())),
+);
+
+it.effect("a private chat never asks to move to another machine", () =>
+  Effect.gen(function* () {
+    for (const caller of ["caller-masked", "caller-redacted", "caller-unset"]) {
+      const { code } = yield* call(threadCaller(caller), "t3_thread_handoff", {});
+      expect(code).toBe("capability_denied");
+    }
   }).pipe(Effect.provide(layerTools())),
 );
 

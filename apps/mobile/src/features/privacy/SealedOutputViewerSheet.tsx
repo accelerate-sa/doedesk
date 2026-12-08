@@ -5,7 +5,7 @@ import type {
   ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, plural, part } from "gt-react-native";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -55,14 +55,14 @@ function SpanDetails(props: { readonly span: PrivacySealedProvenanceSpan }) {
   return (
     <View className="gap-2 rounded-2xl border border-border bg-card-alt p-3.5">
       <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
-        {span.kind === "document" ? gt("From sealed file") : gt("Calculated locally")}
+        {span.kind === "document" ? gt`From sealed file` : gt`Calculated locally`}
       </Text>
       <Text selectable className="font-t3-medium text-base text-foreground">
         {span.written}
       </Text>
-      <Fact label={gt("File")} value={span.documentName} />
-      {span.line === undefined ? null : <Fact label={gt("Line")} value={`${span.line}`} />}
-      <Fact label={gt("Field")} value={span.reference ?? span.field} mono />
+      <Fact label={gt`File`} value={span.documentName} />
+      {span.line === undefined ? null : <Fact label={gt`Line`} value={`${span.line}`} />}
+      <Fact label={gt`Field`} value={span.reference ?? span.field} mono />
       {span.quote === undefined ? null : (
         <Text selectable className="border-s-2 border-border ps-2 text-sm text-foreground">
           {quoted === null ? (
@@ -137,12 +137,12 @@ export function SealedOutputViewerSheet({ route }: StaticScreenProps<ViewerTarge
     setProblem(null);
     const shared = await shareTextFile(name, output.text, sealedOutputMimeType(name));
     setSharing(false);
-    if (!shared) setProblem(gt("The file could not be shared from this device."));
+    if (!shared) setProblem(gt`The file could not be shared from this device.`);
   };
 
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
-      <SheetHeader title={name} subtitle={gt("Finished file")} onClose={close} />
+      <SheetHeader title={name} subtitle={gt`Finished file`} onClose={close} />
       <ScreenContent>
         <ScrollView
           nestedScrollEnabled
@@ -154,10 +154,10 @@ export function SealedOutputViewerSheet({ route }: StaticScreenProps<ViewerTarge
           {output === null ? (
             <Text className="pt-6 text-center text-sm text-foreground-muted">
               {state.kind === "loading"
-                ? gt("Loading…")
+                ? gt`Loading…`
                 : state.kind === "gone"
-                  ? gt("This finished file is no longer stored.")
-                  : gt("This finished file could not be read from the computer.")}
+                  ? gt`This finished file is no longer stored.`
+                  : gt`This finished file could not be read from the computer.`}
             </Text>
           ) : (
             <>
@@ -167,17 +167,15 @@ export function SealedOutputViewerSheet({ route }: StaticScreenProps<ViewerTarge
                   tone="primary"
                   icon="square.and.arrow.up"
                   loading={sharing}
-                  label={gt("Share", { $context: "verb, hands a file to the share sheet" })}
+                  label={gt({ context: "verb, hands a file to the share sheet" })`Share`}
                   onPress={() => void share()}
                 />
                 {threadId === undefined || !output.hasTemplate ? null : (
                   <Button
                     size="compact"
-                    label={gt("Revise", {
-                      $context: "button, asks the AI to change a finished file",
-                    })}
+                    label={gt({ context: "button, asks the AI to change a finished file" })`Revise`}
                     onPress={() => {
-                      reviseSealedOutput(environmentId, threadId, gt("Revise {name}: ", { name }));
+                      reviseSealedOutput(environmentId, threadId, gt`Revise ${{ name }}: `);
                       close();
                     }}
                   />
@@ -192,25 +190,19 @@ export function SealedOutputViewerSheet({ route }: StaticScreenProps<ViewerTarge
                 <View className="flex-row items-center gap-2">
                   <Text className="min-w-0 flex-1 text-xs text-foreground-muted">
                     {selected === null
-                      ? gt(
-                          "{count, plural, one {{count} verified value} other {{count} verified values}}",
-                          { count: spans.length },
-                        )
-                      : gt("{position} / {total}", {
-                          position: selected + 1,
-                          total: spans.length,
-                        })}
+                      ? gt`${plural({ count: spans.length }, { one: part`${{ count: spans.length }} verified value`, other: part`${{ count: spans.length }} verified values` })}`
+                      : gt`${{ position: selected + 1 }} / ${{ total: spans.length }}`}
                   </Text>
                   <Button
                     size="compact"
                     tone="text"
-                    label={gt("Previous value")}
+                    label={gt`Previous value`}
                     onPress={() => step(-1)}
                   />
                   <Button
                     size="compact"
                     tone="text"
-                    label={gt("Next value")}
+                    label={gt`Next value`}
                     onPress={() => step(1)}
                   />
                 </View>
@@ -218,7 +210,7 @@ export function SealedOutputViewerSheet({ route }: StaticScreenProps<ViewerTarge
               {current === null ? (
                 spans.length === 0 ? null : (
                   <Text className="text-xs text-foreground-muted">
-                    {gt("Select any highlighted value to check its source quote or calculation.")}
+                    {gt`Select any highlighted value to check its source quote or calculation.`}
                   </Text>
                 )
               ) : (
@@ -232,7 +224,7 @@ export function SealedOutputViewerSheet({ route }: StaticScreenProps<ViewerTarge
                     <Text
                       key={`span-${segment.index}`}
                       accessibilityRole="button"
-                      accessibilityLabel={gt("Where this value came from")}
+                      accessibilityLabel={gt`Where this value came from`}
                       className={cn(
                         "text-sm text-foreground underline",
                         segment.index === selected ? "bg-success/30" : "bg-success/12",

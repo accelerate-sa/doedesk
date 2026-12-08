@@ -7,9 +7,9 @@ import type { MessageResolver } from "~/i18n/messages";
  * What a person reads where a value is redacted. The copy itself, and what the AI gets, say
  * `DEIDENTIFY_REDACTED_LABEL` in every language.
  */
-export const REDACTED_SHOWN = msg("[REDACTED]", {
-  $context: "label shown over a redacted value in a file preview",
-});
+export const REDACTED_SHOWN = msg({
+  context: "label shown over a redacted value in a file preview",
+})`[REDACTED]`;
 
 /**
  * Text from the AI, a tool or a file as a person reads it: the redaction marker in the

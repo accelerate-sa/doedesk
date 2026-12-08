@@ -82,7 +82,7 @@ export function ProfileQuestions({
       <ConsentBlock locale={locale} className="text-sm text-muted-foreground">
         <ConsentSentence parts={CONSENT_WORDS[locale].onboarding} locale={locale} legal={legal} />
       </ConsentBlock>
-      <Question label={gt("What field do you work in?")}>
+      <Question label={gt`What field do you work in?`}>
         {PROFILE_FIELDS.map((option) => (
           <Chip
             key={option.value}
@@ -96,15 +96,15 @@ export function ProfileQuestions({
           <Input
             autoFocus
             maxLength={80}
-            placeholder={gt("Describe your field")}
-            aria-label={gt("Describe your field")}
+            placeholder={gt`Describe your field`}
+            aria-label={gt`Describe your field`}
             className="mt-1 sm:max-w-xs"
             value={fieldOther}
             onChange={(event) => change({ fieldOther: event.target.value })}
           />
         ) : null}
       </Question>
-      <Question label={gt("What kind of organization do you work in?")}>
+      <Question label={gt`What kind of organization do you work in?`}>
         {PROFILE_WORKPLACES.map((option) => (
           <Chip
             key={option.value}
@@ -122,7 +122,7 @@ export function ProfileQuestions({
             disabled={busy || (field === null && workplace === null)}
             onClick={() => void save(answers({ field, fieldOther, workplace }))}
           >
-            {gt("Save")}
+            {gt`Save`}
           </Button>
           <Button
             size="sm"
@@ -131,7 +131,7 @@ export function ProfileQuestions({
             disabled={busy || (correcting && stored === null)}
             onClick={() => void save({ field: null, fieldOther: null, workplace: null })}
           >
-            {correcting ? gt("Remove my answers") : gt("Skip")}
+            {correcting ? gt`Remove my answers` : gt`Skip`}
           </Button>
         </div>
       )}

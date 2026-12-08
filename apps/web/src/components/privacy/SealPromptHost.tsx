@@ -2,7 +2,7 @@ import { formatCommaList } from "@t3tools/client-runtime/list-format";
 import { ownTextDirection } from "~/textDirection";
 import { SEAL_SWITCH_TEXT } from "@t3tools/client-runtime/state/thread-privacy";
 import type { PrivacyStatus } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useMessages, plural, part } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
@@ -97,7 +97,7 @@ export function SealPromptHost() {
   const switchedFirst = async (switchChat: SwitchChat | undefined): Promise<boolean> => {
     if (switchChat === undefined) return true;
     if (await switchChat().catch(() => false)) return true;
-    setProblem(gt("This chat could not be switched to Masked, so nothing was sealed."));
+    setProblem(gt`This chat could not be switched to Masked, so nothing was sealed.`);
     return false;
   };
 
@@ -140,13 +140,13 @@ export function SealPromptHost() {
     })
       .then((result) => {
         if (!result.ok || result.unsealed === undefined) {
-          setProblem(result.message ?? gt("The file could not be unsealed."));
+          setProblem(result.message ?? gt`The file could not be unsealed.`);
           return;
         }
         toastManager.add(unsealedToast(result.unsealed));
         close();
       })
-      .catch(() => setProblem(gt("The file could not be unsealed.")))
+      .catch(() => setProblem(gt`The file could not be unsealed.`))
       .finally(() => setBusy(false));
   };
 
@@ -154,7 +154,7 @@ export function SealPromptHost() {
   const aiWords = (
     ai: SealAi | undefined,
   ): { readonly model: string; readonly company: string } => {
-    if (ai === undefined) return { model: gt("your AI"), company: gt("your AI company") };
+    if (ai === undefined) return { model: gt`your AI`, company: gt`your AI company` };
     const words = resolveProviderWords(
       providerWords(ai.driver, providerClients.get(ai.driver)?.label ?? ai.driver),
       resolve,
@@ -170,54 +170,34 @@ export function SealPromptHost() {
     const { model, company } = aiWords(ai);
     if (subject === "file") {
       return [
-        gt("Sealing keeps {model} from opening this file.", { model }),
-        gt(
-          "When it needs something from it, {model} asks a separate model that reads the file instead.",
-          { model },
-        ),
-        gt(
-          "The file itself never reaches {company}, only its name and short answers such as a yes or no.",
-          { company },
-        ),
+        gt`Sealing keeps ${{ model }} from opening this file.`,
+        gt`When it needs something from it, ${{ model }} asks a separate model that reads the file instead.`,
+        gt`The file itself never reaches ${{ company }}, only its name and short answers such as a yes or no.`,
       ];
     }
     return [
       subject === "files"
-        ? gt("Sealing keeps {model} from opening these files.", { model })
-        : gt(
-            "Sealing keeps {model} from opening the files in this folder, and any file that appears in it later.",
-            { model },
-          ),
-      gt(
-        "When it needs something from one of them, {model} asks a separate model that reads that file instead.",
-        { model },
-      ),
-      gt(
-        "The files themselves never reach {company}, only their names and short answers such as a yes or no.",
-        { company },
-      ),
+        ? gt`Sealing keeps ${{ model }} from opening these files.`
+        : gt`Sealing keeps ${{ model }} from opening the files in this folder, and any file that appears in it later.`,
+      gt`When it needs something from one of them, ${{ model }} asks a separate model that reads that file instead.`,
+      gt`The files themselves never reach ${{ company }}, only their names and short answers such as a yes or no.`,
     ];
   };
 
   /** What is said of an attached copy whose sealing leaves a file in the folder readable. */
   const copyLines = (copy: SealCopy): ReadonlyArray<string> => {
-    if (copy === "pending") return [gt("Looking for this file in the folder…")];
-    const there = gt("To seal a file there, open the file list and choose Seal… on the file.");
+    if (copy === "pending") return [gt`Looking for this file in the folder…`];
+    const there = gt`To seal a file there, open the file list and choose Seal… on the file.`;
     if (copy === "unknown" || copy.readable.length === 0) {
       return [
-        gt(
-          "Only the copy attached to your message is sealed. DoeDesk could not look through the whole folder, so if this file is also there, it stays readable by your AI.",
-        ),
+        gt`Only the copy attached to your message is sealed. DoeDesk could not look through the whole folder, so if this file is also there, it stays readable by your AI.`,
         there,
       ];
     }
     const shown = copy.readable.slice(0, 3).map(pathInText);
     return [
-      gt("Only the copy attached to your message is sealed."),
-      gt(
-        "{count, plural, one {A file in the folder stays readable by your AI: {files}.} other {{count} files in the folder stay readable by your AI: {files}.}}",
-        { count: copy.readable.length, files: formatCommaList(shown, resolve) },
-      ),
+      gt`Only the copy attached to your message is sealed.`,
+      gt`${plural({ count: copy.readable.length }, { one: part`A file in the folder stays readable by your AI: ${{ files: formatCommaList(shown, resolve) }}.`, other: part`${{ count: copy.readable.length }} files in the folder stay readable by your AI: ${{ files: formatCommaList(shown, resolve) }}.` })}`,
       there,
     ];
   };
@@ -248,7 +228,7 @@ export function SealPromptHost() {
         const batch = result.batch;
         if (!result.ok || batch === undefined || batch.sealed === 0) {
           setProblem(
-            batch?.failed[0]?.message ?? result.message ?? gt("The files could not be sealed."),
+            batch?.failed[0]?.message ?? result.message ?? gt`The files could not be sealed.`,
           );
           return;
         }
@@ -257,35 +237,21 @@ export function SealPromptHost() {
           batch.failed.length === 0
             ? {
                 type: unasked === 0 ? "success" : "warning",
-                title: gt(
-                  "{count, plural, one {{count} file is sealed} other {{count} files are sealed}}",
-                  { count: batch.sealed },
-                ),
+                title: gt`${plural({ count: batch.sealed }, { one: part`${{ count: batch.sealed }} file is sealed`, other: part`${{ count: batch.sealed }} files are sealed` })}`,
                 description:
                   unasked === 0
-                    ? gt(
-                        "They moved out of the folder. Your AI can ask about them, but cannot open them.",
-                      )
-                    : gt(
-                        "{count, plural, one {They moved out of the folder, so your AI cannot open them. {count} of them cannot be asked about yet; the list of sealed files says why.} other {They moved out of the folder, so your AI cannot open them. {count} of them cannot be asked about yet; the list of sealed files says why.}}",
-                        { count: unasked },
-                      ),
+                    ? gt`They moved out of the folder. Your AI can ask about them, but cannot open them.`
+                    : gt`${plural({ count: unasked }, { one: part`They moved out of the folder, so your AI cannot open them. ${{ count: unasked }} of them cannot be asked about yet; the list of sealed files says why.`, other: part`They moved out of the folder, so your AI cannot open them. ${{ count: unasked }} of them cannot be asked about yet; the list of sealed files says why.` })}`,
               }
             : {
                 type: "warning",
-                title: gt(
-                  "{count, plural, one {{count} file is sealed} other {{count} files are sealed}}",
-                  { count: batch.sealed },
-                ),
-                description: gt(
-                  "{count, plural, one {{count} file could not be sealed and stays in the folder: {names}} other {{count} files could not be sealed and stay in the folder: {names}}}",
-                  { count: batch.failed.length, names: namesOf(batch.failed) },
-                ),
+                title: gt`${plural({ count: batch.sealed }, { one: part`${{ count: batch.sealed }} file is sealed`, other: part`${{ count: batch.sealed }} files are sealed` })}`,
+                description: gt`${plural({ count: batch.failed.length }, { one: part`${{ count: batch.failed.length }} file could not be sealed and stays in the folder: ${{ names: namesOf(batch.failed) }}`, other: part`${{ count: batch.failed.length }} files could not be sealed and stay in the folder: ${{ names: namesOf(batch.failed) }}` })}`,
               },
         );
         close();
       })
-      .catch(() => setProblem(gt("The files could not be sealed.")))
+      .catch(() => setProblem(gt`The files could not be sealed.`))
       .finally(() => setBusy(false));
   };
 
@@ -307,32 +273,26 @@ export function SealPromptHost() {
         if (result === null) return;
         const batch = result.batch;
         if (!result.ok || batch === undefined) {
-          setProblem(result.message ?? gt("The folder could not be sealed."));
+          setProblem(result.message ?? gt`The folder could not be sealed.`);
           return;
         }
-        const sealed = gt(
-          "{count, plural, =0 {No file was sealed yet.} one {{count} file moved out of the folder.} other {{count} files moved out of the folder.}} A file that appears in it later is sealed too.",
-          { count: batch.sealed },
-        );
+        const sealed = gt`${plural({ count: batch.sealed }, { "=0": "No file was sealed yet.", one: part`${{ count: batch.sealed }} file moved out of the folder.`, other: part`${{ count: batch.sealed }} files moved out of the folder.` })} A file that appears in it later is sealed too.`;
         toastManager.add(
           batch.failed.length === 0
             ? {
                 type: "success",
-                title: gt("The folder {name} is sealed", { name: fileNameInText(request.name) }),
+                title: gt`The folder ${{ name: fileNameInText(request.name) }} is sealed`,
                 description: sealed,
               }
             : {
                 type: "warning",
-                title: gt("The folder {name} is sealed", { name: fileNameInText(request.name) }),
-                description: `${sealed} ${gt(
-                  "{count, plural, one {{count} file could not be sealed and stays readable there: {names}} other {{count} files could not be sealed and stay readable there: {names}}}",
-                  { count: batch.failed.length, names: namesOf(batch.failed) },
-                )}`,
+                title: gt`The folder ${{ name: fileNameInText(request.name) }} is sealed`,
+                description: `${sealed} ${gt`${plural({ count: batch.failed.length }, { one: part`${{ count: batch.failed.length }} file could not be sealed and stays readable there: ${{ names: namesOf(batch.failed) }}`, other: part`${{ count: batch.failed.length }} files could not be sealed and stay readable there: ${{ names: namesOf(batch.failed) }}` })}`}`,
               },
         );
         close();
       })
-      .catch(() => setProblem(gt("The folder could not be sealed.")))
+      .catch(() => setProblem(gt`The folder could not be sealed.`))
       .finally(() => setBusy(false));
   };
 
@@ -347,43 +307,30 @@ export function SealPromptHost() {
       .then((result) => {
         const unsealed = result.folderUnsealed;
         if (!result.ok || unsealed === undefined) {
-          setProblem(result.message ?? gt("The folder could not be unsealed."));
+          setProblem(result.message ?? gt`The folder could not be unsealed.`);
           return;
         }
-        const back = gt(
-          "{count, plural, =0 {It held no sealed file.} one {{count} file is back in the folder.} other {{count} files are back in the folder.}}",
-          { count: unsealed.restored },
-        );
+        const back = gt`${plural({ count: unsealed.restored }, { "=0": "It held no sealed file.", one: part`${{ count: unsealed.restored }} file is back in the folder.`, other: part`${{ count: unsealed.restored }} files are back in the folder.` })}`;
         const renamed =
           unsealed.renamed === 0
             ? ""
-            : ` ${gt(
-                "{count, plural, one {{count} was saved beside a file that had taken its name.} other {{count} were saved beside files that had taken their names.}}",
-                { count: unsealed.renamed },
-              )}`;
+            : ` ${gt`${plural({ count: unsealed.renamed }, { one: part`${{ count: unsealed.renamed }} was saved beside a file that had taken its name.`, other: part`${{ count: unsealed.renamed }} were saved beside files that had taken their names.` })}`}`;
         toastManager.add(
           unsealed.failed.length === 0
             ? {
                 type: unsealed.renamed === 0 ? "success" : "warning",
-                title: gt("The folder {name} is no longer sealed", {
-                  name: fileNameInText(request.name),
-                }),
+                title: gt`The folder ${{ name: fileNameInText(request.name) }} is no longer sealed`,
                 description: `${back}${renamed}`,
               }
             : {
                 type: "warning",
-                title: gt("The folder {name} is no longer sealed", {
-                  name: fileNameInText(request.name),
-                }),
-                description: `${back}${renamed} ${gt(
-                  "{count, plural, one {{count} file could not be put back and stays sealed: {names}} other {{count} files could not be put back and stay sealed: {names}}}",
-                  { count: unsealed.failed.length, names: namesOf(unsealed.failed) },
-                )}`,
+                title: gt`The folder ${{ name: fileNameInText(request.name) }} is no longer sealed`,
+                description: `${back}${renamed} ${gt`${plural({ count: unsealed.failed.length }, { one: part`${{ count: unsealed.failed.length }} file could not be put back and stays sealed: ${{ names: namesOf(unsealed.failed) }}`, other: part`${{ count: unsealed.failed.length }} files could not be put back and stay sealed: ${{ names: namesOf(unsealed.failed) }}` })}`}`,
               },
         );
         close();
       })
-      .catch(() => setProblem(gt("The folder could not be unsealed.")))
+      .catch(() => setProblem(gt`The folder could not be unsealed.`))
       .finally(() => setBusy(false));
   };
 
@@ -398,10 +345,10 @@ export function SealPromptHost() {
     // On success the status changes, and this dialog goes on to the sealing question.
     void configurePrivacyWorker(made.request)
       .then((result) => {
-        if (!result.ok) setProblem(result.message ?? gt("The worker could not be connected."));
+        if (!result.ok) setProblem(result.message ?? gt`The worker could not be connected.`);
         else setServer(EMPTY_WORKER_FORM);
       })
-      .catch(() => setProblem(gt("The worker could not be connected.")))
+      .catch(() => setProblem(gt`The worker could not be connected.`))
       .finally(() => setBusy(false));
   };
 
@@ -412,32 +359,32 @@ export function SealPromptHost() {
     // On success the status changes, and this dialog goes on to the sealing question.
     void configurePrivacyWorker({ kind: "cloud" })
       .then((result) => {
-        if (!result.ok) setProblem(result.message ?? gt("The worker could not be connected."));
+        if (!result.ok) setProblem(result.message ?? gt`The worker could not be connected.`);
       })
-      .catch(() => setProblem(gt("The worker could not be connected.")))
+      .catch(() => setProblem(gt`The worker could not be connected.`))
       .finally(() => setBusy(false));
   };
 
   /** The confirming button: from an Unmasked chat it also switches the chat. */
   const sealLabel = (switchChat: SwitchChat | undefined) =>
     switchChat === undefined
-      ? gt("Seal", { $context: "button that confirms sealing a file" })
-      : gt("Seal and switch to Masked");
+      ? gt({ context: "button that confirms sealing a file" })`Seal`
+      : gt`Seal and switch to Masked`;
 
   const content = (() => {
     if (prompt === null) return null;
     if (prompt.kind === "unseal") {
       const { request } = prompt;
       return {
-        title: gt("Unseal {name}?", { name: fileNameInText(request.name) }),
+        title: gt`Unseal ${{ name: fileNameInText(request.name) }}?`,
         lines: [
           request.movedOut
-            ? gt("The file goes back to the folder, where your AI can open it.")
-            : gt("DoeDesk removes its sealed copy. The file on your computer is unchanged."),
+            ? gt`The file goes back to the folder, where your AI can open it.`
+            : gt`DoeDesk removes its sealed copy. The file on your computer is unchanged.`,
         ],
         action: (
           <Button disabled={busy} onClick={() => unseal(request)}>
-            {gt("Unseal")}
+            {gt`Unseal`}
           </Button>
         ),
       };
@@ -445,16 +392,13 @@ export function SealPromptHost() {
     if (prompt.kind === "unsealFolder") {
       const { request } = prompt;
       return {
-        title: gt("Unseal the folder {name}?", { name: fileNameInText(request.name) }),
+        title: gt`Unseal the folder ${{ name: fileNameInText(request.name) }}?`,
         lines: [
-          gt(
-            "{count, plural, =0 {The folder holds no sealed file.} one {{count} file goes back to the folder, where your AI can open it.} other {{count} files go back to the folder, where your AI can open them.}} A file added to it later is no longer sealed.",
-            { count: request.files },
-          ),
+          gt`${plural({ count: request.files }, { "=0": "The folder holds no sealed file.", one: part`${{ count: request.files }} file goes back to the folder, where your AI can open it.`, other: part`${{ count: request.files }} files go back to the folder, where your AI can open them.` })} A file added to it later is no longer sealed.`,
         ],
         action: (
           <Button disabled={busy} onClick={() => unsealFolder(request)}>
-            {busy ? gt("Unsealing…") : gt("Unseal")}
+            {busy ? gt`Unsealing…` : gt`Unseal`}
           </Button>
         ),
       };
@@ -478,7 +422,7 @@ export function SealPromptHost() {
       );
       const connect = (
         <Button disabled={busy} onClick={connectServer}>
-          {busy ? gt("Checking…") : gt("Connect")}
+          {busy ? gt`Checking…` : gt`Connect`}
         </Button>
       );
       // An account that has DoeDesk Cloud's worker: it needs nothing set up, and their own server is the other choice.
@@ -488,26 +432,20 @@ export function SealPromptHost() {
         !hostedWorkerNotInRegion(status)
       ) {
         return {
-          title: gt("Choose who reads sealed files"),
+          title: gt`Choose who reads sealed files`,
           lines: [
-            gt(
-              "A sealed file is read by a separate model, in place of your AI company. On your own computer or company server, each file is read on hardware you control.",
-            ),
-            gt(
-              "Any server that supports the Chat Completions or Responses format works; with a hosted service you have a key for, the file goes to that service.",
-            ),
+            gt`A sealed file is read by a separate model, in place of your AI company. On your own computer or company server, each file is read on hardware you control.`,
+            gt`Any server that supports the Chat Completions or Responses format works; with a hosted service you have a key for, the file goes to that service.`,
           ],
           form: (
             <div className="grid gap-3 text-start">
               {ownServer}
               <p className="text-sm text-muted-foreground">
-                {gt(
-                  "No model hardware of your own yet? DoeDesk Cloud's worker is managed for your organization and needs nothing set up. The next step says where a file's text is sent, before anything is sealed.",
-                )}
+                {gt`No model hardware of your own yet? DoeDesk Cloud's worker is managed for your organization and needs nothing set up. The next step says where a file's text is sent, before anything is sealed.`}
               </p>
               <div>
                 <Button variant="outline" disabled={busy} onClick={chooseCloudWorker}>
-                  {gt("Use DoeDesk Cloud's worker")}
+                  {gt`Use DoeDesk Cloud's worker`}
                 </Button>
               </div>
             </div>
@@ -516,16 +454,12 @@ export function SealPromptHost() {
         };
       }
       return {
-        title: gt("Connect your own server to seal files"),
+        title: gt`Connect your own server to seal files`,
         lines: [
           ...(status?.worker?.notIncluded === true ? [resolve(HOSTED_WORKER_NOT_INCLUDED)] : []),
           ...(hostedWorkerNotInRegion(status) ? [resolve(HOSTED_WORKER_NOT_IN_REGION)] : []),
-          gt(
-            "A sealed file is read by a model on your own computer or company server, in place of your AI company, so each file is read on hardware you control.",
-          ),
-          gt(
-            "Any server that supports the Chat Completions or Responses format works. A hosted service you have a key for works too, and the file then goes to that service.",
-          ),
+          gt`A sealed file is read by a model on your own computer or company server, in place of your AI company, so each file is read on hardware you control.`,
+          gt`Any server that supports the Chat Completions or Responses format works. A hosted service you have a key for works too, and the file then goes to that service.`,
         ],
         form: (
           <div className="grid gap-3 text-start">
@@ -540,19 +474,15 @@ export function SealPromptHost() {
       const { inspected } = prompt;
       const folder = prompt.kind === "sealFolder";
       const title = folder
-        ? gt("Seal the folder {name}?", { name: fileNameInText(prompt.request.name) })
-        : gt("{count, plural, one {Seal {count} file?} other {Seal {count} files?}}", {
-            count: prompt.request.paths.length,
-          });
+        ? gt`Seal the folder ${{ name: fileNameInText(prompt.request.name) }}?`
+        : gt`${plural({ count: prompt.request.paths.length }, { one: part`Seal ${{ count: prompt.request.paths.length }} file?`, other: part`Seal ${{ count: prompt.request.paths.length }} files?` })}`;
       // The confirmation states the count, so it waits for the count.
       if (inspected === null) {
         return {
           title,
-          lines: [gt("Counting the files…")],
+          lines: [gt`Counting the files…`],
           action: (
-            <Button disabled>
-              {gt("Seal", { $context: "button that confirms sealing a file" })}
-            </Button>
+            <Button disabled>{gt({ context: "button that confirms sealing a file" })`Seal`}</Button>
           ),
         };
       }
@@ -578,35 +508,23 @@ export function SealPromptHost() {
             ? []
             : [
                 folder
-                  ? gt(
-                      "Sealing this folder requires Masked mode so your AI cannot reach its files. Seal it and switch this chat to Masked?",
-                    )
-                  : gt(
-                      "Sealing these files requires Masked mode so your AI cannot reach them. Seal them and switch this chat to Masked?",
-                    ),
+                  ? gt`Sealing this folder requires Masked mode so your AI cannot reach its files. Seal it and switch this chat to Masked?`
+                  : gt`Sealing these files requires Masked mode so your AI cannot reach them. Seal them and switch this chat to Masked?`,
               ]),
           ...explained(subject, prompt.request.ai),
           ...(inspected.unsupported > 0
             ? [
-                gt(
-                  "{count, plural, one {{count} file is of a kind DoeDesk cannot read. It is sealed too, so your AI cannot open it, and cannot ask about it.} other {{count} files are of a kind DoeDesk cannot read. They are sealed too, so your AI cannot open them, and cannot ask about them.}}",
-                  { count: inspected.unsupported },
-                ),
+                gt`${plural({ count: inspected.unsupported }, { one: part`${{ count: inspected.unsupported }} file is of a kind DoeDesk cannot read. It is sealed too, so your AI cannot open it, and cannot ask about it.`, other: part`${{ count: inspected.unsupported }} files are of a kind DoeDesk cannot read. They are sealed too, so your AI cannot open them, and cannot ask about them.` })}`,
               ]
             : []),
           ...(inspected.inGit > 0
             ? [
-                gt(
-                  "{count, plural, one {Git still holds earlier versions of {count} of these files, and your AI can read those. Git will also show it as deleted until you unseal it.} other {Git still holds earlier versions of {count} of these files, and your AI can read those. Git will also show them as deleted until you unseal them.}}",
-                  { count: inspected.inGit },
-                ),
+                gt`${plural({ count: inspected.inGit }, { one: part`Git still holds earlier versions of ${{ count: inspected.inGit }} of these files, and your AI can read those. Git will also show it as deleted until you unseal it.`, other: part`Git still holds earlier versions of ${{ count: inspected.inGit }} of these files, and your AI can read those. Git will also show them as deleted until you unseal them.` })}`,
               ]
             : []),
           ...(prompt.seenByChats
             ? [
-                gt(
-                  "Chats in this folder ran while your AI could open these files. Anything they read from them was already sent to your AI company, and sealing cannot take that back.",
-                ),
+                gt`Chats in this folder ran while your AI could open these files. Anything they read from them was already sent to your AI company, and sealing cannot take that back.`,
               ]
             : []),
           ...(read ? [whereSealedFilesAreRead(reader, resolve)] : []),
@@ -624,7 +542,7 @@ export function SealPromptHost() {
         ),
         action: (
           <Button disabled={busy} onClick={confirm}>
-            {busy ? gt("Sealing…") : sealLabel(prompt.switchChat)}
+            {busy ? gt`Sealing…` : sealLabel(prompt.switchChat)}
           </Button>
         ),
       };
@@ -634,15 +552,13 @@ export function SealPromptHost() {
     // A file DoeDesk cannot read is sealed and sent to nobody, so nothing is said of a reader.
     const read = !prompt.unreadable;
     return {
-      title: gt("Seal {name}?", { name: fileNameInText(request.name) }),
+      title: gt`Seal ${{ name: fileNameInText(request.name) }}?`,
       lines: [
         ...(prompt.switchChat === undefined ? [] : [resolve(SEAL_SWITCH_TEXT)]),
         ...(read && prompt.explain ? explained("file", request.ai) : []),
         ...(prompt.unreadable
           ? [
-              gt(
-                "DoeDesk cannot read this kind of file, so your AI will not be able to ask about it. Sealing still moves it out of the folder, so your AI can no longer open it there.",
-              ),
+              gt`DoeDesk cannot read this kind of file, so your AI will not be able to ask about it. Sealing still moves it out of the folder, so your AI can no longer open it there.`,
             ]
           : []),
         ...(prompt.copy !== undefined && (prompt.copy === "pending" || caveats.copy)
@@ -650,16 +566,12 @@ export function SealPromptHost() {
           : []),
         ...(caveats.inGit
           ? [
-              gt(
-                "Git still holds earlier versions of this file, and your AI can read those. Git will also show the file as deleted until you unseal it.",
-              ),
+              gt`Git still holds earlier versions of this file, and your AI can read those. Git will also show the file as deleted until you unseal it.`,
             ]
           : []),
         ...(caveats.seenByChats
           ? [
-              gt(
-                "Chats in this folder ran while your AI could open this file. Anything they read from it was already sent to your AI company, and sealing cannot take that back.",
-              ),
+              gt`Chats in this folder ran while your AI could open this file. Anything they read from it was already sent to your AI company, and sealing cannot take that back.`,
             ]
           : []),
         ...(read ? [whereSealedFilesAreRead(reader, resolve)] : []),
@@ -690,7 +602,7 @@ export function SealPromptHost() {
           disabled={busy || prompt.copy === "pending"}
           onClick={() => seal(request, read, prompt.switchChat)}
         >
-          {busy ? gt("Sealing…") : sealLabel(prompt.switchChat)}
+          {busy ? gt`Sealing…` : sealLabel(prompt.switchChat)}
         </Button>
       ),
     };
@@ -729,7 +641,7 @@ export function SealPromptHost() {
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="outline" disabled={busy} />}>
-            {gt("Cancel")}
+            {gt`Cancel`}
           </AlertDialogClose>
           {content?.action}
         </AlertDialogFooter>
@@ -762,7 +674,7 @@ function SealDetails({
     <Collapsible className="text-start">
       <CollapsibleTrigger className="flex items-center gap-1 text-muted-foreground text-sm hover:text-foreground data-panel-open:[&_svg]:rotate-90">
         <ChevronRightIcon className="size-3.5 transition-transform" aria-hidden />
-        {gt("Details")}
+        {gt`Details`}
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <div className="grid gap-3 pt-2">
@@ -807,14 +719,10 @@ function SealLabelChoice({
         <>
           <p>
             {subject === "file"
-              ? gt(
-                  "Your AI company is told what the file is called, so your AI can tell your files apart. This is the name it will receive:",
-                )
-              : gt(
-                  "Your AI company is told what each file is called, so your AI can tell your files apart. These are the names it will receive:",
-                )}
+              ? gt`Your AI company is told what the file is called, so your AI can tell your files apart. This is the name it will receive:`
+              : gt`Your AI company is told what each file is called, so your AI can tell your files apart. These are the names it will receive:`}
           </p>
-          <ul className="grid gap-0.5" aria-label={gt("Names your AI company will receive")}>
+          <ul className="grid gap-0.5" aria-label={gt`Names your AI company will receive`}>
             {labels.map((entry) => (
               <li
                 key={entry.name}
@@ -829,20 +737,14 @@ function SealLabelChoice({
             ))}
             {more > 0 ? (
               <li className="text-xs text-muted-foreground">
-                {gt("{count, plural, one {and {count} more} other {and {count} more}}", {
-                  count: more,
-                })}
+                {gt`${plural({ count: more }, { one: part`and ${{ count: more }} more`, other: part`and ${{ count: more }} more` })}`}
               </li>
             ) : null}
           </ul>
           <p className="text-xs text-muted-foreground">
             {labels.some((entry) => entry.label === null) && !neutral
-              ? gt(
-                  "A name that cannot be checked now is sent as a neutral label until it has been checked.",
-                )
-              : gt(
-                  "A person's or company's name or an ID number found in the name is replaced with a stand-in. Everything else is sent as it is, such as a date, a diagnosis or the name of a deal.",
-                )}
+              ? gt`A name that cannot be checked now is sent as a neutral label until it has been checked.`
+              : gt`A person's or company's name or an ID number found in the name is replaced with a stand-in. Everything else is sent as it is, such as a date, a diagnosis or the name of a deal.`}
           </p>
         </>
       )}
@@ -856,18 +758,10 @@ function SealLabelChoice({
         </span>
         <label htmlFor={checkboxId}>
           {subject === "folder"
-            ? gt(
-                "Send only a neutral label for every file in this folder, now and later: a number and the file type, such as {example}",
-                { example },
-              )
+            ? gt`Send only a neutral label for every file in this folder, now and later: a number and the file type, such as ${{ example }}`
             : subject === "files"
-              ? gt(
-                  "Send only a neutral label for these files: a number and the file type, such as {example}",
-                  { example },
-                )
-              : gt("Send only a neutral label: a number and the file type, such as {example}", {
-                  example,
-                })}
+              ? gt`Send only a neutral label for these files: a number and the file type, such as ${{ example }}`
+              : gt`Send only a neutral label: a number and the file type, such as ${{ example }}`}
         </label>
       </div>
     </div>
@@ -888,20 +782,18 @@ function SealRegion({ status }: { readonly status: PrivacyStatus }) {
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {changing ? (
           <>
-            <span>{gt("Account region")}</span>
+            <span>{gt`Account region`}</span>
             <AccountRegionSelect change={change} />
           </>
         ) : (
           <>
             <span>
               {change.region === null
-                ? gt("Account region: not known yet")
-                : gt("Account region: {regionLabel}", {
-                    regionLabel: accountRegionLabel(change.region, resolve),
-                  })}
+                ? gt`Account region: not known yet`
+                : gt`Account region: ${{ regionLabel: accountRegionLabel(change.region, resolve) }}`}
             </span>
             <Button variant="link" size="sm" onClick={() => setChanging(true)}>
-              {gt("Change")}
+              {gt`Change`}
             </Button>
           </>
         )}

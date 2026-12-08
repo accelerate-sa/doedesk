@@ -30,7 +30,7 @@ function ConfiguredT3ConnectSidebarAvatar() {
     <button
       type="button"
       className="mb-1 flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-sidebar-row-hover hover:text-foreground"
-      aria-label={gt("DoeDesk account")}
+      aria-label={gt`DoeDesk account`}
       onClick={() => open()}
     >
       <CircleUserRoundIcon className="size-5" />

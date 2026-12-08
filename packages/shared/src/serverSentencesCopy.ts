@@ -1,5 +1,5 @@
-import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { mFallback, msg, part, plural } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 // The server writes these in English and stays English; a client says them in its language.
 const FIXED: ReadonlyMap<string, string> = new Map([
@@ -236,49 +236,42 @@ const FILES_NOT_REVIEWED =
  * A sentence the server wrote, in the app's language when it is one of the fixed sentences a
  * person meets in ordinary use. Any other text is returned as the server wrote it.
  */
-export function serverSentence(text: string, resolve: MFunctionType = mFallback): string {
+export function serverSentence(text: string, resolve: M = mFallback): string {
   const fixed = FIXED.get(text.trim());
   if (fixed !== undefined) return resolve(fixed);
   const notChecked = STATUS_NOT_CHECKED.exec(text.trim());
   if (notChecked !== null) {
-    return resolve(
-      msg("{provider} provider status has not been checked in this session yet.", {
-        provider: notChecked[1]!,
-      }),
-    );
+    const provider = notChecked[1]!;
+    return resolve(msg`${{ provider }} provider status has not been checked in this session yet.`);
   }
   const notSignedIn = NOT_SIGNED_IN.exec(text.trim());
   if (notSignedIn !== null) {
+    const tool = notSignedIn[1]!;
     return resolve(
-      msg("{tool} is not signed in on this computer. Open {tool}, sign in, and try again.", {
-        tool: notSignedIn[1]!,
-      }),
+      msg`${{ tool }} is not signed in on this computer. Open ${{ tool }}, sign in, and try again.`,
     );
   }
   const toRenew = SIGN_IN_TO_RENEW.exec(text.trim());
   if (toRenew !== null) {
+    const tool = toRenew[1]!;
     return resolve(
-      msg(
-        "{tool}'s sign-in has to be renewed before a Masked or Redacted chat can use it. Open {tool} once, then try again.",
-        { tool: toRenew[1]! },
-      ),
+      msg`${{ tool }}'s sign-in has to be renewed before a Masked or Redacted chat can use it. Open ${{ tool }} once, then try again.`,
     );
   }
   const needsProgram = NEEDS_PROGRAM_FILE.exec(text.trim());
   if (needsProgram !== null) {
+    const tool = needsProgram[1]!;
     const next = FIXED.get(needsProgram[2]!);
     const opening = resolve(
-      msg("A Masked or Redacted chat on Windows needs {tool}'s own program file (.exe).", {
-        tool: needsProgram[1]!,
-      }),
+      msg`A Masked or Redacted chat on Windows needs ${{ tool }}'s own program file (.exe).`,
     );
     return `${opening} ${next === undefined ? needsProgram[2]! : resolve(next)}`;
   }
   const worker = WORKER_ANSWERED.exec(text.trim());
   if (worker !== null) {
-    return resolve(
-      msg("The worker answered {status}: {detail}", { status: worker[1]!, detail: worker[2]! }),
-    );
+    const status = worker[1]!;
+    const detail = worker[2]!;
+    return resolve(msg`The worker answered ${{ status }}: ${{ detail }}`);
   }
   const notGiven = FILE_NOT_GIVEN.exec(text.trim());
   if (notGiven !== null) {
@@ -286,19 +279,22 @@ export function serverSentence(text: string, resolve: MFunctionType = mFallback)
     const opening =
       names === "A file"
         ? resolve(msg("A file could not be given to your AI, so your message was not sent."))
-        : resolve(
-            msg("{names} could not be given to your AI, so your message was not sent.", { names }),
-          );
+        : resolve(msg`${{ names }} could not be given to your AI, so your message was not sent.`);
     const next = FIXED.get(notGiven[2]!);
     return `${opening} ${next === undefined ? notGiven[2]! : resolve(next)}`;
   }
   const notReviewed = FILES_NOT_REVIEWED.exec(text.trim());
   if (notReviewed !== null) {
+    const count = Number(notReviewed[1]);
+    const sample = notReviewed[2]!;
     return resolve(
-      msg(
-        '{count, plural, one {{count} file in this folder has not been reviewed yet ({sample}). Open Review files in the header to review them, or choose another answer than "Always require my review" there.} other {{count} files in this folder have not been reviewed yet ({sample}). Open Review files in the header to review them, or choose another answer than "Always require my review" there.}}',
-        { count: Number(notReviewed[1]), sample: notReviewed[2]! },
-      ),
+      msg`${plural(
+        { count },
+        {
+          one: part`${{ count }} file in this folder has not been reviewed yet (${{ sample }}). Open Review files in the header to review them, or choose another answer than "Always require my review" there.`,
+          other: part`${{ count }} files in this folder have not been reviewed yet (${{ sample }}). Open Review files in the header to review them, or choose another answer than "Always require my review" there.`,
+        },
+      )}`,
     );
   }
   return text;
@@ -310,7 +306,7 @@ export function serverSentence(text: string, resolve: MFunctionType = mFallback)
  */
 export function sealedToolTitle(
   label: string | null | undefined,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string | undefined {
   const tool = label
     ?.trim()

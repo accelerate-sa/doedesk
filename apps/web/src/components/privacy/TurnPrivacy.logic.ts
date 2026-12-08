@@ -3,30 +3,31 @@ import type {
   PrivacyTurnRecord,
   PrivacyTurnValues,
 } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { msg, type Msg } from "gt-react";
 
 /** What each kind of stand-in is called. A kind this build does not know is shown as Other. */
-const KIND_LABELS: Readonly<Record<string, string>> = {
-  PERSON: msg("People", { $context: "kind of masked value: names of people" }),
-  ORG: msg("Organizations", { $context: "kind of masked value" }),
-  LOCATION: msg("Places", { $context: "kind of masked value: cities, districts, countries" }),
-  ADDRESS: msg("Addresses", { $context: "kind of masked value: street addresses" }),
-  PHONE: msg("Phone numbers", { $context: "kind of masked value" }),
-  EMAIL: msg("Email addresses", { $context: "kind of masked value" }),
-  ID: msg("ID numbers", { $context: "kind of masked value: national ID, iqama, registration" }),
-  IBAN: msg("IBANs", { $context: "kind of masked value: bank account numbers in IBAN form" }),
-  ACCOUNT: msg("Account numbers", { $context: "kind of masked value" }),
-  DATE: msg("Dates", { $context: "kind of masked value" }),
-  URL: msg("Links", { $context: "kind of masked value: web addresses" }),
-  AMOUNT: msg("Amounts", { $context: "kind of masked value: sums of money, measurements" }),
-  PARCEL: msg("Parcel numbers", { $context: "kind of masked value: land parcel numbers" }),
-  DEED: msg("Deed numbers", { $context: "kind of masked value: title deed numbers" }),
-  CASE: msg("Case numbers", { $context: "kind of masked value: court or file numbers" }),
-  OTHER: msg("Other", { $context: "kind of masked value: none of the named kinds" }),
+const KIND_LABELS: Readonly<Record<string, string | Msg>> = {
+  PERSON: msg({ context: "kind of masked value: names of people" })`People`,
+  ORG: msg({ context: "kind of masked value" })`Organizations`,
+  LOCATION: msg({ context: "kind of masked value: cities, districts, countries" })`Places`,
+  ADDRESS: msg({ context: "kind of masked value: street addresses" })`Addresses`,
+  PHONE: msg({ context: "kind of masked value" })`Phone numbers`,
+  EMAIL: msg({ context: "kind of masked value" })`Email addresses`,
+  ID: msg({ context: "kind of masked value: national ID, iqama, registration" })`ID numbers`,
+  IBAN: msg({ context: "kind of masked value: bank account numbers in IBAN form" })`IBANs`,
+  ACCOUNT: msg({ context: "kind of masked value" })`Account numbers`,
+  DATE: msg({ context: "kind of masked value" })`Dates`,
+  URL: msg({ context: "kind of masked value: web addresses" })`Links`,
+  AMOUNT: msg({ context: "kind of masked value: sums of money, measurements" })`Amounts`,
+  PARCEL: msg({ context: "kind of masked value: land parcel numbers" })`Parcel numbers`,
+  DEED: msg({ context: "kind of masked value: title deed numbers" })`Deed numbers`,
+  CASE: msg({ context: "kind of masked value: court or file numbers" })`Case numbers`,
+  OTHER: msg({ context: "kind of masked value: none of the named kinds" })`Other`,
 };
 
 /** The label of a kind of stand-in, as a message to resolve where it is shown. */
-export const standInKindLabel = (kind: string): string => KIND_LABELS[kind] ?? KIND_LABELS.OTHER!;
+export const standInKindLabel = (kind: string): string | Msg =>
+  KIND_LABELS[kind] ?? KIND_LABELS.OTHER!;
 
 type TurnValue = NonNullable<PrivacyTurnValues["values"]>[number];
 

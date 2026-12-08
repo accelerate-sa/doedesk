@@ -7,7 +7,7 @@ import {
   type PrivacyStatus,
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
-import { useGT, useLocale, useMessages } from "gt-react-native";
+import { useGT, useLocale, useMessages, plural, part } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -71,7 +71,7 @@ export function SettingsPrivacyRouteScreen() {
     null;
 
   return (
-    <SettingsScreen title={gt("Privacy")}>
+    <SettingsScreen title={gt`Privacy`}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
@@ -82,8 +82,8 @@ export function SettingsPrivacyRouteScreen() {
       >
         {availableTargets.length > 1 ? (
           <ListSection
-            title={gt("Computer")}
-            footer={gt("Each computer has its own privacy settings, account and sealed files.")}
+            title={gt`Computer`}
+            footer={gt`Each computer has its own privacy settings, account and sealed files.`}
           >
             {availableTargets.map((target, index) => (
               <ListChoiceRow
@@ -106,8 +106,8 @@ export function SettingsPrivacyRouteScreen() {
         {computer === null ? (
           <EmptyState
             variant="plain"
-            title={gt("No computer is connected")}
-            detail={gt("Connect to a computer to see and change its privacy settings.")}
+            title={gt`No computer is connected`}
+            detail={gt`Connect to a computer to see and change its privacy settings.`}
           />
         ) : (
           <ComputerPrivacy
@@ -133,13 +133,13 @@ function ComputerPrivacy(props: { readonly environmentId: EnvironmentId }) {
 
   if (status === null) {
     return loading ? (
-      <Text className="pt-6 text-center text-sm text-foreground-muted">{gt("Loading…")}</Text>
+      <Text className="pt-6 text-center text-sm text-foreground-muted">{gt`Loading…`}</Text>
     ) : (
       <EmptyState
         variant="plain"
-        title={gt("Privacy settings could not be read")}
+        title={gt`Privacy settings could not be read`}
         detail={error ?? m(UNREACHABLE)}
-        actionLabel={gt("Try again")}
+        actionLabel={gt`Try again`}
         onAction={refresh}
       />
     );
@@ -151,7 +151,7 @@ function ComputerPrivacy(props: { readonly environmentId: EnvironmentId }) {
         <ListSection>
           <ListRow
             icon="exclamationmark.shield"
-            label={gt("Accept the updated Terms of Use")}
+            label={gt`Accept the updated Terms of Use`}
             description={
               status.acceptance?.blocked === true
                 ? m(CLOUD_MESSAGES.terms_update_required!)
@@ -218,21 +218,17 @@ function MaskingSection(props: {
   };
   const turnOff = () =>
     Dialog.confirm({
-      title: gt("Turn off de-identification?"),
-      message: gt(
-        "Every chat on this computer is then sent as written: names and other personal details in your messages and files reach your AI company.",
-      ),
-      confirmText: gt("Turn off"),
+      title: gt`Turn off de-identification?`,
+      message: gt`Every chat on this computer is then sent as written: names and other personal details in your messages and files reach your AI company.`,
+      confirmText: gt`Turn off`,
       destructive: true,
       onConfirm: () => void configure({ mode: "off" }),
     });
   const leave = () =>
     Dialog.confirm({
-      title: status.mode === "cloud" ? gt("Sign out of DoeDesk Cloud?") : gt("Disconnect?"),
-      message: gt(
-        "Nothing is sent to your AI company from this computer until de-identification is set up again.",
-      ),
-      confirmText: status.mode === "cloud" ? gt("Sign out") : gt("Disconnect"),
+      title: status.mode === "cloud" ? gt`Sign out of DoeDesk Cloud?` : gt`Disconnect?`,
+      message: gt`Nothing is sent to your AI company from this computer until de-identification is set up again.`,
+      confirmText: status.mode === "cloud" ? gt`Sign out` : gt`Disconnect`,
       destructive: true,
       onConfirm: () => void configure({ mode: "unconfigured" }),
     });
@@ -240,28 +236,26 @@ function MaskingSection(props: {
   return (
     <>
       <ListSection
-        title={gt("De-identification")}
+        title={gt`De-identification`}
         footer={
           status.mode === "unconfigured"
-            ? gt(
-                "De-identification is not set up on this computer, so nothing is sent to your AI company yet.",
-              )
+            ? gt`De-identification is not set up on this computer, so nothing is sent to your AI company yet.`
             : status.mode === "off"
-              ? gt("Your messages and files reach the AI as written.")
+              ? gt`Your messages and files reach the AI as written.`
               : status.mode === "cloud"
-                ? gt("Personal details are found by DoeDesk Cloud in Saudi Arabia.")
-                : gt("Personal details are found by your own detection service.")
+                ? gt`Personal details are found by DoeDesk Cloud in Saudi Arabia.`
+                : gt`Personal details are found by your own detection service.`
         }
       >
         {status.mode === "unconfigured" ? (
           <View className="px-4 py-3">
-            <Text className="text-sm text-foreground">{gt("De-identification is not set up")}</Text>
+            <Text className="text-sm text-foreground">{gt`De-identification is not set up`}</Text>
           </View>
         ) : (
           <SettingsSwitchRow
             icon={LOCK_SYMBOL}
-            label={gt("Hide personal details")}
-            subtitle={on ? gt("De-identification is on") : gt("De-identification is off")}
+            label={gt`Hide personal details`}
+            subtitle={on ? gt`De-identification is on` : gt`De-identification is off`}
             disabled={!allowed || busy}
             value={on}
             onValueChange={(next) => {
@@ -273,8 +267,8 @@ function MaskingSection(props: {
         {status.mode === "cloud" ? (
           <ListActionRow
             icon="person.crop.circle"
-            label={status.accountLabel ?? gt("DoeDesk Cloud account")}
-            description={gt("Sign out")}
+            label={status.accountLabel ?? gt`DoeDesk Cloud account`}
+            description={gt`Sign out`}
             disabled={!allowed || busy}
             onPress={leave}
           />
@@ -282,8 +276,8 @@ function MaskingSection(props: {
         {status.mode === "selfHosted" ? (
           <ListActionRow
             icon="globe"
-            label={status.endpoint ?? gt("Your own detection service")}
-            description={gt("Disconnect")}
+            label={status.endpoint ?? gt`Your own detection service`}
+            description={gt`Disconnect`}
             disabled={!allowed || busy}
             onPress={leave}
           />
@@ -292,13 +286,13 @@ function MaskingSection(props: {
       {status.problem === null ? null : <Notice tone="danger" message={status.problem} />}
       {status.mode === "unconfigured" && allowed ? (
         <ListSection
-          title={ownService ? gt("Your own detection service") : gt("Sign in to DoeDesk Cloud")}
+          title={ownService ? gt`Your own detection service` : gt`Sign in to DoeDesk Cloud`}
         >
           <View className="gap-3 px-4 py-4">
             {ownService ? (
               <>
                 <TextInput
-                  accessibilityLabel={gt("Service address")}
+                  accessibilityLabel={gt`Service address`}
                   placeholder="https://detect.example.com"
                   keyboardType="url"
                   autoCapitalize="none"
@@ -307,8 +301,8 @@ function MaskingSection(props: {
                   onChangeText={setEndpoint}
                 />
                 <TextInput
-                  accessibilityLabel={gt("Access token")}
-                  placeholder={gt("Access token (optional)")}
+                  accessibilityLabel={gt`Access token`}
+                  placeholder={gt`Access token (optional)`}
                   autoCapitalize="none"
                   autoCorrect={false}
                   secureTextEntry
@@ -320,7 +314,7 @@ function MaskingSection(props: {
                   tone="primary"
                   loading={busy}
                   disabled={endpoint.trim().length === 0}
-                  label={gt("Connect")}
+                  label={gt`Connect`}
                   onPress={() =>
                     void configure({
                       mode: "selfHosted",
@@ -337,9 +331,7 @@ function MaskingSection(props: {
               size="compact"
               tone="text"
               disabled={busy}
-              label={
-                ownService ? gt("Sign in to DoeDesk instead") : gt("Use my own detection service")
-              }
+              label={ownService ? gt`Sign in to DoeDesk instead` : gt`Use my own detection service`}
               onPress={() => {
                 setProblem(null);
                 setOwnService(!ownService);
@@ -349,7 +341,7 @@ function MaskingSection(props: {
               size="compact"
               tone="text"
               disabled={busy}
-              label={gt("Use DoeDesk without de-identification")}
+              label={gt`Use DoeDesk without de-identification`}
               onPress={turnOff}
             />
           </View>
@@ -396,42 +388,32 @@ function WhatLeavesSection(props: { readonly status: PrivacyStatus }) {
       : status.mode === "cloud";
   const maskingLines = masking
     ? [
-        gt(
-          "Names, ID numbers, emails and phone numbers that DoeDesk finds are swapped for stand-ins before they reach your AI company.",
-        ),
-        gt(
-          "Your AI works on a de-identified copy of the files you give a chat, and sees nothing else in the folder. Its work is brought back to your folder with your real values.",
-        ),
-        gt(
-          "Amounts, dates and the wording of your documents still reach your AI company as written, so your AI works as it normally does.",
-        ),
+        gt`Names, ID numbers, emails and phone numbers that DoeDesk finds are swapped for stand-ins before they reach your AI company.`,
+        gt`Your AI works on a de-identified copy of the files you give a chat, and sees nothing else in the folder. Its work is brought back to your folder with your real values.`,
+        gt`Amounts, dates and the wording of your documents still reach your AI company as written, so your AI works as it normally does.`,
         status.providers?.detect.provider === "localOnly"
-          ? gt("Names are not masked.")
+          ? gt`Names are not masked.`
           : cloudDetect
-            ? gt("Names are found by DoeDesk Cloud in Saudi Arabia.")
-            : gt("Names are found by your own detection service."),
+            ? gt`Names are found by DoeDesk Cloud in Saudi Arabia.`
+            : gt`Names are found by your own detection service.`,
       ]
     : [
         status.mode === "off"
-          ? gt("Masking is off, so everything in your chats reaches your AI company as written.")
-          : gt("Masking is not set up yet, so DoeDesk sends nothing to your AI company."),
+          ? gt`Masking is off, so everything in your chats reaches your AI company as written.`
+          : gt`Masking is not set up yet, so DoeDesk sends nothing to your AI company.`,
       ];
   const sealedLines = [
-    gt(
-      "A sealed file's contents never reach your AI company. Only a short label, stand-ins, and yes-or-no or multiple-choice answers do, and those answers are counted and kept for you to read.",
-    ),
+    gt`A sealed file's contents never reach your AI company. Only a short label, stand-ins, and yes-or-no or multiple-choice answers do, and those answers are counted and kept for you to read.`,
     sealedReaderSentence(status, m),
     cloudOcr
-      ? gt(
-          "PDFs and images are first read by DoeDesk Cloud in Saudi Arabia, without storing them, to get their text.",
-        )
-      : gt("PDFs and images are first read by your reading service to get their text."),
+      ? gt`PDFs and images are first read by DoeDesk Cloud in Saudi Arabia, without storing them, to get their text.`
+      : gt`PDFs and images are first read by your reading service to get their text.`,
   ];
   return (
-    <ListSection title={gt("What leaves your computer")}>
-      <Lines title={gt("A normal folder: masking")} lines={maskingLines} />
+    <ListSection title={gt`What leaves your computer`}>
+      <Lines title={gt`A normal folder: masking`} lines={maskingLines} />
       <View className="border-t border-border-subtle">
-        <Lines title={gt("Sealed files")} lines={sealedLines} />
+        <Lines title={gt`Sealed files`} lines={sealedLines} />
       </View>
     </ListSection>
   );
@@ -449,21 +431,16 @@ function SealedFoldersSection(props: {
   const sealedFolders = props.status.sealedFolders ?? 0;
   return (
     <ListSection
-      title={gt("Sealed files")}
+      title={gt`Sealed files`}
       footer={
         holdsSealed(props.status)
-          ? gt(
-              "{files, plural, one {{files} sealed file} other {{files} sealed files}} and {folders, plural, one {{folders} sealed folder} other {{folders} sealed folders}} on this computer. Choose a folder to see what is sealed in it.",
-              { files: sealedFiles, folders: sealedFolders },
-            )
-          : gt(
-              "Nothing is sealed on this computer. Seal a file from a chat's privacy sheet, or in DoeDesk on the computer.",
-            )
+          ? gt`${plural({ files: sealedFiles }, { one: part`${{ files: sealedFiles }} sealed file`, other: part`${{ files: sealedFiles }} sealed files` })} and ${plural({ folders: sealedFolders }, { one: part`${{ folders: sealedFolders }} sealed folder`, other: part`${{ folders: sealedFolders }} sealed folders` })} on this computer. Choose a folder to see what is sealed in it.`
+          : gt`Nothing is sealed on this computer. Seal a file from a chat's privacy sheet, or in DoeDesk on the computer.`
       }
     >
       {projects.length === 0 ? (
         <Text className="px-4 py-3 text-sm text-foreground-muted">
-          {gt("This computer has no folders yet.")}
+          {gt`This computer has no folders yet.`}
         </Text>
       ) : (
         projects.map((project) => (
@@ -505,13 +482,11 @@ function ImagesSection(props: {
 
   return (
     <>
-      <ListSection title={gt("Images and documents")}>
+      <ListSection title={gt`Images and documents`}>
         <SettingsSwitchRow
           icon="photo"
-          label={gt("Cover unreadable graphics and images")}
-          subtitle={gt(
-            "Automatically hide photos, drawings, and non-text marks that the reader could not read as text. Off by default so non-confidential images stay clear; personal details in text and QR codes are always hidden.",
-          )}
+          label={gt`Cover unreadable graphics and images`}
+          subtitle={gt`Automatically hide photos, drawings, and non-text marks that the reader could not read as text. Off by default so non-confidential images stay clear; personal details in text and QR codes are always hidden.`}
           disabled={!props.allowed || busy}
           value={props.status.coverUnreadMarks === true}
           onValueChange={(on) => void choose(on)}
@@ -559,12 +534,10 @@ function UsageDataSection(props: {
 
   return (
     <>
-      <ListSection title={gt("Usage data")}>
+      <ListSection title={gt`Usage data`}>
         {usage.blockedBy !== null ? (
           <Text className="px-4 py-3 text-sm leading-normal text-foreground-muted">
-            {gt(
-              "This computer's settings turn usage data off. DoeDesk sends none, whatever is chosen here.",
-            )}
+            {gt`This computer's settings turn usage data off. DoeDesk sends none, whatever is chosen here.`}
           </Text>
         ) : (
           <SettingsSwitchRow

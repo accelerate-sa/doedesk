@@ -35,7 +35,7 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
   surfaceChart: msg("Surface chart"),
   surface3DChart: msg("Surface chart"),
 };
-const CHART_LABEL = msg("Chart", { $context: "a chart inside a document, shown as a box" });
+const CHART_LABEL = msg({ context: "a chart inside a document, shown as a box" })`Chart`;
 
 interface Placed {
   readonly refs: ReadonlyArray<Ref>;

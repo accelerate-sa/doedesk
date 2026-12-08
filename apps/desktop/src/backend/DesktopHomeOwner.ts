@@ -108,30 +108,18 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
       if (owner.serviceManaged) {
         return owner.serverVersion
           ? m(
-              msg(
-                "The DoeDesk background service is using this DoeDesk home (PID {pid}, port {port}, version {version}). Stop it with `doedesk service uninstall`, passing `--base-dir` with this DoeDesk home, and reopen DoeDesk. You can also set a separate T3CODE_HOME and pair with the running server.",
-              ),
-              variables,
+              msg`The DoeDesk background service is using this DoeDesk home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). Stop it with \`doedesk service uninstall\`, passing \`--base-dir\` with this DoeDesk home, and reopen DoeDesk. You can also set a separate T3CODE_HOME and pair with the running server.`,
             )
           : m(
-              msg(
-                "The DoeDesk background service is using this DoeDesk home (PID {pid}, port {port}). Stop it with `doedesk service uninstall`, passing `--base-dir` with this DoeDesk home, and reopen DoeDesk. You can also set a separate T3CODE_HOME and pair with the running server.",
-              ),
-              variables,
+              msg`The DoeDesk background service is using this DoeDesk home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). Stop it with \`doedesk service uninstall\`, passing \`--base-dir\` with this DoeDesk home, and reopen DoeDesk. You can also set a separate T3CODE_HOME and pair with the running server.`,
             );
       }
       return owner.serverVersion
         ? m(
-            msg(
-              "Another DoeDesk server (for example `doedesk serve`, or one started over SSH) is using this DoeDesk home (PID {pid}, port {port}, version {version}). If a DoeDesk app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen DoeDesk. You can also set a separate T3CODE_HOME and pair with the running server.",
-            ),
-            variables,
+            msg`Another DoeDesk server (for example \`doedesk serve\`, or one started over SSH) is using this DoeDesk home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). If a DoeDesk app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen DoeDesk. You can also set a separate T3CODE_HOME and pair with the running server.`,
           )
         : m(
-            msg(
-              "Another DoeDesk server (for example `doedesk serve`, or one started over SSH) is using this DoeDesk home (PID {pid}, port {port}). If a DoeDesk app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen DoeDesk. You can also set a separate T3CODE_HOME and pair with the running server.",
-            ),
-            variables,
+            msg`Another DoeDesk server (for example \`doedesk serve\`, or one started over SSH) is using this DoeDesk home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). If a DoeDesk app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen DoeDesk. You can also set a separate T3CODE_HOME and pair with the running server.`,
           );
     },
   });

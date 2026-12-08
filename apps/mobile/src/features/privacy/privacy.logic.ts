@@ -15,23 +15,23 @@ import type {
   PrivacyVault,
   PrivacyVaultEntry,
 } from "@t3tools/contracts";
-import { msg } from "gt-react-native";
+import { msg, plural, part, type Msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 
 /** The three modes of a chat, in the order they are offered. */
 export const CHAT_MODES: ReadonlyArray<ChatPrivacyMode> = ["masked", "redacted", "unmasked"];
 
-export const CHAT_MODE_LABELS: Readonly<Record<ChatPrivacyMode, string>> = {
-  masked: msg("Masked", {
-    $context: "mode of a chat: personal details are replaced with stand-ins before sending",
-  }),
-  redacted: msg("Redacted", {
-    $context: "mode of a chat: personal details are removed before sending",
-  }),
-  unmasked: msg("Unmasked", {
-    $context: "mode of a chat: it is sent as written, personal details included",
-  }),
+export const CHAT_MODE_LABELS: Readonly<Record<ChatPrivacyMode, string | Msg>> = {
+  masked: msg({
+    context: "mode of a chat: personal details are replaced with stand-ins before sending",
+  })`Masked`,
+  redacted: msg({
+    context: "mode of a chat: personal details are removed before sending",
+  })`Redacted`,
+  unmasked: msg({
+    context: "mode of a chat: it is sent as written, personal details included",
+  })`Unmasked`,
 };
 
 export const CHAT_MODE_DESCRIPTIONS: Readonly<Record<ChatPrivacyMode, string>> = {
@@ -97,27 +97,28 @@ export const methodOfAccount = (accountLabel: string | null): PrivacySignInMetho
 export const accountExportFileName = (now: Date): string =>
   `doedesk-account-${now.toISOString().slice(0, 10)}.json`;
 
-const KIND_LABELS: Readonly<Record<string, string>> = {
-  PERSON: msg("People", { $context: "kind of masked value: names of people" }),
-  ORG: msg("Organizations", { $context: "kind of masked value" }),
-  LOCATION: msg("Places", { $context: "kind of masked value: cities, districts, countries" }),
-  ADDRESS: msg("Addresses", { $context: "kind of masked value: street addresses" }),
-  PHONE: msg("Phone numbers", { $context: "kind of masked value" }),
-  EMAIL: msg("Email addresses", { $context: "kind of masked value" }),
-  ID: msg("ID numbers", { $context: "kind of masked value: national ID, iqama, registration" }),
-  IBAN: msg("IBANs", { $context: "kind of masked value: bank account numbers in IBAN form" }),
-  ACCOUNT: msg("Account numbers", { $context: "kind of masked value" }),
-  DATE: msg("Dates", { $context: "kind of masked value" }),
-  URL: msg("Links", { $context: "kind of masked value: web addresses" }),
-  AMOUNT: msg("Amounts", { $context: "kind of masked value: sums of money, measurements" }),
-  PARCEL: msg("Parcel numbers", { $context: "kind of masked value: land parcel numbers" }),
-  DEED: msg("Deed numbers", { $context: "kind of masked value: title deed numbers" }),
-  CASE: msg("Case numbers", { $context: "kind of masked value: court or file numbers" }),
-  OTHER: msg("Other", { $context: "kind of masked value: none of the named kinds" }),
+const KIND_LABELS: Readonly<Record<string, string | Msg>> = {
+  PERSON: msg({ context: "kind of masked value: names of people" })`People`,
+  ORG: msg({ context: "kind of masked value" })`Organizations`,
+  LOCATION: msg({ context: "kind of masked value: cities, districts, countries" })`Places`,
+  ADDRESS: msg({ context: "kind of masked value: street addresses" })`Addresses`,
+  PHONE: msg({ context: "kind of masked value" })`Phone numbers`,
+  EMAIL: msg({ context: "kind of masked value" })`Email addresses`,
+  ID: msg({ context: "kind of masked value: national ID, iqama, registration" })`ID numbers`,
+  IBAN: msg({ context: "kind of masked value: bank account numbers in IBAN form" })`IBANs`,
+  ACCOUNT: msg({ context: "kind of masked value" })`Account numbers`,
+  DATE: msg({ context: "kind of masked value" })`Dates`,
+  URL: msg({ context: "kind of masked value: web addresses" })`Links`,
+  AMOUNT: msg({ context: "kind of masked value: sums of money, measurements" })`Amounts`,
+  PARCEL: msg({ context: "kind of masked value: land parcel numbers" })`Parcel numbers`,
+  DEED: msg({ context: "kind of masked value: title deed numbers" })`Deed numbers`,
+  CASE: msg({ context: "kind of masked value: court or file numbers" })`Case numbers`,
+  OTHER: msg({ context: "kind of masked value: none of the named kinds" })`Other`,
 };
 
 /** The label of a kind of stand-in, as a message to resolve where it is shown. */
-export const standInKindLabel = (kind: string): string => KIND_LABELS[kind] ?? KIND_LABELS.OTHER!;
+export const standInKindLabel = (kind: string): string | Msg =>
+  KIND_LABELS[kind] ?? KIND_LABELS.OTHER!;
 
 type TurnValue = NonNullable<PrivacyTurnValues["values"]>[number];
 
@@ -140,17 +141,17 @@ export const turnBadgeText = (
 ): string => {
   switch (headline.kind) {
     case "replaced":
-      return resolve(msg("De-identified · {count}", { count: headline.count }));
+      return resolve(msg`De-identified · ${{ count: headline.count }}`);
     case "redacted":
-      return resolve(msg("Redacted · {count}", { count: headline.count }));
+      return resolve(msg`Redacted · ${{ count: headline.count }}`);
     case "nothingFound":
       return resolve(
-        msg("Checked", {
-          $context: "badge under a reply: it was checked and held no personal details",
-        }),
+        msg({
+          context: "badge under a reply: it was checked and held no personal details",
+        })`Checked`,
       );
     case "notSent":
-      return resolve(msg("Held · {count}", { count: headline.count }));
+      return resolve(msg`Held · ${{ count: headline.count }}`);
     case "copy":
       // The chat's own word, and no number: the turn's count leaves out Office and PDF files.
       return resolve(headline.redacted ? CHAT_MODE_LABELS.redacted : CHAT_MODE_LABELS.masked);
@@ -167,26 +168,17 @@ export const turnHeadlineText = (
   switch (headline.kind) {
     case "replaced":
       return resolve(
-        msg(
-          "{count, plural, one {{count} value de-identified before your AI saw it} other {{count} values de-identified before your AI saw them}}",
-          { count: headline.count },
-        ),
+        msg`${plural({ count: headline.count }, { one: part`${{ count: headline.count }} value de-identified before your AI saw it`, other: part`${{ count: headline.count }} values de-identified before your AI saw them` })}`,
       );
     case "redacted":
       return resolve(
-        msg(
-          "{count, plural, one {{count} value removed before your AI saw it} other {{count} values removed before your AI saw them}}",
-          { count: headline.count },
-        ),
+        msg`${plural({ count: headline.count }, { one: part`${{ count: headline.count }} value removed before your AI saw it`, other: part`${{ count: headline.count }} values removed before your AI saw them` })}`,
       );
     case "nothingFound":
       return resolve(msg("Checked: nothing to de-identify"));
     case "notSent":
       return resolve(
-        msg(
-          "{count, plural, one {{count} request held: DoeDesk could not check it} other {{count} requests held: DoeDesk could not check them}}",
-          { count: headline.count },
-        ),
+        msg`${plural({ count: headline.count }, { one: part`${{ count: headline.count }} request held: DoeDesk could not check it`, other: part`${{ count: headline.count }} requests held: DoeDesk could not check them` })}`,
       );
     case "copy":
       return resolve(msg("Your AI worked on a de-identified copy"));
@@ -212,26 +204,22 @@ export const describeClearAnswer = (
 ): string => {
   switch (answer.kind) {
     case "yes":
-      return resolve(msg("Yes", { $context: "the answer to a yes-or-no question" }));
+      return resolve(msg({ context: "the answer to a yes-or-no question" })`Yes`);
     case "no":
-      return resolve(msg("No", { $context: "the answer to a yes-or-no question" }));
+      return resolve(msg({ context: "the answer to a yes-or-no question" })`No`);
     case "notStated":
-      return resolve(msg("Not stated", { $context: "the document does not state the answer" }));
+      return resolve(msg({ context: "the document does not state the answer" })`Not stated`);
     case "unchecked":
       return resolve(
-        msg("Could not be checked", {
-          $context: "no answer passed the check against the document",
-        }),
+        msg({ context: "no answer passed the check against the document" })`Could not be checked`,
       );
     case "ran":
       return answer.value === null
         ? resolve(msg("Program ran; every result stayed sealed"))
-        : resolve(msg("Program ran and showed: {shown}", { shown: answer.value }));
+        : resolve(msg`Program ran and showed: ${{ shown: answer.value }}`);
     case "failed":
       return resolve(
-        msg("Program failed, and your AI was not told why: {reason}", {
-          reason: answer.value ?? "",
-        }),
+        msg`Program failed, and your AI was not told why: ${{ reason: answer.value ?? "" }}`,
       );
     case "value":
       return answer.value ?? "";
@@ -378,10 +366,7 @@ export const sealedReaderSentence = (
   }
   return worker.kind === "custom"
     ? resolve(
-        msg("Sealed files are read by your own server at {host}.", {
-          // An address reads left to right inside an Arabic sentence.
-          host: `\u2066${worker.address}\u2069`,
-        }),
+        msg`Sealed files are read by your own server at ${{ host: `\u2066${worker.address}\u2069` }}.`,
       )
     : resolve(
         msg(

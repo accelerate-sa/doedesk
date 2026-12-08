@@ -52,13 +52,13 @@ export function LegalDocumentsSection({ status }: { readonly status: PrivacyStat
   const legal = status.legal ?? null;
   const acceptance = status.mode === "cloud" ? (status.acceptance ?? null) : null;
   const version = (value: string | undefined) =>
-    value === undefined || value === "" ? null : `${gt("Version")} ${value}`;
+    value === undefined || value === "" ? null : `${gt`Version`} ${value}`;
   const accepted =
     acceptance === null
       ? null
       : acceptance.acceptedAt === null || acceptance.termsVersion === null
-        ? gt("This account has not accepted them yet.")
-        : `${gt("This account accepted version")} ${acceptance.termsVersion} ${gt("on")} ${formatDay(acceptance.acceptedAt)}.`;
+        ? gt`This account has not accepted them yet.`
+        : `${gt`This account accepted version`} ${acceptance.termsVersion} ${gt`on`} ${formatDay(acceptance.acceptedAt)}.`;
   const open = (document: "terms" | "privacy") => (
     <Button
       size="sm"
@@ -71,20 +71,20 @@ export function LegalDocumentsSection({ status }: { readonly status: PrivacyStat
         />
       }
     >
-      {gt("Open")}
+      {gt`Open`}
     </Button>
   );
   return (
-    <SettingsSection id="privacy-documents" title={gt("Terms and privacy")}>
+    <SettingsSection id="privacy-documents" title={gt`Terms and privacy`}>
       <SettingsRow
         {...searchableSetting("terms-of-use")}
-        title={gt("Terms of Use")}
+        title={gt`Terms of Use`}
         description={[version(legal?.terms.version), accepted].filter(Boolean).join(". ")}
         control={open("terms")}
       />
       <SettingsRow
         {...searchableSetting("privacy-policy-version")}
-        title={gt("Privacy Policy")}
+        title={gt`Privacy Policy`}
         description={version(legal?.privacy.version) ?? undefined}
         control={open("privacy")}
       />
@@ -146,15 +146,15 @@ export function AccountRightsSection({ status }: { readonly status: PrivacyStatu
   return (
     <>
       {signedIn ? (
-        <SettingsSection id="privacy-account" title={gt("DoeDesk Cloud account")}>
+        <SettingsSection id="privacy-account" title={gt`DoeDesk Cloud account`}>
           {/* The region governs only DoeDesk Cloud's worker, so only an account with it sees it. */}
           {status.hostedWorkerEntitled === true ? (
             <SettingsRow
               {...searchableSetting("account-region")}
-              title={gt("Region", { $context: "the DoeDesk Cloud account's region" })}
+              title={gt({ context: "the DoeDesk Cloud account's region" })`Region`}
               description={
                 regionChange.region === null
-                  ? gt("DoeDesk Cloud has not said yet which region this account is in.")
+                  ? gt`DoeDesk Cloud has not said yet which region this account is in.`
                   : accountRegionExplained(status, regionChange.region, m)
               }
               control={<AccountRegionSelect change={regionChange} />}
@@ -164,22 +164,22 @@ export function AccountRightsSection({ status }: { readonly status: PrivacyStatu
           ) : null}
           <SettingsRow
             {...searchableSetting("account-answers")}
-            title={gt("Your answers")}
+            title={gt`Your answers`}
             description={
-              answersSummary(status.profile ?? null, m) ?? gt("DoeDesk Cloud stores none.")
+              answersSummary(status.profile ?? null, m) ?? gt`DoeDesk Cloud stores none.`
             }
             control={
               <Button size="sm" variant="outline" onClick={() => setEditingAnswers(true)}>
-                {gt("Change")}
+                {gt`Change`}
               </Button>
             }
           />
           <SettingsRow
             {...searchableSetting("account-export")}
-            title={gt("Download my data")}
+            title={gt`Download my data`}
             description={
               exportError === null ? (
-                gt("A file with everything DoeDesk Cloud holds about this account.")
+                gt`A file with everything DoeDesk Cloud holds about this account.`
               ) : (
                 <span role="alert" className="text-destructive">
                   {exportError}
@@ -188,14 +188,14 @@ export function AccountRightsSection({ status }: { readonly status: PrivacyStatu
             }
             control={
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void download()}>
-                {gt("Download")}
+                {gt`Download`}
               </Button>
             }
           />
           <SettingsRow
             {...searchableSetting("account-delete")}
-            title={gt("Delete my account")}
-            description={gt("DoeDesk Cloud deletes this account and what it holds about it.")}
+            title={gt`Delete my account`}
+            description={gt`DoeDesk Cloud deletes this account and what it holds about it.`}
             control={
               <Button
                 size="sm"
@@ -205,7 +205,7 @@ export function AccountRightsSection({ status }: { readonly status: PrivacyStatu
                   setDeletion({ step: "confirm" });
                 }}
               >
-                {gt("Delete")}
+                {gt`Delete`}
               </Button>
             }
           />
@@ -215,7 +215,7 @@ export function AccountRightsSection({ status }: { readonly status: PrivacyStatu
       <Dialog open={editingAnswers && signedIn} onOpenChange={setEditingAnswers}>
         <DialogPopup>
           <DialogHeader>
-            <DialogTitle>{gt("Your answers")}</DialogTitle>
+            <DialogTitle>{gt`Your answers`}</DialogTitle>
           </DialogHeader>
           <DialogPanel>
             {/* Mounted afresh each time, so it opens on what is stored, not on the last attempt. */}
@@ -245,7 +245,7 @@ export function AccountRightsSection({ status }: { readonly status: PrivacyStatu
           ) : (
             <>
               <DialogHeader>
-                <DialogTitle>{gt("Delete my account")}</DialogTitle>
+                <DialogTitle>{gt`Delete my account`}</DialogTitle>
                 <DialogDescription>
                   <bdi>{status.accountLabel ?? ""}</bdi>
                 </DialogDescription>
@@ -267,7 +267,7 @@ export function AccountRightsSection({ status }: { readonly status: PrivacyStatu
               </DialogPanel>
               <DialogFooter>
                 <DialogAction variant="outline" onClick={() => setDeletion({ step: "closed" })}>
-                  {gt("Cancel")}
+                  {gt`Cancel`}
                 </DialogAction>
                 {deletion.step === "confirm" ? (
                   <Button
@@ -275,7 +275,7 @@ export function AccountRightsSection({ status }: { readonly status: PrivacyStatu
                     disabled={busy}
                     onClick={() => void deleteAccount()}
                   >
-                    {gt("Delete my account")}
+                    {gt`Delete my account`}
                   </Button>
                 ) : null}
               </DialogFooter>
@@ -293,49 +293,39 @@ function DeletionExplained() {
   return (
     <div className="grid gap-4 text-sm text-foreground">
       <div className="grid gap-1.5">
-        <p className="font-medium">{gt("DoeDesk Cloud deletes, at once")}</p>
+        <p className="font-medium">{gt`DoeDesk Cloud deletes, at once`}</p>
         <ul className="list-disc space-y-1 ps-5 text-muted-foreground">
-          <li>{gt("Your mobile number or email address, and the account itself.")}</li>
-          <li>{gt("Your answers to the two questions.")}</li>
-          <li>{gt("Every sign-in to this account, on every device.")}</li>
-          <li>{gt("The records of how much this account used DoeDesk Cloud.")}</li>
+          <li>{gt`Your mobile number or email address, and the account itself.`}</li>
+          <li>{gt`Your answers to the two questions.`}</li>
+          <li>{gt`Every sign-in to this account, on every device.`}</li>
+          <li>{gt`The records of how much this account used DoeDesk Cloud.`}</li>
         </ul>
       </div>
       <div className="grid gap-1.5">
-        <p className="font-medium">{gt("DoeDesk Cloud keeps")}</p>
+        <p className="font-medium">{gt`DoeDesk Cloud keeps`}</p>
         <ul className="list-disc space-y-1 ps-5 text-muted-foreground">
           <li>
-            {gt(
-              "For five years, the record that this account accepted the Terms of Use: the versions, the language and the time. It names the account by an identifier only, with no number, address or name.",
-            )}
+            {gt`For five years, the record that this account accepted the Terms of Use: the versions, the language and the time. It names the account by an identifier only, with no number, address or name.`}
           </li>
-          <li>{gt("For up to 30 days, the copies in the hosting provider's backups.")}</li>
+          <li>{gt`For up to 30 days, the copies in the hosting provider's backups.`}</li>
         </ul>
       </div>
       <div className="grid gap-1.5">
-        <p className="font-medium">{gt("Deleting the account does not delete")}</p>
+        <p className="font-medium">{gt`Deleting the account does not delete`}</p>
         <ul className="list-disc space-y-1 ps-5 text-muted-foreground">
           <li>
-            {gt(
-              "Your files, your chats and the stand-ins on this computer. DoeDesk Cloud never had them.",
-            )}
+            {gt`Your files, your chats and the stand-ins on this computer. DoeDesk Cloud never had them.`}
           </li>
           <li>
-            {gt(
-              "Usage data, which is not linked to your account. To stop it and discard its identifier, turn off Usage data on this page.",
-            )}
+            {gt`Usage data, which is not linked to your account. To stop it and discard its identifier, turn off Usage data on this page.`}
           </li>
           <li>
-            {gt(
-              "Emails you sent to DoeDesk. They are deleted 12 months after the matter is closed.",
-            )}
+            {gt`Emails you sent to DoeDesk. They are deleted 12 months after the matter is closed.`}
           </li>
         </ul>
       </div>
       <p className="text-muted-foreground">
-        {gt(
-          "Nobody can undo this. Afterwards you can create a new account with the same number or address.",
-        )}
+        {gt`Nobody can undo this. Afterwards you can create a new account with the same number or address.`}
       </p>
     </div>
   );
@@ -358,8 +348,8 @@ function ConfirmBySigningIn({
       <p className="text-sm text-foreground">{m(CLOUD_MESSAGES.recent_sign_in_required!)}</p>
       <p className="text-sm text-muted-foreground">
         {method === "phone"
-          ? gt("When you enter the code, DoeDesk Cloud deletes the account.")
-          : gt("When you open the emailed link and confirm it, DoeDesk Cloud deletes the account.")}
+          ? gt`When you enter the code, DoeDesk Cloud deletes the account.`
+          : gt`When you open the emailed link and confirm it, DoeDesk Cloud deletes the account.`}
       </p>
       <CloudSignIn
         // The account signs in one way: by the number or the address it was created with.
@@ -385,17 +375,15 @@ function DeletedConfirmation({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{gt("DoeDesk Cloud deleted the account")}</DialogTitle>
+        <DialogTitle>{gt`DoeDesk Cloud deleted the account`}</DialogTitle>
         <DialogDescription>
-          {gt(
-            "This computer is signed out. Keep the identifier below if you may need to refer to the account.",
-          )}
+          {gt`This computer is signed out. Keep the identifier below if you may need to refer to the account.`}
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
         <dl className="grid gap-3 text-sm">
           <div className="grid gap-0.5">
-            <dt className="text-muted-foreground">{gt("Account identifier")}</dt>
+            <dt className="text-muted-foreground">{gt`Account identifier`}</dt>
             <dd>
               <code className="text-xs break-all text-foreground select-all">
                 {deleted.accountId}
@@ -403,13 +391,13 @@ function DeletedConfirmation({
             </dd>
           </div>
           <div className="grid gap-0.5">
-            <dt className="text-muted-foreground">{gt("Deleted on")}</dt>
+            <dt className="text-muted-foreground">{gt`Deleted on`}</dt>
             <dd className="text-foreground">{formatDay(deleted.deletedAt)}</dd>
           </div>
           {proof === undefined ? null : (
             <div className="grid gap-0.5">
               <dt className="text-muted-foreground">
-                {gt("Record that the account accepted the Terms of Use, kept until")}
+                {gt`Record that the account accepted the Terms of Use, kept until`}
               </dt>
               <dd className="text-foreground">{formatDay(proof.until)}</dd>
             </div>
@@ -417,7 +405,7 @@ function DeletedConfirmation({
         </dl>
       </DialogPanel>
       <DialogFooter>
-        <DialogAction onClick={onDone}>{gt("Done")}</DialogAction>
+        <DialogAction onClick={onDone}>{gt`Done`}</DialogAction>
       </DialogFooter>
     </>
   );

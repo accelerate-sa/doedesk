@@ -35,16 +35,16 @@ export function WorkerServerFields({
   readonly showReasoningEffort?: boolean;
 }) {
   const gt = useGT();
-  const apiKeyPlaceholder = gt("API key (optional)");
-  const modelPlaceholder = gt("Model");
-  const effortPlaceholder = gt("Reasoning effort (optional)");
+  const apiKeyPlaceholder = gt`API key (optional)`;
+  const modelPlaceholder = gt`Model`;
+  const effortPlaceholder = gt`Reasoning effort (optional)`;
   return (
     <>
       <Input
         dir="ltr"
         type="url"
         placeholder="http://localhost:11434/v1"
-        aria-label={gt("Server address")}
+        aria-label={gt`Server address`}
         disabled={disabled}
         value={form.baseUrl}
         onChange={(event) => onChange({ baseUrl: event.target.value })}
@@ -54,7 +54,7 @@ export function WorkerServerFields({
         type="password"
         autoComplete="off"
         placeholder={apiKeyPlaceholder}
-        aria-label={gt("API key")}
+        aria-label={gt`API key`}
         disabled={disabled}
         value={form.apiKey}
         onChange={(event) => onChange({ apiKey: event.target.value })}
@@ -62,7 +62,7 @@ export function WorkerServerFields({
       <Input
         dir={leftToRightFieldDirection(form.model, modelPlaceholder)}
         placeholder={modelPlaceholder}
-        aria-label={gt("Model")}
+        aria-label={gt`Model`}
         disabled={disabled}
         value={form.model}
         onChange={(event) => onChange({ model: event.target.value })}
@@ -75,7 +75,7 @@ export function WorkerServerFields({
             if (value !== null) onChange({ driver: value as WorkerForm["driver"] });
           }}
         >
-          <SelectTrigger aria-label={gt("Request format")} className="w-44" size="sm">
+          <SelectTrigger aria-label={gt`Request format`} className="w-44" size="sm">
             <SelectValue>
               {DRIVERS.find((driver) => driver.value === form.driver)?.label}
             </SelectValue>
@@ -92,7 +92,7 @@ export function WorkerServerFields({
           <Input
             dir={leftToRightFieldDirection(form.reasoningEffort, effortPlaceholder)}
             placeholder={effortPlaceholder}
-            aria-label={gt("Reasoning effort")}
+            aria-label={gt`Reasoning effort`}
             disabled={disabled}
             value={form.reasoningEffort}
             onChange={(event) => onChange({ reasoningEffort: event.target.value })}

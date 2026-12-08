@@ -20,7 +20,7 @@ import type {
   DeidentifyWorkspaceFile,
 } from "@t3tools/contracts";
 import { fileBasename } from "@t3tools/shared/path";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useMessages, plural, part } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -104,9 +104,7 @@ function StopRow(props: {
       ) : null}
       {props.count > 0 && props.status !== "reviewed" && props.status !== "checking" ? (
         <Text className="text-xs text-foreground-muted">
-          {gt("{count, plural, one {{count} found} other {{count} found}}", {
-            count: props.count,
-          })}
+          {gt`${plural({ count: props.count }, { one: part`${{ count: props.count }} found`, other: part`${{ count: props.count }} found` })}`}
         </Text>
       ) : null}
     </View>
@@ -139,15 +137,12 @@ function ValueRow(props: {
           <Text className="text-xs text-foreground-muted">
             {places === 1
               ? label
-              : gt("{label} · {count, plural, one {{count} place} other {{count} places}}", {
-                  label,
-                  count: places,
-                })}
+              : gt`${{ label }} · ${plural({ count: places }, { one: part`${{ count: places }} place`, other: part`${{ count: places }} places` })}`}
           </Text>
         )}
         {group.rule === "keep" ? (
           <Text className="text-xs text-foreground-muted">
-            {gt("Sent as written: on your list of what is never hidden.")}
+            {gt`Sent as written: on your list of what is never hidden.`}
           </Text>
         ) : null}
       </View>
@@ -161,13 +156,13 @@ function ValueRow(props: {
           options={[
             {
               value: "mask",
-              label: gt("Mask", { $context: "verb, replaces a value with a stand-in" }),
+              label: gt({ context: "verb, replaces a value with a stand-in" })`Mask`,
             },
             {
               value: "redact",
-              label: gt("Redact", { $context: "verb, removes a value for good" }),
+              label: gt({ context: "verb, removes a value for good" })`Redact`,
             },
-            { value: "keep", label: gt("Keep", { $context: "verb, leaves a value as it is" }) },
+            { value: "keep", label: gt({ context: "verb, leaves a value as it is" })`Keep` },
           ]}
         />
       </View>
@@ -177,14 +172,14 @@ function ValueRow(props: {
             size="compact"
             tone="text"
             disabled={props.busy}
-            label={gt("Never hide in this folder")}
+            label={gt`Never hide in this folder`}
             onPress={() => props.onNeverHide("folder", group.words ?? "")}
           />
           <Button
             size="compact"
             tone="text"
             disabled={props.busy}
-            label={gt("Never hide everywhere")}
+            label={gt`Never hide everywhere`}
             onPress={() => props.onNeverHide("everywhere", group.words ?? "")}
           />
         </View>
@@ -225,10 +220,10 @@ function GoneStop(props: { readonly onClose: () => void }) {
   const gt = useGT();
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
-      <SheetHeader title={gt("Review before sending")} onClose={props.onClose} />
+      <SheetHeader title={gt`Review before sending`} onClose={props.onClose} />
       <ScreenContent>
         <Text className="px-5 pt-6 text-sm text-foreground-muted">
-          {gt("This message was not sent. Send it again from the chat.")}
+          {gt`This message was not sent. Send it again from the chat.`}
         </Text>
       </ScreenContent>
     </View>
@@ -387,16 +382,12 @@ function HeldStop(props: {
     if (current === undefined) return;
     const file = current;
     Dialog.confirm({
-      title: gt("Never hide “{value}”?", { value: words }),
+      title: gt`Never hide “${{ value: words }}”?`,
       message:
         scope === "folder"
-          ? gt(
-              "From now on these words are sent to your AI company as written, in this folder's files and in the messages of its chats.",
-            )
-          : gt(
-              "From the next message on, these words reach your AI company as written, in every chat on this computer.",
-            ),
-      confirmText: gt("Never hide"),
+          ? gt`From now on these words are sent to your AI company as written, in this folder's files and in the messages of its chats.`
+          : gt`From the next message on, these words reach your AI company as written, in every chat on this computer.`,
+      confirmText: gt`Never hide`,
       destructive: true,
       onConfirm: () => {
         setBusy(true);
@@ -422,7 +413,7 @@ function HeldStop(props: {
     ]);
     setBusy(false);
     if (next === null) {
-      setListProblem(gt("These words could not be hidden. Check them and try again."));
+      setListProblem(gt`These words could not be hidden. Check them and try again.`);
       return;
     }
     setPhrase("");
@@ -486,14 +477,11 @@ function HeldStop(props: {
           title={current.name}
           subtitle={
             reviewing.queue.length > 1
-              ? gt("File {position} of {total}", {
-                  position: reviewing.index + 1,
-                  total: reviewing.queue.length,
-                })
+              ? gt`File ${{ position: reviewing.index + 1 }} of ${{ total: reviewing.queue.length }}`
               : undefined
           }
           onCancel={() => setReviewing(null)}
-          accessibilityLabel={gt("Back to the files")}
+          accessibilityLabel={gt`Back to the files`}
         />
         <ScreenContent>
           <ScrollView
@@ -505,22 +493,18 @@ function HeldStop(props: {
           >
             {layer === "loading" ? (
               <Text className="pt-6 text-center text-sm text-foreground-muted">
-                {gt("Checking this file…")}
+                {gt`Checking this file…`}
               </Text>
             ) : layer === "failed" ? (
               <Text className="pt-6 text-sm leading-normal text-foreground-muted">
-                {gt(
-                  "This file could not be opened for review from here. It is checked automatically when the message is sent.",
-                )}
+                {gt`This file could not be opened for review from here. It is checked automatically when the message is sent.`}
               </Text>
             ) : (
               <>
                 <Text className="pt-1 pb-2 text-sm leading-normal text-foreground-muted">
                   {items.length === 0
-                    ? gt("No personal details were found in this file.")
-                    : gt(
-                        "These are the personal details found in this file, as they stand in it. Choose what your AI gets in place of each one.",
-                      )}
+                    ? gt`No personal details were found in this file.`
+                    : gt`These are the personal details found in this file, as they stand in it. Choose what your AI gets in place of each one.`}
                 </Text>
                 {summaries.length > 1 ||
                 summaries.some((summary) => isPrecautionaryCategory(summary.category)) ? (
@@ -530,10 +514,9 @@ function HeldStop(props: {
                     contentContainerClassName="gap-2 pb-1"
                   >
                     <Chip
-                      label={gt("All {count}", {
-                        count: items.length,
-                        $context: "filter chip: every personal detail found in a file",
-                      })}
+                      label={gt({
+                        context: "filter chip: every personal detail found in a file",
+                      })`All ${{ count: items.length }}`}
                       selected={category === null}
                       onPress={() => setActiveCategory(null)}
                     />
@@ -555,7 +538,7 @@ function HeldStop(props: {
                     pointerEvents={busy ? "none" : "auto"}
                   >
                     <Text className="text-xs text-foreground-muted">
-                      {gt("Choose for all {count} at once", { count: together.length })}
+                      {gt`Choose for all ${{ count: together.length }} at once`}
                     </Text>
                     <SegmentedControl
                       size="compact"
@@ -569,15 +552,15 @@ function HeldStop(props: {
                       options={[
                         {
                           value: "mask",
-                          label: gt("Mask", { $context: "verb, replaces a value with a stand-in" }),
+                          label: gt({ context: "verb, replaces a value with a stand-in" })`Mask`,
                         },
                         {
                           value: "redact",
-                          label: gt("Redact", { $context: "verb, removes a value for good" }),
+                          label: gt({ context: "verb, removes a value for good" })`Redact`,
                         },
                         {
                           value: "keep",
-                          label: gt("Keep", { $context: "verb, leaves a value as it is" }),
+                          label: gt({ context: "verb, leaves a value as it is" })`Keep`,
                         },
                       ]}
                     />
@@ -609,16 +592,14 @@ function HeldStop(props: {
                 )}
                 <View className="gap-2 pt-4">
                   <Text className="font-t3-medium text-sm text-foreground">
-                    {gt("Always hide a word or phrase")}
+                    {gt`Always hide a word or phrase`}
                   </Text>
                   <Text className="text-xs leading-normal text-foreground-muted">
-                    {gt(
-                      "For something the check missed. It is hidden wherever it stands: in this file now, and in every file and message from now on.",
-                    )}
+                    {gt`For something the check missed. It is hidden wherever it stands: in this file now, and in every file and message from now on.`}
                   </Text>
                   <TextInput
-                    accessibilityLabel={gt("Words to always hide")}
-                    placeholder={gt("A word or a few words")}
+                    accessibilityLabel={gt`Words to always hide`}
+                    placeholder={gt`A word or a few words`}
                     autoCapitalize="none"
                     autoCorrect={false}
                     maxLength={200}
@@ -631,7 +612,7 @@ function HeldStop(props: {
                   <Button
                     size="compact"
                     disabled={busy || phrase.trim().length === 0}
-                    label={gt("Always hide")}
+                    label={gt`Always hide`}
                     onPress={() => void alwaysHide()}
                   />
                 </View>
@@ -645,13 +626,8 @@ function HeldStop(props: {
                 )}
                 <Text className="pt-3 text-xs leading-normal text-foreground-muted">
                   {tooMany
-                    ? gt(
-                        "This file holds {count} personal details, more than a phone can list. Review it in DoeDesk on a computer.",
-                        { count: items.length },
-                      )
-                    : gt(
-                        "The phone lists what was found and does not show the file. To read the whole file and mark anything that was missed, review it in DoeDesk on a computer.",
-                      )}
+                    ? gt`This file holds ${{ count: items.length }} personal details, more than a phone can list. Review it in DoeDesk on a computer.`
+                    : gt`The phone lists what was found and does not show the file. To read the whole file and mark anything that was missed, review it in DoeDesk on a computer.`}
                 </Text>
               </>
             )}
@@ -663,8 +639,8 @@ function HeldStop(props: {
                   disabled={layer === "loading"}
                   label={
                     reviewing.index + 1 < reviewing.queue.length
-                      ? gt("Next file")
-                      : gt("Back to the files")
+                      ? gt`Next file`
+                      : gt`Back to the files`
                   }
                   onPress={() => open(reviewing.queue, reviewing.index + 1)}
                 />
@@ -673,7 +649,7 @@ function HeldStop(props: {
                   fullWidth
                   tone="primary"
                   disabled={busy}
-                  label={gt("Mark as reviewed")}
+                  label={gt`Mark as reviewed`}
                   onPress={() => void markReviewed()}
                 />
               )}
@@ -687,7 +663,7 @@ function HeldStop(props: {
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
       <SheetHeader
-        title={allReviewed ? gt("Ready to send?") : gt("Review before sending")}
+        title={allReviewed ? gt`Ready to send?` : gt`Review before sending`}
         onCancel={props.onCancel}
       />
       <ScreenContent>
@@ -723,11 +699,9 @@ function HeldStop(props: {
               key={folder.id}
               name={
                 folder.kind === "wholeFolder"
-                  ? gt("The whole folder")
+                  ? gt`The whole folder`
                   : folder.kind === "files"
-                    ? gt("{count, plural, one {{count} file} other {{count} files}}", {
-                        count: folder.files ?? 0,
-                      })
+                    ? gt`${plural({ count: folder.files ?? 0 }, { one: part`${{ count: folder.files ?? 0 }} file`, other: part`${{ count: folder.files ?? 0 }} files` })}`
                     : fileBasename(folder.path ?? "")
               }
               folder
@@ -743,13 +717,13 @@ function HeldStop(props: {
           {allReviewed ? null : (
             <Text className="pt-3 text-xs leading-normal text-foreground-muted">
               {request.kind === "strict"
-                ? gt("This folder requires your review before anything in it is sent.")
-                : gt("Files you have not opened are checked automatically.")}
+                ? gt`This folder requires your review before anything in it is sent.`
+                : gt`Files you have not opened are checked automatically.`}
             </Text>
           )}
           <View className="gap-2 pt-4">
             {allReviewed ? (
-              <Button fullWidth tone="primary" label={gt("Send")} onPress={props.onSend} />
+              <Button fullWidth tone="primary" label={gt`Send`} onPress={props.onSend} />
             ) : (
               <>
                 {waiting.length === 0 ? null : (
@@ -757,9 +731,9 @@ function HeldStop(props: {
                     fullWidth
                     tone="primary"
                     disabled={checking}
-                    label={gt("Review", {
-                      $context: "verb, opens the files a message gives the AI, to go through them",
-                    })}
+                    label={gt({
+                      context: "verb, opens the files a message gives the AI, to go through them",
+                    })`Review`}
                     onPress={() => open(waiting, 0)}
                   />
                 )}
@@ -767,7 +741,7 @@ function HeldStop(props: {
                   <Button
                     fullWidth
                     tone={waiting.length === 0 ? "primary" : "secondary"}
-                    label={gt("Send")}
+                    label={gt`Send`}
                     onPress={props.onSend}
                   />
                 ) : null}

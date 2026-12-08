@@ -79,9 +79,18 @@ describe("onboarding steps", () => {
     expect(counts).toEqual(["2/6", "2/6", "2/6"]);
   });
 
-  it("adds the programming steps only in Developer mode", () => {
+  it("offers the phone to everyone, and folders in Developer mode or when Settings asks", () => {
     const available = { foldersAvailable: true, phoneAvailable: true, privacyMode: "off" } as const;
-    expect(onboardingView(state(), facts(available)).steps).not.toContain("folders");
+    expect(onboardingView(state(), facts(available)).steps).toEqual([
+      "welcome",
+      "masking",
+      "usageData",
+      "agents",
+      "phone",
+    ]);
+    expect(onboardingView(state(), facts({ ...available, reviewFolders: true })).steps).toContain(
+      "folders",
+    );
     expect(onboardingView(state(), facts({ ...available, developerMode: true })).steps).toEqual([
       "welcome",
       "masking",

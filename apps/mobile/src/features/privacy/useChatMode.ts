@@ -114,7 +114,7 @@ export function useChatMode(input: {
   const actions = usePrivacyActions(environmentId);
 
   const refuseUnmasked = () =>
-    Dialog.alert(gt("Unmasked mode is unavailable in this folder"), m(UNMASKED_SEALED_TEXT));
+    Dialog.alert(gt`Unmasked mode is unavailable in this folder`, m(UNMASKED_SEALED_TEXT));
 
   const apply = async (next: ChatPrivacyMode) => {
     // Kept as the mode the next new chat starts in, on the computer that sends it.
@@ -132,8 +132,8 @@ export function useChatMode(input: {
     if (refusedForSealedFiles(failure)) refuseUnmasked();
     else {
       Dialog.alert(
-        gt("The mode could not be changed"),
-        errorDisplayMessage(failure, m) ?? gt("An error occurred."),
+        gt`The mode could not be changed`,
+        errorDisplayMessage(failure, m) ?? gt`An error occurred.`,
       );
     }
     return false;
@@ -148,10 +148,10 @@ export function useChatMode(input: {
     // Asked once where the computer keeps that it was read; every time where that is not known.
     if (next === "unmasked" && status?.unmaskedWarningRead !== true) {
       Dialog.confirm({
-        title: gt("Send this chat unmasked?"),
+        title: gt`Send this chat unmasked?`,
         message: m(UNMASKED_CONSENT),
-        cancelText: gt("Keep it masked"),
-        confirmText: gt("Switch to Unmasked"),
+        cancelText: gt`Keep it masked`,
+        confirmText: gt`Switch to Unmasked`,
         destructive: true,
         onConfirm: () => {
           if (mayChangeSettings) void actions.setPreference({ kind: "unmaskedWarningRead" });

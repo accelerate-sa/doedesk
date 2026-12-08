@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -11,6 +11,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as RelayConfiguration from "../Config.ts";
 import { RELAY_DPOP_ACCESS_TOKEN_TTL } from "../auth/RelayTokens.ts";
 import * as RelayDb from "../db.ts";
+import * as AccountEmails from "./AccountEmails.ts";
 import * as HeldHooks from "../hooks/HeldHooks.ts";
 import * as HookInbox from "../hooks/HookInbox.ts";
 import { unlinkEnvironmentRecord } from "../http/Api.ts";
@@ -20,6 +21,7 @@ import {
   relayDeliveryAttempts,
   relayEnvironmentCredentials,
   relayEnvironmentLinks,
+  relayHostRequests,
   relayLiveActivities,
   relayManagedEndpointAllocations,
   relayManagedTunnelLimits,
@@ -62,6 +64,8 @@ const DELETION_SETTLE = Duration.sum(
   Duration.minutes(5),
 );
 const PENDING_BATCH_SIZE = 25;
+// A notice that keeps failing (for example, a dead address) stops being retried after this.
+const NOTICE_GIVE_UP = Duration.days(1);
 
 const identityKey = (identity: {
   readonly environmentId: string;
@@ -75,6 +79,7 @@ export class AccountDeletion extends Context.Service<
     /** Durably records a deletion; `processPending` carries it out. */
     readonly request: (input: {
       readonly userId: string;
+      readonly notifyEmail?: string | undefined;
     }) => Effect.Effect<void, AccountDeletionFailed>;
     readonly deleteAccount: (input: {
       readonly userId: string;
@@ -93,6 +98,7 @@ const make = Effect.gen(function* () {
   const config = yield* RelayConfiguration.RelayConfiguration;
   const t3Chat = yield* T3ChatAccounts.T3ChatAccounts;
   const inbox = yield* HookInbox.HookInbox;
+  const emails = yield* AccountEmails.AccountEmails;
   // unlinkEnvironmentRecord reads these from context; capture them once for the service.
   const unlinkContext =
     yield* Effect.context<Effect.Services<ReturnType<typeof unlinkEnvironmentRecord>>>();
@@ -105,6 +111,11 @@ const make = Effect.gen(function* () {
     const fail = (stage: AccountDeletionFailed["stage"]) => (cause: unknown) =>
       new AccountDeletionFailed({ userId, stage, cause });
 
+    // First, so no approval this account gave can hand a host a new link challenge.
+    yield* db
+      .delete(relayHostRequests)
+      .where(eq(relayHostRequests.approverUserId, userId))
+      .pipe(Effect.mapError(fail("list-environments")));
     const [links, allocations] = yield* Effect.all([
       db
         .select({
@@ -245,12 +256,13 @@ const make = Effect.gen(function* () {
 
   const request = Effect.fn("relay.account_deletion.request")(function* (input: {
     readonly userId: string;
+    readonly notifyEmail?: string | undefined;
   }) {
     yield* Effect.annotateCurrentSpan({ "relay.user_id": input.userId });
     const now = DateTime.formatIso(yield* DateTime.now);
     yield* db
       .insert(relayAccountDeletions)
-      .values({ userId: input.userId, requestedAt: now })
+      .values({ userId: input.userId, requestedAt: now, notifyEmail: input.notifyEmail ?? null })
       .onConflictDoNothing()
       .pipe(
         Effect.mapError(
@@ -299,10 +311,75 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError((cause) => new AccountDeletionQueueFailed({ cause })));
       }
     }
+
+    const giveUpBefore = DateTime.formatIso(
+      DateTime.subtractDuration(yield* DateTime.now, NOTICE_GIVE_UP),
+    );
+    // Give up on notices that kept failing for a day, then try the rest, untried ones first and
+    // then the least recently failed, so failing notices can't hold back the others.
+    const expired = yield* db
+      .update(relayAccountDeletions)
+      .set({ notifyEmail: null })
+      .where(
+        and(
+          isNotNull(relayAccountDeletions.notifyEmail),
+          lte(relayAccountDeletions.completedAt, giveUpBefore),
+        ),
+      )
+      .returning({ userId: relayAccountDeletions.userId })
+      .pipe(Effect.mapError((cause) => new AccountDeletionQueueFailed({ cause })));
+    for (const notice of expired) {
+      yield* Effect.logWarning("Gave up on an account deletion notice", {
+        "relay.user_id": notice.userId,
+      });
+    }
+    const notices = yield* db
+      .select({
+        userId: relayAccountDeletions.userId,
+        notifyEmail: relayAccountDeletions.notifyEmail,
+      })
+      .from(relayAccountDeletions)
+      .where(
+        and(
+          isNotNull(relayAccountDeletions.notifyEmail),
+          gt(relayAccountDeletions.completedAt, giveUpBefore),
+        ),
+      )
+      .orderBy(
+        sql`${relayAccountDeletions.notifyFailedAt} asc nulls first`,
+        relayAccountDeletions.completedAt,
+      )
+      .limit(PENDING_BATCH_SIZE)
+      .pipe(Effect.mapError((cause) => new AccountDeletionQueueFailed({ cause })));
+    let noticesSent = 0;
+    for (const notice of notices) {
+      if (notice.notifyEmail === null) continue;
+      const sent = yield* Effect.exit(emails.sendDeletionNotice({ to: notice.notifyEmail }));
+      if (sent._tag === "Failure") {
+        yield* Effect.logWarning("Account deletion notice failed; retrying next sweep", {
+          "relay.user_id": notice.userId,
+          cause: sent.cause,
+        });
+        yield* db
+          .update(relayAccountDeletions)
+          .set({ notifyFailedAt: DateTime.formatIso(yield* DateTime.now) })
+          .where(eq(relayAccountDeletions.userId, notice.userId))
+          .pipe(Effect.mapError((cause) => new AccountDeletionQueueFailed({ cause })));
+        continue;
+      }
+      noticesSent += 1;
+      yield* db
+        .update(relayAccountDeletions)
+        .set({ notifyEmail: null })
+        .where(eq(relayAccountDeletions.userId, notice.userId))
+        .pipe(Effect.mapError((cause) => new AccountDeletionQueueFailed({ cause })));
+    }
+
     yield* Effect.annotateCurrentSpan({
       "relay.account_deletion.pending": pending.length,
       "relay.account_deletion.completed": completed,
       "relay.account_deletion.failed": failed,
+      "relay.account_deletion.notices_sent": noticesSent,
     });
     return { completed, failed };
   }).pipe(Effect.withSpan("relay.account_deletion.process_pending"));

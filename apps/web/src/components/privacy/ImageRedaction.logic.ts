@@ -1,5 +1,5 @@
 import type { PrivacyRedaction } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { msg, plural, part } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
 
@@ -13,16 +13,10 @@ export const describeRedaction = (
     const count = record.valueBoxes + record.unreadableBoxes;
     return image
       ? resolve(
-          msg(
-            "{count, plural, one {Image sent redacted, {count} box} other {Image sent redacted, {count} boxes}}",
-            { count },
-          ),
+          msg`${plural({ count }, { one: part`Image sent redacted, ${{ count }} box`, other: part`Image sent redacted, ${{ count }} boxes` })}`,
         )
       : resolve(
-          msg(
-            "{count, plural, one {Document sent redacted, {count} box} other {Document sent redacted, {count} boxes}}",
-            { count },
-          ),
+          msg`${plural({ count }, { one: part`Document sent redacted, ${{ count }} box`, other: part`Document sent redacted, ${{ count }} boxes` })}`,
         );
   }
   if (record.outcome === "text") {

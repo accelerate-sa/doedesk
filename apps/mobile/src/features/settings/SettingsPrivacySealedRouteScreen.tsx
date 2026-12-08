@@ -8,7 +8,7 @@ import {
   type ProjectId,
 } from "@t3tools/contracts";
 import { fileBasename } from "@t3tools/shared/path";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useMessages, plural, part } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -48,11 +48,11 @@ function SealedDocumentRow(props: {
         <Text className="text-xs text-foreground-muted">
           {document.label === undefined
             ? `\u2066${document.handle}\u2069`
-            : gt("Your AI company is told: {label}", { label: `\u2066${document.label}\u2069` })}
+            : gt`Your AI company is told: ${{ label: `\u2066${document.label}\u2069` }}`}
         </Text>
         {document.unread === undefined ? null : (
           <Text className="text-xs text-foreground-muted">
-            {`${gt("Sealed, but cannot be asked about yet.")} ${document.unread.message}`}
+            {`${gt`Sealed, but cannot be asked about yet.`} ${document.unread.message}`}
           </Text>
         )}
       </View>
@@ -61,7 +61,7 @@ function SealedDocumentRow(props: {
           size="compact"
           tone="text"
           disabled={props.busy}
-          label={gt("Unseal")}
+          label={gt`Unseal`}
           onPress={props.onUnseal}
         />
       ) : null}
@@ -102,36 +102,30 @@ export function SettingsPrivacySealedRouteScreen({ route }: StaticScreenProps<Se
   };
   const unseal = (document: PrivacySealedDocument) =>
     Dialog.confirm({
-      title: gt("Unseal {name}?", { name: document.name }),
-      message: gt(
-        "The file goes back to its folder, where chats on this computer can read it like any other file.",
-      ),
-      confirmText: gt("Unseal"),
+      title: gt`Unseal ${{ name: document.name }}?`,
+      message: gt`The file goes back to its folder, where chats on this computer can read it like any other file.`,
+      confirmText: gt`Unseal`,
       destructive: true,
       onConfirm: () => void change({ action: "remove", projectId, handle: document.handle }),
     });
   const unsealFolder = (path: string) =>
     Dialog.confirm({
-      title: gt("Unseal the folder {name}?", { name: fileBasename(path) }),
-      message: gt(
-        "Its files go back as they were, and files that arrive in it are no longer sealed.",
-      ),
-      confirmText: gt("Unseal folder"),
+      title: gt`Unseal the folder ${{ name: fileBasename(path) }}?`,
+      message: gt`Its files go back as they were, and files that arrive in it are no longer sealed.`,
+      confirmText: gt`Unseal folder`,
       destructive: true,
       onConfirm: () => void change({ action: "unsealFolder", projectId, path }),
     });
   const resetLimits = () =>
     Dialog.confirm({
-      title: gt("Reset the limits?"),
-      message: gt(
-        "Each sealed file's count of answers given in clear starts again. The record of them stays.",
-      ),
-      confirmText: gt("Reset"),
+      title: gt`Reset the limits?`,
+      message: gt`Each sealed file's count of answers given in clear starts again. The record of them stays.`,
+      confirmText: gt`Reset`,
       onConfirm: () => void change({ action: "resetLimits", projectId }),
     });
 
   return (
-    <SettingsScreen title={project?.title ?? gt("Sealed files")}>
+    <SettingsScreen title={project?.title ?? gt`Sealed files`}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -142,13 +136,13 @@ export function SettingsPrivacySealedRouteScreen({ route }: StaticScreenProps<Se
         {!allowed ? (
           <Notice icon={LOCK_SYMBOL} message={m(NOT_ALLOWED)} />
         ) : listing === null ? (
-          <Text className="pt-6 text-center text-sm text-foreground-muted">{gt("Loading…")}</Text>
+          <Text className="pt-6 text-center text-sm text-foreground-muted">{gt`Loading…`}</Text>
         ) : (
           <>
             {(listing.folders ?? []).length > 0 ? (
               <ListSection
-                title={gt("Sealed folders")}
-                footer={gt("Every file in a sealed folder is sealed, now and as it arrives.")}
+                title={gt`Sealed folders`}
+                footer={gt`Every file in a sealed folder is sealed, now and as it arrives.`}
               >
                 {(listing.folders ?? []).map((folder) => (
                   <ListActionRow
@@ -157,11 +151,8 @@ export function SettingsPrivacySealedRouteScreen({ route }: StaticScreenProps<Se
                     label={fileBasename(folder.path)}
                     description={
                       folder.left.length === 0
-                        ? gt("Unseal folder")
-                        : gt(
-                            "{count, plural, one {{count} file could not be sealed} other {{count} files could not be sealed}}",
-                            { count: folder.left.length },
-                          )
+                        ? gt`Unseal folder`
+                        : gt`${plural({ count: folder.left.length }, { one: part`${{ count: folder.left.length }} file could not be sealed`, other: part`${{ count: folder.left.length }} files could not be sealed` })}`
                     }
                     disabled={busy}
                     onPress={() => unsealFolder(folder.path)}
@@ -170,12 +161,12 @@ export function SettingsPrivacySealedRouteScreen({ route }: StaticScreenProps<Se
               </ListSection>
             ) : null}
             <ListSection
-              title={gt("Sealed files")}
-              footer={gt("Your AI can ask about a sealed file, but cannot open it.")}
+              title={gt`Sealed files`}
+              footer={gt`Your AI can ask about a sealed file, but cannot open it.`}
             >
               {listing.documents.length === 0 ? (
                 <Text className="px-4 py-3 text-sm text-foreground-muted">
-                  {gt("No file is sealed in this folder.")}
+                  {gt`No file is sealed in this folder.`}
                 </Text>
               ) : (
                 listing.documents.map((document) => (
@@ -191,8 +182,8 @@ export function SettingsPrivacySealedRouteScreen({ route }: StaticScreenProps<Se
             </ListSection>
             {listing.outputs.length > 0 ? (
               <ListSection
-                title={gt("Finished files")}
-                footer={gt("These files hold the real values. Your AI cannot read them.")}
+                title={gt`Finished files`}
+                footer={gt`These files hold the real values. Your AI cannot read them.`}
               >
                 {listing.outputs.map((output) => (
                   <ListRow
@@ -211,40 +202,35 @@ export function SettingsPrivacySealedRouteScreen({ route }: StaticScreenProps<Se
               </ListSection>
             ) : null}
             <ListSection
-              title={gt("Answers sent as they are")}
-              footer={gt(
-                'A yes or no, a choice from a list and "Not stated" are sent as they are. Numbers, dates and reference numbers are de-identified.',
-              )}
+              title={gt`Answers sent as they are`}
+              footer={gt`A yes or no, a choice from a list and "Not stated" are sent as they are. Numbers, dates and reference numbers are de-identified.`}
             >
               <View className="gap-3 px-4 py-3">
                 <Text className="text-sm text-foreground">
-                  {gt("{given} of {limit} answers given in clear about the most-asked file.", {
-                    given: listing.clear.mostOnOneDocument,
-                    limit: listing.clear.perDocument,
-                  })}
+                  {gt`${{ given: listing.clear.mostOnOneDocument }} of ${{ limit: listing.clear.perDocument }} answers given in clear about the most-asked file.`}
                 </Text>
                 <View className="flex-row flex-wrap gap-2">
                   <Button
                     size="compact"
-                    label={showAnswers ? gt("Hide the answers") : gt("Show the answers")}
+                    label={showAnswers ? gt`Hide the answers` : gt`Show the answers`}
                     onPress={() => setShowAnswers(!showAnswers)}
                   />
                   <Button
                     size="compact"
                     tone="text"
                     disabled={busy}
-                    label={gt("Reset the limits")}
+                    label={gt`Reset the limits`}
                     onPress={resetLimits}
                   />
                 </View>
               </View>
               {!showAnswers ? null : answers === null ? (
                 <Text className="border-t border-border-subtle px-4 py-3 text-xs text-foreground-muted">
-                  {gt("Loading…")}
+                  {gt`Loading…`}
                 </Text>
               ) : answers.length === 0 ? (
                 <Text className="border-t border-border-subtle px-4 py-3 text-sm text-foreground-muted">
-                  {gt("None. Every answer was de-identified or not stated.")}
+                  {gt`None. Every answer was de-identified or not stated.`}
                 </Text>
               ) : (
                 answers.map((answer) => (

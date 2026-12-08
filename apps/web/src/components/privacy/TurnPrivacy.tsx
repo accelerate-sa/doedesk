@@ -13,7 +13,7 @@ import type {
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { formatCommaList } from "@t3tools/client-runtime/list-format";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useMessages, plural, part } from "gt-react";
 import { FileLock2Icon, ShieldAlertIcon, ShieldCheckIcon, ShieldOffIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -59,15 +59,15 @@ const badgeText = (
 ): string => {
   switch (headline.kind) {
     case "replaced":
-      return gt("De-identified · {count}", { count: headline.count });
+      return gt`De-identified · ${{ count: headline.count }}`;
     case "redacted":
-      return gt("Redacted · {count}", { count: headline.count });
+      return gt`Redacted · ${{ count: headline.count }}`;
     case "nothingFound":
-      return gt("Checked", {
-        $context: "badge under a reply: it was checked and held no personal details",
-      });
+      return gt({
+        context: "badge under a reply: it was checked and held no personal details",
+      })`Checked`;
     case "notSent":
-      return gt("Held · {count}", { count: headline.count });
+      return gt`Held · ${{ count: headline.count }}`;
     case "copy":
       // The chat's own word, and no number: the turn's count leaves out Office and PDF files.
       return resolve(headline.redacted ? CHAT_MODE_LABELS.redacted : CHAT_MODE_LABELS.masked);
@@ -81,26 +81,17 @@ const badgeText = (
 const headlineText = (headline: TurnPrivacyHeadline, gt: Translate): string => {
   switch (headline.kind) {
     case "replaced":
-      return gt(
-        "{count, plural, one {{count} value de-identified before your AI saw it} other {{count} values de-identified before your AI saw them}}",
-        { count: headline.count },
-      );
+      return gt`${plural({ count: headline.count }, { one: part`${{ count: headline.count }} value de-identified before your AI saw it`, other: part`${{ count: headline.count }} values de-identified before your AI saw them` })}`;
     case "redacted":
-      return gt(
-        "{count, plural, one {{count} value removed before your AI saw it} other {{count} values removed before your AI saw them}}",
-        { count: headline.count },
-      );
+      return gt`${plural({ count: headline.count }, { one: part`${{ count: headline.count }} value removed before your AI saw it`, other: part`${{ count: headline.count }} values removed before your AI saw them` })}`;
     case "nothingFound":
-      return gt("Checked: nothing to de-identify");
+      return gt`Checked: nothing to de-identify`;
     case "notSent":
-      return gt(
-        "{count, plural, one {{count} request held: DoeDesk could not check it} other {{count} requests held: DoeDesk could not check them}}",
-        { count: headline.count },
-      );
+      return gt`${plural({ count: headline.count }, { one: part`${{ count: headline.count }} request held: DoeDesk could not check it`, other: part`${{ count: headline.count }} requests held: DoeDesk could not check them` })}`;
     case "copy":
-      return gt("Your AI worked on a de-identified copy");
+      return gt`Your AI worked on a de-identified copy`;
     case "unmasked":
-      return gt("Sent as written, without de-identification");
+      return gt`Sent as written, without de-identification`;
   }
 };
 
@@ -118,20 +109,11 @@ const sealedText = (
   const names =
     asked.more === 0
       ? listed
-      : gt("{count, plural, one {{names} and {count} more} other {{names} and {count} more}}", {
-          names: listed,
-          count: asked.more,
-        });
-  const files = gt(
-    "{count, plural, one {{count} sealed file asked: {names}} other {{count} sealed files asked: {names}}}",
-    { count: asked.count, names },
-  );
+      : gt`${plural({ count: asked.more }, { one: part`${{ names: listed }} and ${{ count: asked.more }} more`, other: part`${{ names: listed }} and ${{ count: asked.more }} more` })}`;
+  const files = gt`${plural({ count: asked.count }, { one: part`${{ count: asked.count }} sealed file asked: ${{ names }}`, other: part`${{ count: asked.count }} sealed files asked: ${{ names }}` })}`;
   return sealedFiles.clear === 0
     ? files
-    : `${files} · ${gt(
-        "{count, plural, one {{count} answer reached your AI as it is} other {{count} answers reached your AI as they are}}",
-        { count: sealedFiles.clear },
-      )}`;
+    : `${files} · ${gt`${plural({ count: sealedFiles.clear }, { one: part`${{ count: sealedFiles.clear }} answer reached your AI as it is`, other: part`${{ count: sealedFiles.clear }} answers reached your AI as they are` })}`}`;
 };
 
 /**
@@ -257,14 +239,14 @@ function ReplacedSection({
   };
   const listed = values.kind === "shown" && values.values !== null ? values.values : null;
   return (
-    <Section title={gt("De-identified values")}>
+    <Section title={gt`De-identified values`}>
       {count === 0 ? (
-        <Note>{gt("Nothing to de-identify in this turn.")}</Note>
+        <Note>{gt`Nothing to de-identify in this turn.`}</Note>
       ) : (
         <>
           {record.removed === true ? (
             <Note>
-              {gt("This chat was redacted: each value was removed, not replaced by a stand-in.")}
+              {gt`This chat was redacted: each value was removed, not replaced by a stand-in.`}
             </Note>
           ) : null}
           {listed === null ? (
@@ -296,14 +278,14 @@ function ReplacedSection({
                       <span className="min-w-0 wrap-anywhere" dir="auto">
                         {entry.value ?? (
                           <span className="text-muted-foreground">
-                            {gt("No longer on this computer")}
+                            {gt`No longer on this computer`}
                           </span>
                         )}
                         {entry.sealed ? (
                           <>
                             {" "}
                             <Badge variant="outline" size="sm">
-                              {gt("Sealed file")}
+                              {gt`Sealed file`}
                             </Badge>
                           </>
                         ) : null}
@@ -318,11 +300,11 @@ function ReplacedSection({
             ))
           )}
           {!local ? (
-            <Note>{gt("The real values stay on the computer this chat runs on.")}</Note>
+            <Note>{gt`The real values stay on the computer this chat runs on.`}</Note>
           ) : values.kind === "shown" && values.values === null ? (
-            <Note>{gt("This turn's values are no longer kept on this computer.")}</Note>
+            <Note>{gt`This turn's values are no longer kept on this computer.`}</Note>
           ) : values.kind === "failed" ? (
-            <Note>{gt("The values could not be read from this computer.")}</Note>
+            <Note>{gt`The values could not be read from this computer.`}</Note>
           ) : (
             <div className="flex items-center gap-3">
               <Button
@@ -331,12 +313,12 @@ function ReplacedSection({
                 disabled={values.kind === "loading"}
                 onClick={listed === null ? show : () => setValues({ kind: "hidden" })}
               >
-                {listed === null ? gt("Show real values") : gt("Hide real values")}
+                {listed === null ? gt`Show real values` : gt`Hide real values`}
               </Button>
               <span className="text-muted-foreground text-xs">
                 {listed?.some((entry) => entry.sealed) === true
-                  ? gt("Read from this computer. Sealed file: from a sealed file.")
-                  : gt("The real values stay on this computer.")}
+                  ? gt`Read from this computer. Sealed file: from a sealed file.`
+                  : gt`The real values stay on this computer.`}
               </span>
             </div>
           )}
@@ -355,20 +337,15 @@ function NotSentSection({
   const gt = useGT();
   const rows = [
     record.withheld > 0
-      ? gt(
-          "{count, plural, one {{count} image or file withheld} other {{count} images or files withheld}}",
-          { count: record.withheld },
-        )
+      ? gt`${plural({ count: record.withheld }, { one: part`${{ count: record.withheld }} image or file withheld`, other: part`${{ count: record.withheld }} images or files withheld` })}`
       : null,
     record.refused > 0
-      ? gt("{count, plural, one {{count} request not sent} other {{count} requests not sent}}", {
-          count: record.refused,
-        })
+      ? gt`${plural({ count: record.refused }, { one: part`${{ count: record.refused }} request not sent`, other: part`${{ count: record.refused }} requests not sent` })}`
       : null,
   ].filter((row) => row !== null);
   if (rows.length === 0) return null;
   return (
-    <Section title={gt("Not sent", { $context: "heading: what DoeDesk held back in a turn" })}>
+    <Section title={gt({ context: "heading: what DoeDesk held back in a turn" })`Not sent`}>
       <ul className="list-disc space-y-1 ps-5 text-sm">
         {rows.map((row) => (
           <li key={row}>{row}</li>
@@ -419,7 +396,7 @@ function SealedFilesSection({
   const asked = turn?.asked ?? sealedFiles.asked.map((handle) => ({ handle, name: "" }));
   const unlisted = sealedFiles.askedCount - asked.length;
   return (
-    <Section title={gt("Sealed files asked")}>
+    <Section title={gt`Sealed files asked`}>
       <ul className="divide-y divide-border/60">
         {asked.map((document) => (
           <li key={document.handle} className="grid gap-0.5 py-1.5 text-sm">
@@ -445,7 +422,7 @@ function SealedFilesSection({
             </span>
             {"label" in document && document.label !== undefined ? (
               <span className="text-muted-foreground text-xs">
-                {gt("Your AI company was told:")} <SentLabel label={document.label} />
+                {gt`Your AI company was told:`} <SentLabel label={document.label} />
               </span>
             ) : null}
           </li>
@@ -453,19 +430,17 @@ function SealedFilesSection({
       </ul>
       {unlisted > 0 ? (
         <Note>
-          {gt("{count, plural, one {And {count} more file.} other {And {count} more files.}}", {
-            count: unlisted,
-          })}
+          {gt`${plural({ count: unlisted }, { one: part`And ${{ count: unlisted }} more file.`, other: part`And ${{ count: unlisted }} more files.` })}`}
         </Note>
       ) : null}
       <h4 className="pt-1 text-muted-foreground text-xs">
-        {gt("Answers sent as they are")}{" "}
+        {gt`Answers sent as they are`}{" "}
         <bdi dir="ltr" className="tabular-nums">
           {sealedFiles.clear}
         </bdi>
       </h4>
       {sealedFiles.clear === 0 ? (
-        <Note>{gt("None. Every answer was de-identified or not stated.")}</Note>
+        <Note>{gt`None. Every answer was de-identified or not stated.`}</Note>
       ) : turn !== null ? (
         <ul className="grid gap-2">
           {turn.answers.map((answer) => (
@@ -492,16 +467,14 @@ function SealedFilesSection({
         </ul>
       ) : null}
       {!local ? (
-        <Note>{gt("File names and answers stay on the computer this chat runs on.")}</Note>
+        <Note>{gt`File names and answers stay on the computer this chat runs on.`}</Note>
       ) : state.kind === "failed" ? (
-        <Note>{gt("The answers could not be read from this computer.")}</Note>
+        <Note>{gt`The answers could not be read from this computer.`}</Note>
       ) : state.kind === "shown" && state.turn === null ? (
-        <Note>{gt("No longer kept here. Every answer is listed in Settings, under Privacy.")}</Note>
+        <Note>{gt`No longer kept here. Every answer is listed in Settings, under Privacy.`}</Note>
       ) : (
         <Note>
-          {gt(
-            'A yes or no, a choice from a list and "Not stated" are sent as they are. Numbers, dates and reference numbers are de-identified.',
-          )}
+          {gt`A yes or no, a choice from a list and "Not stated" are sent as they are. Numbers, dates and reference numbers are de-identified.`}
         </Note>
       )}
     </Section>
@@ -535,7 +508,7 @@ function TurnPrivacyInspect({
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogPopup>
         <DialogHeader>
-          <DialogTitle>{gt("Privacy in this turn")}</DialogTitle>
+          <DialogTitle>{gt`Privacy in this turn`}</DialogTitle>
         </DialogHeader>
         <DialogPanel className="text-start">
           {record.state === "masked" ? (
@@ -559,13 +532,11 @@ function TurnPrivacyInspect({
               )}
             </>
           ) : record.state === "unmasked" ? (
-            <Section title={gt("Sent as written")}>
+            <Section title={gt`Sent as written`}>
               <Note>
                 {record.reason === "chat"
-                  ? gt("This chat was unmasked, so your messages and files were sent as they are.")
-                  : gt(
-                      "De-identification was off, so your messages and files were sent as they are.",
-                    )}
+                  ? gt`This chat was unmasked, so your messages and files were sent as they are.`
+                  : gt`De-identification was off, so your messages and files were sent as they are.`}
               </Note>
               {local && record.reason !== "chat" ? (
                 <div className="-ms-2.5">
@@ -577,7 +548,7 @@ function TurnPrivacyInspect({
                       void navigate({ to: "/settings/privacy" });
                     }}
                   >
-                    {gt("Privacy settings")}
+                    {gt`Privacy settings`}
                   </Button>
                 </div>
               ) : null}
@@ -592,7 +563,7 @@ function TurnPrivacyInspect({
             />
           ) : sealedDocuments > 0 ? (
             <p className="text-muted-foreground text-xs" data-sealed-answers-record>
-              {gt("No sealed file was asked in this turn.")}
+              {gt`No sealed file was asked in this turn.`}
             </p>
           ) : null}
         </DialogPanel>

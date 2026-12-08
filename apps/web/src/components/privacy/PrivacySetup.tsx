@@ -91,7 +91,7 @@ export function PrivacySetup({
         <div className="flex min-w-0 items-center gap-3">
           <ShieldCheckIcon className="size-4 shrink-0 text-success" />
           <div className="min-w-0">
-            <p className="text-sm text-foreground">{gt("De-identification is on")}</p>
+            <p className="text-sm text-foreground">{gt`De-identification is on`}</p>
             <p className="truncate text-xs text-muted-foreground">
               <bdi>{(status.mode === "cloud" ? status.accountLabel : status.endpoint) ?? ""}</bdi>
             </p>
@@ -103,7 +103,7 @@ export function PrivacySetup({
           disabled={busy}
           onClick={() => void configure({ mode: "unconfigured" })}
         >
-          {status.mode === "cloud" ? gt("Sign out") : gt("Disconnect")}
+          {status.mode === "cloud" ? gt`Sign out` : gt`Disconnect`}
         </Button>
       </div>
     );
@@ -115,14 +115,14 @@ export function PrivacySetup({
         <div className="flex min-w-0 items-center gap-3">
           <ShieldOffIcon className="size-4 shrink-0 text-warning" />
           <div className="min-w-0">
-            <p className="text-sm text-foreground">{gt("De-identification is off")}</p>
+            <p className="text-sm text-foreground">{gt`De-identification is off`}</p>
             <p className="text-xs text-muted-foreground">
-              {gt("Your messages and files reach the AI as written.")}
+              {gt`Your messages and files reach the AI as written.`}
             </p>
           </div>
         </div>
         <Button size="sm" disabled={busy} onClick={() => void configure({ mode: "unconfigured" })}>
-          {gt("Turn on")}
+          {gt`Turn on`}
         </Button>
       </div>
     );
@@ -185,7 +185,7 @@ function SignedOut({
       ) : null}
       <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1">
         <button type="button" className={LINK_CLASS} onClick={() => onOwnService(!ownService)}>
-          {ownService ? gt("Sign in to DoeDesk instead") : gt("Use my own detection service")}
+          {ownService ? gt`Sign in to DoeDesk instead` : gt`Use my own detection service`}
         </button>
         {allowTurningOff || refused ? (
           <button
@@ -194,7 +194,7 @@ function SignedOut({
             className={LINK_CLASS}
             onClick={() => void configure({ mode: "off" })}
           >
-            {gt("Use DoeDesk without de-identification")}
+            {gt`Use DoeDesk without de-identification`}
           </button>
         ) : null}
       </div>
@@ -294,7 +294,7 @@ export function CloudSignIn({
     if (!result.ok) {
       setError(
         result.code == null && result.message === null
-          ? gt("This sign-in link has expired. Request a new one.")
+          ? gt`This sign-in link has expired. Request a new one.`
           : messageFor(result),
       );
       setTicked(false);
@@ -320,7 +320,7 @@ export function CloudSignIn({
     };
   }, [waitingFor]);
 
-  if (options === null) return <Spinner size="md" tone="muted" aria-label={gt("Loading")} />;
+  if (options === null) return <Spinner size="md" tone="muted" aria-label={gt`Loading`} />;
   const method = chosen ?? options.methods[0] ?? "email";
 
   // What the person agreed to is what the form showed: these versions, in this language.
@@ -378,7 +378,7 @@ export function CloudSignIn({
       <p className="text-sm text-muted-foreground">{m(LEGAL_UNKNOWN)}</p>
       <div>
         <Button type="button" variant="outline" size="sm" onClick={refreshSignInOptions}>
-          {gt("Try again")}
+          {gt`Try again`}
         </Button>
       </div>
     </div>
@@ -429,7 +429,7 @@ export function CloudSignIn({
       ) : null}
       {stage.kind === "enter" && options.methods.length > 1 ? (
         <ToggleGroup
-          aria-label={gt("Sign in with")}
+          aria-label={gt`Sign in with`}
           value={[method]}
           onValueChange={(value) => {
             const next = value[0];
@@ -441,11 +441,11 @@ export function CloudSignIn({
         >
           <ToggleGroupItem value="phone">
             <SmartphoneIcon />
-            {gt("Phone")}
+            {gt`Phone`}
           </ToggleGroupItem>
           <ToggleGroupItem value="email">
             <MailIcon />
-            {gt("Email")}
+            {gt`Email`}
           </ToggleGroupItem>
         </ToggleGroup>
       ) : null}
@@ -459,7 +459,7 @@ export function CloudSignIn({
           }}
         >
           <p className="text-sm text-muted-foreground">
-            {gt("Enter the 6-digit code sent to")}{" "}
+            {gt`Enter the 6-digit code sent to`}{" "}
             <bdi className="text-foreground">{stage.phone}</bdi>
           </p>
           <Input
@@ -470,7 +470,7 @@ export function CloudSignIn({
             required
             maxLength={6}
             placeholder="000000"
-            aria-label={gt("Verification code")}
+            aria-label={gt`Verification code`}
             value={code}
             onChange={(event) => {
               const value = event.target.value.replace(/\D/g, "").slice(0, 6);
@@ -480,7 +480,7 @@ export function CloudSignIn({
           />
           <div className="mt-1 flex flex-wrap items-center gap-3">
             <Button type="submit" disabled={busy || code.length < 6}>
-              {gt("Verify")}
+              {gt`Verify`}
             </Button>
             <ResendButton
               resendAt={stage.resendAt}
@@ -488,7 +488,7 @@ export function CloudSignIn({
               onResend={() => void sendCode()}
             />
             <button type="button" className={LINK_CLASS} onClick={startOver}>
-              {gt("Use another number")}
+              {gt`Use another number`}
             </button>
           </div>
         </form>
@@ -497,12 +497,12 @@ export function CloudSignIn({
           <p className="flex items-center gap-2 text-sm text-foreground">
             <Spinner size="sm" tone="muted" />
             <span>
-              {gt("Check your inbox and open the sign-in link sent to")} <bdi>{stage.email}</bdi>
+              {gt`Check your inbox and open the sign-in link sent to`} <bdi>{stage.email}</bdi>
             </span>
           </p>
           <div>
             <button type="button" className={LINK_CLASS} onClick={startOver}>
-              {gt("Use another email")}
+              {gt`Use another email`}
             </button>
           </div>
         </div>
@@ -516,14 +516,14 @@ export function CloudSignIn({
             required
             // oxlint-disable-next-line t3code/no-untranslated-copy -- the shape of a Saudi mobile number
             placeholder="05X XXX XXXX"
-            aria-label={gt("Mobile number")}
+            aria-label={gt`Mobile number`}
             value={phone}
             onChange={(event) => setPhone(event.target.value)}
           />
           {agreement}
           <div dir={controlsDir}>
             <Button type="submit" disabled={busy || blocked || unavailable}>
-              {submitLabel(words.sendCode, gt("Send code"))}
+              {submitLabel(words.sendCode, gt`Send code`)}
             </Button>
           </div>
         </form>
@@ -535,14 +535,14 @@ export function CloudSignIn({
             autoComplete="email"
             required
             placeholder="you@company.com"
-            aria-label={gt("Email")}
+            aria-label={gt`Email`}
             value={email}
             onChange={(event) => setEmail(event.target.value)}
           />
           {agreement}
           <div dir={controlsDir}>
             <Button type="submit" disabled={busy || blocked || unavailable}>
-              {submitLabel(words.sendLink, gt("Send link"))}
+              {submitLabel(words.sendLink, gt`Send link`)}
             </Button>
           </div>
         </form>
@@ -579,10 +579,10 @@ function ResendButton({
     <Button type="button" variant="ghost" disabled={disabled || waiting} onClick={onResend}>
       {waiting ? (
         <span className="tabular-nums">
-          {gt("Resend in {seconds}s", { seconds: Math.ceil((resendAt - now) / 1000) })}
+          {gt`Resend in ${{ seconds: Math.ceil((resendAt - now) / 1000) }}s`}
         </span>
       ) : (
-        gt("Resend code")
+        gt`Resend code`
       )}
     </Button>
   );
@@ -633,15 +633,15 @@ export function OwnServiceForm({
         type="url"
         required
         placeholder="http://localhost:8080"
-        aria-label={gt("Service address")}
+        aria-label={gt`Service address`}
         value={endpoint}
         onChange={(event) => setEndpoint(event.target.value)}
       />
       <Input
         type="password"
         autoComplete="off"
-        placeholder={gt("Access token (optional)")}
-        aria-label={gt("Access token")}
+        placeholder={gt`Access token (optional)`}
+        aria-label={gt`Access token`}
         value={token}
         onChange={(event) => setToken(event.target.value)}
       />
@@ -657,7 +657,7 @@ export function OwnServiceForm({
       ) : (
         <div className="mt-1">
           <Button type="submit" disabled={busy}>
-            {busy ? gt("Checking…", { $context: "verifying the sign-in code" }) : gt("Connect")}
+            {busy ? gt({ context: "verifying the sign-in code" })`Checking…` : gt`Connect`}
           </Button>
         </div>
       )}

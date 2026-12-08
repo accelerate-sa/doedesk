@@ -39,6 +39,7 @@ import type {
   ServerConfig,
   ServerProvider,
 } from "@t3tools/contracts";
+import { vendorCliInstallCommand } from "@t3tools/shared/vendorCliInstall";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { resolveProviderInstanceDisplayName as agentName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
@@ -57,11 +58,19 @@ import {
   isOfferedProviderDriver,
   ProviderDriverKind,
   ThreadId,
+  withProviderUsageAccess,
 } from "@t3tools/contracts";
 import { Link, useBlocker } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, PlusIcon, TerminalIcon } from "lucide-react";
-import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  FolderSearchIcon,
+  PlusIcon,
+  TerminalIcon,
+} from "lucide-react";
+import { msg, T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
@@ -89,21 +98,20 @@ import {
   type OnboardingProjectGroup,
   splitOnboardingProjectPath,
 } from "../../onboarding/projectImport.logic";
+import { resolveOnboardingProviderLoginCommand } from "../../onboarding/providerReadiness.logic";
 import {
-  resolveOnboardingProviderInstallCommand,
-  resolveOnboardingProviderLoginCommand,
-} from "../../onboarding/providerReadiness.logic";
-import {
-  claudeNeedsSetup,
-  cliTerminalStep,
-  codexNeedsSetup,
   groupWelcomeAgents,
   isBrokenVersion,
-  setupCardProvider,
+  isFirstClassAgentDriver,
   turnedOnInstance,
   welcomeAgentState,
   welcomeOffersPhone,
 } from "../../onboarding/welcomePage.logic";
+import {
+  openSetupAgent,
+  setUpInstance,
+  welcomeSetupStep,
+} from "../../onboarding/welcomeSetup.logic";
 import {
   StoredWelcomeImportSelection,
   type WelcomeImportSelection,
@@ -113,7 +121,12 @@ import { newProjectId, randomUUID } from "../../lib/utils";
 import { agentSessionImport } from "../../state/agentSessions";
 import { readProjects, useProjects, waitForProject } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import { managedTelemetryOffMessage, useManagedPolicy } from "../../state/managedPolicy";
+import {
+  managedInstanceLocks,
+  managedTelemetryOffMessage,
+  useManagedPolicy,
+} from "../../state/managedPolicy";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useProjectScans } from "../../onboarding/useProjectScans";
 import { projectEnvironment } from "../../state/projects";
 import { serverEnvironment } from "../../state/server";
@@ -128,10 +141,15 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { getProviderSummary } from "../settings/providerStatus";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
-import { CodexSetupSection } from "../settings/CodexSetupSection";
-import { readCodexSetupMode } from "../settings/CodexSetupSection.logic";
 import { TerminalViewport } from "../ThreadTerminalDrawer";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import {
+  AgentRowLayout,
+  ReadyMark,
+  RowIcon,
+  SetupAgentRow,
+  useWelcomeSetup,
+} from "./WelcomeAgentSetup";
 import { ACPRegistryIcon } from "../Icons";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -144,7 +162,6 @@ import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { cn } from "../../lib/utils";
 import { formatRelativeTime } from "../../timestampFormat";
 import { ProviderPrograms } from "./ProviderPrograms";
-import { ClaudeSetupSection } from "../settings/ClaudeSetupSection";
 import {
   AccountStep,
   LanguageStep,
@@ -176,16 +193,21 @@ function useOnboardingState() {
 
 /**
  * First-run setup for one computer, one decision per step: the language, how names and numbers
- * are found, the account, two optional questions, usage data, the AI, and in Developer mode the
- * folders to import and the phone. Progress is kept in the client settings, so a quit reopens the
+ * are found, the account, two optional questions, usage data, the AI, the phone, and in Developer
+ * mode the folders to import. Progress is kept in the client settings, so a quit reopens the
  * same step with the answers given so far.
  */
 export function WelcomePage({
   environmentId,
   onDone,
+  reviewProjects = false,
+  setupInstanceId,
 }: {
   readonly environmentId: EnvironmentId;
   readonly onDone: (projectRef?: ScopedProjectRef) => void | Promise<void>;
+  readonly reviewProjects?: boolean;
+  // An AI tool to start setting up on arrival, such as from a chat banner's Set up button.
+  readonly setupInstanceId?: ProviderInstanceId | undefined;
 }) {
   const developerMode = useDeveloperMode();
   const gt = useGT();
@@ -197,6 +219,9 @@ export function WelcomePage({
   )?.label;
   const agents = useWelcomeAgents(environmentId);
   const agentReady = agents.readyCount > 0;
+  // Settings can open the page to import folders, which it then offers outside Developer mode too.
+  const offersFolders = developerMode || reviewProjects;
+  const importSources = useImportSourcesLabel(environmentId);
   // The phone and `doedesk` on PATH belong to the primary computer, so only it offers them.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
   // The same access Settings → Sharing & access checks.
@@ -209,12 +234,17 @@ export function WelcomePage({
     canShare: canReadRelay && canWriteRelay,
     policy: managedPolicy,
   });
-  const scans = useProjectScans([environmentId]);
   const [storedSelection, storeSelection] = useLocalStorage(
     welcomeImportSelectionKey(environmentId),
     null,
     StoredWelcomeImportSelection,
   );
+  // Chat history from other AI tools is read only after the person asks: Find folders, a saved
+  // selection, or the Settings import shortcut.
+  const [scanRequested, setScanRequested] = useState(
+    () => storedSelection !== null || reviewProjects,
+  );
+  const scans = useProjectScans(scanRequested ? [environmentId] : []);
   // The page keeps its own copy, so a failed write (a full quota) cannot undo a choice.
   const [importSelection, setImportSelectionState] = useState(storedSelection);
   const setImportSelection = (next: WelcomeImportSelection | null) => {
@@ -223,7 +253,17 @@ export function WelcomePage({
   };
   const appLocale = useLocale();
   const [consentLocale, setConsentLocale] = useConsentLocale();
-  const [state, saveState] = useOnboardingState();
+  // A chat banner's Set up opens the AI tools step, and Settings' import shortcut the folders step.
+  // A masking or account gate that is not settled still comes first.
+  const [jumpStep, setJumpStep] = useState<OnboardingStep | null>(
+    setupInstanceId !== undefined ? "agents" : reviewProjects ? "folders" : null,
+  );
+  const [storedState, saveStoredState] = useOnboardingState();
+  const state = jumpStep === null ? storedState : { ...storedState, step: jumpStep };
+  const saveState = (next: OnboardingState) => {
+    if (next.step !== state.step) setJumpStep(null);
+    saveStoredState(next);
+  };
   // Arabic when the app or system started in Arabic, until the person picks on the first step.
   const locale: SetupLocale = state.locale ?? (appLocale === "ar" ? "ar" : consentLocale);
   const [isImporting, setIsImporting] = useState(false);
@@ -235,8 +275,8 @@ export function WelcomePage({
       toastManager.add({
         id: "welcome-finishing",
         type: "info",
-        title: gt("Finishing setup"),
-        description: gt("Wait a moment while DoeDesk saves your setup."),
+        title: gt`Finishing setup`,
+        description: gt`Wait a moment while DoeDesk saves your setup.`,
       });
       return true;
     },
@@ -244,7 +284,8 @@ export function WelcomePage({
     enableBeforeUnload: false,
   });
   const finishingPromiseRef = useRef<Promise<boolean> | null>(null);
-  // Starting before the project list loads keeps saved picks, such as an import a quit cut short.
+  // Starting before the project list loads, or while it is hidden, keeps saved picks, such as an
+  // import a quit cut short.
   const keepChoicesRef = useRef(false);
   const completionErrorToastIdRef = useRef<ReturnType<typeof toastManager.add> | null>(null);
   const finish = (
@@ -272,19 +313,20 @@ export function WelcomePage({
         if (importWarning) {
           toastManager.add({
             type: "warning",
-            title: gt("Some chat history could not be imported"),
+            title: gt`Some chat history could not be imported`,
             description: importWarning,
             timeout: 0,
           });
         } else if (importedThreadCount > 0) {
           toastManager.add({
             type: "success",
-            title: gt(
-              "{count, plural, one {Imported {count} chat} other {Imported {count} chats}}",
+            title: gt`${plural(
+              { count: importedThreadCount },
               {
-                count: importedThreadCount,
+                one: part`Imported ${{ count: importedThreadCount }} chat`,
+                other: part`Imported ${{ count: importedThreadCount }} chats`,
               },
-            ),
+            )}`,
           });
         }
         return true;
@@ -293,8 +335,8 @@ export function WelcomePage({
         holdPageRef.current = false;
         const errorToast = {
           type: "error",
-          title: gt("Could not finish setup"),
-          description: gt("DoeDesk could not save your settings. Try again."),
+          title: gt`Could not finish setup`,
+          description: gt`DoeDesk could not save your settings. Try again.`,
         } as const;
         if (completionErrorToastIdRef.current === null) {
           completionErrorToastIdRef.current = toastManager.add(errorToast);
@@ -320,8 +362,8 @@ export function WelcomePage({
     holdPageRef,
     onDone: finish,
   });
-  // Without import permission, starting simply skips the projects.
-  const selected = developerMode && projectImport.canWrite ? projectImport.selected : [];
+  // Without import permission, or where folders are not offered, starting simply skips them.
+  const selected = offersFolders && projectImport.canWrite ? projectImport.selected : [];
   const privacy = usePrivacyStatus();
   const privacyStatus = privacy.kind === "ready" ? privacy.status : null;
   const usageDataState = useUsageDataState();
@@ -352,9 +394,9 @@ export function WelcomePage({
     usageDataPending,
     ownServiceReady: ownServiceDraft.endpoint.trim().length > 0,
     developerMode,
-    foldersAvailable:
-      scan !== undefined &&
-      (scan.isPending || scan.error !== null || projectImport.candidates.length > 0),
+    reviewFolders: reviewProjects,
+    // Chat history is read only once asked for, so until then the step offers to look.
+    foldersAvailable: scanRequested || importSources.count > 0,
     phoneAvailable: showPhone,
     agentReady,
   };
@@ -368,7 +410,9 @@ export function WelcomePage({
     if (state.seen.includes("usageData")) {
       void settleUsageDataFirstRun(usageData, locale).catch(() => undefined);
     }
-    keepChoicesRef.current = scans.some((entry) => entry.data === null);
+    keepChoicesRef.current =
+      scans.some((entry) => entry.data === null) ||
+      (!offersFolders && projectImport.selected.length > 0);
     if (selected.length === 0) {
       projectImport.finishAfterImport();
       return;
@@ -477,7 +521,7 @@ export function WelcomePage({
   return (
     <InSetupContext value={true}>
       <SidebarInset
-        {...workspaceAreaProps("home", 1, "Welcome")}
+        {...workspaceAreaProps("home", 1, gt`Welcome`)}
         role="main"
         className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
       >
@@ -526,6 +570,7 @@ export function WelcomePage({
                       environmentId={environmentId}
                       label={environmentLabel}
                       isPrimary={isPrimary}
+                      setupInstanceId={jumpStep === "agents" ? setupInstanceId : undefined}
                       onImportSourceEnabled={() => scan?.refresh()}
                     />
                     <ProviderPrograms
@@ -536,11 +581,21 @@ export function WelcomePage({
                     />
                   </>
                 ) : view.step === "folders" ? (
-                  <ProjectsSection
-                    scan={scan}
-                    projectImport={projectImport}
-                    isImporting={isImporting}
-                  />
+                  scanRequested ? (
+                    <ProjectsSection
+                      environmentId={environmentId}
+                      scan={scan}
+                      projectImport={projectImport}
+                      isImporting={isImporting}
+                      initiallyReviewing={reviewProjects}
+                    />
+                  ) : (
+                    <FindProjectsSection
+                      environmentId={environmentId}
+                      disabled={isImporting}
+                      onFind={() => setScanRequested(true)}
+                    />
+                  )
                 ) : (
                   <PhoneSection environmentId={environmentId} />
                 )}
@@ -553,21 +608,24 @@ export function WelcomePage({
                 hint={stepHint(view.step, view.canContinue, facts)}
                 continueLabel={
                   advancing && view.step === "masking" && state.masking === "ownService"
-                    ? gt("Connecting…")
+                    ? gt`Connecting…`
                     : null
                 }
                 startLabel={
                   isImporting
                     ? selected.length > 0
-                      ? gt("Importing…")
-                      : gt("Starting…")
+                      ? gt`Importing…`
+                      : gt`Starting…`
                     : newCount > 0
-                      ? gt(
-                          "{count, plural, one {Import {count} folder and start} other {Import {count} folders and start}}",
+                      ? gt`${plural(
                           { count: newCount },
-                        )
+                          {
+                            one: part`Import ${{ count: newCount }} folder and start`,
+                            other: part`Import ${{ count: newCount }} folders and start`,
+                          },
+                        )}`
                       : selected.length > 0
-                        ? gt("Import chats and start")
+                        ? gt`Import chats and start`
                         : null
                 }
                 onBack={() => saveState(goBack(state, facts))}
@@ -614,14 +672,14 @@ function StepProgress({ position, count }: { readonly position: number; readonly
   return (
     <div className="grid gap-2">
       <p className="text-xs text-muted-foreground tabular-nums">
-        {gt("Step {position} of {count}", { position, count })}
+        {gt`Step ${{ position }} of ${{ count }}`}
       </p>
       <div
         role="progressbar"
         aria-valuemin={1}
         aria-valuemax={count}
         aria-valuenow={position}
-        aria-label={gt("Setup progress")}
+        aria-label={gt`Setup progress`}
         className="flex gap-1"
       >
         {Array.from({ length: count }, (_, index) => (
@@ -737,17 +795,17 @@ function StepFooter({
           <span />
         ) : (
           <Button variant="ghost" onClick={onBack}>
-            {gt("Back")}
+            {gt`Back`}
           </Button>
         )}
         <div className="flex flex-wrap items-center gap-2">
           {canSkip ? (
             <Button variant="ghost-muted" onClick={onSkip}>
-              {isLast ? gt("Start without an AI tool") : gt("Skip for now")}
+              {isLast ? gt`Start without an AI tool` : gt`Skip for now`}
             </Button>
           ) : null}
           <Button disabled={!canContinue} onClick={onContinue}>
-            {isLast ? (startLabel ?? gt("Start")) : (continueLabel ?? gt("Continue"))}
+            {isLast ? (startLabel ?? gt`Start`) : (continueLabel ?? gt`Continue`)}
           </Button>
         </div>
       </div>
@@ -794,31 +852,31 @@ function WelcomeSection({
   );
 }
 
-// Rows share one icon column, so names, checkboxes, and steps line up down the page.
-function RowIcon({ children }: { readonly children: ReactNode }) {
-  return (
-    <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground">
-      {children}
-    </span>
-  );
-}
-
-const INSTALLABLE_DRIVERS = ["codex", "claudeAgent"] as const;
-type OnboardingAgentDriver = (typeof INSTALLABLE_DRIVERS)[number];
-const isInstallableDriver = (driver: string): driver is OnboardingAgentDriver =>
-  (INSTALLABLE_DRIVERS as ReadonlyArray<string>).includes(driver);
-
 interface AgentTerminalSession {
   readonly environmentId: EnvironmentId;
-  readonly driver: OnboardingAgentDriver;
-  readonly displayName: string;
   readonly providerInstanceId: ServerProvider["instanceId"];
+  readonly agent: string;
   readonly cwd: string;
   readonly command: string;
   readonly keybindings: ServerConfig["keybindings"];
 }
 
 const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
+
+/**
+ * What the setup terminal types for an AI tool: the vendor's install script, or the CLI's sign-in
+ * once installed. Null when the tool has no such command.
+ */
+function terminalCommandFor(provider: ServerProvider, serverConfig: ServerConfig | null) {
+  if (serverConfig === null) return null;
+  const os = serverConfig.environment.platform.os;
+  if (provider.installed) {
+    return resolveOnboardingProviderLoginCommand(provider, serverConfig.settings, os);
+  }
+  return isFirstClassAgentDriver(provider.driver)
+    ? vendorCliInstallCommand(provider.driver, os)
+    : null;
+}
 
 // Shared by the page (to enable Start) and the agents section, so both agree on what is ready.
 function useWelcomeAgents(environmentId: EnvironmentId) {
@@ -839,24 +897,26 @@ function useWelcomeAgents(environmentId: EnvironmentId) {
 
 const isImportSource = Schema.is(AgentSessionSource);
 
-// The setup card opens below a long list, so bring it into view once.
-const revealOnMount = (node: HTMLElement | null) => node?.scrollIntoView({ block: "nearest" });
-
+/** Set up all, and the AI tools: one of the three offered tools is open at a time. */
 function AgentsSection({
   environmentId,
   label,
   isPrimary,
+  setupInstanceId,
   onImportSourceEnabled,
 }: {
   readonly environmentId: EnvironmentId;
   readonly label: string | undefined;
   readonly isPrimary: boolean;
+  readonly setupInstanceId: ProviderInstanceId | undefined;
   // The project scan only reads agents that are on, so turning one on can find more history.
   readonly onImportSourceEnabled: () => void;
 }) {
   const developerMode = useDeveloperMode();
-  const { providers, serverConfig, checking, found, available } = useWelcomeAgents(environmentId);
+  const { serverConfig, checking, firstClass, found, available } = useWelcomeAgents(environmentId);
   const gt = useGT();
+  const m = useMessages();
+  const managedPolicy = useManagedPolicy(environmentId);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
@@ -866,8 +926,6 @@ function AgentsSection({
   const [terminalSession, setTerminalSession] = useState<AgentTerminalSession | null>(null);
   const [moreOpen, setMoreOpen] = useState<boolean | null>(null);
   const [addingProvider, setAddingProvider] = useState(false);
-  const [setupCardId, setSetupCardId] = useState<ProviderInstanceId | null>(null);
-  const [cliTerminalFor, setCliTerminalFor] = useState<ProviderInstanceId | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the environment to refresh its provider list when the environment changes
   useEffect(() => {
@@ -876,163 +934,164 @@ function AgentsSection({
 
   // Opened once the finished checks find nothing, since adding an agent is then the task. A first
   // status can be wrong, so this waits for the checks, and a later check never closes it.
-  if (moreOpen === null && !checking && found.length === 0) setMoreOpen(true);
+  if (moreOpen === null && !checking && found.length === 0 && firstClass.length === 0) {
+    setMoreOpen(true);
+  }
   const showMore = moreOpen ?? false;
   const acpAllowed =
     isOfferedProviderDriver(ACP_REGISTRY_DRIVER_KIND) &&
     isManagedDriverAllowed(serverConfig?.managedPolicy, ACP_REGISTRY_DRIVER_KIND);
-  const stateOf = (provider: ServerProvider) => welcomeAgentState(provider, serverConfig?.settings);
-  // Claude and Codex are set up in a card. The terminal is left for Codex's own CLI and for a
-  // computer whose server cannot install or sign in to Claude itself.
-  const opensSetupCard = (provider: ServerProvider) =>
-    codexNeedsSetup(provider, serverConfig?.settings) ||
-    claudeNeedsSetup(provider, serverConfig?.settings);
-  const needsInstallOrSignIn = (provider: ServerProvider) => {
-    const state = stateOf(provider);
-    return (
-      isInstallableDriver(provider.driver) &&
-      !isBrokenVersion(provider) &&
-      !claudeNeedsSetup(provider, serverConfig?.settings) &&
-      (state === "install" || state === "signIn")
-    );
+  const settings = serverConfig?.settings;
+  const computer = label ?? gt`this computer`;
+  const stateOf = (provider: ServerProvider) => welcomeAgentState(provider, settings);
+  const setupModeLocked = (provider: ServerProvider) =>
+    managedInstanceLocks(managedPolicy, provider.driver, m)?.configKeys.has("setupMode") ?? false;
+  const stepOf = (provider: ServerProvider) => {
+    const step = welcomeSetupStep(provider, settings, setupModeLocked(provider));
+    // With no sign-in command to type, such as Antigravity on an older server, Settings signs in.
+    return step === "terminalSignIn" &&
+      serverConfig !== null &&
+      terminalCommandFor(provider, serverConfig) === null
+      ? "done"
+      : step;
   };
-  // Codex's card also offers ChatGPT sign-in, which still works when the CLI check failed.
-  // A setup card stays mounted by instance while its status changes, so a sign-in that starts
-  // after an install is not lost when the agent moves between groups or briefly leaves the list.
-  const [lastSetup, setLastSetup] = useState<ServerProvider | null>(null);
-  const listedSetup =
-    setupCardId === null
-      ? undefined
-      : providers?.find((provider) => provider.instanceId === setupCardId);
-  if (listedSetup !== undefined && listedSetup !== lastSetup) setLastSetup(listedSetup);
-  const setupProvider = setupCardProvider({
-    providers,
-    instanceId: setupCardId,
-    last: lastSetup,
-    settings: serverConfig?.settings,
-  });
-  // Once the card closes, a later status change does not reopen it and move the page.
-  if (listedSetup !== undefined && setupProvider === null) setSetupCardId(null);
+  // Other rows keep their instance's mode; only a first-class row's Set up changes it.
+  const terminalStepOf = (provider: ServerProvider) => {
+    const step = welcomeSetupStep(provider, settings, true);
+    return (step === "terminalInstall" || step === "terminalSignIn") &&
+      terminalCommandFor(provider, serverConfig) !== null
+      ? step
+      : null;
+  };
+  // Set up reads the computer's latest config, since it can run long after a render.
+  const readConfig = () => appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
 
   const openTerminal = (provider: ServerProvider) => {
+    const config = readConfig();
+    const command = terminalCommandFor(provider, config);
     if (
-      !isInstallableDriver(provider.driver) ||
-      serverConfig === null ||
+      command === null ||
+      config === null ||
       !readEnvironmentScope(environmentId, AuthTerminalOperateScope)
-    )
+    ) {
       return;
+    }
     setTerminalSession({
       environmentId,
-      driver: provider.driver,
-      displayName: agentName(provider),
       providerInstanceId: provider.instanceId,
-      cwd: serverConfig.cwd,
-      command: provider.installed
-        ? resolveOnboardingProviderLoginCommand(
-            provider,
-            serverConfig.settings,
-            serverConfig.environment.platform.os,
-          )
-        : resolveOnboardingProviderInstallCommand(
-            provider.driver,
-            serverConfig.environment.platform.os,
-          ),
-      keybindings: serverConfig.keybindings,
+      agent: agentName(provider),
+      cwd: config.cwd,
+      command,
+      keybindings: config.keybindings,
     });
   };
 
-  // "Use existing CLI" opens the CLI's terminal once Codex has checked the CLI.
-  const cliProvider =
-    cliTerminalFor === null
-      ? undefined
-      : providers?.find((provider) => provider.instanceId === cliTerminalFor);
-  const cliStep =
-    cliProvider === undefined ? "done" : cliTerminalStep(cliProvider, serverConfig?.settings);
-  if (cliProvider !== undefined && cliStep !== "wait") {
-    setCliTerminalFor(null);
-    if (cliStep === "open") openTerminal(cliProvider);
-  }
-
-  const turnOn = async (provider: ServerProvider) => {
-    if (serverConfig === null) return;
-    const instance = serverConfig.settings.providerInstances[provider.instanceId] ?? {
+  // Turn on only enables the agent; Set up also moves a ChatGPT account instance to the CLI.
+  const turnOn = async (provider: ServerProvider, setUp: boolean) => {
+    const config = readConfig();
+    if (config === null) return false;
+    const instance = config.settings.providerInstances[provider.instanceId] ?? {
       driver: provider.driver,
     };
     const result = await persistProviderInstance({
       operation: "upsert",
       instanceId: provider.instanceId,
-      instance: turnedOnInstance(instance),
+      instance: setUp
+        ? setUpInstance(instance, setupModeLocked(provider))
+        : turnedOnInstance(instance),
     });
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         const cause = squashAtomCommandFailure(result);
         toastManager.add({
           type: "error",
-          title: gt("Could not turn on {agent}", { agent: agentName(provider) }),
+          title: gt`Could not turn on ${{ agent: agentName(provider) }}`,
           ...(cause instanceof Error ? { description: cause.message } : {}),
         });
       }
-      return;
+      return false;
     }
     void refreshProviders({ environmentId, input: { instanceId: provider.instanceId } });
     if (isImportSource(provider.driver)) onImportSourceEnabled();
+    return true;
   };
+
+  // Closes the setup terminal only when it belongs to this agent.
+  const closeTerminalFor = (instanceId: ProviderInstanceId) => {
+    if (terminalSession?.providerInstanceId !== instanceId) return;
+    setTerminalSession(null);
+    void refreshProviders({ environmentId, input: {} });
+  };
+
+  const setup = useWelcomeSetup({
+    environmentId,
+    setupModeLocked,
+    turnOn: (provider) => turnOn(provider, true),
+    finished: (instanceId) =>
+      firstClass.some(
+        (provider) => provider.instanceId === instanceId && stepOf(provider) === "done",
+      ),
+    onCancel: closeTerminalFor,
+  });
+  const canSetUp = canManageProviders && serverConfig !== null;
+  const toSetUp = firstClass.filter((provider) => stepOf(provider) !== "done");
+  const needsWork = (instanceId: ProviderInstanceId) =>
+    toSetUp.some((provider) => provider.instanceId === instanceId);
+  const openId = openSetupAgent(setup.queue, needsWork);
+
+  // A chat banner's Set up opens this page to set up its agent; that waits for the agent's status.
+  const bannerSetupStartedRef = useRef(false);
+  const bannerAgentListed = firstClass.some((provider) => provider.instanceId === setupInstanceId);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the Set up a chat banner asked for once the agent's status has loaded
+  useEffect(() => {
+    if (bannerSetupStartedRef.current || setupInstanceId === undefined) return;
+    if (!canSetUp || !bannerAgentListed) return;
+    bannerSetupStartedRef.current = true;
+    setup.start([setupInstanceId]);
+  }, [bannerAgentListed, canSetUp, setup, setupInstanceId]);
+
+  const settingsAction = (provider: ServerProvider, actionLabel: string) => (
+    <Button
+      size="xs"
+      variant="outline"
+      aria-label={gt`${{ action: actionLabel }}: ${{ agent: agentName(provider) }}`}
+      render={
+        <Link
+          to="/settings/providers"
+          search={{ environmentId, instanceId: provider.instanceId }}
+        />
+      }
+    >
+      {actionLabel}
+    </Button>
+  );
 
   // One action per agent, the same in the list and in the grid.
   const actionFor = (provider: ServerProvider) => {
     const state = stateOf(provider);
     const name = agentName(provider);
-    const settingsAction = (actionLabel: string) => (
-      <Button
-        size="xs"
-        variant="outline"
-        aria-label={gt("{action}: {agent}", { action: actionLabel, agent: name })}
-        render={
-          <Link
-            to="/settings/providers"
-            search={{ environmentId, instanceId: provider.instanceId }}
-          />
-        }
-      >
-        {actionLabel}
-      </Button>
-    );
     if (state === "disabled") {
       return (
         <Button
           size="xs"
           variant="outline"
-          aria-label={gt("{action}: {agent}", { action: gt("Turn on"), agent: name })}
+          aria-label={gt`Turn on: ${{ agent: name }}`}
           disabled={!canManageProviders || serverConfig === null}
-          onClick={() => void turnOn(provider)}
+          onClick={() => void turnOn(provider, false)}
         >
-          {gt("Turn on")}
+          {gt`Turn on`}
         </Button>
       );
     }
     // Settings updates a broken CLI the way it was installed, including a custom binary path.
-    if (isBrokenVersion(provider)) return settingsAction(gt("Update"));
-    if (serverConfig !== null && opensSetupCard(provider)) {
-      const open = setupCardId === provider.instanceId;
-      const cardLabel =
-        provider.driver !== "codex" && state === "signIn" ? gt("Sign in") : gt("Set up");
-      return (
-        <Button
-          size="xs"
-          variant="outline"
-          aria-label={gt("{action}: {agent}", { action: cardLabel, agent: name })}
-          aria-expanded={open}
-          onClick={() => setSetupCardId(open ? null : provider.instanceId)}
-        >
-          {cardLabel}
-        </Button>
-      );
-    }
-    if (needsInstallOrSignIn(provider)) {
+    if (isBrokenVersion(provider))
+      return settingsAction(provider, gt({ context: "verb, updates an agent CLI" })`Update`);
+    const terminalStep = terminalStepOf(provider);
+    if (terminalStep !== null) {
       return (
         <TerminalAction
           name={name}
-          signIn={state === "signIn"}
+          signIn={terminalStep === "terminalSignIn"}
           disabled={
             terminalSession?.providerInstanceId === provider.instanceId ||
             serverConfig === null ||
@@ -1043,29 +1102,66 @@ function AgentsSection({
       );
     }
     return settingsAction(
-      state === "signIn" ? gt("Sign in") : state === "attention" ? gt("Details") : gt("Set up"),
+      provider,
+      state === "signIn" ? gt`Sign in` : state === "attention" ? gt`Details` : gt`Set up`,
     );
   };
 
+  const everyAgent = [...firstClass, ...found, ...available];
+  // With rows above it, the fold only adds agents; alone, it is where setup starts.
+  const listsAgents = firstClass.length > 0 || found.length > 0;
   const notes = [
-    !canOperateTerminal &&
-    [...found, ...available].some(
-      (provider) =>
-        needsInstallOrSignIn(provider) || codexNeedsSetup(provider, serverConfig?.settings),
-    )
-      ? gt("This connection does not have permission to open terminals.")
+    !canOperateTerminal && everyAgent.some((provider) => terminalStepOf(provider) !== null)
+      ? gt`This connection does not have permission to open terminals.`
       : null,
     !canManageProviders &&
     (acpAllowed ||
-      [...found, ...available].some(
-        (provider) => stateOf(provider) === "disabled" || opensSetupCard(provider),
-      ))
-      ? gt("This connection does not have permission to manage AI tools.")
+      toSetUp.length > 0 ||
+      everyAgent.some((provider) => stateOf(provider) === "disabled"))
+      ? gt`This connection does not have permission to manage AI tools.`
       : null,
   ].filter((note) => note !== null);
 
   return (
-    <WelcomeSection title={gt("AI tools")}>
+    <WelcomeSection title={gt`AI tools`}>
+      {toSetUp.length > 1 ? (
+        <div className="flex justify-end pb-1">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={
+              !canSetUp || toSetUp.every((provider) => setup.queue.includes(provider.instanceId))
+            }
+            onClick={() => setup.start(toSetUp.map((provider) => provider.instanceId))}
+          >
+            <T>Set up all</T>
+          </Button>
+        </div>
+      ) : null}
+      {firstClass.map((provider) => (
+        <SetupAgentRow
+          key={provider.instanceId}
+          environmentId={environmentId}
+          provider={provider}
+          settings={settings}
+          phase={stepOf(provider)}
+          open={openId === provider.instanceId}
+          waiting={
+            openId !== provider.instanceId &&
+            setup.queue.includes(provider.instanceId) &&
+            needsWork(provider.instanceId)
+          }
+          primary={toSetUp[0] === provider && openId === null}
+          canSetUp={canSetUp}
+          terminalAvailable={
+            canOperateTerminal && terminalCommandFor(provider, serverConfig) !== null
+          }
+          platform={serverConfig?.environment.platform.os ?? "unknown"}
+          setup={setup}
+          onOpenTerminal={() => openTerminal(provider)}
+          settingsLink={(actionLabel) => settingsAction(provider, actionLabel)}
+        />
+      ))}
       {found.map((provider) => (
         <AgentRow
           key={provider.instanceId}
@@ -1074,12 +1170,12 @@ function AgentsSection({
           action={actionFor(provider)}
         />
       ))}
-      {checking && found.length === 0 ? (
+      {checking && firstClass.length === 0 && found.length === 0 ? (
         <p className="text-sm leading-10 text-muted-foreground">
           <T>
             Checking for AI tools on{" "}
             <bdi>
-              <Var>{label ?? gt("this computer")}</Var>
+              <Var>{computer}</Var>
             </bdi>
             …
           </T>
@@ -1098,10 +1194,10 @@ function AgentsSection({
           <span
             className={cn(
               "text-sm group-hover:text-foreground",
-              found.length > 0 ? "text-muted-foreground" : "text-foreground",
+              listsAgents ? "text-muted-foreground" : "text-foreground",
             )}
           >
-            {found.length > 0 ? gt("Add another AI tool") : gt("Set up an AI tool")}
+            {listsAgents ? gt`Add another AI tool` : gt`Set up an AI tool`}
           </span>
           {showMore ? null : <AgentLogoStack providers={available} acp={acpAllowed} />}
           <ChevronDownIcon className="ms-auto size-4 text-muted-foreground group-data-panel-open:rotate-180" />
@@ -1124,7 +1220,7 @@ function AgentsSection({
                 <ACPRegistryIcon className="size-4" />
               </RowIcon>
               <span className="min-w-0 flex-1 text-sm text-muted-foreground">
-                {gt("More AI tools in the ACP Registry")}
+                <T>More AI tools in the ACP Registry</T>
               </span>
               <Button
                 size="xs"
@@ -1132,41 +1228,16 @@ function AgentsSection({
                 disabled={!canManageProviders}
                 onClick={() => setAddingProvider(true)}
               >
-                {gt("Browse")}
+                <T>Browse</T>
               </Button>
             </div>
           ) : null}
         </CollapsiblePanel>
       </Collapsible>
-      {setupProvider !== null && serverConfig !== null ? (
-        <div key={setupProvider.instanceId} ref={revealOnMount} className="mt-2">
-          {setupProvider.driver === "claudeAgent" ? (
-            <ClaudeSetupSection
-              presentation="onboarding"
-              environmentId={environmentId}
-              instanceId={setupProvider.instanceId}
-              provider={setupProvider}
-              enabled={setupProvider.enabled}
-              readOnly={!canManageProviders}
-              displayName={agentName(setupProvider)}
-              environmentLabel={label}
-            />
-          ) : (
-            <OnboardingCodexSetup
-              environmentId={environmentId}
-              provider={setupProvider}
-              serverConfig={serverConfig}
-              onUseCliChange={(useCli) =>
-                setCliTerminalFor(useCli ? setupProvider.instanceId : null)
-              }
-            />
-          )}
-        </div>
-      ) : null}
       {isPrimary && developerMode ? <CliPathSetup /> : null}
       {terminalSession !== null ? (
         <AgentInstallTerminal
-          key={`${terminalSession.environmentId}:${terminalSession.providerInstanceId}:${terminalSession.driver}`}
+          key={`${terminalSession.environmentId}:${terminalSession.providerInstanceId}:${terminalSession.command}`}
           session={terminalSession}
           onCommandFinished={() =>
             void refreshProviders({
@@ -1174,22 +1245,20 @@ function AgentsSection({
               input: { instanceId: terminalSession.providerInstanceId },
             })
           }
-          onClose={() => {
-            setTerminalSession(null);
-            void refreshProviders({ environmentId, input: {} });
-          }}
+          onClose={() => closeTerminalFor(terminalSession.providerInstanceId)}
         />
       ) : null}
       {addingProvider ? (
         <AddProviderInstanceDialog
           open
           environmentId={environmentId}
-          environmentLabel={label ?? gt("this computer")}
+          environmentLabel={computer}
           showMoreProviders
           onOpenChange={setAddingProvider}
+          offerChatGptAccount={false}
           onCreated={(_instanceId, driver) => {
             void refreshProviders({ environmentId, input: {} });
-            // A new Claude Code, Codex, or Pi instance can bring more history to import.
+            // A new Claude Code or Codex instance can bring more history to import.
             if (isImportSource(driver)) onImportSourceEnabled();
           }}
         />
@@ -1222,19 +1291,102 @@ function AgentLogoStack({
   );
 }
 
+/** Asks before reading chat history: one click finds folders and can also allow usage stats. */
+function FindProjectsSection({
+  environmentId,
+  disabled,
+  onFind,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly disabled: boolean;
+  readonly onFind: () => void;
+}) {
+  const gt = useGT();
+  const { label: importSourcesLabel, count: importSourceCount } =
+    useImportSourcesLabel(environmentId);
+  const { providers, serverConfig } = useWelcomeAgents(environmentId);
+  const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
+  // Reading a sign-in is a second permission, so it starts off and the person turns it on.
+  const [includeUsage, setIncludeUsage] = useState(false);
+  const usageCheckboxId = `welcome-usage-access-${environmentId}`;
+  const find = async () => {
+    onFind();
+    if (!includeUsage || !serverConfig) return;
+    const results = await Promise.all(
+      (providers ?? []).flatMap((provider) => {
+        if (!provider.enabled || !isImportSource(provider.driver)) return [];
+        const instance = serverConfig.settings.providerInstances[provider.instanceId];
+        if (instance?.usageAccess !== undefined) return [];
+        return [
+          persistProviderInstance({
+            operation: "upsert",
+            instanceId: provider.instanceId,
+            instance: withProviderUsageAccess(instance, provider.driver, "allowed"),
+          }),
+        ];
+      }),
+    );
+    // Discovery goes ahead either way; Usage asks again for any AI tool that did not save.
+    if (results.some((result) => result._tag === "Failure" && !isAtomCommandInterrupted(result))) {
+      toastManager.add({ type: "error", title: gt`Could not save usage access` });
+    }
+  };
+  if (importSourceCount === 0) return null;
+  return (
+    <WelcomeSection title={gt`Folders`}>
+      <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2 py-1">
+        <RowIcon>
+          <FolderSearchIcon className="size-4" />
+        </RowIcon>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium text-foreground">
+            <T>Bring in your folders</T>
+          </span>
+          <span className="block text-xs text-muted-foreground">
+            <T>
+              DoeDesk can read your <Var>{importSourcesLabel}</Var> chat history on this computer to
+              find the folders you worked in. Nothing is read until you ask.
+            </T>
+          </span>
+        </span>
+        <Button size="sm" variant="outline" disabled={disabled} onClick={() => void find()}>
+          <T>Find folders</T>
+        </Button>
+      </div>
+      <label htmlFor={usageCheckboxId} className="flex items-center gap-3 py-1 ps-8 text-xs">
+        <RowIcon>
+          <Checkbox
+            id={usageCheckboxId}
+            checked={includeUsage}
+            disabled={disabled}
+            onCheckedChange={(checked) => setIncludeUsage(Boolean(checked))}
+          />
+        </RowIcon>
+        <span className="text-muted-foreground">
+          <T>Also show my usage from these AI tools, which reads their sign-in to check limits</T>
+        </span>
+      </label>
+    </WelcomeSection>
+  );
+}
+
 function ProjectsSection({
+  environmentId,
   scan,
   projectImport,
   isImporting,
+  initiallyReviewing,
 }: {
+  readonly environmentId: EnvironmentId;
   readonly scan: ReturnType<typeof useProjectScans>[number] | undefined;
   readonly projectImport: ReturnType<typeof useProjectImport>;
   readonly isImporting: boolean;
+  readonly initiallyReviewing: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const importSourcesLabel = useImportSourcesLabel();
-  const [reviewing, setReviewing] = useState(false);
+  const { label: importSourcesLabel } = useImportSourcesLabel(environmentId);
+  const [reviewing, setReviewing] = useState(initiallyReviewing);
   const {
     canWrite,
     candidates,
@@ -1248,28 +1400,26 @@ function ProjectsSection({
   if (scan === undefined) return null;
   if (scan.isPending && candidates.length === 0) {
     return (
-      <WelcomeSection title={gt("Folders")}>
+      <WelcomeSection title={gt`Folders`}>
         <p className="text-sm leading-10 text-muted-foreground">
-          {gt("Looking for folders in your {sources} history…", { sources: importSourcesLabel })}
+          {gt`Looking for folders in your ${{ sources: importSourcesLabel }} history…`}
         </p>
       </WelcomeSection>
     );
   }
   const retry = (
     <Button variant="ghost" size="sm" onClick={scan.refresh}>
-      {gt("Try again")}
+      {gt`Try again`}
     </Button>
   );
   if (scan.error !== null && candidates.length === 0) {
     return (
-      <WelcomeSection title={gt("Folders")}>
+      <WelcomeSection title={gt`Folders`}>
         <div
           role="alert"
           className="flex min-h-10 items-center justify-between gap-3 text-sm text-muted-foreground"
         >
-          <span>
-            {gt("Could not scan folders.")} {scan.error}
-          </span>
+          <span>{gt`Could not scan folders. ${{ error: scan.error }}`}</span>
           {retry}
         </div>
       </WelcomeSection>
@@ -1277,12 +1427,18 @@ function ProjectsSection({
   }
   if (candidates.length === 0) {
     return scan.data?.truncated ? (
-      <WelcomeSection title={gt("Folders")}>
+      <WelcomeSection title={gt`Folders`}>
         <p className="text-xs leading-10 text-muted-foreground" role="status">
           {m(SCAN_LIMIT_MESSAGE)}
         </p>
       </WelcomeSection>
-    ) : null;
+    ) : (
+      <WelcomeSection title={gt`Folders`}>
+        <p className="text-sm leading-10 text-muted-foreground" role="status">
+          {gt`No folders found in your ${{ sources: importSourcesLabel }} history.`}
+        </p>
+      </WelcomeSection>
+    );
   }
 
   const allKeys = candidates.map((candidate) => candidate.key);
@@ -1296,7 +1452,7 @@ function ProjectsSection({
     selected.length < candidates.length &&
     !(selected.length === defaultKeys.length && defaultKeys.every((key) => selectedKeys.has(key)));
   return (
-    <WelcomeSection title={gt("Folders")}>
+    <WelcomeSection title={gt`Folders`}>
       <div className="flex min-h-10 items-center gap-3 py-1">
         <label className="flex min-w-0 flex-1 items-center gap-3">
           <RowIcon>
@@ -1312,14 +1468,17 @@ function ProjectsSection({
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-medium text-foreground">
               {canWrite && selected.length > 0
-                ? gt(
-                    "{count, plural, one {Import {count} folder and its chats} other {Import {count} folders and their chats}}",
+                ? gt`${plural(
                     { count: selected.length },
-                  )
-                : gt("Import folders and their chats")}
+                    {
+                      one: part`Import ${{ count: selected.length }} folder and its chats`,
+                      other: part`Import ${{ count: selected.length }} folders and their chats`,
+                    },
+                  )}`
+                : gt`Import folders and their chats`}
             </span>
             <span className="block text-xs text-muted-foreground">
-              {gt("From your {sources} history", { sources: importSourcesLabel })}
+              {gt`From your ${{ sources: importSourcesLabel }} history`}
             </span>
           </span>
         </label>
@@ -1331,10 +1490,14 @@ function ProjectsSection({
             onClick={() => setReviewing((open) => !open)}
           >
             {reviewing
-              ? gt("Hide")
-              : gt("{count, plural, one {Review all {count}} other {Review all {count}}}", {
-                  count: candidates.length,
-                })}
+              ? gt`Hide`
+              : gt`${plural(
+                  { count: candidates.length },
+                  {
+                    one: part`Review all ${{ count: candidates.length }}`,
+                    other: part`Review all ${{ count: candidates.length }}`,
+                  },
+                )}`}
             <ChevronDownIcon className={cn("size-3.5", reviewing && "rotate-180")} />
           </Button>
         ) : null}
@@ -1344,10 +1507,13 @@ function ProjectsSection({
         <fieldset className="-mx-1.5 mt-1 min-w-0" disabled={isImporting}>
           <div className="flex items-center justify-between gap-3 px-2 text-xs text-muted-foreground">
             <span role="status">
-              {gt(
-                "{selected, plural, one {{selected} of {total} selected} other {{selected} of {total} selected}}",
-                { selected: selected.length, total: candidates.length },
-              )}
+              {gt`${plural(
+                { selected: selected.length },
+                {
+                  one: part`${{ selected: selected.length }} of ${{ total: candidates.length }} selected`,
+                  other: part`${{ selected: selected.length }} of ${{ total: candidates.length }} selected`,
+                },
+              )}`}
             </span>
             <div className="flex items-center gap-1">
               <Button
@@ -1356,7 +1522,7 @@ function ProjectsSection({
                 disabled={selected.length === candidates.length}
                 onClick={() => setSelectedKeys(new Set(allKeys))}
               >
-                {gt("Select all")}
+                {gt`Select all`}
               </Button>
               <Button
                 variant="ghost"
@@ -1364,7 +1530,7 @@ function ProjectsSection({
                 disabled={selected.length === 0}
                 onClick={() => setSelectedKeys(new Set())}
               >
-                {gt("Select none")}
+                {gt`Select none`}
               </Button>
             </div>
           </div>
@@ -1389,9 +1555,7 @@ function ProjectsSection({
           role="alert"
           className="flex items-center justify-between gap-3 ps-8 text-sm text-muted-foreground"
         >
-          <span>
-            {gt("Could not rescan folders.")} {scan.error}
-          </span>
+          <span>{gt`Could not rescan folders. ${{ error: scan.error }}`}</span>
           {retry}
         </div>
       ) : null}
@@ -1405,12 +1569,12 @@ function ProjectsSection({
 function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   return (
-    <WelcomeSection title={gt("Phone")}>
+    <WelcomeSection title={gt`Phone`}>
       <div className="flex flex-col gap-6 pt-1 sm:flex-row sm:items-center sm:gap-8">
         <ol className="min-w-0 flex-1 space-y-5">
           <PhoneStep step={1}>
             <p className="text-sm text-foreground">
-              {gt("Scan this code with your phone to install the app.")}
+              {gt`Scan this code with your phone to install the app.`}
             </p>
           </PhoneStep>
           <PhoneStep step={2}>
@@ -1424,7 +1588,7 @@ function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId
             size={124}
             level="M"
             marginSize={2}
-            title={gt("DoeDesk app for iPhone and Android")}
+            title={gt`DoeDesk app for iPhone and Android`}
           />
         </div>
       </div>
@@ -1468,13 +1632,13 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
     </Button>
   );
   if (isSignedIn && link === null && linkState.isPending) {
-    return <p className="text-sm text-muted-foreground">{gt("Checking DoeDesk Connect…")}</p>;
+    return <p className="text-sm text-muted-foreground">{gt`Checking DoeDesk Connect…`}</p>;
   }
   if (isSignedIn && linkState.error !== null) {
     return (
       <>
-        <p className="text-sm text-foreground">{gt("Could not check DoeDesk Connect.")}</p>
-        {settingsLink(gt("Check DoeDesk Connect"))}
+        <p className="text-sm text-foreground">{gt`Could not check DoeDesk Connect.`}</p>
+        {settingsLink(gt`Check DoeDesk Connect`)}
       </>
     );
   }
@@ -1482,16 +1646,14 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
     return (
       <p className="flex gap-1.5 text-sm text-foreground">
         <CheckIcon className="mt-0.5 size-4 shrink-0 text-success-foreground" />
-        {gt("Your phone can reach this computer. Sign in to the mobile app with the same account.")}
+        {gt`Your phone can reach this computer. Sign in to the mobile app with the same account.`}
       </p>
     );
   }
   if (isSignedIn && shared && reachability === undefined) {
     return (
       <p className="text-sm text-foreground">
-        {gt(
-          "DoeDesk Connect is on for this computer. Sign in to the mobile app with the same account.",
-        )}
+        {gt`DoeDesk Connect is on for this computer. Sign in to the mobile app with the same account.`}
       </p>
     );
   }
@@ -1501,89 +1663,22 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
       <>
         <p className="text-sm text-foreground">
           {shared
-            ? gt("DoeDesk Connect is on, but the mobile app cannot reach this computer.")
-            : gt("Signed in. Share this computer so the mobile app can reach it.")}
+            ? gt`DoeDesk Connect is on, but the mobile app cannot reach this computer.`
+            : gt`Signed in. Share this computer so the mobile app can reach it.`}
         </p>
-        {settingsLink(shared ? gt("Check DoeDesk Connect") : gt("Set up DoeDesk Connect"))}
+        {settingsLink(shared ? gt`Check DoeDesk Connect` : gt`Set up DoeDesk Connect`)}
       </>
     );
   }
   return (
     <>
       <p className="text-sm text-foreground">
-        {gt(
-          "DoeDesk Connect uses your DoeDesk account. Sign in here, then sign in to the mobile app with the same account.",
-        )}
+        {gt`DoeDesk Connect uses your DoeDesk account. Sign in here, then sign in to the mobile app with the same account.`}
       </p>
       <Button variant="outline" size="xs" disabled={!isLoaded} onClick={openCloudSignIn}>
-        {gt("Sign in to DoeDesk Connect")}
+        {gt`Sign in to DoeDesk Connect`}
       </Button>
     </>
-  );
-}
-
-// The ChatGPT card and the CLI card stay one card, so either choice can be undone here.
-function OnboardingCodexSetup({
-  environmentId,
-  provider,
-  serverConfig,
-  onUseCliChange,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly provider: ServerProvider;
-  readonly serverConfig: ServerConfig;
-  // True asks for the CLI's install or sign-in terminal once Codex has checked the CLI.
-  readonly onUseCliChange: (useCli: boolean) => void;
-}) {
-  const gt = useGT();
-  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
-  const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
-  const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
-  const instanceId = provider.instanceId;
-  const instance = serverConfig.settings.providerInstances[instanceId] ?? {
-    driver: provider.driver,
-    config: {},
-  };
-  const config =
-    instance.config !== null && typeof instance.config === "object" ? instance.config : {};
-  const mode = readCodexSetupMode(config);
-  const changeMode = (setupMode: "managed" | "existing") => {
-    // "Use existing CLI" also opens a terminal to install or sign in to the CLI.
-    onUseCliChange(setupMode === "existing");
-    const unchanged = mode === setupMode && provider.enabled;
-    if (unchanged || !readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
-    // One-instance upsert keeps a provider another client added in the meantime.
-    void persistProviderInstance({
-      operation: "upsert",
-      instanceId,
-      instance: { ...instance, enabled: true, config: { ...config, enabled: true, setupMode } },
-    }).then((result) => {
-      if (result._tag === "Failure") {
-        onUseCliChange(false);
-        if (!isAtomCommandInterrupted(result)) {
-          const cause = squashAtomCommandFailure(result);
-          toastManager.add({
-            type: "error",
-            title: gt("Could not save Codex setup"),
-            ...(cause instanceof Error ? { description: cause.message } : {}),
-          });
-        }
-      }
-    });
-  };
-  return (
-    <CodexSetupSection
-      presentation="onboarding"
-      environmentId={environmentId}
-      instanceId={instanceId}
-      provider={provider}
-      mode={mode}
-      enabled={provider.enabled}
-      readOnly={!canManageProviders}
-      existingCliDisabled={!canOperateTerminal}
-      displayName={agentName(provider)}
-      onModeChange={changeMode}
-    />
   );
 }
 
@@ -1599,12 +1694,12 @@ function TerminalAction({
   readonly onClick: () => void;
 }) {
   const gt = useGT();
-  const label = signIn ? gt("Sign in") : gt("Install");
+  const label = signIn ? gt`Sign in` : gt`Install`;
   return (
     <Button
       size="xs"
       variant="outline"
-      aria-label={gt("{action}: {agent}", { action: label, agent: name })}
+      aria-label={gt`${{ action: label }}: ${{ agent: name }}`}
       disabled={disabled}
       onClick={onClick}
     >
@@ -1627,57 +1722,34 @@ function AgentRow({
   readonly compact?: boolean;
 }) {
   const gt = useGT();
-  const name = agentName(provider);
   const messages = useMessages();
-  // Claude Code and Codex tiles show Install or Set up; other agents that are on say why not.
   const brokenMessage = isBrokenVersion(provider)
     ? (provider.compatibilityAdvisory?.message ?? null)
     : null;
   const detail =
-    state === "install"
-      ? isInstallableDriver(provider.driver)
-        ? null
-        : gt("Not installed")
-      : compact || state === "ready" || state === "checking"
-        ? null
-        : state === "attention"
-          ? (provider.unavailableReason ??
-            brokenMessage ??
-            provider.message ??
-            getProviderSummary(provider, messages).headline)
-          : (brokenMessage ?? getProviderSummary(provider, messages).headline);
+    compact || state === "ready" || state === "checking"
+      ? null
+      : state === "attention"
+        ? (provider.unavailableReason ??
+          brokenMessage ??
+          provider.message ??
+          getProviderSummary(provider, messages).headline)
+        : (brokenMessage ?? getProviderSummary(provider, messages).headline);
   return (
-    <div className={cn("flex items-center gap-3", compact ? "min-h-9" : "min-h-10 py-1")}>
-      <RowIcon>
-        <ProviderInstanceIcon
-          driverKind={provider.driver}
-          displayName={name}
-          iconClassName={compact ? "size-4" : "size-[18px]"}
-        />
-      </RowIcon>
-      <div className="min-w-0 flex-1">
-        <span className={cn("block truncate text-sm text-foreground", !compact && "font-medium")}>
-          {name}
-        </span>
-        {detail ? (
-          <p className="line-clamp-2 text-xs leading-relaxed break-words text-muted-foreground">
-            {detail}
-          </p>
-        ) : null}
-      </div>
-      <div className="shrink-0">
-        {state === "ready" ? (
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-success-foreground">
-            <CheckIcon className="size-3.5" />
-            {gt("Ready")}
-          </span>
+    <AgentRowLayout
+      provider={provider}
+      compact={compact}
+      detail={detail}
+      trailing={
+        state === "ready" ? (
+          <ReadyMark />
         ) : state === "checking" ? (
-          <span className="text-xs text-muted-foreground">{gt("Checking…")}</span>
+          <span className="text-xs text-muted-foreground">{gt`Checking…`}</span>
         ) : (
           action
-        )}
-      </div>
-    </div>
+        )
+      }
+    />
   );
 }
 
@@ -1690,8 +1762,7 @@ function AgentInstallTerminal({
   readonly onCommandFinished: () => void;
   readonly onClose: () => void;
 }) {
-  const { command, cwd, displayName, driver, environmentId, keybindings, providerInstanceId } =
-    session;
+  const { agent, command, cwd, environmentId, keybindings, providerInstanceId } = session;
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const gt = useGT();
   const [advancedTypography] = useLocalStorage(
@@ -1705,7 +1776,7 @@ function AgentInstallTerminal({
   const setupQueueRef = useRef(Promise.resolve());
   const setupGenerationRef = useRef(0);
   const activeSetupGenerationRef = useRef<number | null>(null);
-  const [terminalId] = useState(() => `onboarding-${driver}-${randomUUID()}`);
+  const [terminalId] = useState(() => `onboarding-${providerInstanceId}-${randomUUID()}`);
   const threadRef = scopeThreadRef(environmentId, AGENT_ONBOARDING_THREAD_ID);
   const [setupAttempt, setSetupAttempt] = useState(0);
   const [setupState, setSetupState] = useState<
@@ -1807,7 +1878,7 @@ function AgentInstallTerminal({
       <div className="flex items-center justify-between border-b border-border/60 bg-background/60 px-3 py-1.5">
         <span className="text-2xs font-medium text-muted-foreground">
           {!canOperateTerminal ? (
-            gt("This connection does not have permission to open terminals.")
+            gt`This connection does not have permission to open terminals.`
           ) : setupState === "writeFailed" ? (
             <T>
               Run{" "}
@@ -1817,11 +1888,11 @@ function AgentInstallTerminal({
               in the terminal below.
             </T>
           ) : setupState === "ready" ? (
-            gt("Review the command below, then press Enter to run it.")
+            gt`Review the command below, then press Enter to run it.`
           ) : setupState === "openFailed" ? (
-            gt("Could not open the setup terminal.")
+            gt`Could not open the setup terminal.`
           ) : (
-            gt("Preparing command…")
+            gt`Preparing command…`
           )}
         </span>
         <div className="flex items-center gap-1">
@@ -1836,11 +1907,11 @@ function AgentInstallTerminal({
                 }
               }}
             >
-              {gt("Try again")}
+              {gt`Try again`}
             </Button>
           ) : null}
           <Button size="xs" variant="ghost-muted" onClick={onClose}>
-            {gt("Close")}
+            {gt`Close`}
           </Button>
         </div>
       </div>
@@ -1850,7 +1921,7 @@ function AgentInstallTerminal({
             threadRef={threadRef}
             threadId={AGENT_ONBOARDING_THREAD_ID}
             terminalId={terminalId}
-            terminalLabel={gt("Install {agent}", { agent: displayName })}
+            terminalLabel={gt`Set up ${{ agent }}`}
             cwd={cwd}
             providerInstanceId={providerInstanceId}
             advancedTypography={advancedTypography}
@@ -2106,25 +2177,37 @@ function useProjectImport({
     const importedThreadCount = importedThreadTotal();
     if (importedProjectsCount < selection.length) {
       if (importedThreadCount > 0 && skippedThreadCount > 0) {
-        importWarningRef.current = `${gt(
-          "{count, plural, one {Imported {count} chat.} other {Imported {count} chats.}}",
+        importWarningRef.current = `${gt`${plural(
           { count: importedThreadCount },
-        )} ${gt(
-          "{count, plural, one {{count} chat could not be imported.} other {{count} chats could not be imported.}}",
+          {
+            one: part`Imported ${{ count: importedThreadCount }} chat.`,
+            other: part`Imported ${{ count: importedThreadCount }} chats.`,
+          },
+        )}`} ${gt`${plural(
           { count: skippedThreadCount },
-        )}`;
+          {
+            one: part`${{ count: skippedThreadCount }} chat could not be imported.`,
+            other: part`${{ count: skippedThreadCount }} chats could not be imported.`,
+          },
+        )}`}`;
       } else if (skippedThreadCount > 0) {
-        importWarningRef.current = gt(
-          "{count, plural, one {{count} chat could not be imported.} other {{count} chats could not be imported.}}",
+        importWarningRef.current = gt`${plural(
           { count: skippedThreadCount },
-        );
+          {
+            one: part`${{ count: skippedThreadCount }} chat could not be imported.`,
+            other: part`${{ count: skippedThreadCount }} chats could not be imported.`,
+          },
+        )}`;
       } else if (importedThreadCount > 0) {
-        importWarningRef.current = gt(
-          "{count, plural, one {Imported {count} chat. Some chat history could not be imported.} other {Imported {count} chats. Some chat history could not be imported.}}",
+        importWarningRef.current = gt`${plural(
           { count: importedThreadCount },
-        );
+          {
+            one: part`Imported ${{ count: importedThreadCount }} chat. Some chat history could not be imported.`,
+            other: part`Imported ${{ count: importedThreadCount }} chats. Some chat history could not be imported.`,
+          },
+        )}`;
       } else {
-        importWarningRef.current = gt("Could not import chat history.");
+        importWarningRef.current = gt`Could not import chat history.`;
       }
     }
     finishAfterImport();
@@ -2195,11 +2278,17 @@ function ImportCandidateList({
             />
             <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-1.5 text-start">
               <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90" />
-              <span className="truncate text-sm text-muted-foreground">{gt("Other folders")}</span>
+              <span className="truncate text-sm text-muted-foreground">
+                <T>Other folders</T>
+              </span>
               <span className="ms-auto shrink-0 text-xs text-muted-foreground tabular-nums">
-                {gt("{count, plural, one {{count} folder} other {{count} folders}}", {
-                  count: other.length,
-                })}
+                {gt`${plural(
+                  { count: other.length },
+                  {
+                    one: part`${{ count: other.length }} folder`,
+                    other: part`${{ count: other.length }} folders`,
+                  },
+                )}`}
               </span>
             </CollapsibleTrigger>
           </div>
@@ -2321,7 +2410,7 @@ function ImportCandidateRow({
       <SharedTooltipTrigger
         render={<span className="flex min-w-0 flex-1 items-baseline gap-2 truncate" />}
         label={candidate.path}
-        variant="code"
+        variant="path"
       >
         {label !== undefined ? <span className="truncate text-sm font-medium">{label}</span> : null}
         {path !== undefined ? (
@@ -2345,12 +2434,19 @@ const IMPORT_SOURCE_NAMES: Record<AgentSessionSource, string> = {
   codex: "Codex",
   pi: "Pi",
 };
-// History is offered only from the tools DoeDesk offers.
+// History comes only from the AI tools DoeDesk offers, and the scan reads only those turned on.
 const IMPORT_SOURCES = AgentSessionSource.literals.filter(isOfferedProviderDriver);
-function useImportSourcesLabel() {
-  return new Intl.ListFormat(useLocale(), { type: "conjunction" }).format(
-    IMPORT_SOURCES.map((source) => IMPORT_SOURCE_NAMES[source]),
+function useImportSourcesLabel(environmentId: EnvironmentId) {
+  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  const sources = IMPORT_SOURCES.filter((source) =>
+    providers?.some((provider) => provider.enabled && provider.driver === source),
   );
+  return {
+    count: sources.length,
+    label: new Intl.ListFormat(useLocale(), { type: "conjunction" }).format(
+      sources.map((source) => IMPORT_SOURCE_NAMES[source]),
+    ),
+  };
 }
 
 function ImportRowMeta({
@@ -2370,7 +2466,7 @@ function ImportRowMeta({
     relative === null
       ? ""
       : relative.suffix === null
-        ? gt("now", { $context: "relative time" })
+        ? gt({ context: "relative time" })`now`
         : relative.value;
   return (
     <span
@@ -2436,7 +2532,7 @@ function CliPathSetup() {
       </p>
       {setup.added ? null : (
         <Button size="xs" variant="outline" disabled={busy} onClick={() => run("addToPath")}>
-          {gt("Add to PATH")}
+          {gt`Add to PATH`}
         </Button>
       )}
     </div>

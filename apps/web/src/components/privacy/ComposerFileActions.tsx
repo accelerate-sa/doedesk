@@ -27,14 +27,12 @@ type Translate = ReturnType<typeof useGT>;
 /** What Seal does, or why this file looks like one to seal. Said on hover, never beside the file. */
 export const sealTooltip = (suggestion: SealSuggestion | null, gt: Translate): string =>
   suggestion === null
-    ? gt("Keep this file from your AI company. Your AI can still ask about it.")
+    ? gt`Keep this file from your AI company. Your AI can still ask about it.`
     : `${
         suggestion.reason === "columns"
-          ? gt("This file has payroll or identity columns. Seal it instead?")
-          : gt("This file has {count} ID numbers, IBANs or phone numbers. Seal it instead?", {
-              count: suggestion.count,
-            })
-      } ${gt("Checked on this computer; nothing was sent.")}`;
+          ? gt`This file has payroll or identity columns. Seal it instead?`
+          : gt`This file has ${{ count: suggestion.count }} ID numbers, IBANs or phone numbers. Seal it instead?`
+      } ${gt`Checked on this computer; nothing was sent.`}`;
 
 // Sized in em: these sit in the message's own line of text, beside the chip they act on.
 const CHIP_ACTION_CLASS =
@@ -60,7 +58,7 @@ function ChipSealAction({
       render={
         <ContextChipAction
           data-seal-action={suggestion === null ? "offered" : "suggested"}
-          aria-label={gt("Seal {name}", { name })}
+          aria-label={gt`Seal ${{ name }}`}
           className={cn(
             CHIP_ACTION_CLASS,
             suggestion !== null &&
@@ -75,7 +73,7 @@ function ChipSealAction({
       {working ? <Spinner className="size-[0.9em]" /> : <FileLock2Icon aria-hidden />}
       {suggestion === null ? null : (
         <span className="text-xs leading-none">
-          {gt("Seal", { $context: "button on an attached file: seal it instead of sending it" })}
+          {gt({ context: "button on an attached file: seal it instead of sending it" })`Seal`}
         </span>
       )}
     </SharedTooltipTrigger>
@@ -99,10 +97,10 @@ export function ComposerFileChipActions({ file }: { readonly file: ComposerFileA
   if (seal === undefined && reviewFile === undefined && removeFile === undefined) return null;
   const reviewLabel =
     review?.status === "scanning"
-      ? gt("Checking…")
+      ? gt`Checking…`
       : review?.status === "reviewed"
-        ? gt("Reviewed")
-        : gt("Review before sending");
+        ? gt`Reviewed`
+        : gt`Review before sending`;
   return (
     <span data-composer-file-actions className="inline-flex shrink-0 items-center gap-0.5">
       {seal === undefined ? null : (
@@ -117,7 +115,7 @@ export function ComposerFileChipActions({ file }: { readonly file: ComposerFileA
         <SharedTooltipTrigger
           render={
             <ContextChipAction
-              aria-label={gt("Review {name}", { name: file.name })}
+              aria-label={gt`Review ${{ name: file.name }}`}
               data-review-status={review?.status}
               className={cn(
                 CHIP_ACTION_CLASS,
@@ -148,12 +146,12 @@ export function ComposerFileChipActions({ file }: { readonly file: ComposerFileA
         <SharedTooltipTrigger
           render={
             <ContextChipAction
-              aria-label={gt("Remove {name}", { name: file.name })}
+              aria-label={gt`Remove ${{ name: file.name }}`}
               className={CHIP_ACTION_CLASS}
               onClick={() => removeFile(file.id)}
             />
           }
-          label={gt("Remove")}
+          label={gt`Remove`}
         >
           <XIcon aria-hidden />
         </SharedTooltipTrigger>

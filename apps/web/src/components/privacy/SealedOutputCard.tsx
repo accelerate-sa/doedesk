@@ -162,12 +162,12 @@ export function SealedOutputFile({
       .then((result) => {
         const fetched = openedSealedOutput(name, result);
         if (fetched === null) {
-          setProblem(gt("This finished file is no longer stored."));
+          setProblem(gt`This finished file is no longer stored.`);
           return;
         }
         then(fetched);
       })
-      .catch(() => setProblem(gt("This finished file is no longer stored.")))
+      .catch(() => setProblem(gt`This finished file is no longer stored.`))
       .finally(() => setBusy(false));
   };
 
@@ -178,7 +178,7 @@ export function SealedOutputFile({
       : () => {
           const store = useComposerDraftStore.getState();
           const existing = store.getComposerDraft(threadRef)?.prompt ?? "";
-          const line = gt("Revise {name}: ", { name });
+          const line = gt`Revise ${{ name }}: `;
           store.setPrompt(threadRef, existing.trim().length === 0 ? line : `${existing}\n${line}`);
         };
 
@@ -190,7 +190,7 @@ export function SealedOutputFile({
       <div className="flex min-w-0 items-center gap-2.5">
         <FileCheck2Icon className="size-4 shrink-0 text-icon-muted" aria-hidden />
         <div className="min-w-0 flex-1">
-          <p className="text-2xs text-muted-foreground">{gt("Finished file")}</p>
+          <p className="text-2xs text-muted-foreground">{gt`Finished file`}</p>
           <p className="truncate text-sm font-medium text-foreground">
             <bdi>{name}</bdi>
           </p>
@@ -203,11 +203,11 @@ export function SealedOutputFile({
               disabled={busy}
               onClick={() => fetchFile(setOpened)}
             >
-              {gt("Open", { $context: "verb, opens a file" })}
+              {gt({ context: "verb, opens a file" })`Open`}
             </Button>
             {revise === undefined ? null : (
               <Button variant="outline" size="sm" onClick={revise}>
-                {gt("Revise", { $context: "button, asks the AI to change a finished file" })}
+                {gt({ context: "button, asks the AI to change a finished file" })`Revise`}
               </Button>
             )}
             <Button
@@ -216,13 +216,13 @@ export function SealedOutputFile({
               disabled={busy}
               onClick={() => fetchFile((fetched) => saveSealedOutput(fetched.file))}
             >
-              {gt("Save", { $context: "verb, saves a file to the person's computer" })}
+              {gt({ context: "verb, saves a file to the person's computer" })`Save`}
             </Button>
           </>
         ) : null}
       </div>
       <p className="text-xs text-muted-foreground">
-        {gt("This file holds the real values. Your AI cannot read it.")}
+        {gt`This file holds the real values. Your AI cannot read it.`}
       </p>
       {problem !== null ? (
         <p role="alert" className="text-xs text-destructive">

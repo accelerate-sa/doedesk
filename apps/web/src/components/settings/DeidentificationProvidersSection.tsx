@@ -85,13 +85,13 @@ function MaskingRow({
         title={
           <span className="flex items-center gap-2">
             <ShieldOffIcon className="size-4 shrink-0 text-warning" />
-            {gt("Masking is off")}
+            {gt`Masking is off`}
           </span>
         }
-        description={gt("Your messages and files reach the AI as written.")}
+        description={gt`Your messages and files reach the AI as written.`}
         control={
           <Button size="sm" disabled={busy} onClick={() => configure({ mode: "unconfigured" })}>
-            {gt("Turn on")}
+            {gt`Turn on`}
           </Button>
         }
       />
@@ -108,32 +108,28 @@ function MaskingRow({
             ) : (
               <ShieldAlertIcon className="size-4 shrink-0 text-warning" />
             )}
-            {ready ? gt("Masking is on") : gt("Masking isn't ready")}
+            {ready ? gt`Masking is on` : gt`Masking isn't ready`}
           </span>
         }
-        description={ready ? undefined : gt("Sign in, or choose your own entity detection.")}
+        description={ready ? undefined : gt`Sign in, or choose your own entity detection.`}
         control={
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirming(true)}>
-            {gt("Turn off")}
+            {gt`Turn off`}
           </Button>
         }
       />
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>{gt("Turn off masking?")}</AlertDialogTitle>
+            <AlertDialogTitle>{gt`Turn off masking?`}</AlertDialogTitle>
             <AlertDialogDescription>
               {status.mode === "cloud"
-                ? gt(
-                    "Your messages and files will reach the AI as written, and you will be signed out of DoeDesk Cloud.",
-                  )
-                : gt("Your messages and files will reach the AI as written.")}
+                ? gt`Your messages and files will reach the AI as written, and you will be signed out of DoeDesk Cloud.`
+                : gt`Your messages and files will reach the AI as written.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>
-              {gt("Cancel")}
-            </AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>{gt`Cancel`}</AlertDialogClose>
             <Button
               variant="destructive"
               onClick={() => {
@@ -141,7 +137,7 @@ function MaskingRow({
                 configure({ mode: "off" });
               }}
             >
-              {gt("Turn off")}
+              {gt`Turn off`}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -184,7 +180,7 @@ function AccountRow({
             disabled={busy}
             onClick={() => configure({ mode: "unconfigured" })}
           >
-            {gt("Sign out")}
+            {gt`Sign out`}
           </Button>
         }
       />
@@ -201,7 +197,7 @@ function AccountRow({
           aria-expanded={signingIn}
           onClick={() => setSigningIn(!signingIn)}
         >
-          {signingIn ? gt("Cancel") : gt("Sign in")}
+          {signingIn ? gt`Cancel` : gt`Sign in`}
         </Button>
       }
     >
@@ -233,16 +229,16 @@ function ServiceRows({ status }: { readonly status: PrivacyStatus }) {
   if (state.kind === "loading") {
     return (
       <div className="px-4 py-3">
-        <Spinner size="md" tone="muted" aria-label={gt("Loading")} />
+        <Spinner size="md" tone="muted" aria-label={gt`Loading`} />
       </div>
     );
   }
   if (state.kind === "error") {
     return (
       <div className="flex items-center gap-3 px-4 py-3">
-        <p className="text-sm text-destructive">{gt("Could not read the privacy settings.")}</p>
+        <p className="text-sm text-destructive">{gt`Could not read the privacy settings.`}</p>
         <Button variant="outline" size="sm" onClick={refreshPrivacyProviders}>
-          {gt("Retry")}
+          {gt`Retry`}
         </Button>
       </div>
     );

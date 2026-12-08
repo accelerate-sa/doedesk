@@ -11,16 +11,7 @@ describe("providerClients", () => {
   });
 
   it("still names a hidden tool, for a chat or a setting that already uses it", () => {
-    for (const driver of [
-      "opencode",
-      "cursor",
-      "grok",
-      "kiro",
-      "pi",
-      "muse",
-      "fx",
-      "acpRegistry",
-    ]) {
+    for (const driver of ["opencode", "cursor", "kiro", "pi", "muse", "fx", "acpRegistry"]) {
       expect(providerClients.get(ProviderDriverKind.make(driver))?.label, driver).toBeTruthy();
     }
   });

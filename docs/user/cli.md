@@ -12,7 +12,7 @@ The DoeDesk desktop app includes the `doedesk` command: see [Command line](./ins
 | `doedesk serve`                    | Start the server without opening a browser (`--lan`, `--tailscale-serve`, `--host`, `--port`, `--base-dir`).                          |
 | `doedesk app [path]`               | Open a directory as a project/thread in the running desktop app.                                                                      |
 | `doedesk up`                       | Interactive setup for remote access (DoeDesk Connect and/or LAN) plus background service (`--connect`, `--lan`, `--no-lan`, `--yes`). |
-| `doedesk connect`                  | Manage DoeDesk Connect (`doedesk connect`, `status`, `login`, `logout`, `link`, `unlink`).                                            |
+| `doedesk connect`                  | Manage DoeDesk Connect (`doedesk connect`, `--for <email>`, `request`, `status`, `login`, `logout`, `link`, `unlink`).                |
 | `doedesk status`                   | Show how other devices can reach this host (`--json`).                                                                                |
 | `doedesk pair`                     | Generate a one-time pairing URL / QR code (`--tailscale`, `--scope <scope>`).                                                         |
 
@@ -34,12 +34,12 @@ The DoeDesk desktop app includes the `doedesk` command: see [Command line](./ins
 
 ## Environments, auth, themes, and policy
 
-| Command               | Description                                                                                                                                                 |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `doedesk environment` | Link or manage peer environments (`doedesk environment link <addr> --pairing-code <code> --access <mode>`, `--from <file>`).                                |
-| `doedesk auth`        | Manage pairing codes, sessions, and DoeDesk Connect device approvals (`pairing create`, `session list/revoke/issue`, `connect-device list/approve/revoke`). |
-| `doedesk theme`       | Manage server-published themes (`set <id>`, `clear`, `show`). See [Appearance](./appearance.md#environment-themes).                                         |
-| `doedesk policy`      | Validate, inspect, and generate MDM/GPO templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`).                   |
+| Command               | Description                                                                                                                                                                                |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `doedesk environment` | Name this environment on every device (`doedesk environment name "Big Box"`, `--reset`), or link peer environments (`link <addr> --pairing-code <code> --access <mode>`, `--from <file>`). |
+| `doedesk auth`        | Manage pairing codes, sessions, and DoeDesk Connect device approvals (`pairing create`, `session list/revoke/issue`, `connect-device list/approve/revoke`).                                |
+| `doedesk theme`       | Manage server-published themes (`set <id>`, `clear`, `show`). See [Appearance](./appearance.md#environment-themes).                                                                        |
+| `doedesk policy`      | Validate, inspect, and generate MDM/GPO templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`).                                                  |
 
 ## Diagnostics and maintenance
 

@@ -83,15 +83,15 @@ function ChangePreview({
   const gt = useGT();
   const state = useHeldPreview(threadRef, id);
   if (state.kind === "loading") {
-    return <p className="text-muted-foreground text-xs">{gt("Loading…")}</p>;
+    return <p className="text-muted-foreground text-xs">{gt`Loading…`}</p>;
   }
   const lines = state.kind === "shown" ? heldPreviewLines(state.preview) : null;
   if (lines === null) {
     return (
       <p className="text-muted-foreground text-xs" data-held-preview-none>
         {state.kind === "failed"
-          ? gt("This change could not be shown.")
-          : gt("This change cannot be shown as text. Open the file to see it.")}
+          ? gt`This change could not be shown.`
+          : gt`This change cannot be shown as text. Open the file to see it.`}
       </p>
     );
   }
@@ -100,7 +100,7 @@ function ChangePreview({
       <PreviewLines lines={lines} />
       {state.kind === "shown" && state.preview.truncated ? (
         <p className="text-muted-foreground text-xs">
-          {gt("The file is long: only its beginning is shown.")}
+          {gt`The file is long: only its beginning is shown.`}
         </p>
       ) : null}
     </>
@@ -171,7 +171,7 @@ function HeldRow({
             onClick={() => setShown(!shown)}
           >
             {shown ? <ChevronDownIcon /> : <ChevronRightIcon className="rtl:rotate-180" />}
-            {shown ? gt("Hide the change") : gt("Show the change")}
+            {shown ? gt`Hide the change` : gt`Show the change`}
           </Button>
         )}
       </div>
@@ -246,18 +246,16 @@ export function HeldChangesList({
           <AlertDialogHeader>
             <AlertDialogTitle>
               {discardingName === null
-                ? gt("Discard your AI's change?")
-                : gt("Discard your AI's version of {name}?", { name: discardingName })}
+                ? gt`Discard your AI's change?`
+                : gt`Discard your AI's version of ${{ name: discardingName }}?`}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {gt(
-                "Your own file stays as it is. Your AI's version is thrown away and cannot be brought back.",
-              )}
+              {gt`Your own file stays as it is. Your AI's version is thrown away and cannot be brought back.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogClose render={<Button variant="outline" />}>
-              {gt("Keep it waiting")}
+              {gt`Keep it waiting`}
             </AlertDialogClose>
             <Button
               variant="destructive"
@@ -267,7 +265,7 @@ export function HeldChangesList({
                 setDiscarding(null);
               }}
             >
-              {gt("Discard it")}
+              {gt`Discard it`}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>

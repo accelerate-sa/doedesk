@@ -67,7 +67,7 @@ export function ChatModeNotice(props: {
           </AppText>
           <Button
             size="compact"
-            label={gt("Review the Terms of Use")}
+            label={gt`Review the Terms of Use`}
             onPress={() => {
               Keyboard.dismiss();
               navigation.navigate("PrivacyTerms", { environmentId });
@@ -88,20 +88,20 @@ export function ChatModeNotice(props: {
   const sentence =
     state.kind === "masked"
       ? state.redacted
-        ? gt("This chat is redacted: personal details are removed before it is sent.")
-        : gt("This chat is masked: personal details are replaced with stand-ins before it is sent.")
+        ? gt`This chat is redacted: personal details are removed before it is sent.`
+        : gt`This chat is masked: personal details are replaced with stand-ins before it is sent.`
       : state.kind === "notMasked"
         ? state.reason === "off"
-          ? gt("De-identification is off on this computer: this chat is sent as written.")
-          : gt("This chat is unmasked: it is sent as written, personal details included.")
+          ? gt`De-identification is off on this computer: this chat is sent as written.`
+          : gt`This chat is unmasked: it is sent as written, personal details included.`
         : state.reason === "notSetUp"
-          ? gt("De-identification is not set up on this computer, so nothing is sent yet.")
-          : gt("De-identification has stopped on this computer, so nothing is sent.");
+          ? gt`De-identification is not set up on this computer, so nothing is sent yet.`
+          : gt`De-identification has stopped on this computer, so nothing is sent.`;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={sentence}
-      accessibilityHint={gt("Opens this chat's privacy")}
+      accessibilityHint={gt`Opens this chat's privacy`}
       onPress={open}
       className="flex-row items-center gap-2 px-4 pb-3 active:opacity-70"
     >

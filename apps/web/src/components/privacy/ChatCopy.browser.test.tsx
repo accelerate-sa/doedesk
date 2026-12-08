@@ -284,7 +284,7 @@ const renderChat = (
 
 /** The app in Arabic, with the catalog as it is shipped; English again when the test is over. */
 const inArabic = async () => {
-  initializeI18n(() => {});
+  initializeI18n();
   const translations = await getTranslationsSnapshot("ar");
   return {
     wrap: (ui: ReactNode): ReactNode => (
@@ -292,7 +292,7 @@ const inArabic = async () => {
         {ui}
       </GTProvider>
     ),
-    [Symbol.dispose]: () => initializeI18n(() => {}),
+    [Symbol.dispose]: () => initializeI18n(),
   };
 };
 

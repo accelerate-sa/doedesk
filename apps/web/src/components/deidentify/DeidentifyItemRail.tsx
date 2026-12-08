@@ -11,7 +11,7 @@ import type {
   DeidentifyLayerChange,
   DeidentifyMode,
 } from "@t3tools/contracts";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, plural, part } from "gt-react";
 import { ChevronRightIcon, PinIcon, QrCodeIcon, ShieldCheckIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -73,11 +73,11 @@ function FindAndHide({
     >
       <div className="flex items-center gap-1.5">
         <Input
-          aria-label={gt("Find and hide")}
+          aria-label={gt`Find and hide`}
           dir="auto"
           nativeInput
           onChange={(event) => setTyped(event.currentTarget.value)}
-          placeholder={gt("Find words to hide")}
+          placeholder={gt`Find words to hide`}
           size="sm"
           type="search"
           value={typed}
@@ -89,12 +89,9 @@ function FindAndHide({
       {valid ? (
         <p className="text-muted-foreground text-2xs" data-slot="deidentify-find-count">
           {places === null
-            ? gt("Scanned pages are searched when you hide the words.")
-            : gt(
-                "{count, plural, =0 {Not in the text of this file.} one {{count} place in this file.} other {{count} places in this file.}}",
-                { count: places },
-              )}{" "}
-          {gt("Hidden in every file and message from now on.")}
+            ? gt`Scanned pages are searched when you hide the words.`
+            : gt`${plural({ count: places }, { "=0": "Not in the text of this file.", one: part`${{ count: places }} place in this file.`, other: part`${{ count: places }} places in this file.` })}`}{" "}
+          {gt`Hidden in every file and message from now on.`}
         </p>
       ) : null}
     </form>
@@ -153,7 +150,7 @@ function ValueRow({
         {several ? (
           <Button
             aria-expanded={open}
-            aria-label={open ? gt("Hide places") : gt("Show places")}
+            aria-label={open ? gt`Hide places` : gt`Show places`}
             onClick={() => setOpen(!open)}
             size="icon-xs"
             variant="ghost"
@@ -184,20 +181,18 @@ function ValueRow({
               <span className="truncate">
                 {/* Words of the person's own have no kind a detector gave them. */}
                 {group.rule !== undefined && first.kind === "OTHER"
-                  ? gt("Added by you")
+                  ? gt`Added by you`
                   : itemLabel(first, m)}
               </span>
               {several ? (
                 <span className="shrink-0 tabular-nums" data-slot="deidentify-value-places">
                   {"· "}
-                  {gt("{count, plural, one {{count} place} other {{count} places}}", {
-                    count: group.items.length,
-                  })}
+                  {gt`${plural({ count: group.items.length }, { one: part`${{ count: group.items.length }} place`, other: part`${{ count: group.items.length }} places` })}`}
                 </span>
               ) : null}
               {group.rule === "hide" ? (
                 <PinIcon
-                  aria-label={gt("Always hidden, added by you")}
+                  aria-label={gt`Always hidden, added by you`}
                   className="size-3 shrink-0"
                   role="img"
                 />
@@ -265,8 +260,7 @@ function ValueRow({
               >
                 <span className={cn("size-2 shrink-0 rounded-full", ACTION_DOTS[item.action])} />
                 <span className="truncate text-muted-foreground">
-                  {placeLabel(placeOf(item, pageCount)) ??
-                    gt("Place {number}", { number: index + 1 })}
+                  {placeLabel(placeOf(item, pageCount)) ?? gt`Place ${{ number: index + 1 }}`}
                 </span>
                 <span className="min-w-0 flex-1 truncate" dir="auto">
                   {item.preview}
@@ -413,7 +407,7 @@ export function DeidentifyItemRail({
     />
   );
   return (
-    <aside aria-label={gt("Items")} className="flex w-80 shrink-0 flex-col border-s bg-background">
+    <aside aria-label={gt`Items`} className="flex w-80 shrink-0 flex-col border-s bg-background">
       <FindAndHide mode={mode} onHide={onHide} texts={texts} />
       {otherForms.length === 0 ? null : (
         <div className="flex shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1.5">
@@ -422,10 +416,7 @@ export function DeidentifyItemRail({
           </span>
           {otherForms.map((form) => (
             <Button
-              aria-label={gt(
-                "{count, plural, one {Hide {words} too, {count} place} other {Hide {words} too, {count} places}}",
-                { words: form.words, count: form.places },
-              )}
+              aria-label={gt`${plural({ count: form.places }, { one: part`Hide ${{ words: form.words }} too, ${{ count: form.places }} place`, other: part`Hide ${{ words: form.words }} too, ${{ count: form.places }} places` })}`}
               data-slot="deidentify-other-form"
               key={form.words}
               onClick={() => onHide(form.words, form.action)}
@@ -441,7 +432,7 @@ export function DeidentifyItemRail({
       {summaries.length > 1 ||
       summaries.some((summary) => isPrecautionaryCategory(summary.category)) ? (
         <div
-          aria-label={gt("Show only", { $context: "label of filters that narrow a list" })}
+          aria-label={gt({ context: "label of filters that narrow a list" })`Show only`}
           className="flex shrink-0 flex-wrap gap-1 border-b px-2 py-1.5"
           data-slot="deidentify-category-filters"
           role="group"
@@ -453,7 +444,7 @@ export function DeidentifyItemRail({
             size="xs"
             variant={activeCategory === null ? "default" : "outline"}
           >
-            {gt("All", { $context: "filter, shows every kind of value" })}
+            {gt({ context: "filter, shows every kind of value" })`All`}
             <span
               className={cn(
                 "tabular-nums",
@@ -497,12 +488,10 @@ export function DeidentifyItemRail({
           {activeCategory !== null && decided.length > 1 ? (
             <div className="flex items-center justify-between gap-2 border-b bg-muted/40 py-1 ps-3 pe-2">
               <span className="min-w-0 truncate text-muted-foreground text-xs">
-                {gt("All {count} in {category}", {
-                  count: decided.length,
-                  category: foundCategoryLabel(activeCategory, m),
-                  $context:
+                {gt({
+                  context:
                     "label beside buttons that decide every listed item of one category at once; count is 2 or more",
-                })}
+                })`All ${{ count: decided.length }} in ${{ category: foundCategoryLabel(activeCategory, m) }}`}
               </span>
               {decideAll(activeCategory, decided)}
             </div>
@@ -547,13 +536,13 @@ export function DeidentifyItemRail({
           data-slot="deidentify-cover-unread"
         >
           <div className="min-w-0 flex-1">
-            <p className="font-medium text-xs">{gt("Cover unreadable graphics")}</p>
+            <p className="font-medium text-xs">{gt`Cover unreadable graphics`}</p>
             <p className="text-muted-foreground text-2xs">
-              {gt("Also hide photos and non-text graphics in this file.")}
+              {gt`Also hide photos and non-text graphics in this file.`}
             </p>
           </div>
           <Switch
-            aria-label={gt("Cover unreadable graphics")}
+            aria-label={gt`Cover unreadable graphics`}
             checked={coverUnreadMarks}
             disabled={coverUnreadBusy}
             onCheckedChange={(on) => onChanges([{ type: "setCoverUnreadMarks", on }])}

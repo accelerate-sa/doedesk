@@ -1,7 +1,7 @@
 import { SEAL_SWITCH_TEXT } from "@t3tools/client-runtime/state/thread-privacy";
 import { AuthSettingsWriteScope, type EnvironmentId, type ProjectId } from "@t3tools/contracts";
 import { File } from "expo-file-system";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useMessages, plural, part } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -68,7 +68,7 @@ export function SealFromPhone(props: {
     const data = await readAndDiscard(file.uri);
     if (data === null) {
       setBusy(false);
-      setNote({ text: gt("The file could not be read from this phone."), failed: true });
+      setNote({ text: gt`The file could not be read from this phone.`, failed: true });
       return;
     }
     if (chat.mode === "unmasked" && !(await chat.switchTo("masked"))) {
@@ -90,19 +90,13 @@ export function SealFromPhone(props: {
       setNote({ text: result.message ?? m(UNREACHABLE), failed: true });
       return;
     }
-    const sealed = gt("{name} is sealed. Your AI can ask about it as {handle}.", {
-      name: file.name,
-      handle: `\u2066${result.handle}\u2069`,
-    });
+    const sealed = gt`${{ name: file.name }} is sealed. Your AI can ask about it as ${{ handle: `\u2066${result.handle}\u2069` }}.`;
     const readable = result.copy?.readable ?? [];
     setNote({
       text:
         readable.length === 0
           ? sealed
-          : `${sealed} ${gt(
-              "{count, plural, one {{count} file in the folder with the same content stays readable: {names}.} other {{count} files in the folder with the same content stay readable: {names}.}}",
-              { count: readable.length, names: readable.slice(0, 3).join(", ") },
-            )}`,
+          : `${sealed} ${gt`${plural({ count: readable.length }, { one: part`${{ count: readable.length }} file in the folder with the same content stays readable: ${{ names: readable.slice(0, 3).join(", ") }}.`, other: part`${{ count: readable.length }} files in the folder with the same content stay readable: ${{ names: readable.slice(0, 3).join(", ") }}.` })}`}`,
       failed: false,
     });
   };
@@ -114,23 +108,19 @@ export function SealFromPhone(props: {
     if (file.size !== null && file.size > MAX_SEALED_FROM_PHONE_BYTES) {
       void readAndDiscard(file.uri);
       setNote({
-        text: gt(
-          "This file is too large to seal from a phone. Seal it in DoeDesk on the computer.",
-        ),
+        text: gt`This file is too large to seal from a phone. Seal it in DoeDesk on the computer.`,
         failed: true,
       });
       return;
     }
     Dialog.confirm({
-      title: gt("Seal {name}?", { name: file.name }),
+      title: gt`Seal ${{ name: file.name }}?`,
       message: [
-        gt(
-          "The file is sent to the computer this chat runs on and kept sealed there. Your AI can ask about it, but never opens it, and its contents never reach your AI company.",
-        ),
+        gt`The file is sent to the computer this chat runs on and kept sealed there. Your AI can ask about it, but never opens it, and its contents never reach your AI company.`,
         sealedReaderSentence(chat.status, m),
         ...(chat.mode === "unmasked" ? [m(SEAL_SWITCH_TEXT)] : []),
       ].join("\n\n"),
-      confirmText: gt("Seal", { $context: "verb, seals a file so the AI cannot open it" }),
+      confirmText: gt({ context: "verb, seals a file so the AI cannot open it" })`Seal`,
       onConfirm: () => void seal(file),
       // A file the person decides not to seal leaves no copy behind in the app.
       onCancel: () => void readAndDiscard(file.uri),
@@ -139,18 +129,16 @@ export function SealFromPhone(props: {
 
   return (
     <View className="gap-2">
-      <Text className="font-t3-bold text-base text-foreground">{gt("Sealed files")}</Text>
+      <Text className="font-t3-bold text-base text-foreground">{gt`Sealed files`}</Text>
       <Text className="text-sm leading-normal text-foreground-muted">
-        {gt(
-          "Seal a file your AI must never open, such as a signed contract. Your AI can ask about it, and its answers are counted.",
-        )}
+        {gt`Seal a file your AI must never open, such as a signed contract. Your AI can ask about it, and its answers are counted.`}
       </Text>
       {allowed ? (
         <Button
           size="compact"
           icon={LOCK_SYMBOL}
           loading={busy}
-          label={gt("Seal a file from this phone")}
+          label={gt`Seal a file from this phone`}
           onPress={() => void choose()}
         />
       ) : (

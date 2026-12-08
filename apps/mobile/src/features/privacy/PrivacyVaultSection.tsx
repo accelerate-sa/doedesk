@@ -1,5 +1,5 @@
 import type { EnvironmentId, PrivacyStatus, PrivacyVaultEntry } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useMessages, plural, part } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -82,11 +82,9 @@ export function PrivacyVaultSection(props: {
 
   const stopHiding = (value: string, payload: Parameters<typeof actions.changeVault>[0]) =>
     Dialog.confirm({
-      title: gt("Never hide “{value}”?", { value }),
-      message: gt(
-        "From the next message on, these words reach your AI company as written, in every chat on this computer.",
-      ),
-      confirmText: gt("Never hide"),
+      title: gt`Never hide “${{ value }}”?`,
+      message: gt`From the next message on, these words reach your AI company as written, in every chat on this computer.`,
+      confirmText: gt`Never hide`,
       destructive: true,
       onConfirm: () => void change(payload),
     });
@@ -95,11 +93,9 @@ export function PrivacyVaultSection(props: {
     const value = words.trim();
     if (value.length === 0) return;
     Dialog.confirm({
-      title: gt("Never hide “{value}”?", { value }),
-      message: gt(
-        "From the next message on, these words reach your AI company as written, in every chat on this computer.",
-      ),
-      confirmText: gt("Never hide"),
+      title: gt`Never hide “${{ value }}”?`,
+      message: gt`From the next message on, these words reach your AI company as written, in every chat on this computer.`,
+      confirmText: gt`Never hide`,
       destructive: true,
       onConfirm: () =>
         void change({ action: "stopMaskingValue", value }).then((changed) => {
@@ -111,22 +107,17 @@ export function PrivacyVaultSection(props: {
   return (
     <>
       <ListSection
-        title={gt("Hidden values")}
-        footer={gt(
-          "The real values stay on the computer. They are read and shown here only while this list is open.",
-        )}
+        title={gt`Hidden values`}
+        footer={gt`The real values stay on the computer. They are read and shown here only while this list is open.`}
       >
         <View className="gap-3 px-4 py-3">
           <Text className="text-sm text-foreground">
-            {gt(
-              "{count, plural, one {This computer hides {count} value.} other {This computer hides {count} values.}}",
-              { count: props.status.vaultSize },
-            )}
+            {gt`${plural({ count: props.status.vaultSize }, { one: part`This computer hides ${{ count: props.status.vaultSize }} value.`, other: part`This computer hides ${{ count: props.status.vaultSize }} values.` })}`}
           </Text>
           {props.allowed ? (
             <Button
               size="compact"
-              label={shown ? gt("Hide real values") : gt("Show real values")}
+              label={shown ? gt`Hide real values` : gt`Show real values`}
               onPress={() => {
                 setProblem(null);
                 setShown(!shown);
@@ -134,15 +125,15 @@ export function PrivacyVaultSection(props: {
             />
           ) : (
             <Text className="text-xs text-foreground-muted">
-              {gt("This device may not read this computer's real values.")}
+              {gt`This device may not read this computer's real values.`}
             </Text>
           )}
           {shown && loading ? (
-            <Text className="text-xs text-foreground-muted">{gt("Loading…")}</Text>
+            <Text className="text-xs text-foreground-muted">{gt`Loading…`}</Text>
           ) : null}
           {shown && failed ? (
             <Text className="text-xs text-danger-foreground">
-              {gt("The values could not be read from the computer.")}
+              {gt`The values could not be read from the computer.`}
             </Text>
           ) : null}
         </View>
@@ -155,7 +146,7 @@ export function PrivacyVaultSection(props: {
                   key={entry.token}
                   entry={entry}
                   busy={busy}
-                  actionLabel={entry.removable === false ? null : gt("Never hide")}
+                  actionLabel={entry.removable === false ? null : gt`Never hide`}
                   onAction={() =>
                     stopHiding(entry.value, { action: "stopMasking", token: entry.token })
                   }
@@ -163,24 +154,19 @@ export function PrivacyVaultSection(props: {
               ))}
         {lists !== null && lists.hidden.length > MAX_LISTED_VALUES ? (
           <Text className="border-t border-border-subtle px-4 py-3 text-xs text-foreground-muted">
-            {gt(
-              "{count, plural, one {And {count} more value. Manage it in DoeDesk on the computer.} other {And {count} more values. Manage them in DoeDesk on the computer.}}",
-              { count: lists.hidden.length - MAX_LISTED_VALUES },
-            )}
+            {gt`${plural({ count: lists.hidden.length - MAX_LISTED_VALUES }, { one: part`And ${{ count: lists.hidden.length - MAX_LISTED_VALUES }} more value. Manage it in DoeDesk on the computer.`, other: part`And ${{ count: lists.hidden.length - MAX_LISTED_VALUES }} more values. Manage them in DoeDesk on the computer.` })}`}
           </Text>
         ) : null}
       </ListSection>
       {lists === null ? null : (
         <>
           <ListSection
-            title={gt("Always hidden")}
-            footer={gt(
-              "Words you asked to be hidden wherever they stand. Add one while reviewing a file before it is sent.",
-            )}
+            title={gt`Always hidden`}
+            footer={gt`Words you asked to be hidden wherever they stand. Add one while reviewing a file before it is sent.`}
           >
             {lists.alwaysHidden.length === 0 ? (
               <Text className="px-4 py-3 text-sm text-foreground-muted">
-                {gt("Nothing is on this list.")}
+                {gt`Nothing is on this list.`}
               </Text>
             ) : (
               lists.alwaysHidden.map((entry) => (
@@ -188,19 +174,19 @@ export function PrivacyVaultSection(props: {
                   key={entry.token}
                   entry={entry}
                   busy={busy}
-                  actionLabel={gt("Stop always hiding")}
+                  actionLabel={gt`Stop always hiding`}
                   onAction={() => void change({ action: "unpin", token: entry.token })}
                 />
               ))
             )}
           </ListSection>
           <ListSection
-            title={gt("Never hidden")}
-            footer={gt("Words sent as written in every chat on this computer.")}
+            title={gt`Never hidden`}
+            footer={gt`Words sent as written in every chat on this computer.`}
           >
             {lists.neverHidden.length === 0 ? (
               <Text className="px-4 py-3 text-sm text-foreground-muted">
-                {gt("Nothing is on this list.")}
+                {gt`Nothing is on this list.`}
               </Text>
             ) : (
               lists.neverHidden.map((entry) => (
@@ -208,15 +194,15 @@ export function PrivacyVaultSection(props: {
                   key={entry.token}
                   entry={entry}
                   busy={busy}
-                  actionLabel={gt("Hide again")}
+                  actionLabel={gt`Hide again`}
                   onAction={() => void change({ action: "maskAgain", token: entry.token })}
                 />
               ))
             )}
             <View className="gap-2 border-t border-border-subtle px-4 py-3">
               <TextInput
-                accessibilityLabel={gt("Words to never hide")}
-                placeholder={gt("A word or a few words")}
+                accessibilityLabel={gt`Words to never hide`}
+                placeholder={gt`A word or a few words`}
                 autoCapitalize="none"
                 autoCorrect={false}
                 maxLength={200}
@@ -229,7 +215,7 @@ export function PrivacyVaultSection(props: {
               <Button
                 size="compact"
                 disabled={busy || words.trim().length === 0}
-                label={gt("Never hide these words")}
+                label={gt`Never hide these words`}
                 onPress={addNeverHide}
               />
             </View>

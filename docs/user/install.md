@@ -37,31 +37,45 @@ The Mac, Windows and Linux AppImage builds update themselves. See
 ## First run
 
 DoeDesk opens its [welcome page](./welcome-page.md) and asks one thing per step, in English or
-Arabic: the language, how names are found, your DoeDesk account, two optional questions about
-your work, usage data where it applies, and the AI to use. The two that matter most:
+Arabic: the language, de-identification, your DoeDesk account and the Terms, two optional
+questions about your work, usage data where it applies, an AI tool, and the phone app. In
+Developer mode it also offers to import folders. The two steps that matter most:
 
-1. **How names are found.** Sign in to DoeDesk Cloud with a Saudi mobile number or an email
+1. **De-identification.** Sign in to DoeDesk Cloud with a Saudi mobile number or an email
    address, or enter the address of your own detection service. See
    [Finding the names](./privacy.md#finding-the-names).
-2. **Your AI.** DoeDesk uses the AI subscription you already have. It lists the AI tools it
-   found on the computer and helps you install or sign in to one.
+2. **Connect an AI tool.** DoeDesk uses the AI subscription you already have. It lists Claude,
+   Codex and Antigravity (Gemini) and sets up the ones you pick.
 
 Then open a folder, start a chat, and read [Privacy](./privacy.md) for how to give your AI
 files and review what was found.
 
 ## Set up your AI
 
-You need one AI tool that is installed and signed in. Set it up on the welcome page or later in
-**Settings → AI accounts**.
+You need one AI tool that is installed and signed in. Setup is the same three steps for
+**Claude**, **Codex (ChatGPT)** and **Antigravity (Gemini)**, with no terminal:
 
-| AI tool                  | How to set it up                                                                                            |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| **Claude**               | **Set up** on the welcome page downloads Claude and opens sign-in in your browser.                          |
-| **Codex (ChatGPT)**      | **Continue with ChatGPT** signs you in with your ChatGPT account. **Use existing CLI** uses your own Codex. |
-| **Gemini (Antigravity)** | Install Antigravity and sign in with Google under **Settings → AI accounts**.                               |
+1. **Install.** Select **Set up** on a tool, or **Set up all**. DoeDesk downloads it with its
+   official installer.
+2. **Open the sign-in page.** Sign in at claude.ai, ChatGPT or Google in your browser. DoeDesk
+   never asks for that account's password.
+3. **Paste the code**, only when you use DoeDesk from another device.
+
+**Other ways to sign in** offers an API key or a terminal. **Find an installed AI program**
+points DoeDesk at a tool you installed yourself. If you skipped this step, a chat shows a
+**Set up** button for an AI tool above the message box. See
+[AI tools on the welcome page](./welcome-page.md#ai-tools), and manage the tools later in
+**Settings → AI accounts**.
 
 All three work in Masked and Redacted chats on Mac, Windows and Linux; see
 [Which AI tools work on confidential files](./ai-tools.md) for what differs on each system.
+
+## Phone app
+
+The phone step of setup, and **Settings → About → Mobile app**, show where to get the phone app.
+It needs no Developer mode. It connects to DoeDesk on your computer through
+[remote access](./remote-access.md); your computer runs the chats and has to stay on. In a
+Masked chat the phone shows real values restored by that computer.
 
 ## For developers
 
@@ -94,23 +108,17 @@ Select a WSL distro in **Settings → Sharing & access** to run agents and folde
 (install the AI tools inside that distro). Masked and Redacted chats have not been tested
 there: see [DoeDesk on Windows](./windows.md#windows-subsystem-for-linux).
 
-### Mobile app
-
-**Settings → About → Mobile app** shows where to get the phone app. It connects to DoeDesk on
-your computer through [remote access](./remote-access.md); your computer runs the chats and has
-to stay on. In a Masked chat the phone shows real values restored by that computer.
-
 ## Providers
 
 DoeDesk offers three AI tools. Open **Settings → AI accounts**, select the computer, and turn on
 the ones you use. Installation and sign-in always happen on the computer
 the chats run on.
 
-| Provider        | Install and authenticate                                                                                                 | Guide                                     |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
-| **Codex**       | Connect with ChatGPT in Settings, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. | [Codex](./providers-codex.md)             |
-| **Claude**      | Install and sign in from Settings, or use a `claude` already on the computer.                                            | [Claude](./providers-claude.md)           |
-| **Antigravity** | Install the managed runtime and sign in with Google in Settings.                                                         | [Antigravity](./providers-antigravity.md) |
+| Provider        | Install and authenticate                                                                                                                            | Guide                                     |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| **Codex**       | **Set up** installs the Codex CLI and signs in with ChatGPT, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`. | [Codex](./providers-codex.md)             |
+| **Claude**      | **Set up** installs Claude and signs in at claude.ai, or use a `claude` already on the computer.                                                    | [Claude](./providers-claude.md)           |
+| **Antigravity** | **Set up** installs the managed runtime and signs in with Google.                                                                                   | [Antigravity](./providers-antigravity.md) |
 
 All three tools work in Masked and Redacted chats on Mac, Windows and Linux; see
 [Which AI tools work on confidential files](./ai-tools.md).
