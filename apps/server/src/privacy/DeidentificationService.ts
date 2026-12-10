@@ -85,7 +85,7 @@ import * as PrivacyGateway from "./PrivacyGateway.ts";
  * as a layer under the server's state, and a copy is made from the file and its layer on demand.
  */
 
-const MAX_FILE_BYTES = 50 * 1024 * 1024;
+const MAX_FILE_BYTES = 200 * 1024 * 1024;
 /** A long sheet is shown by its first rows: the whole of it is still searched and rewritten. */
 const SHEET_PREVIEW_ROWS = 2000;
 /** Pages sent in one answer: a long document is read a screen or two at a time. */
@@ -401,31 +401,45 @@ const VISUAL_FAMILIES: ReadonlySet<DeidentificationLayer["family"]> = new Set([
   "pptx",
 ]);
 
-const wireLayer = (layer: DeidentificationLayer, context?: DeidentifyContext): DeidentifyLayer => ({
-  family: layer.family,
-  defaultMode: layer.defaultMode,
-  reviewState: layer.reviewState,
-  items: layer.items.map((item) => ({
-    id: item.id,
-    source: item.source,
-    action: item.action,
-    kind: item.kind,
-    label: item.label,
-    ...(item.preview === undefined ? {} : { preview: item.preview }),
-    ...(item.replacement === undefined ? {} : { replacement: item.replacement }),
-    ...(item.origin === undefined ? {} : { origin: item.origin }),
-    ...(item.code === undefined ? {} : { code: item.code }),
-    ...(valueOfItem(item) === undefined ? {} : { value: valueOfItem(item) }),
-    ...(item.rule === undefined ? {} : { rule: item.rule }),
-    target: item.target,
-  })),
-  unchecked: layer.warnings.length > 0,
-  ...(VISUAL_FAMILIES.has(layer.family)
-    ? { coverUnreadMarks: layer.coverUnreadMarks ?? context?.policy?.coverUnreadInk === true }
-    : {}),
-  fileRevision: layer.fileHash.slice(0, 16),
-  revision: revisionOf(layer),
-});
+const uncheckedReasonOf = (warnings: ReadonlyArray<string>): string | undefined => {
+  for (const warning of warnings) {
+    if (warning.startsWith("unread-picture: ")) {
+      const reason = warning.slice("unread-picture: ".length).trim();
+      if (reason.length > 0) return reason.slice(0, 300);
+    }
+  }
+  return undefined;
+};
+
+const wireLayer = (layer: DeidentificationLayer, context?: DeidentifyContext): DeidentifyLayer => {
+  const uncheckedReason = uncheckedReasonOf(layer.warnings);
+  return {
+    family: layer.family,
+    defaultMode: layer.defaultMode,
+    reviewState: layer.reviewState,
+    items: layer.items.map((item) => ({
+      id: item.id,
+      source: item.source,
+      action: item.action,
+      kind: item.kind,
+      label: item.label,
+      ...(item.preview === undefined ? {} : { preview: item.preview }),
+      ...(item.replacement === undefined ? {} : { replacement: item.replacement }),
+      ...(item.origin === undefined ? {} : { origin: item.origin }),
+      ...(item.code === undefined ? {} : { code: item.code }),
+      ...(valueOfItem(item) === undefined ? {} : { value: valueOfItem(item) }),
+      ...(item.rule === undefined ? {} : { rule: item.rule }),
+      target: item.target,
+    })),
+    unchecked: layer.warnings.length > 0,
+    ...(uncheckedReason === undefined ? {} : { uncheckedReason }),
+    ...(VISUAL_FAMILIES.has(layer.family)
+      ? { coverUnreadMarks: layer.coverUnreadMarks ?? context?.policy?.coverUnreadInk === true }
+      : {}),
+    fileRevision: layer.fileHash.slice(0, 16),
+    revision: revisionOf(layer),
+  };
+};
 
 /** The number a part goes by where there are several of its kind: the second header, slide 4. */
 const numberOfPart = (name: string): number => Number(/(\d+)\.xml$/u.exec(name)?.[1] ?? "") || 1;
@@ -1005,9 +1019,16 @@ const make = Effect.gen(function* () {
     // A word that has since become a value of a sealed file is no longer sent as written.
     const { vault } = context.pseudonymizer;
     const words = neverHiddenIn(projectId).filter((word) => !vault.isSealedValue(word));
-    return words.length === 0
-      ? context
-      : { ...context, neverMask: [...(context.neverMask ?? []), ...words] };
+    const services = yield* Effect.context<never>();
+    const onOcrFailure: DeidentifyContext["onOcrFailure"] = (event) => {
+      context.onOcrFailure?.(event);
+      Effect.runSyncWith(services)(Effect.logWarning("privacy OCR read failed", event));
+    };
+    return {
+      ...context,
+      ...(words.length === 0 ? {} : { neverMask: [...(context.neverMask ?? []), ...words] }),
+      onOcrFailure,
+    };
   });
 
   const inspect: DeidentificationService["Service"]["inspect"] = Effect.fn(

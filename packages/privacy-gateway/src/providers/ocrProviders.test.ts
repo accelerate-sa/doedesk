@@ -49,6 +49,81 @@ describe("DoeDesk Cloud and a service of one's own", () => {
     expect(calls[0]?.headers.get("content-type")).toBe("image/png");
     await expect(provider.testConnection()).resolves.toMatchObject({ ok: false });
   });
+
+  it("polls 202 async operations on the same host and retries transient 503s", async () => {
+    const opUrl = "https://api.doedesk.com/v1/ocr/operations/op-123?layout=1";
+    const cloud = recorded(
+      new Response(JSON.stringify({ error: { message: "busy" } }), {
+        status: 503,
+        headers: { "retry-after": "1" },
+      }),
+      new Response(JSON.stringify({ status: "running" }), {
+        status: 202,
+        headers: { "operation-location": opUrl, "retry-after": "1" },
+      }),
+      new Response(JSON.stringify({ status: "running" }), {
+        status: 202,
+        headers: { "retry-after": "1" },
+      }),
+      json({ text: "Hello", pages: 2, layout: { pages: [], handwritten: [] } }),
+    );
+    const provider = makeOcrProvider(
+      { provider: "doedeskCloud", settings: {}, secrets: { token: "cloud-token" } },
+      cloud.runtime,
+    );
+    const answer = await provider.readLayout?.(PDF, "application/pdf");
+    expect(answer).toMatchObject({ text: "Hello", pages: 2 });
+    expect(cloud.calls[0]?.headers.get("prefer")).toBe("respond-async");
+    expect(cloud.calls[1]?.headers.get("prefer")).toBe("respond-async");
+    expect(cloud.calls[2]?.method).toBe("GET");
+    expect(cloud.calls[2]?.url).toBe(opUrl);
+    expect(cloud.calls[2]?.headers.get("authorization")).toBe("Bearer cloud-token");
+    expect(cloud.calls[3]?.url).toBe(opUrl);
+  });
+
+  it("refuses cross-host Operation-Location headers and keeps supportsPdfLayout per provider", async () => {
+    const evil = recorded(
+      new Response(null, {
+        status: 202,
+        headers: { "operation-location": "https://evil.example/steal-token" },
+      }),
+    );
+    const cloud = makeOcrProvider(
+      { provider: "doedeskCloud", settings: {}, secrets: { token: "secret-token" } },
+      evil.runtime,
+    );
+    await expect(cloud.readLayout?.(PDF, "application/pdf")).rejects.toMatchObject({
+      kind: "unreadable",
+    });
+    expect(evil.calls).toHaveLength(1);
+
+    // Only image-only layout providers (Reducto, AWS Textract) advertise supportsPdfLayout: false.
+    const reducto = makeOcrProvider({
+      provider: "reducto",
+      settings: {},
+      secrets: { apiKey: "k" },
+    });
+    const textract = makeOcrProvider({
+      provider: "awsTextract",
+      settings: { region: "us-east-1", accessKeyId: "id" },
+      secrets: { secretAccessKey: "sec" },
+    });
+    const azure = makeOcrProvider({
+      provider: "azureDocumentIntelligence",
+      settings: { endpoint: "https://contoso.cognitiveservices.azure.com" },
+      secrets: { apiKey: "k" },
+    });
+    const google = makeOcrProvider({
+      provider: "googleDocumentAi",
+      settings: { projectId: "p", location: "us", processorId: "proc" },
+      secrets: { accessToken: "t" },
+    });
+    expect(cloud.supportsPdfLayout).toBe(true);
+    expect(azure.supportsPdfLayout).toBe(true);
+    expect(google.supportsPdfLayout).toBe(true);
+    expect(reducto.supportsPdfLayout).toBe(false);
+    expect(textract.supportsPdfLayout).toBe(false);
+  });
 });
 
 describe("Azure AI Document Intelligence", () => {

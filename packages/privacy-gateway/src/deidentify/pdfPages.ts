@@ -1,8 +1,11 @@
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
 import * as NodeZlib from "node:zlib";
 
 import { encodeRasterAs, type Raster } from "../redaction/raster.ts";
+
+const deflateAsync = NodeUtil.promisify(NodeZlib.deflate);
 
 /**
  * A PDF as pictures of its pages, and pictures as a PDF. A PDF's own text is not what a person
@@ -23,13 +26,16 @@ export interface PdfRenderOptions {
   readonly scale?: number | undefined;
   /** A page that would be larger than this in pixels is drawn smaller. */
   readonly maxPagePixels?: number | undefined;
-  /** More pages than this and the file is refused before any is drawn. */
+  /** More pages than this and the file is refused before any is drawn. Unset: uncapped. */
   readonly maxPages?: number | undefined;
+  /** Maximum pages per native PDF OCR chunk (defaults to 15). */
+  readonly chunkMaxPages?: number | undefined;
+  /** Maximum bytes per native PDF OCR chunk (defaults to 12 MB). */
+  readonly chunkMaxBytes?: number | undefined;
 }
 
 const DEFAULT_SCALE = 300 / 72;
 const DEFAULT_MAX_PAGE_PIXELS = 16_000_000;
-const DEFAULT_MAX_PAGES = 500;
 
 export interface RenderedPage {
   /** Counted from 0. */
@@ -129,7 +135,7 @@ export const openPdf = async (
       cause,
     });
   }
-  if (document.numPages > (options.maxPages ?? DEFAULT_MAX_PAGES)) {
+  if (options.maxPages !== undefined && document.numPages > options.maxPages) {
     const pages = document.numPages;
     await close();
     throw new UnreadablePdfError(`The PDF has ${pages} pages, more than can be de-identified.`);
@@ -210,7 +216,7 @@ export class PagePdfBuilder {
   }> = [];
 
   async addPage(raster: Raster, widthPoints: number, heightPoints: number): Promise<void> {
-    const deflated = NodeZlib.deflateSync(raster.data, { level: 6 });
+    const deflated = await deflateAsync(raster.data, { level: 6 });
     const photo = deflated.length > raster.data.length * PHOTO_SHARE;
     this.#pages.push({
       width: widthPoints,

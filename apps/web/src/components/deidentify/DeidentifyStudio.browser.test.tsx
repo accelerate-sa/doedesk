@@ -60,6 +60,8 @@ interface FakeFile {
   readonly layout?: (want: DeidentifyOfficeLayoutWant) => LayoutPiece | undefined;
   /** Whether unread graphics are covered: set for a file that has pictures to cover. */
   readonly coverUnreadMarks?: boolean;
+  readonly unchecked?: boolean;
+  readonly uncheckedReason?: string;
 }
 
 /**
@@ -435,6 +437,7 @@ const fakeClient = (files: Readonly<Record<string, FakeFile>>) => {
   const layers = new Map<string, DeidentifyLayer>();
   const pictures: Array<string> = [];
   const asked: Array<DeidentifyOfficeLayoutWant> = [];
+  const rescans: Array<string> = [];
   let made = 0;
   /** The text of the file a change is being made to, where it is a text file. */
   let written = LETTER;
@@ -473,7 +476,8 @@ const fakeClient = (files: Readonly<Record<string, FakeFile>>) => {
       defaultMode: "mask",
       reviewState: "unreviewed",
       items: file.items.map(valued),
-      unchecked: false,
+      unchecked: file.unchecked === true,
+      ...(file.uncheckedReason === undefined ? {} : { uncheckedReason: file.uncheckedReason }),
       ...(file.coverUnreadMarks === undefined ? {} : { coverUnreadMarks: file.coverUnreadMarks }),
       fileRevision: key,
       revision: "0",
@@ -600,8 +604,9 @@ const fakeClient = (files: Readonly<Record<string, FakeFile>>) => {
     alwaysReviewBeforeSend: false,
   } as const;
   const client: DeidentifyClient = {
-    inspect: async (file): Promise<DeidentifyInspection> => {
+    inspect: async (file, options): Promise<DeidentifyInspection> => {
       const key = keyOf(file);
+      if (options?.rescan === true) rescans.push(key);
       return {
         ok: true,
         name: key.slice(key.lastIndexOf("/") + 1),
@@ -662,7 +667,7 @@ const fakeClient = (files: Readonly<Record<string, FakeFile>>) => {
       return { ok: true };
     },
   };
-  return { client, layers, pictures, asked, neverHidden };
+  return { client, layers, pictures, asked, rescans, neverHidden };
 };
 
 const workspaceFile = (path: string): DeidentifyFileRef => ({
@@ -3019,5 +3024,56 @@ describe.each(INTERFACES)("right-to-left content in the $language interface", (s
     expect(getComputedStyle(named).direction).toBe(
       /\p{Script=Arabic}/u.test(named.textContent ?? "") ? "rtl" : "ltr",
     );
+  });
+
+  it("shows a warning banner with a retry button when PDF pages could not be read", async () => {
+    using app = await inInterface(shown);
+    const { client, rescans } = fakeClient({
+      "scan.pdf": {
+        family: "pdf",
+        unchecked: true,
+        uncheckedReason: "The reading service answered 504.",
+        items: [
+          {
+            id: "unread-0",
+            source: "auto",
+            action: "mask",
+            kind: "OTHER",
+            label: "Picture that was not read",
+            origin: "unreadable",
+            target: {
+              type: "region",
+              page: 0,
+              polygon: [
+                { x: 0, y: 0 },
+                { x: 1, y: 0 },
+                { x: 1, y: 1 },
+                { x: 0, y: 1 },
+              ],
+            },
+          },
+        ],
+        preview: {
+          type: "pages",
+          pages: [
+            {
+              index: 0,
+              width: 800,
+              height: 600,
+              urls: { original: "/p/0/orig", deidentified: "/p/0/deid" },
+            },
+          ],
+        },
+      },
+    });
+    const ref = workspaceFile("scan.pdf");
+    await using _screen = await render(
+      app.wrap(<DeidentifyStudioDialog client={client} file={ref} onOpenChange={() => {}} open />),
+    );
+    const banner = page.getByRole("alert");
+    await expect.element(banner).toBeVisible();
+    expect(banner.element().textContent).toContain("The reading service answered 504.");
+    await banner.getByRole("button").click();
+    await expect.poll(() => rescans).toEqual(["scan.pdf"]);
   });
 });

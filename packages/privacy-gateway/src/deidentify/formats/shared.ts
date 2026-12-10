@@ -19,6 +19,19 @@ export interface SourceFile {
   readonly mtimeMs?: number | undefined;
 }
 
+/** Metadata recorded when OCR reading fails on a file or PDF chunk. Never carries document text. */
+export interface OcrFailureEvent {
+  readonly mediaType: string;
+  readonly bytes: number;
+  readonly startPage?: number | undefined;
+  readonly pageCount?: number | undefined;
+  readonly totalPages?: number | undefined;
+  readonly durationMs: number;
+  readonly kind: string;
+  readonly status?: number | undefined;
+  readonly message: string;
+}
+
 /** What de-identification works with. Everything here runs on this computer but the reader. */
 export interface DeidentifyContext {
   /** The gateway's own: its detector finds values, its vault keeps the masked ones. */
@@ -31,6 +44,8 @@ export interface DeidentifyContext {
   readonly neverMask?: ReadonlyArray<string> | undefined;
   readonly policy?: Partial<RedactionPolicy> | undefined;
   readonly pdf?: PdfRenderOptions | undefined;
+  /** Structured diagnostic hook for OCR failures (never includes document content). */
+  readonly onOcrFailure?: ((event: OcrFailureEvent) => void) | undefined;
 }
 
 export interface Detection {

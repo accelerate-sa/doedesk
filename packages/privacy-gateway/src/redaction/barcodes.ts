@@ -16,7 +16,7 @@ import { expandQuad, frameOf, type Point } from "./geometry.ts";
 export interface CodeImage {
   readonly width: number;
   readonly height: number;
-  readonly data: Uint8Array;
+  readonly data: Uint8Array | Uint8ClampedArray;
 }
 
 /** The fields of a Saudi e-invoice's QR code (ZATCA), tags 1 to 5. */
@@ -314,7 +314,7 @@ const decodeSafely = (text: string): string => {
   }
 };
 
-interface DecodedSymbol {
+export interface DecodedSymbol {
   readonly text: string;
   readonly format: string;
   readonly isValid?: boolean;
@@ -387,15 +387,21 @@ const LINEAR = /^(?:Code|EAN|UPC|ITF|Codabar|DataBar|DX)/u;
 const MARGIN_SHARE = 0.08;
 const MIN_MARGIN = 4;
 
-const darkAt = (rgba: Uint8ClampedArray, width: number, height: number, point: Point): boolean => {
+const darkAt = (
+  data: Uint8Array | Uint8ClampedArray,
+  channels: 3 | 4,
+  width: number,
+  height: number,
+  point: Point,
+): boolean => {
   const x = Math.round(point.x);
   const y = Math.round(point.y);
   if (x < 0 || y < 0 || x >= width || y >= height) return false;
-  const index = (y * width + x) * 4;
+  const index = (y * width + x) * channels;
   return (
-    (rgba[index] as number) * 0.299 +
-      (rgba[index + 1] as number) * 0.587 +
-      (rgba[index + 2] as number) * 0.114 <
+    (data[index] as number) * 0.299 +
+      (data[index + 1] as number) * 0.587 +
+      (data[index + 2] as number) * 0.114 <
     128
   );
 };
@@ -405,7 +411,8 @@ const darkAt = (rgba: Uint8ClampedArray, width: number, height: number, point: P
  * walking away from that line for as long as the same bars are met.
  */
 const barsAround = (
-  rgba: Uint8ClampedArray,
+  data: Uint8Array | Uint8ClampedArray,
+  channels: 3 | 4,
   width: number,
   height: number,
   quad: ReadonlyArray<Point>,
@@ -417,7 +424,7 @@ const barsAround = (
     let bars = "";
     for (let index = 0; index < samples; index += 1) {
       const share = (index + 0.5) / samples;
-      bars += darkAt(rgba, width, height, {
+      bars += darkAt(data, channels, width, height, {
         x: from.x + (to.x - from.x) * share + frame.across.x * shift,
         y: from.y + (to.y - from.y) * share + frame.across.y * shift,
       })
@@ -448,6 +455,32 @@ const barsAround = (
   return [move(p0, -up), move(p1, -up), move(p2, down), move(p3, down)];
 };
 
+/** Turns raw ZXing symbols (from in-process or worker decoding) into inspected `DetectedCode`s. */
+export const symbolsToDetectedCodes = (
+  image: CodeImage,
+  symbols: ReadonlyArray<DecodedSymbol>,
+): ReadonlyArray<DetectedCode> => {
+  const pixels = image.width * image.height;
+  const channels: 3 | 4 = image.data.length === pixels * 4 ? 4 : 3;
+  return symbols
+    .filter((symbol) => symbol.isValid !== false)
+    .map((symbol): DetectedCode => {
+      const { topLeft, topRight, bottomRight, bottomLeft } = symbol.position;
+      const corners = [topLeft, topRight, bottomRight, bottomLeft];
+      const quad = LINEAR.test(symbol.format)
+        ? barsAround(image.data, channels, image.width, image.height, corners)
+        : corners;
+      const frame = frameOf(quad);
+      const margin = Math.max(MIN_MARGIN, MARGIN_SHARE * Math.min(frame.width, frame.height));
+      return {
+        format: symbol.format,
+        text: symbol.text,
+        polygon: expandQuad(quad, frame, margin, margin),
+        inspection: inspectCodePayload(symbol.text, symbol.format),
+      };
+    });
+};
+
 /**
  * Every QR code and barcode in an image, decoded, with where it is and what it holds. Nothing
  * leaves this computer. Rejects with `CodeReaderUnavailableError` when the decoder cannot run.
@@ -459,21 +492,5 @@ export const detectCodes = async (image: CodeImage): Promise<ReadonlyArray<Detec
     { data: rgba, width: image.width, height: image.height },
     { tryHarder: true, maxNumberOfSymbols: 32 },
   );
-  return symbols
-    .filter((symbol) => symbol.isValid !== false)
-    .map((symbol): DetectedCode => {
-      const { topLeft, topRight, bottomRight, bottomLeft } = symbol.position;
-      const corners = [topLeft, topRight, bottomRight, bottomLeft];
-      const quad = LINEAR.test(symbol.format)
-        ? barsAround(rgba, image.width, image.height, corners)
-        : corners;
-      const frame = frameOf(quad);
-      const margin = Math.max(MIN_MARGIN, MARGIN_SHARE * Math.min(frame.width, frame.height));
-      return {
-        format: symbol.format,
-        text: symbol.text,
-        polygon: expandQuad(quad, frame, margin, margin),
-        inspection: inspectCodePayload(symbol.text, symbol.format),
-      };
-    });
+  return symbolsToDetectedCodes({ width: image.width, height: image.height, data: rgba }, symbols);
 };

@@ -13811,6 +13811,8 @@
   "54162157d53a051b": "Back to the files",
   "b8e6dbddbb48c324": "Checking this file…",
   "7f571fca8a798d69": "This file could not be opened for review from here. It is checked automatically when the message is sent.",
+  "394a3255777f067e": "일부 페이지를 읽지 못해 데이터를 보호하기 위해 가려 두었습니다.",
+  "1dc17674099925a1": "일부 영역을 확인하지 못해 결정하실 때까지 숨겨진 상태로 유지됩니다.",
   "89bfb99d28f91fdb": "No personal details were found in this file.",
   "5ae327009ed41b0c": "These are the personal details found in this file, as they stand in it. Choose what your AI gets in place of each one.",
   "3b2f12301af3496d": ["All ", ["count"]],

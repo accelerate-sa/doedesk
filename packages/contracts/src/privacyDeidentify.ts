@@ -144,6 +144,8 @@ export const DeidentifyLayer = Schema.Struct({
   items: Schema.Array(DeidentifyItem),
   /** True when some of the file could not be checked and is hidden until a person looks. */
   unchecked: Schema.Boolean,
+  /** Safe failure detail from the reading service when `unchecked` is true (never document text). */
+  uncheckedReason: Schema.optional(Schema.String),
   /**
    * True when photos and non-text marks the reader did not read as text are covered in this file.
    * Optional for an older server or non-visual file.

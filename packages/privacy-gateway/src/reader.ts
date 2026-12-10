@@ -1,6 +1,6 @@
 import * as NodeCrypto from "node:crypto";
 
-import { kindOfStatus } from "./providers/http.ts";
+import { hostOf, kindOfStatus } from "./providers/http.ts";
 import { ProviderError } from "./providers/types.ts";
 import { sanitizeIngestedText } from "./worker/sanitize.ts";
 
@@ -12,6 +12,12 @@ export interface Reader {
    * support sending a redacted image; `layout` is checked by the caller (redaction/layout.ts).
    */
   readonly readLayout?: (bytes: Buffer, mediaType: string) => Promise<ReaderLayoutAnswer>;
+  /**
+   * Whether this reader accepts `application/pdf` directly with per-page word positions.
+   * When `false` (image-only providers like Reducto and AWS Textract), PDFs are rendered to
+   * page PNGs. Otherwise PDFs are sent natively (chunked when large) without PNG fallback.
+   */
+  readonly supportsPdfLayout?: boolean | undefined;
 }
 
 export interface ReaderLayoutAnswer {
@@ -26,6 +32,9 @@ export interface RemoteReaderOptions {
   readonly endpoint: string;
   readonly token?: string | undefined;
   readonly fetch?: typeof fetch | undefined;
+  readonly sleep?: ((milliseconds: number) => Promise<void>) | undefined;
+  /** False disables transient retries (e.g. connection health checks). Defaults to true. */
+  readonly retry?: boolean | undefined;
   /** Told about each file the service read: its size, and the page count when the service says. */
   readonly onRead?: ((read: ReaderUsage) => void) | undefined;
 }
@@ -37,26 +46,91 @@ export interface ReaderUsage {
   readonly pages: number | undefined;
 }
 
+const RETRY_WAITS_MS = [500, 1500, 4000];
+const TRANSIENT_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
+const REQUEST_TIMEOUT_MS = 120_000;
+const POLL_REQUEST_TIMEOUT_MS = 30_000;
+const MAX_ASYNC_POLL_MS = 10 * 60 * 1000;
+
+const defaultSleep = (milliseconds: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, milliseconds);
+  });
+
+const retryDelayMs = (response: Response, fallbackMs: number): number => {
+  const header = Number(response.headers.get("retry-after") ?? "");
+  return Number.isFinite(header) && header > 0 ? Math.min(header * 1000, 10_000) : fallbackMs;
+};
+
 /**
- * Reading by a service: DoeDesk Cloud, or one the user hosts.
- *
- * Contract: `POST {endpoint}/v1/ocr` with the file as the body and its media type as
- * `content-type` answers `{ "text": string }`, optionally with `"pages": number`. With
- * `?layout=1` a service that can say where each word is adds `"layout"` (redaction/layout.ts).
+ * Reading by DoeDesk Cloud or a self-hosted `/v1/ocr` service. Sends `Prefer: respond-async`
+ * for PDFs and polls same-host `202` operations while staying compatible with synchronous `200`.
  */
 export const makeRemoteReader = (options: RemoteReaderOptions): Reader => {
   const fetchImpl = options.fetch ?? fetch;
+  const sleep = options.sleep ?? defaultSleep;
+  const retryEnabled = options.retry !== false;
   const url = `${options.endpoint.replace(/\/+$/, "")}/v1/ocr`;
-  const call = async (bytes: Buffer, mediaType: string, layout: boolean) => {
-    const response = await fetchImpl(layout ? `${url}?layout=1` : url, {
-      method: "POST",
-      headers: {
-        "content-type": mediaType,
-        ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
-      },
-      body: new Uint8Array(bytes),
-      signal: AbortSignal.timeout(120_000),
-    });
+  const endpointHost = hostOf(url);
+  const authHeaders: Readonly<Record<string, string>> = options.token
+    ? { authorization: `Bearer ${options.token}` }
+    : {};
+
+  const fetchWithRetry = async (
+    targetUrl: string,
+    init: () => RequestInit,
+    timeoutMs: number,
+  ): Promise<Response> => {
+    for (let attempt = 1; ; attempt += 1) {
+      let response: Response;
+      try {
+        response = await fetchImpl(targetUrl, {
+          ...init(),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      } catch (cause) {
+        const isTimeout = cause instanceof Error && cause.name === "TimeoutError";
+        const delay = RETRY_WAITS_MS[attempt - 1];
+        const canRetry = retryEnabled && delay !== undefined && (!isTimeout || attempt < 2);
+        if (!canRetry) {
+          throw new ProviderError(
+            isTimeout
+              ? "The reading service did not answer in time."
+              : "The reading service could not be reached.",
+            {
+              kind: isTimeout ? "timeout" : "unreachable",
+              host: endpointHost,
+              transient: true,
+              cause,
+            },
+          );
+        }
+        await sleep(delay);
+        continue;
+      }
+      if (!TRANSIENT_STATUSES.has(response.status)) return response;
+      const delay = RETRY_WAITS_MS[attempt - 1];
+      if (!retryEnabled || delay === undefined) return response;
+      // Do not waste 6s retrying a monthly allowance exhaustion (HTTP 429 quota_exceeded).
+      if (response.status === 429) {
+        const peek = (await response
+          .clone()
+          .json()
+          .catch(() => null)) as {
+          readonly error?: { readonly code?: unknown };
+        } | null;
+        if (peek?.error?.code === "quota_exceeded") return response;
+      }
+      await response.arrayBuffer().catch(() => undefined);
+      await sleep(retryDelayMs(response, delay));
+    }
+  };
+
+  const parseAnswer = async (
+    response: Response,
+    bytes: Buffer,
+    mediaType: string,
+  ): Promise<ReaderLayoutAnswer> => {
     const body = (await response.json().catch(() => ({}))) as {
       readonly text?: unknown;
       readonly pages?: unknown;
@@ -70,17 +144,83 @@ export const makeRemoteReader = (options: RemoteReaderOptions): Reader => {
           : `The reading service answered ${response.status}.`;
       // The status goes with the message: a caller tells a refused file from a service that is down.
       throw response.ok
-        ? new ProviderError(message, { kind: "unreadable" })
+        ? new ProviderError(message, { kind: "unreadable", host: endpointHost })
         : new ProviderError(message, {
             kind: kindOfStatus(response.status),
             status: response.status,
+            host: endpointHost,
+            transient: TRANSIENT_STATUSES.has(response.status),
           });
     }
     const pages = typeof body.pages === "number" ? body.pages : undefined;
     options.onRead?.({ mediaType, bytes: bytes.length, characters: body.text.length, pages });
     return { text: body.text, pages: pages ?? 1, layout: body.layout };
   };
+
+  const pollOperation = async (
+    operationUrl: string,
+    initialRetryMs: number,
+    bytes: Buffer,
+    mediaType: string,
+  ): Promise<ReaderLayoutAnswer> => {
+    const deadline = Date.now() + MAX_ASYNC_POLL_MS;
+    let waitMs = initialRetryMs;
+    while (Date.now() < deadline) {
+      if (waitMs > 0) await sleep(waitMs);
+      const response = await fetchWithRetry(
+        operationUrl,
+        () => ({ method: "GET", headers: authHeaders }),
+        POLL_REQUEST_TIMEOUT_MS,
+      );
+      if (response.status === 202) {
+        await response.arrayBuffer().catch(() => undefined);
+        waitMs = retryDelayMs(response, 1000);
+        continue;
+      }
+      return parseAnswer(response, bytes, mediaType);
+    }
+    throw new ProviderError(
+      "The reading service was still reading the document after ten minutes.",
+      {
+        kind: "timeout",
+        host: endpointHost,
+        transient: true,
+      },
+    );
+  };
+
+  const call = async (bytes: Buffer, mediaType: string, layout: boolean) => {
+    const requestUrl = layout ? `${url}?layout=1` : url;
+    const isPdf = mediaType.toLowerCase().includes("pdf");
+    const response = await fetchWithRetry(
+      requestUrl,
+      () => ({
+        method: "POST",
+        headers: {
+          "content-type": mediaType,
+          ...(isPdf ? { prefer: "respond-async" } : {}),
+          ...authHeaders,
+        },
+        body: new Uint8Array(bytes),
+      }),
+      REQUEST_TIMEOUT_MS,
+    );
+    if (response.status === 202) {
+      const location = response.headers.get("operation-location");
+      await response.arrayBuffer().catch(() => undefined);
+      // Security: never send the account's bearer token to a host other than the configured endpoint.
+      if (location === null || hostOf(location) !== endpointHost) {
+        throw new ProviderError("The reading service returned no valid operation location.", {
+          kind: "unreadable",
+          host: endpointHost,
+        });
+      }
+      return pollOperation(location, retryDelayMs(response, 1000), bytes, mediaType);
+    }
+    return parseAnswer(response, bytes, mediaType);
+  };
   return {
+    supportsPdfLayout: true,
     // Only plain reading is cleaned: a layout's word positions are offsets into its text as sent.
     read: async (bytes, mediaType) =>
       sanitizeIngestedText((await call(bytes, mediaType, false)).text),
@@ -110,5 +250,8 @@ export const cacheReader = (inner: Reader, maxEntries = 200): Reader => {
   return {
     read: remember(inner.read),
     ...(readLayout === undefined ? {} : { readLayout: remember(readLayout) }),
+    ...(inner.supportsPdfLayout === undefined
+      ? {}
+      : { supportsPdfLayout: inner.supportsPdfLayout }),
   };
 };

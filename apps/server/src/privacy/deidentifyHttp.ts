@@ -29,7 +29,7 @@ import * as Deidentification from "./DeidentificationService.ts";
 
 const NO_STORE = { "cache-control": "private, no-store", "x-content-type-options": "nosniff" };
 const JSON_MAX_BODY_BYTES = 1024 * 1024;
-const STAGE_MAX_BODY_BYTES = 50 * 1024 * 1024;
+const STAGE_MAX_BODY_BYTES = 200 * 1024 * 1024;
 
 const json = (body: unknown, status = 200) =>
   HttpServerResponse.jsonUnsafe(body, { status, headers: NO_STORE });

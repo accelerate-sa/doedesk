@@ -67,7 +67,12 @@ export interface OcrRuntime extends ProviderRuntime {
 }
 
 /** Only plain reading is cleaned: a layout's word positions are offsets into its text as sent. */
-const readerOf = (runtime: OcrRuntime, read: Read, layout: boolean): Reader => {
+const readerOf = (
+  runtime: OcrRuntime,
+  read: Read,
+  layout: boolean,
+  supportsPdfLayout = layout,
+): Reader => {
   const told = async (bytes: Buffer, mediaType: string, wantLayout: boolean) => {
     const answer = await read(bytes, mediaType, wantLayout);
     runtime.onRead?.({
@@ -83,6 +88,7 @@ const readerOf = (runtime: OcrRuntime, read: Read, layout: boolean): Reader => {
       sanitizeIngestedText((await told(bytes, mediaType, false)).text),
     ...(layout
       ? {
+          supportsPdfLayout,
           readLayout: async (bytes, mediaType) => {
             const answer = await told(bytes, mediaType, true);
             return { text: answer.text, pages: answer.pages, layout: answer.layout };
@@ -228,6 +234,8 @@ const doedeskService = (
     endpoint,
     token,
     fetch: runtime.fetch,
+    sleep: runtime.sleep,
+    retry: runtime.retry,
     onRead: runtime.onRead,
   });
   return {
@@ -235,7 +243,14 @@ const doedeskService = (
     ...reader,
     testConnection: () =>
       checkHealth(async () => {
-        await reader.read(blankPng(), "image/png");
+        const probe = makeRemoteReader({
+          endpoint,
+          token,
+          fetch: runtime.fetch,
+          sleep: runtime.sleep,
+          retry: false,
+        });
+        await probe.read(blankPng(), "image/png");
         return `The reading service at ${hostOf(endpoint) ?? endpoint} answered.`;
       }, hostOf(endpoint)),
   };
@@ -622,6 +637,7 @@ const reducto = ({ settings, secrets }: ChoiceOf<"reducto">, runtime: OcrRuntime
         };
       },
       true,
+      false,
     ),
     testConnection: () =>
       checkHealth(
@@ -973,6 +989,7 @@ const awsTextract = (
         };
       },
       true,
+      false,
     ),
     // Textract has no call that only checks a key: a blank page is read, which AWS bills as one.
     testConnection: () =>

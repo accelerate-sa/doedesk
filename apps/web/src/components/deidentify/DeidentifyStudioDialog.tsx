@@ -575,6 +575,32 @@ function StudioBody({
           {gt`Changes apply to your AI's copy on your next message. Earlier messages keep what was already sent.`}
         </p>
       ) : null}
+      {layer?.unchecked === true ? (
+        <div
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-warning/15 px-3 py-2 text-warning-foreground text-xs"
+          data-slot="deidentify-unchecked-banner"
+          role="alert"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
+            <span className="min-w-0">
+              {layer.family === "pdf"
+                ? gt`Some pages could not be read, so they are covered to protect your data.`
+                : gt`Some parts could not be checked, so they stay hidden until you decide.`}
+              {layer.uncheckedReason ? ` ${layer.uncheckedReason}` : ""}
+            </span>
+          </div>
+          <Button
+            disabled={scanning}
+            onClick={() => void rescan()}
+            size="xs"
+            variant="warning-outline"
+          >
+            <RefreshCwIcon />
+            {gt`Try again`}
+          </Button>
+        </div>
+      ) : null}
       <div className="flex min-h-0 flex-1">
         {state.phase === "loading" ? (
           <div className="flex flex-1 items-center justify-center">

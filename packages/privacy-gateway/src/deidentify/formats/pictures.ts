@@ -71,6 +71,7 @@ const EXPORT_POLICY: Partial<RedactionPolicy> = {
   maxOutputEdge: 1_000_000,
   maxOutputPixels: 1_000_000_000,
   verify: false,
+  renderOutput: false,
 };
 
 const WHOLE: ReadonlyArray<NormalizedPoint> = [
@@ -169,6 +170,7 @@ export const unreadRasterAnalysis = async (
   raster: Raster,
   warning: string,
   context: DeidentifyContext,
+  precomputedCodes?: ReadonlyArray<DetectedCode>,
 ): Promise<PictureAnalysis> => {
   const policy = policyOf(context);
   const warnings = [warning];
@@ -184,9 +186,16 @@ export const unreadRasterAnalysis = async (
   if (policy.codes !== "off") {
     try {
       const padded = padRaster(raster, policy.minReadEdge, policy.minReadEdge);
-      const codes = await searchCodeTexts(await detectCodes(padded), (texts) =>
-        context.pseudonymizer.find(texts, context.neverMask ?? []),
-      );
+      const rawCodes =
+        precomputedCodes !== undefined && padded === raster
+          ? precomputedCodes
+          : await detectCodes(padded);
+      const codes =
+        rawCodes.length === 0
+          ? []
+          : await searchCodeTexts(rawCodes, (texts) =>
+              context.pseudonymizer.find(texts, context.neverMask ?? []),
+            );
       for (const code of codes) {
         findings.push(codeFinding(code, padded.width, padded.height, policy));
       }
@@ -247,6 +256,7 @@ export const analysePreparedPicture = async (
   read: { readonly page: PageWords; readonly text: string },
   context: DeidentifyContext,
   known: ReadonlyArray<KnownValue> = [],
+  precomputedCodes?: ReadonlyArray<DetectedCode>,
 ): Promise<PictureAnalysis> => {
   const result = await redactorOf(context)?.redactPrepared?.(
     raster,
@@ -254,10 +264,11 @@ export const analysePreparedPicture = async (
     context.neverMask ?? [],
     "redact",
     known,
+    precomputedCodes,
   );
   if (result?.kind === "redacted") return findingsOf(result);
   const warning = result === undefined ? "no-reader" : `unread-picture: ${result.reason}`;
-  return unreadRasterAnalysis(raster, warning, context);
+  return unreadRasterAnalysis(raster, warning, context, precomputedCodes);
 };
 
 /** The automatic layer item for a finding, at the place `targetOf` gives its outline. */

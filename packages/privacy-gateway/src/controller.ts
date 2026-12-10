@@ -2765,7 +2765,16 @@ export const startPrivacyController = async (
           coverUnreadMarks,
           context: {
             pseudonymizer: maskingGateway.pseudonymizer,
-            ...(readLayout === undefined ? {} : { reader: { readLayout } }),
+            ...(readLayout === undefined
+              ? {}
+              : {
+                  reader: {
+                    readLayout,
+                    ...(reader?.supportsPdfLayout === undefined
+                      ? {}
+                      : { supportsPdfLayout: reader.supportsPdfLayout }),
+                  },
+                }),
             ...(coverUnreadMarks ? { policy: { coverUnreadInk: true } } : {}),
           },
         };

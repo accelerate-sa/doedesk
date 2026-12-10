@@ -884,8 +884,8 @@ describe("PDFs", () => {
     return {
       file: { path: "letters/iban-letter.pdf", bytes: builder.finish() },
       symbol: { x: 640, y: 80, width: code.width - 40, height: code.height - 40 },
-      // One reader for both pages: it reads the words whose ink is on the page it is shown.
-      reader: plantedReader(WIDTH, [...first, ...second]),
+      // An image-only reader (like Reducto / AWS Textract): reads page PNGs.
+      reader: { ...plantedReader(WIDTH, [...first, ...second]), supportsPdfLayout: false },
     };
   };
 
@@ -965,18 +965,16 @@ describe("PDFs", () => {
     await builder.addPage(paintPage(WIDTH, HEIGHT, opening), WIDTH, HEIGHT);
     const file = { path: "letters/contract.pdf", bytes: builder.finish() };
     const reader = plantedReader(WIDTH, [...opening, ...closing]);
-    // A reader that takes pictures only: the PDF is refused once, then read page by page.
-    let refused = 0;
+    // An image-only reader (like Reducto / AWS Textract): PDFs go straight to page PNGs without calling PDF OCR.
+    let pdfCalls = 0;
     const picturesOnly = {
+      supportsPdfLayout: false as const,
       readLayout: (bytes: Buffer, mediaType: string) => {
-        if (mediaType !== "application/pdf") return reader.readLayout(bytes, mediaType);
-        refused += 1;
-        return Promise.reject(
-          new ProviderError("The reading service takes pictures only.", {
-            kind: "refused",
-            status: 415,
-          }),
-        );
+        if (mediaType === "application/pdf") {
+          pdfCalls += 1;
+          return Promise.reject(new Error("image-only reader must not receive application/pdf"));
+        }
+        return reader.readLayout(bytes, mediaType);
       },
     };
     // A detector that knows the name only where the contract introduces it.
@@ -1016,7 +1014,7 @@ describe("PDFs", () => {
     ]);
     // The first page was marked again once the second was read, without a second reading.
     expect(reader.calls()).toBe(2);
-    expect(refused).toBe(1);
+    expect(pdfCalls).toBe(0);
     const [pageOne, pageTwo] = await pagesOf((await applyLayer(file, layer, context)).bytes);
     for (const [page, words] of [
       [pageOne, closing],
@@ -1233,29 +1231,83 @@ describe("PDFs read in one request", () => {
     expect(reader.asked).toEqual(["application/pdf"]);
   });
 
-  it("reads page by page when the file is larger than a reading service takes in one request", async () => {
-    // Of two sizes: two pages drawn alike would be read once.
-    const blank = (width: number) =>
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${HEIGHT}] /Contents 5 0 R >>`;
-    // An object nothing refers to: it makes the file large, and is never drawn.
-    const bytes = rawPdf([
-      "<< /Type /Catalog /Pages 2 0 R >>",
-      "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
-      blank(WIDTH),
-      blank(WIDTH / 2),
-      streamObject("", ""),
-      streamObject("", "x".repeat(21 * 1024 * 1024)),
-    ]);
-    const reader = documentReader(() => Promise.reject(new Error("not asked")));
-    const layer = await deidentifyFile({ path: "big.pdf", bytes }, contextWith([], reader), {
-      projectId: "p1",
+  it("splits large PDFs into native PDF chunks without ever falling back to page PNGs", async () => {
+    // 5 pages split into chunks of at most 2 pages -> 3 native PDF calls, 0 picture calls.
+    const builder = new PagePdfBuilder();
+    const pageSpecs = [
+      line(60, ["Page", "one", "for", "Sami", "Alharbi"]),
+      line(140, ["Phone", PHONE, "listed"]),
+      line(220, ["Account", IBAN, "here"]),
+      line(300, ["General", "notes", "only"]),
+      line(380, ["Signed", "Sami", "Alharbi"]),
+    ];
+    for (const words of pageSpecs) {
+      await builder.addPage(paintPage(WIDTH, HEIGHT, words), WIDTH, HEIGHT);
+    }
+    const file = { path: "big-contract.pdf", bytes: builder.finish() };
+    const chunkPageCounts: Array<number> = [];
+    // Identify each chunk's pages by its ink so concurrent chunk completion order never matters.
+    const pageMatcher = plantedReader(WIDTH, pageSpecs.flat());
+    const reader = documentReader(async (chunkBytes) => {
+      const opened = await openPdf(chunkBytes, { scale: 1 });
+      try {
+        chunkPageCounts.push(opened.pageCount);
+        const matchedSpecs: Array<ReadonlyArray<Planted>> = [];
+        for (let idx = 0; idx < opened.pageCount; idx += 1) {
+          const rendered = await opened.renderPage(idx);
+          const png = await pngOf(rendered.raster);
+          const read = await pageMatcher.readLayout(png, "image/png");
+          const spec = pageSpecs.find((words) =>
+            words.every((word) => read.text.includes(word.text)),
+          );
+          if (spec === undefined) throw new Error(`unmatched chunk page text: ${read.text}`);
+          matchedSpecs.push(spec);
+        }
+        return documentLayout(matchedSpecs);
+      } finally {
+        await opened.close();
+      }
     });
-    expect(reader.pdfCalls()).toBe(0);
-    expect(reader.pictureCalls()).toBe(2);
+    const layer = await deidentifyFile(
+      file,
+      { ...contextWith([NAME], reader), pdf: { chunkMaxPages: 2 } },
+      { projectId: "p1" },
+    );
+    expect(reader.pdfCalls()).toBe(3);
+    expect(reader.pictureCalls()).toBe(0);
+    expect(chunkPageCounts.toSorted((a, b) => b - a)).toEqual([2, 2, 1]);
     expect(layer.warnings).toEqual([]);
+    expect(placesOf(layer)).toEqual([
+      [0, "PERSON", NAME],
+      [1, "PHONE", PHONE],
+      [2, "IBAN", IBAN],
+      [4, "PERSON", NAME],
+    ]);
   });
 
-  const fallbacks: ReadonlyArray<readonly [string, (bytes: Buffer) => Promise<unknown>]> = [
+  it("opens PDFs with more than 500 pages without a page-count cap", async () => {
+    // Minimal 520-page PDF built from raw objects (tiny in bytes, fast to open).
+    const pageCount = 520;
+    const kids = Array.from({ length: pageCount }, (_, idx) => `${3 + idx} 0 R`).join(" ");
+    const contentId = 3 + pageCount;
+    const objects = [
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      `<< /Type /Pages /Kids [${kids}] /Count ${pageCount} >>`,
+      ...Array.from(
+        { length: pageCount },
+        () => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents ${contentId} 0 R >>`,
+      ),
+      streamObject("", ""),
+    ];
+    const opened = await openPdf(rawPdf(objects), { scale: 1 });
+    try {
+      expect(opened.pageCount).toBe(pageCount);
+    } finally {
+      await opened.close();
+    }
+  });
+
+  const unusableAnswers: ReadonlyArray<readonly [string, (bytes: Buffer) => Promise<unknown>]> = [
     [
       "gives text without word positions",
       async () => ({ ...documentLayout([first, second]), layout: undefined }),
@@ -1296,31 +1348,53 @@ describe("PDFs read in one request", () => {
         ),
     ],
   ];
-  it.each(fallbacks)("reads page by page when the reader %s", async (_what, pdf) => {
+  it.each(unusableAnswers)(
+    "fails closed without PNG fallback and reports diagnostics when a PDF-capable reader %s",
+    async (_what, pdf) => {
+      const file = await twoPages();
+      const reader = documentReader(pdf);
+      const failures: Array<{ readonly kind: string; readonly bytes: number }> = [];
+      const layer = await deidentifyFile(
+        file,
+        {
+          ...contextWith([NAME], reader),
+          onOcrFailure: (event) => failures.push({ kind: event.kind, bytes: event.bytes }),
+        },
+        { projectId: "p1" },
+      );
+      expect(reader.pdfCalls()).toBe(1);
+      expect(reader.pictureCalls()).toBe(0);
+      expect(failures).toHaveLength(1);
+      expect(layer.warnings).toHaveLength(1);
+      expect(layer.warnings[0]).toMatch(/^unread-picture: /);
+      expect(
+        layer.items.map((item) => [
+          item.target.type === "region" ? item.target.page : -1,
+          item.origin,
+          item.action,
+        ]),
+      ).toEqual([
+        [0, "unreadable", "mask"],
+        [1, "unreadable", "mask"],
+      ]);
+    },
+  );
+
+  it("uses page PNGs only for image-only readers (supportsPdfLayout: false)", async () => {
     const file = await twoPages();
-    const reader = documentReader(pdf);
-    const layer = await deidentifyFile(file, contextWith([NAME], reader), { projectId: "p1" });
-    expect(reader.pdfCalls()).toBe(1);
-    expect(reader.pictureCalls()).toBe(2);
+    const base = documentReader(async () => {
+      throw new Error("should not be called with application/pdf");
+    });
+    const imageOnly = { ...base, supportsPdfLayout: false as const };
+    const layer = await deidentifyFile(file, contextWith([NAME], imageOnly), { projectId: "p1" });
+    expect(base.pdfCalls()).toBe(0);
+    expect(base.pictureCalls()).toBe(2);
     expect(layer.warnings).toEqual([]);
     expect(placesOf(layer)).toEqual([
       [0, "PERSON", NAME],
       [0, "PHONE", PHONE],
       [1, "IBAN", IBAN],
     ]);
-  });
-
-  it("stops sending the whole file to a reader that never places words in a PDF", async () => {
-    const reader = documentReader(async () => ({ text: "", pages: 2, layout: undefined }));
-    const context = contextWith([NAME], reader);
-    await deidentifyFile(await twoPages(), context, { projectId: "p1" });
-    await deidentifyFile(
-      await twoPages(line(200, ["Witness", "statement"]), line(300, ["Annex", "B"])),
-      context,
-      { projectId: "p1" },
-    );
-    expect(reader.pdfCalls()).toBe(1);
-    expect(reader.pictureCalls()).toBe(4);
   });
 
   const outages: ReadonlyArray<readonly [string, () => unknown]> = [

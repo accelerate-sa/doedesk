@@ -62,6 +62,11 @@ export interface LayoutReader {
     bytes: Buffer,
     mediaType: string,
   ) => Promise<{ readonly text: string; readonly pages: number; readonly layout: unknown }>;
+  /**
+   * False for image-only layout providers (Reducto, AWS Textract), which need page PNGs.
+   * True or omitted for PDF-capable providers, which receive native PDFs directly.
+   */
+  readonly supportsPdfLayout?: boolean | undefined;
 }
 
 /**
@@ -136,6 +141,11 @@ export interface RedactionPolicy {
   readonly maxPngBytes: number;
   /** Covers text-like marks the reader returned no word for. */
   readonly coverUnreadInk: boolean;
+  /**
+   * When false and `verify` is false, skip painting boxes and encoding a PNG output image
+   * (detection-only passes that consume `regions` and `maskedText` and discard `image`).
+   */
+  readonly renderOutput?: boolean | undefined;
   readonly ink: UnreadInkOptions;
   /**
    * Which QR codes and barcodes are covered. `identifying`: those whose payload names someone
@@ -273,6 +283,7 @@ export interface ImageRedactor {
     neverMask?: ReadonlyArray<string>,
     mode?: DeidentificationMode,
     known?: ReadonlyArray<KnownValue>,
+    precomputedCodes?: ReadonlyArray<DetectedCode>,
   ) => Promise<RedactionResult>;
 }
 
@@ -1094,6 +1105,7 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
     decoded: { readonly raster: Raster; readonly frames: number },
     work: Redaction,
     read?: Pick<Kept, "page" | "text">,
+    precomputedCodes?: ReadonlyArray<DetectedCode>,
   ): Promise<{ readonly kept?: Kept; readonly result: RedactionResult }> => {
     const started = performance.now();
     // The reader refuses very small pictures, so a small one sits on a white canvas throughout.
@@ -1138,7 +1150,13 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
     const scaleY = clean.height / page.height;
 
     // Codes are decoded from the picture as it came: a code scaled down may no longer decode.
-    const codes = policy.codes === "off" ? [] : await work.searchCodes(await detectCodes(original));
+    const rawCodes =
+      policy.codes === "off"
+        ? []
+        : precomputedCodes !== undefined && original === decoded.raster
+          ? precomputedCodes
+          : await detectCodes(original);
+    const codes = rawCodes.length === 0 ? [] : await work.searchCodes(rawCodes);
     const toClean = (code: DetectedCode): ReadonlyArray<Point> =>
       convexHull(
         scaledPoints(code.polygon, clean.width / original.width, clean.height / original.height),
@@ -1176,9 +1194,9 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
     unmarkCodes(page, marks, codesAsRead);
     const signature = signatureOf(marks);
 
-    const ink = inkOf(clean);
+    const ink = policy.coverUnreadInk || marks.size > 0 ? inkOf(clean) : undefined;
     let inkBoxes: ReadonlyArray<Box> = [];
-    if (policy.coverUnreadInk) {
+    if (policy.coverUnreadInk && ink !== undefined) {
       const accounted = makeCoverage(clean.width, clean.height);
       const everyWord = new Map(
         page.words.map((word) => [word.index, { unreadable: true } as Mark]),
@@ -1201,19 +1219,31 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
     let widen = 1;
     /** The picture about to be drawn is one already read, with boxes added: it needs no reading. */
     let settled = !policy.verify;
+    const skipRender = policy.renderOutput === false && !policy.verify;
     for (let round = 1; ; round += 1) {
       const wordBoxes = work.boxes(page, marks, scaleX, scaleY, widen, ink);
       const boxes = [...wordBoxes, ...codeBoxes, ...inkBoxes, ...lateBoxes];
-      const coverage = makeCoverage(clean.width, clean.height);
-      for (const box of boxes) fillConvex(coverage, box.hull);
-      const raster = copyRaster(clean);
-      paintCoverage(raster, coverage);
-      const legend = new Legend();
-      for (const box of boxes) {
-        const placement = label(box, legend);
-        if (placement !== undefined) drawLabel(raster, coverage, placement);
+      let coverage: Coverage;
+      let raster: Raster;
+      let legend: Legend;
+      let image: EncodedImage;
+      if (skipRender) {
+        coverage = { width: 0, height: 0, data: new Uint8Array(0) };
+        raster = clean;
+        legend = new Legend();
+        image = { bytes: Buffer.alloc(0), mediaType: "image/png" };
+      } else {
+        coverage = makeCoverage(clean.width, clean.height);
+        for (const box of boxes) fillConvex(coverage, box.hull);
+        raster = copyRaster(clean);
+        paintCoverage(raster, coverage);
+        legend = new Legend();
+        for (const box of boxes) {
+          const placement = label(box, legend);
+          if (placement !== undefined) drawLabel(raster, coverage, placement);
+        }
+        image = await encodeRaster(raster, policy.maxPngBytes);
       }
-      const image = await encodeRaster(raster, policy.maxPngBytes);
 
       // Read exactly what would be sent. Nothing that should be hidden may be legible in it.
       let found = new Map<number, Mark>();
@@ -1441,7 +1471,14 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
         pending.delete(key);
       }
     },
-    redactPrepared: async (raster, read, neverMask = [], mode = "mask", known = []) => {
+    redactPrepared: async (
+      raster,
+      read,
+      neverMask = [],
+      mode = "mask",
+      known = [],
+      precomputedCodes,
+    ) => {
       const work = new Redaction(options, policy, neverMask, mode, known);
       // A small page is set on the reader's canvas, white added right and below: the words
       // stand where they were, on a page as large as the canvas.
@@ -1451,7 +1488,8 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
           ? read.page
           : { ...read.page, width: padded.width, height: padded.height };
       try {
-        return (await attempt({ raster, frames: 1 }, work, { ...read, page })).result;
+        return (await attempt({ raster, frames: 1 }, work, { ...read, page }, precomputedCodes))
+          .result;
       } catch (cause) {
         return { kind: "withheld", reason: reasonOf(cause), readText: work.firstText };
       }

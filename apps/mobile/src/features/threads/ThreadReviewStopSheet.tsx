@@ -501,6 +501,16 @@ function HeldStop(props: {
               </Text>
             ) : (
               <>
+                {layer.unchecked ? (
+                  <View className="mt-2 mb-1 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2">
+                    <Text className="text-xs leading-normal text-warning-foreground">
+                      {layer.family === "pdf"
+                        ? gt`Some pages could not be read, so they are covered to protect your data.`
+                        : gt`Some parts could not be checked, so they stay hidden until you decide.`}
+                      {layer.uncheckedReason ? ` ${layer.uncheckedReason}` : ""}
+                    </Text>
+                  </View>
+                ) : null}
                 <Text className="pt-1 pb-2 text-sm leading-normal text-foreground-muted">
                   {items.length === 0
                     ? gt`No personal details were found in this file.`

@@ -14570,6 +14570,8 @@
   "54162157d53a051b": "Back to the files",
   "b8e6dbddbb48c324": "Checking this file…",
   "7f571fca8a798d69": "This file could not be opened for review from here. It is checked automatically when the message is sent.",
+  "394a3255777f067e": "No se pudieron leer algunas páginas, así que se cubrieron para proteger tus datos.",
+  "1dc17674099925a1": "No se pudieron revisar algunas partes, así que permanecen ocultas hasta que decidas.",
   "89bfb99d28f91fdb": "No personal details were found in this file.",
   "5ae327009ed41b0c": "These are the personal details found in this file, as they stand in it. Choose what your AI gets in place of each one.",
   "3b2f12301af3496d": ["All ", ["count"]],

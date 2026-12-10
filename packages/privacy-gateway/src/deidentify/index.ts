@@ -313,7 +313,20 @@ export type {
   TextTarget,
   XmlTarget,
 } from "./layer.ts";
-export type { DeidentifyContext, FormatHandler, SourceFile } from "./formats/shared.ts";
+export type {
+  DeidentifyContext,
+  FormatHandler,
+  OcrFailureEvent,
+  SourceFile,
+} from "./formats/shared.ts";
+export {
+  mergePdfChunkLayouts,
+  PDF_CHUNK_CONCURRENCY,
+  PDF_CHUNK_MAX_BYTES,
+  PDF_CHUNK_MAX_PAGES,
+  splitPdfForOcr,
+} from "./pdfChunks.ts";
+export type { ChunkLayoutInput, PdfChunk, SplitPdfOptions } from "./pdfChunks.ts";
 export { UnreadableDocumentError } from "./formats/shared.ts";
 export {
   CSV_SHEET,
