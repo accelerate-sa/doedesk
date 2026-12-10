@@ -1,7 +1,3 @@
-import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
-
 import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -12,38 +8,14 @@ import { Vault } from "../vault.ts";
 import { deidentifyFile, exportDeidentified, openPdf } from "./index.ts";
 
 /**
- * Live-service PDF test bench against real DoeDesk Cloud and Azure DI endpoints (no OCR mocks).
- * Enable with `DOEDESK_LIVE_TESTS=1` (and optional `DOEDESK_LIVE_OCR_TOKEN` / `DOEDESK_LIVE_AZURE_DI_KEY`).
+ * Live PDF test bench (no OCR mocks). Set `DOEDESK_LIVE_TESTS=1` and `DOEDESK_LIVE_AZURE_DI_KEY`
+ * (Bitwarden: "Azure DI Self-hosted API key"); optionally set `DOEDESK_LIVE_OCR_TOKEN` for the cloud smoke test.
  */
 
 const ENDPOINT = process.env.DOEDESK_LIVE_OCR_ENDPOINT?.trim() || "https://api.doedesk.com";
-
 const REQUIRE_LIVE = process.env.DOEDESK_LIVE_TESTS === "1";
-
-const readLocalCloudToken = (): string | undefined => {
-  if (process.env.DOEDESK_LIVE_OCR_TOKEN?.trim()) return process.env.DOEDESK_LIVE_OCR_TOKEN.trim();
-  if (!REQUIRE_LIVE) return undefined;
-  try {
-    const configPath = NodePath.join(
-      NodeOS.homedir(),
-      ".doedesk",
-      "userdata",
-      "privacy",
-      "config.json",
-    );
-    const parsed = JSON.parse(NodeFS.readFileSync(configPath, "utf8")) as {
-      readonly token?: unknown;
-    };
-    return typeof parsed.token === "string" && parsed.token.trim() !== ""
-      ? parsed.token.trim()
-      : undefined;
-  } catch {
-    return undefined;
-  }
-};
-
-const CLOUD_TOKEN = readLocalCloudToken();
 const AZURE_DI_KEY = process.env.DOEDESK_LIVE_AZURE_DI_KEY?.trim() || undefined;
+const CLOUD_TOKEN = process.env.DOEDESK_LIVE_OCR_TOKEN?.trim() || undefined;
 
 const buildTextPdf = async (
   pages: ReadonlyArray<{
@@ -124,17 +96,19 @@ const buildLargeBytesPdf = async (pageCount: number, bytesPerPage: number): Prom
   return Buffer.from(await doc.save({ useObjectStreams: false }));
 };
 
-describe.skipIf(!REQUIRE_LIVE && CLOUD_TOKEN === undefined)(
-  "Live PDF de-identification bench (DoeDesk Cloud async OCR)",
+describe.skipIf(!REQUIRE_LIVE && AZURE_DI_KEY === undefined)(
+  "Live PDF de-identification bench (self-hosted Azure DI proxy)",
   () => {
-    const makeCloudContext = () => {
-      if (CLOUD_TOKEN === undefined) {
-        throw new Error("DOEDESK_LIVE_OCR_TOKEN is required when DOEDESK_LIVE_TESTS=1");
+    const makeAzureContext = () => {
+      if (AZURE_DI_KEY === undefined) {
+        throw new Error(
+          "DOEDESK_LIVE_AZURE_DI_KEY is required when DOEDESK_LIVE_TESTS=1 (see Bitwarden: Azure DI Self-hosted API key)",
+        );
       }
       const reader = makeOcrProvider({
-        provider: "doedeskCloud",
-        settings: { endpoint: ENDPOINT },
-        secrets: { token: CLOUD_TOKEN },
+        provider: "azureDocumentIntelligence",
+        settings: { endpoint: ENDPOINT, model: "prebuilt-read" },
+        secrets: { apiKey: AZURE_DI_KEY },
       });
       const failures: Array<unknown> = [];
       return {
@@ -170,7 +144,7 @@ describe.skipIf(!REQUIRE_LIVE && CLOUD_TOKEN === undefined)(
             lines: ["Backup Contact: backup.notice@example.org"],
           },
         ]);
-        const { context, failures } = makeCloudContext();
+        const { context, failures } = makeAzureContext();
         const layer = await deidentifyFile({ path: "mixed-agreement.pdf", bytes }, context, {
           projectId: "live-bench",
         });
@@ -219,7 +193,7 @@ describe.skipIf(!REQUIRE_LIVE && CLOUD_TOKEN === undefined)(
           return { lines };
         });
         const bytes = await buildTextPdf(specs);
-        const { context, failures } = makeCloudContext();
+        const { context, failures } = makeAzureContext();
 
         // Verify a concurrent file inspection finishes well before the 60-page PDF finishes,
         // proving large PDF processing does not block other operations.
@@ -290,7 +264,7 @@ describe.skipIf(!REQUIRE_LIVE && CLOUD_TOKEN === undefined)(
         const bytes = await buildLargeBytesPdf(6, 4_200_000);
         expect(bytes.length).toBeGreaterThan(21 * 1024 * 1024);
 
-        const { context, failures } = makeCloudContext();
+        const { context, failures } = makeAzureContext();
         const layer = await deidentifyFile({ path: "oversized-24mb.pdf", bytes }, context, {
           projectId: "live-bench",
         });
@@ -313,51 +287,44 @@ describe.skipIf(!REQUIRE_LIVE && CLOUD_TOKEN === undefined)(
   },
 );
 
-describe.skipIf(!REQUIRE_LIVE && AZURE_DI_KEY === undefined)(
-  "Live PDF de-identification bench (self-hosted Azure DI proxy)",
+describe.skipIf(CLOUD_TOKEN === undefined)(
+  "Live PDF smoke test (DoeDesk Cloud async /v1/ocr)",
   () => {
-    it(
-      "reads multi-page PDF via Azure Document Intelligence prebuilt-read proxy",
-      { timeout: 120_000 },
-      async () => {
-        if (AZURE_DI_KEY === undefined) {
-          throw new Error("DOEDESK_LIVE_AZURE_DI_KEY is required when DOEDESK_LIVE_TESTS=1");
-        }
-        const reader = makeOcrProvider({
-          provider: "azureDocumentIntelligence",
-          settings: { endpoint: ENDPOINT, model: "prebuilt-read" },
-          secrets: { apiKey: AZURE_DI_KEY },
-        });
-        const bytes = await buildTextPdf([
-          { lines: ["Azure DI Test Page 1", "Direct Phone: +966551234567"] },
-          { lines: ["Azure DI Test Page 2", "IBAN: SA4420000001234567891234"] },
-        ]);
-        const failures: Array<unknown> = [];
-        const layer = await deidentifyFile(
-          { path: "azure-proxy.pdf", bytes },
-          {
-            pseudonymizer: new Pseudonymizer(new Vault(), patternDetector),
-            reader: { readLayout: reader.readLayout!, supportsPdfLayout: reader.supportsPdfLayout },
-            onOcrFailure: (event) => failures.push(event),
-          },
-          { projectId: "live-azure" },
-        );
-        expect(failures).toEqual([]);
-        expect(layer.warnings).toEqual([]);
-        expect(layer.items.filter((item) => item.origin === "unreadable")).toEqual([]);
-        expect(
-          layer.items.map((item) => [
-            item.target.type === "region" ? item.target.page : -1,
-            item.kind,
-            item.preview,
-          ]),
-        ).toEqual(
-          expect.arrayContaining([
-            [0, "PHONE", "+966551234567"],
-            [1, "IBAN", "SA4420000001234567891234"],
-          ]),
-        );
-      },
-    );
+    it("reads a 2-page PDF via DoeDesk Cloud async /v1/ocr", { timeout: 120_000 }, async () => {
+      const reader = makeOcrProvider({
+        provider: "doedeskCloud",
+        settings: { endpoint: ENDPOINT },
+        secrets: { token: CLOUD_TOKEN! },
+      });
+      const bytes = await buildTextPdf([
+        { lines: ["DoeDesk Cloud Smoke Page 1", "Direct Phone: +966551234567"] },
+        { lines: ["DoeDesk Cloud Smoke Page 2", "IBAN: SA4420000001234567891234"] },
+      ]);
+      const failures: Array<unknown> = [];
+      const layer = await deidentifyFile(
+        { path: "cloud-smoke.pdf", bytes },
+        {
+          pseudonymizer: new Pseudonymizer(new Vault(), patternDetector),
+          reader: { readLayout: reader.readLayout!, supportsPdfLayout: reader.supportsPdfLayout },
+          onOcrFailure: (event) => failures.push(event),
+        },
+        { projectId: "live-cloud-smoke" },
+      );
+      expect(failures).toEqual([]);
+      expect(layer.warnings).toEqual([]);
+      expect(layer.items.filter((item) => item.origin === "unreadable")).toEqual([]);
+      expect(
+        layer.items.map((item) => [
+          item.target.type === "region" ? item.target.page : -1,
+          item.kind,
+          item.preview,
+        ]),
+      ).toEqual(
+        expect.arrayContaining([
+          [0, "PHONE", "+966551234567"],
+          [1, "IBAN", "SA4420000001234567891234"],
+        ]),
+      );
+    });
   },
 );
