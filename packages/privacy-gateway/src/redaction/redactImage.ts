@@ -403,6 +403,16 @@ const isDateOrTime = (text: string): boolean => {
   );
 };
 
+/** Arabic punctuation, hyphen, tatweel, or tanween attached to a word, which depresses OCR scores on crisp print. */
+const ARABIC_SCORE_DEPRESSOR = /[،؛:,.\-ـ]|\u064B|\u064C|\u064D/u;
+/** Arabic era letter or punctuation attached to a calendar date ("2026/01/01م،", "1446/05/12هـ"). */
+const DATE_SCORE_DEPRESSOR = /[،؛:,]|(?:م|ه\u0640?)/u;
+/** Square-metre area measurement ("5291.9م2،", "م2،"), whose superscript digit depresses OCR scores. */
+const ARABIC_AREA_MEASUREMENT = /^(?:[0-9٠-٩۰-۹]+(?:[.,٫٬][0-9٠-٩۰-۹]+)?\s*)?م[2²][،؛,.:]?$/u;
+const CRISP_LINE_PUNCTUATED_FLOOR = 0.08;
+const CRISP_LINE_MIN_WORDS = 4;
+const CRISP_LINE_MIN_CONFIDENCE = 0.9;
+
 /** The middle height of a line's words, the taller of the two middle ones. */
 const typicalHeight = (heights: ReadonlyArray<number>): number | undefined =>
   heights.toSorted((left, right) => left - right)[Math.floor(heights.length / 2)];
@@ -589,40 +599,61 @@ class Redaction {
     // Identifiers the vault knows, and this picture's own, however the image spaces or groups
     // them. Redacting writes nothing to the vault, so the picture's values are given here.
     this.#knownCompact(texts, marks, values);
+    // Native PDFs may be rendered locally at 150 DPI while OCR read the PDF at 300 DPI; measure
+    // word heights in the reader's own pixels so minWordHeight stays calibrated to what OCR saw.
+    const heightToReader =
+      page.readerHeight !== undefined && page.height > 0
+        ? Math.max(1, page.readerHeight / page.height)
+        : 1;
     for (const line of seen.lines) {
+      const lineWords = line
+        .map((index) => page.words[index] as Word)
+        .filter((word) => hasLetterOrDigit(textOf(word)));
       // The line's own size, by the middle of its words and not its tallest: one tall word on a
       // line of fine print does not make the line readable.
-      const typical = typicalHeight(
-        line
-          .map((index) => page.words[index] as Word)
-          .filter((word) => hasLetterOrDigit(textOf(word)))
-          .map((word) => word.frame.height),
-      );
+      const typical = typicalHeight(lineWords.map((word) => word.frame.height * heightToReader));
       const readableLine = typical !== undefined && typical >= policy.minWordHeight;
+      const lineConfidence = typicalHeight(lineWords.map((word) => word.confidence));
+      const crispPrintedLine =
+        readableLine &&
+        lineWords.length >= CRISP_LINE_MIN_WORDS &&
+        lineConfidence !== undefined &&
+        lineConfidence >= CRISP_LINE_MIN_CONFIDENCE;
       for (const index of line) {
         if (marks.has(index)) continue;
         const word = page.words[index] as Word;
         const text = textOf(word);
+        const wordHeight = word.frame.height * heightToReader;
         if (!hasLetterOrDigit(text)) {
           // A sign alone holds nothing, and is low by nature. A long unsure stretch read as
           // signs is something else the reader gave up on: a scrawl, a filled-in dotted line.
-          const reach = 2 * Math.max(word.frame.height, typical ?? policy.minWordHeight);
-          const lone = !word.handwritten && word.frame.width <= reach;
+          const reach = 2 * Math.max(wordHeight, typical ?? policy.minWordHeight);
+          const lone = !word.handwritten && word.frame.width * heightToReader <= reach;
           if (!lone && word.confidence < policy.minConfidence) {
             marks.set(index, { unreadable: true });
           }
           continue;
         }
         const tooSmall =
-          word.frame.height < policy.minWordHeight &&
-          !(readableLine && word.frame.height >= policy.minWordHeight * policy.minShortWordShare);
-        const floor = word.handwritten
+          wordHeight < policy.minWordHeight &&
+          !(readableLine && wordHeight >= policy.minWordHeight * policy.minShortWordShare);
+        let floor = word.handwritten
           ? policy.minHandwritingConfidence
           : isDateOrTime(text)
             ? Math.min(policy.minConfidence, policy.minDateConfidence)
             : isArabicWord(text)
               ? Math.min(policy.minConfidence, policy.minArabicConfidence)
               : policy.minConfidence;
+        if (
+          !word.handwritten &&
+          !tooSmall &&
+          crispPrintedLine &&
+          ((isDateOrTime(text) && DATE_SCORE_DEPRESSOR.test(text)) ||
+            (isArabicWord(text) && ARABIC_SCORE_DEPRESSOR.test(text)) ||
+            ARABIC_AREA_MEASUREMENT.test(text))
+        ) {
+          floor = Math.min(floor, CRISP_LINE_PUNCTUATED_FLOOR);
+        }
         if (word.confidence < floor || tooSmall) marks.set(index, { unreadable: true });
       }
     }
@@ -777,34 +808,81 @@ class Redaction {
       const tallest = Math.max(
         ...line.map((index) => frameOf(scaled(page.words[index] as Word)).height),
       );
+      const unmarkedQuads = line
+        .filter((index) => !marks.has(index))
+        .map((index) => scaled(page.words[index] as Word));
       let run: Array<Word> = [];
       const flush = () => {
         const first = run[0];
         if (first === undefined) return;
-        const points = run.flatMap((word) => {
-          const quad = scaled(word);
+        const along = frameOf(scaled(first)).along;
+        const project = (quad: ReadonlyArray<Point>) => {
+          let low = Infinity;
+          let high = -Infinity;
+          for (const point of quad) {
+            const a = point.x * along.x + point.y * along.y;
+            if (a < low) low = a;
+            if (a > high) high = a;
+          }
+          return { low, high };
+        };
+        const runQuads = run.map((word) => scaled(word));
+        let runLow = Infinity;
+        let runHigh = -Infinity;
+        for (const quad of runQuads) {
+          const span = project(quad);
+          if (span.low < runLow) runLow = span.low;
+          if (span.high > runHigh) runHigh = span.high;
+        }
+        // On the initial pass (widen === 1), never let padding or gap-growth cross into an
+        // adjacent unmarked word on the same line.
+        let negNeighbour = -Infinity;
+        let posNeighbour = Infinity;
+        if (widen <= 1) {
+          for (const other of unmarkedQuads) {
+            const span = project(other);
+            if (span.high <= runLow + 1 && span.high > negNeighbour) negNeighbour = span.high;
+            if (span.low >= runHigh - 1 && span.low < posNeighbour) posNeighbour = span.low;
+          }
+        }
+        const points = runQuads.flatMap((quad) => {
           const frame = frameOf(quad);
           // The reader boxes a word by its own letters. Its neighbours on the line may reach
           // higher or lower (a diacritic, a descender), and so may it where the reader cut
           // close, so the box is at least as tall as the line's tallest word.
           const reference = Math.max(frame.height, tallest);
+          const wantedAlong = (policy.padAlong * reference + policy.padAlongPixels) * widen;
+          const span = project(quad);
+          const maxAlong =
+            widen <= 1
+              ? Math.min(
+                  wantedAlong,
+                  Math.max(0, span.low - negNeighbour - 1),
+                  Math.max(0, posNeighbour - span.high - 1),
+                )
+              : wantedAlong;
           return expandQuad(
             quad,
             frame,
-            (policy.padAlong * reference + policy.padAlongPixels) * widen,
+            maxAlong,
             (reference - frame.height) / 2 +
               (policy.padAcross * reference + policy.padAcrossPixels) * widen,
           );
         });
-        const along = frameOf(scaled(first)).along;
         const hull = convexHull(points);
+        const hullSpan = project(hull);
+        const maxGrow = policy.maxGrowth * tallest;
+        const forwardLimit =
+          widen <= 1 ? Math.min(maxGrow, Math.max(0, posNeighbour - hullSpan.high - 1)) : maxGrow;
+        const backwardLimit =
+          widen <= 1 ? Math.min(maxGrow, Math.max(0, hullSpan.low - negNeighbour - 1)) : maxGrow;
         const mark = marks.get(first.index) as Mark;
         boxes.push({
           mark,
           hull:
             ink === undefined
               ? hull
-              : convexHull(growToGaps(hull, along, ink, policy.maxGrowth * tallest)),
+              : convexHull(growToGaps(hull, along, ink, forwardLimit, backwardLimit)),
           along,
           source: isValue(mark) ? "value" : "unreadable",
         });

@@ -410,6 +410,92 @@ describe("what cannot be read is covered", () => {
     }
   });
 
+  it("reads punctuated Arabic words and era-marked dates on crisp printed lines, while still failing closed on noisy lines", async () => {
+    const crisp = [
+      word("قبول", 60, { confidence: 0.99 }),
+      word("الاعتراض؛", 140, { confidence: 0.14 }),
+      word("بتاريخ", 260, { confidence: 0.98 }),
+      word("2026/01/01م،", 350, { confidence: 0.11 }),
+      word("بمساحة", 500, { confidence: 0.97 }),
+      word("5291.9م2،", 590, { confidence: 0.2 }),
+    ];
+    expect(await readAs(crisp)).toMatchObject({
+      text: "قبول الاعتراض؛ بتاريخ 2026/01/01م، بمساحة 5291.9م2،",
+      boxes: 0,
+    });
+    // A noisy line still fails closed even with trailing punctuation.
+    const noisy = [
+      word("قبول", 60, { confidence: 0.65 }),
+      word("الاعتراض؛", 140, { confidence: 0.14 }),
+      word("بتاريخ", 260, { confidence: 0.7 }),
+      word("اليوم", 350, { confidence: 0.7 }),
+    ];
+    expect((await readAs(noisy)).text).toBe(`قبول ${UNREADABLE_LABEL} بتاريخ اليوم`);
+  });
+
+  it("scales minWordHeight to the reader's resolution when the local raster is downscaled", async () => {
+    // 12 px at 150 DPI equals 24 px at 300 DPI (readable); 5 px at 150 DPI equals 10 px at 300 DPI (too small).
+    const readable = word("1448-03-09", 60, { width: 80, height: 12, confidence: 0.99 });
+    const tiny = word("1234", 60, { y: 150, width: 30, height: 5, confidence: 0.99 });
+    const redactor = makeImageRedactor({
+      reader: plantedReader(WIDTH, [readable, tiny]),
+      pseudonymizer: makePseudonymizer(),
+      policy: { verify: false },
+    });
+    const raster = { width: WIDTH, height: HEIGHT, data: Buffer.alloc(WIDTH * HEIGHT * 3, 255) };
+    const page = {
+      width: WIDTH,
+      height: HEIGHT,
+      readerHeight: HEIGHT * 2,
+      words: [readable, tiny].map((item, index) => ({
+        index,
+        text: item.text,
+        quad: [
+          { x: item.x, y: item.y },
+          { x: item.x + item.width, y: item.y },
+          { x: item.x + item.width, y: item.y + item.height },
+          { x: item.x, y: item.y + item.height },
+        ],
+        frame: {
+          center: { x: item.x + item.width / 2, y: item.y + item.height / 2 },
+          along: { x: 1, y: 0 },
+          across: { x: 0, y: 1 },
+          width: item.width,
+          height: item.height,
+        },
+        confidence: item.confidence ?? 0.99,
+        line: index,
+        handwritten: false,
+      })),
+      lines: [[0], [1]],
+    };
+    const result = redacted(
+      await redactor.redactPrepared!(raster, { page, text: "1448-03-09\n1234" }),
+    );
+    expect(result.maskedText).toBe(`1448-03-09\n${UNREADABLE_LABEL}`);
+    expect(result.stats.unreadableBoxes).toBe(1);
+  });
+
+  it("keeps redaction box padding and gap growth from bleeding into adjacent unmarked words", async () => {
+    const words = [
+      word("Name", 60, { width: 55, height: 18 }),
+      word("Khalid", 118, { width: 62, height: 18 }),
+      word("signed", 183, { width: 62, height: 18 }),
+    ];
+    const result = redacted(
+      await makeImageRedactor({
+        reader: plantedReader(WIDTH, words),
+        pseudonymizer: makePseudonymizer(["Khalid"]),
+        policy: { verify: false },
+      }).redact(await pngOf(paintPage(WIDTH, HEIGHT, words))),
+    );
+    const region = result.regions.find((item) => item.source === "value");
+    expect(region).toBeDefined();
+    const xs = (region?.polygon ?? []).map((point) => point.x);
+    expect(Math.min(...xs)).toBeGreaterThanOrEqual(115);
+    expect(Math.max(...xs)).toBeLessThanOrEqual(183);
+  });
+
   it("covers an unsure number that is no date, and a date the reader is far from sure of", async () => {
     const covered: ReadonlyArray<readonly [string, number]> = [
       ["1023456789", 0.45],

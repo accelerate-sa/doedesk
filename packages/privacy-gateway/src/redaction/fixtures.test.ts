@@ -108,6 +108,48 @@ const answerWithoutNumbers = (
   return undefined;
 };
 
+/**
+ * Fixtures recorded before stand-ins moved from `[ID_UJ85]` to `DOE_ID_UJ85X` can expose the old
+ * label's words (`ID`, `UJ85`) when a tighter box no longer overlaps the old overly-wide label.
+ */
+const legacyLabelWords = (reads: Recorded["reads"]): ReadonlySet<string> => {
+  const words = new Set<string>();
+  for (const read of reads.slice(1)) {
+    for (const match of read.text.matchAll(/\[([A-Z]+)_([A-Z0-9]{4,5})\]/g)) {
+      if (match[1] !== undefined) words.add(match[1]);
+      if (match[2] !== undefined) words.add(match[2]);
+    }
+  }
+  return words;
+};
+
+const answerWithoutLegacyLabels = (
+  asked: string,
+  recorded: ReadonlyArray<Recorded["detects"][number]>,
+  legacy: ReadonlySet<string>,
+): ReadonlyArray<DetectedEntity> | undefined => {
+  if (legacy.size === 0) return undefined;
+  const askedWords = wordsOf(asked);
+  const kept = askedWords.filter((word) => !legacy.has(word.text));
+  if (kept.length === askedWords.length) return undefined;
+  for (const { text, entities } of recorded) {
+    const recWords = wordsOf(text);
+    if (recWords.length !== kept.length) continue;
+    if (!recWords.every((word, i) => word.text === kept[i]?.text)) continue;
+    const shift = new Map(
+      recWords.map((word, i) => [word.start, (kept[i]?.start ?? 0) - word.start]),
+    );
+    return entities.flatMap(({ start, end, kind }) => {
+      const first = recWords.findLast((word) => word.start <= start);
+      const delta = first === undefined ? undefined : shift.get(first.start);
+      if (delta === undefined) return [];
+      const moved = { start: start + delta, end: end + delta, kind };
+      return asked.slice(moved.start, moved.end) === text.slice(start, end) ? [moved] : [];
+    });
+  }
+  return undefined;
+};
+
 const replay = async (fixture: Fixture) => {
   const folder = NodePath.join(FIXTURES, fixture.id);
   const recorded = JSON.parse(
@@ -116,6 +158,7 @@ const replay = async (fixture: Fixture) => {
     ),
   ) as Recorded;
   const byText = new Map(recorded.detects.map((entry) => [entry.text, entry.entities]));
+  const legacy = legacyLabelWords(recorded.reads);
   let reads = 0;
   const pseudonymizer = new Pseudonymizer(
     new Vault(),
@@ -126,7 +169,10 @@ const replay = async (fixture: Fixture) => {
         detect: (texts) =>
           Promise.all(
             texts.map((text) => {
-              const entities = byText.get(text) ?? answerWithoutNumbers(text, recorded.detects);
+              const entities =
+                byText.get(text) ??
+                answerWithoutNumbers(text, recorded.detects) ??
+                answerWithoutLegacyLabels(text, recorded.detects, legacy);
               if (entities === undefined) {
                 throw new DetectorUnavailableError("This text was not in the recording.");
               }

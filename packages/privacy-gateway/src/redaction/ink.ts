@@ -111,6 +111,7 @@ export const growToGaps = (
   along: Point,
   marks: Coverage,
   limit: number,
+  backwardLimit: number = limit,
 ): ReadonlyArray<Point> => {
   const across = { x: -along.y, y: along.x };
   let low = Infinity;
@@ -139,16 +140,16 @@ export const growToGaps = (
   // Two clear columns end the word. Measured: bridging wider gaps to reach a letter standing
   // apart covered 5% more of the neighbouring text and no more of any value.
   const gap = 1;
-  const reach = (from: number, step: number): number => {
+  const reach = (from: number, step: number, maxMove: number): number => {
     let last = 0;
-    for (let moved = 1; moved <= limit && moved - last <= gap; moved += 1) {
+    for (let moved = 1; moved <= maxMove && moved - last <= gap; moved += 1) {
       if (marked(from + step * moved)) last = moved;
     }
     // One more pixel, into the gap: the edge of a letter is fainter than its body.
     return last === 0 ? 0 : last + 1;
   };
-  const forward = reach(high, 1);
-  const backward = reach(low, -1);
+  const forward = reach(high, 1, Math.max(0, limit));
+  const backward = reach(low, -1, Math.max(0, backwardLimit));
   if (forward === 0 && backward === 0) return hull;
   const moved = hull.flatMap((point) => [
     point,

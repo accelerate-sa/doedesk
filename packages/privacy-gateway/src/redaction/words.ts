@@ -18,6 +18,8 @@ export interface Word {
 export interface PageWords {
   readonly width: number;
   readonly height: number;
+  /** Page height in the OCR reader's own pixels, when `height` is a downscaled local raster. */
+  readonly readerHeight?: number | undefined;
   readonly words: ReadonlyArray<Word>;
   /** For each line, its words in reading order. */
   readonly lines: ReadonlyArray<ReadonlyArray<number>>;

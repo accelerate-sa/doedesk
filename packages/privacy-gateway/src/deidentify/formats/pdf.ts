@@ -179,9 +179,17 @@ export const pdfHandler: FormatHandler = {
           width: rendered.raster.width,
           height: rendered.raster.height,
         });
+        // Native PDF OCR reads at 300 DPI while local detection renders at 150 DPI; record the
+        // reader's 300-DPI page height so minWordHeight stays calibrated to what OCR saw.
+        const readerHeight =
+          outcome.layoutPage.unit === "inch"
+            ? outcome.layoutPage.height * 300
+            : outcome.layoutPage.unit === "point"
+              ? outcome.layoutPage.height * (300 / 72)
+              : outcome.layoutPage.height;
         return analysePreparedPicture(
           rendered.raster,
-          { page: prepared, text: outcome.text },
+          { page: { ...prepared, readerHeight }, text: outcome.text },
           context,
           known,
           codes,
