@@ -144,6 +144,109 @@ const ORGANISATION_HEADS = new Set(
   ].map(normalizeForVault),
 );
 
+/** Common Arabic given names not starting with a prefix letter, for splitting an attached prefix. */
+const COMMON_GIVEN_NAMES_AFTER_PREFIX = new Set(
+  [
+    "محمد",
+    "أحمد",
+    "عبدالله",
+    "عبدالرحمن",
+    "عبدالعزيز",
+    "خالد",
+    "سعد",
+    "سعود",
+    "سلطان",
+    "سلمان",
+    "طارق",
+    "عمر",
+    "علي",
+    "يوسف",
+    "إبراهيم",
+    "ناصر",
+    "تركي",
+    "ماجد",
+    "نواف",
+    "عادل",
+    "صالح",
+    "حسن",
+    "حسين",
+    "ياسر",
+    "زياد",
+    "رامي",
+    "سامي",
+    "سارة",
+    "نورة",
+    "مريم",
+    "عائشة",
+    "هشام",
+    "مازن",
+    "نبيل",
+    "جمال",
+    "منصور",
+    "مشعل",
+    "مشاري",
+    "متعب",
+    "راشد",
+    "سالم",
+    "سعيد",
+    "حمد",
+    "حمود",
+    "محمود",
+    "مصطفى",
+    "إسماعيل",
+    "أيمن",
+    "أشرف",
+    "عماد",
+    "عصام",
+    "شادي",
+    "تامر",
+    "هاني",
+    "حاتم",
+    "جاسم",
+    "طلال",
+    "غازي",
+    "عامر",
+    "ماهر",
+    "مروان",
+    "عثمان",
+    "يحيى",
+    "يعقوب",
+    "داود",
+    "سليمان",
+    "يونس",
+    "موسى",
+    "عيسى",
+    "نادر",
+    "عمار",
+    "ثامر",
+    "هيثم",
+    "عبير",
+    "أسماء",
+    "روان",
+    "رهف",
+    "نجلاء",
+    "نجوى",
+    "سلمى",
+    "رانيا",
+    "داليا",
+    "نادية",
+    "سميرة",
+    "منيرة",
+    "أميرة",
+    "حنان",
+    "إيمان",
+    "آمنة",
+    "خديجة",
+    "زينب",
+    "رقية",
+    "هالة",
+    "دينا",
+    "يارا",
+    "أروى",
+    "غادة",
+  ].map(looseName),
+);
+
 const firstWord = (value: string): string => value.split(/\s/u)[0] ?? "";
 
 /**
@@ -189,7 +292,13 @@ export const splitAttachedPrefix = (
     if (word.startsWith("ال") || ORGANISATION_HEADS.has(normalizeForVault(word))) {
       return split(length);
     }
-    if (entity.kind === "PERSON" && rest.includes(" ")) return split(length);
+    if (
+      entity.kind === "PERSON" &&
+      rest.includes(" ") &&
+      COMMON_GIVEN_NAMES_AFTER_PREFIX.has(looseName(word))
+    ) {
+      return split(length);
+    }
   }
   return entity;
 };

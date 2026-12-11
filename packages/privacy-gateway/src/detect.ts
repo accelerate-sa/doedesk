@@ -348,7 +348,7 @@ export const makeRemoteDetector = (options: RemoteDetectorOptions): Detector => 
 };
 
 const EDGE_NOISE = /^[\s()[\]{}<>.,;:،؛"'`|]+|[\s()[\]{}<>.,;:،؛"'`|]+$/g;
-const MIN_PHONE_DIGITS = 9;
+const MIN_PHONE_DIGITS = 7;
 
 /**
  * Tidies what a detector reports so a span is safe to replace and restore.
@@ -373,7 +373,7 @@ export const normalizeSpans = (
       lineStart += line.length + 1;
       if (trimmed.length < 2) continue;
       if (entity.kind === "PHONE") {
-        const digits = trimmed.match(/[0-9\u0660-\u0669]/g)?.length ?? 0;
+        const digits = trimmed.match(/[0-9\u0660-\u0669\u06F0-\u06F9]/g)?.length ?? 0;
         if (digits < MIN_PHONE_DIGITS) continue;
       }
       normalized.push({ start, end: start + trimmed.length, kind: entity.kind });
@@ -382,7 +382,7 @@ export const normalizeSpans = (
   return normalized;
 };
 
-const BARE_NUMBER = /^[1-9١-٩][0-9٠-٩]*(?:[,.٫٬][0-9٠-٩]+)*$/u;
+const BARE_NUMBER = /^[1-9١-٩۱-۹][0-9٠-٩۰-۹]*(?:[,.٫٬][0-9٠-٩۰-۹]+)*$/u;
 /** Letters joined to the number, as in `POL-857713407`: a record's own number, never an amount. */
 const LETTERS_BEFORE = /[A-Za-z]-?$/u;
 

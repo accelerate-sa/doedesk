@@ -12,7 +12,7 @@ export interface DetectedEntity {
   readonly kind: EntityKind;
 }
 
-const DIGIT = "[0-9٠-٩]";
+const DIGIT = "[0-9٠-٩۰-۹]";
 const SEPARATOR = "[\\s.-]?";
 
 const PATTERNS: ReadonlyArray<{ readonly kind: EntityKind; readonly source: string }> = [
@@ -21,11 +21,11 @@ const PATTERNS: ReadonlyArray<{ readonly kind: EntityKind; readonly source: stri
   // its shape is all there is to test, so a mistyped one of the right length is masked as it is.
   {
     kind: "PHONE",
-    source: `(?<!${DIGIT})(?:\\+|00|٠٠)?(?:966|٩٦٦)${SEPARATOR}[5٥]${DIGIT}${SEPARATOR}${DIGIT}{3}${SEPARATOR}${DIGIT}{4}(?!${DIGIT})`,
+    source: `(?<!${DIGIT})(?:\\+|00|٠٠|۰۰)?(?:966|٩٦٦|۹۶۶)${SEPARATOR}[5٥۵]${DIGIT}${SEPARATOR}${DIGIT}{3}${SEPARATOR}${DIGIT}{4}(?!${DIGIT})`,
   },
   {
     kind: "PHONE",
-    source: `(?<!${DIGIT})[0٠][5٥]${DIGIT}${SEPARATOR}${DIGIT}{3}${SEPARATOR}${DIGIT}{4}(?!${DIGIT})`,
+    source: `(?<!${DIGIT})[0٠۰][5٥۵]${DIGIT}${SEPARATOR}${DIGIT}{3}${SEPARATOR}${DIGIT}{4}(?!${DIGIT})`,
   },
   {
     kind: "PHONE",
@@ -34,7 +34,9 @@ const PATTERNS: ReadonlyArray<{ readonly kind: EntityKind; readonly source: stri
 ];
 
 export const toLatinDigits = (value: string): string =>
-  value.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660));
+  value
+    .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0));
 
 /**
  * How long each country's IBAN is, from SWIFT's registry. One of that length is an IBAN whatever
@@ -63,7 +65,7 @@ const SAUDI_IBAN_SLACK = 2;
  * lower case, Latin or Arabic-Indic digits; "SA" may stand apart from its check digits.
  */
 const IBAN_CANDIDATE = new RegExp(
-  `(?<![\\p{Script=Latin}\\p{N}])(?=((?:[Ss][Aa][ \\u00A0-]?|[A-Za-z]{2})${DIGIT}{2}[0-9٠-٩A-Za-z]{0,30}(?:[ \\u00A0-][0-9٠-٩A-Za-z]{1,30}){0,12}(?![\\p{Script=Latin}\\p{N}])))`,
+  `(?<![\\p{Script=Latin}\\p{N}])(?=((?:[Ss][Aa][ \\u00A0-]?|[A-Za-z]{2})${DIGIT}{2}[0-9٠-٩۰-۹A-Za-z]{0,30}(?:[ \\u00A0-][0-9٠-٩۰-۹A-Za-z]{1,30}){0,12}(?![\\p{Script=Latin}\\p{N}])))`,
   "gu",
 );
 /** Letters only where a bank's code stands: what tells a mistyped IBAN from a part number or a key. */
@@ -149,7 +151,7 @@ const MISREAD_DIGITS: Readonly<Record<string, string>> = {
   Z: "2",
   z: "2",
 };
-const MISREAD = "[0-9٠-٩OoDQIl|SsBZz]";
+const MISREAD = "[0-9٠-٩۰-۹OoDQIl|SsBZz]";
 /** "SA", or "5A" as a reader writes it, then twenty-two digits whole or in groups. */
 const MISREAD_SAUDI_IBAN = new RegExp(
   `(?<![\\p{Script=Latin}\\p{N}])[Ss5][Aa][ \\u00A0-]?${MISREAD}{2}(?:[ \\u00A0-]?${MISREAD}){20}(?![\\p{Script=Latin}\\p{N}])`,
@@ -281,6 +283,11 @@ const RECORD_REFERENCE_WORDS = {
     "ticket",
   ],
 };
+/** Technical counters and Unix timestamps: ten-digit numbers beside them are never IDs. */
+const TECHNICAL_READABLE_WORDS = {
+  arabic: ["الطابع الزمني", "الوقت الزمني"],
+  english: ["timestamp", "epoch", "unix", "metric", "cycles", "counter", "duration", "uptime"],
+};
 type WordList = typeof AMOUNT_WORDS;
 const joinWords = (lists: ReadonlyArray<WordList>): RegExp =>
   wordsPattern({
@@ -290,12 +297,13 @@ const joinWords = (lists: ReadonlyArray<WordList>): RegExp =>
 
 const REFERENCE_WORD_LISTS = [PERSON_REFERENCE_WORDS, RECORD_REFERENCE_WORDS];
 /** References whose bare numbers of five digits or more are masked; the rest stay readable. */
-const MASKED_REFERENCE_WORD_LISTS = REFERENCE_WORD_LISTS;
+const MASKED_REFERENCE_WORD_LISTS = [PERSON_REFERENCE_WORDS];
 
 const AMOUNT_PATTERN = wordsPattern(AMOUNT_WORDS);
 const REFERENCE_WORDS = joinWords(MASKED_REFERENCE_WORD_LISTS);
 const READABLE_WORDS = joinWords([
   AMOUNT_WORDS,
+  TECHNICAL_READABLE_WORDS,
   ...REFERENCE_WORD_LISTS.filter((words) => !MASKED_REFERENCE_WORD_LISTS.includes(words)),
 ]);
 /** Between an amount word and the reference it is the amount of, in Arabic: "إجمالي الفاتورة". */
@@ -355,11 +363,15 @@ const contextOfWords = (words: string): NumberContext => {
 export const numberContexts = (text: string) => {
   // Keyed by the end of a line and a column: the header found above that line, if any.
   const headers = new Map<string, string | undefined>();
-  const headerOfColumn = (lineStart: number, column: number): string | undefined => {
+  const headerOfColumn = (
+    lineStart: number,
+    column: number,
+    delimiter: "\t" | "|",
+  ): string | undefined => {
     const visited: Array<string> = [];
     let header: string | undefined;
     for (let end = lineStart - 1; end > 0;) {
-      const key = `${end}:${column}`;
+      const key = `${end}:${column}:${delimiter}`;
       if (headers.has(key)) {
         header = headers.get(key);
         break;
@@ -367,9 +379,9 @@ export const numberContexts = (text: string) => {
       visited.push(key);
       const start = text.lastIndexOf("\n", end - 1) + 1;
       const line = text.slice(start, end);
-      if (!line.includes("\t")) break;
-      const cell = line.split("\t")[column]?.trim() ?? "";
-      if (/\p{L}/u.test(cell) && !/[0-9٠-٩]/.test(cell)) {
+      if (!line.includes(delimiter)) break;
+      const cell = line.split(delimiter)[column]?.trim() ?? "";
+      if (/\p{L}/u.test(cell) && !/[0-9٠-٩۰-۹]/.test(cell)) {
         header = cell;
         break;
       }
@@ -383,23 +395,35 @@ export const numberContexts = (text: string) => {
     const lineStart = text.lastIndexOf("\n", start - 1) + 1;
     const lineBreak = text.indexOf("\n", end);
     const lineEnd = lineBreak === -1 ? text.length : lineBreak;
-    const cellStart = Math.max(lineStart, text.lastIndexOf("\t", start - 1) + 1);
+    const lineText = text.slice(lineStart, lineEnd);
+    const delimiter: "\t" | "|" | undefined = lineText.includes("\t")
+      ? "\t"
+      : lineText.includes("|")
+        ? "|"
+        : undefined;
+    const cellStart =
+      delimiter === undefined
+        ? lineStart
+        : Math.max(lineStart, text.lastIndexOf(delimiter, start - 1) + 1);
     // The words of the number's own clause: a comma ends what an earlier word can say about it.
     const clause = text.slice(Math.max(cellStart, start - CONTEXT_REACH), start).split(/[,،;؛]/u);
-    const tab = text.indexOf("\t", end);
-    const after = text.slice(end, tab === -1 || tab > lineEnd ? lineEnd : tab);
+    const nextSep = delimiter === undefined ? -1 : text.indexOf(delimiter, end);
+    const after = text.slice(end, nextSep === -1 || nextSep > lineEnd ? lineEnd : nextSep);
     const before = contextOfWords(clause[clause.length - 1] ?? "");
     // A currency after it makes a number an amount, whatever record it belongs to.
     if (before === "reference" && CURRENCY_AFTER.test(after)) return "readable";
     if (before !== undefined) return before;
     if (CURRENCY_AFTER.test(after)) return "readable";
-    const cells = text.slice(lineStart, lineEnd).split("\t");
+    if (delimiter === undefined) return undefined;
+    const cells = lineText.split(delimiter);
     if (cells.length === 1) return undefined;
-    const column = text.slice(lineStart, start).split("\t").length - 1;
-    // A two-cell row is a label and its value ("Customer no. <tab> 1…"); a wider row is a record
-    // under a header row.
-    if (cells.length === 2 && column === 1) return contextOfWords(cells[0] ?? "");
-    const header = headerOfColumn(lineStart, column);
+    const column = text.slice(lineStart, start).split(delimiter).length - 1;
+    // A two-cell tab row is a label and its value ("Customer no. <tab> 1…"); a wider row is a
+    // record under a header row.
+    if (delimiter === "\t" && cells.length === 2 && column === 1) {
+      return contextOfWords(cells[0] ?? "");
+    }
+    const header = headerOfColumn(lineStart, column, delimiter);
     return header === undefined ? undefined : contextOfWords(header);
   };
 };
@@ -412,7 +436,7 @@ const REFERENCE_DIGITS = new RegExp(
   `(?<![\\p{L}\\p{N}_.,٫٬-])${DIGIT}{5,}(?![\\p{L}\\p{N}_]|[.,٫٬]${DIGIT})`,
   "gu",
 );
-export const isReferenceNumber = (surface: string): boolean => /^[0-9٠-٩]{5,}$/u.test(surface);
+export const isReferenceNumber = (surface: string): boolean => /^[0-9٠-٩۰-۹]{5,}$/u.test(surface);
 /** How long a bank's own account numbers run. Only the text's words make a shorter one an account. */
 const isAccountLength = (digits: number): boolean => digits >= 10 && digits <= 20;
 const TEN_DIGITS = new RegExp(`(?<!${DIGIT})${DIGIT}{10}(?!${DIGIT})`, "gu");

@@ -40,12 +40,14 @@ describe("ten-digit numbers", () => {
       ["المراجع (1098765432) لم يستكمل الطلب.", [["1098765432", "ID"]]],
       ["بلغت القيمة الإجمالية للعقد 1234500000 ريال سعودي.", []],
       ["The total contract value is SAR 2345600000 payable in stages.", []],
-      ["Please quote invoice number 1987654321 in all correspondence.", [["1987654321", "ID"]]],
+      ["Please quote invoice number 1987654321 in all correspondence.", []],
       // The nearer word decides.
       ["حولنا 2087654321 ريال لصاحب الهوية 1098765432", [["1098765432", "ID"]]],
       // A table: the column's header decides.
       ["المبلغ\tالتاريخ\n1662447745\t25/04/2025", []],
-      ["رقم الفاتورة\tالتاريخ\tالمبلغ\n1662447745\t25/04/2025\t32750", [["1662447745", "ID"]]],
+      ["رقم الفاتورة\tالتاريخ\tالمبلغ\n1662447745\t25/04/2025\t32750", []],
+      ["باب المصروفات | سقف الاعتماد بالريال | الحالة\nالمعدات | 1260850000 | مرحل", []],
+      ["Unix timestamp: 1786953614 and enqueue epoch 1796542031.", []],
       [
         "الاسم\tرقم الهوية\tالجوال\nسلطان العنزي\t1629328641\t0537536817",
         [
@@ -56,12 +58,13 @@ describe("ten-digit numbers", () => {
       // A two-cell row: its label decides.
       ["المبلغ\t1117764070\nرقم الهوية\t1381307895", [["1381307895", "ID"]]],
       ["Call the applicant on 2125550147 before noon.", [["2125550147", "PHONE"]]],
-      // A mobile number in Arabic-Indic digits, with the country's code and no plus.
+      // A mobile number in Arabic-Indic or Persian digits, with the country's code and no plus.
       [
-        "للتواصل ٩٦٦٥٠١٢٣٤٥٦٧ أو ٠٠٩٦٦٥٠١٢٣٤٥٦٧",
+        "للتواصل ٩٦٦٥٠١٢٣٤٥٦٧ أو ٠٠٩٦٦٥٠١٢٣٤٥٦٧ أو ۰۵۰۱۲۳۴۵۶۷",
         [
           ["٩٦٦٥٠١٢٣٤٥٦٧", "PHONE"],
           ["٠٠٩٦٦٥٠١٢٣٤٥٦٧", "PHONE"],
+          ["۰۵۰۱۲۳۴۵۶۷", "PHONE"],
         ],
       ],
     ];
@@ -101,6 +104,21 @@ describe("ten-digit numbers", () => {
       ["0551234567", "PHONE"],
       ["6012345678", "PHONE"],
     ]);
+    // Eight-digit local phones and Persian-digit phones survive normalization; shorter numbers drop.
+    const phoneDetector: Detector = {
+      detect: () =>
+        Promise.resolve([
+          [
+            { start: 5, end: 14, kind: "PHONE" },
+            { start: 18, end: 27, kind: "PHONE" },
+            { start: 32, end: 36, kind: "PHONE" },
+          ],
+        ]),
+    };
+    expect(await masked("Call 3912-4567 or ۰۹۱۲۳۴۵۶۷ ext 1234", [phoneDetector])).toEqual([
+      ["3912-4567", "PHONE"],
+      ["۰۹۱۲۳۴۵۶۷", "PHONE"],
+    ]);
   });
 
   it("keeps a number that letters before it make a record's number, whatever word names it", async () => {
@@ -135,14 +153,8 @@ describe("bare reference numbers", () => {
     const cases: ReadonlyArray<readonly [string, ReadonlyArray<ReadonlyArray<string>>]> = [
       ["Customer 48213 asked about case 2 of 5.", [["48213", "ID"]]],
       ["Claim #5566778 was filed under policy 4821.", [["5566778", "ID"]]],
-      [
-        "Order 99812, ticket 104553 and invoice 7710023 are open.",
-        [
-          ["99812", "ID"],
-          ["104553", "ID"],
-          ["7710023", "ID"],
-        ],
-      ],
+      // Business record references stay readable; person references are masked.
+      ["Order 99812, ticket 104553 and invoice 7710023 are open.", []],
       ["The contract 2026 renewal and deed 1446 are on file.", []],
       ["The total amount is 150000 for policy 857713407.", [["857713407", "ID"]]],
       ["Invoice 150000 SAR is due.", []],
@@ -251,7 +263,7 @@ describe("what a bank's letter and a ministry's certificate carry", () => {
       ["المنشأة (7012345678) لم تستكمل الطلب.", [["7012345678", "ID"]]],
       ["ID 7012345678", [["7012345678", "ID"]]],
       // Ten digits starting with 7 and another digit are as often anything else.
-      ["Ticket 7312345678 was closed.", [["7312345678", "ID"]]],
+      ["Ticket 7312345678 was closed.", []],
       ["Build 7312345678 finished.", []],
       // An amount is an amount whatever it starts with.
       ["بلغت القيمة الإجمالية للعقد 7012345678 ريال سعودي.", []],

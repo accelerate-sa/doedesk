@@ -56,6 +56,24 @@ describe("Arabic prefix letters", () => {
     ]);
   });
 
+  it("keeps leading letters on multi-word names that are not attached prefixes", async () => {
+    const pseudonymizer = new Pseudonymizer(
+      new Vault(),
+      finds([
+        ["كوندوليزا رايس", "PERSON"],
+        ["بيشوي درويش", "PERSON"],
+        ["فيفي عبده", "PERSON"],
+      ]),
+    );
+    const text = "التقت كوندوليزا رايس مع بيشوي درويش بحضور فيفي عبده.";
+    const [spans = []] = await pseudonymizer.locate([text]);
+    expect(spans.map((span) => text.slice(span.start, span.end))).toEqual([
+      "كوندوليزا رايس",
+      "بيشوي درويش",
+      "فيفي عبده",
+    ]);
+  });
+
   it("masks a known name wherever it appears again, with or without a letter attached", async () => {
     const pseudonymizer = new Pseudonymizer(
       new Vault(),
