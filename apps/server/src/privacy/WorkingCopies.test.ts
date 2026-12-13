@@ -1523,6 +1523,41 @@ describe("the paths around a chat", () => {
     ),
   );
 
+  it.effect("keeps agent chat ids distinct and resumes older copies by their original names", () =>
+    withService(
+      Effect.fn(function* ({ copies, real, restarted, place }) {
+        const original = yield* place("masked");
+        const state = NodePath.join(real, "..", "state");
+        const [folder] = NodeFS.readdirSync(state, { withFileTypes: true }).filter((entry) =>
+          entry.isDirectory(),
+        );
+        assert.isDefined(folder);
+        NodeFS.renameSync(NodePath.join(state, folder.name), NodePath.join(state, THREAD));
+        const ids = [ThreadId.make("mcp:launch:abc"), ThreadId.make("mcp:launch:ABC")];
+        const started = [];
+        for (const threadId of ids) {
+          const copy = yield* copies.placeFor({
+            threadId,
+            projectId: PROJECT,
+            real: null,
+            mode: "masked",
+            driver: "claudeAgent",
+          });
+          assert.isDefined(copy);
+          assert.match(NodePath.basename(NodePath.dirname(copy.real)), /^[\w~-]+$/u);
+          started.push(copy);
+        }
+        assert.notStrictEqual(started[0]?.real.toLowerCase(), started[1]?.real.toLowerCase());
+        const again = yield* restarted;
+        for (const copy of started) assert.deepStrictEqual(again.ofThread(copy.threadId), copy);
+        yield* again.discard(THREAD);
+        assert.isFalse(NodeFS.existsSync(NodePath.join(state, THREAD)));
+        assert.isFalse(NodeFS.existsSync(original?.work ?? ""));
+        for (const copy of started) assert.isTrue(NodeFS.existsSync(copy.work));
+      }),
+    ),
+  );
+
   it.effect("a chat goes on in the same copy and conversation after the server starts again", () =>
     withService(
       Effect.fn(function* ({ copies, place, put, real, restarted }) {

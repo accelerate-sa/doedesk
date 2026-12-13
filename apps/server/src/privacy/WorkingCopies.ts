@@ -420,20 +420,30 @@ const redactDeep = <T>(value: T, redacted: (token: string) => boolean): T => {
   return value;
 };
 
-/** Chats kept from before the server started. A copy whose folder is gone is made again. */
-const storedStates = (stateDir: string): ReadonlyArray<CopyState> => {
-  if (!NodeFS.existsSync(stateDir)) return [];
-  return NodeFS.readdirSync(stateDir).flatMap((threadId) => {
+const copyStateFolders = (stateDir: string) => {
+  const folders = NodeFS.readdirSync(stateDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name);
+  // A thread id is not a path segment (e.g. mcp:… on Windows). Only reuse old
+  // names seen verbatim on disk: held edits and redactions must follow the chat.
+  const legacy = new Set(folders.filter((name) => !/^~[a-f0-9]{32}$/iu.test(name)));
+  const nameOf = (threadId: string) =>
+    legacy.has(threadId)
+      ? threadId
+      : "~" +
+        NodeCrypto.createHash("sha256").update(threadId, "utf16le").digest("hex").slice(0, 32);
+  const stored = folders.flatMap((name) => {
     try {
-      const stored = JSON.parse(
-        NodeFS.readFileSync(NodePath.join(stateDir, threadId, STATE_FILE), "utf8"),
+      const state = JSON.parse(
+        NodeFS.readFileSync(NodePath.join(stateDir, name, STATE_FILE), "utf8"),
       ) as CopyState;
-      return stored.threadId === threadId ? [stored] : [];
+      return typeof state.threadId === "string" && nameOf(state.threadId) === name ? [state] : [];
     } catch {
       // Not a chat's folder, or unreadable: the chat starts with an empty copy.
       return [];
     }
   });
+  return { stored, folderOf: (threadId: string) => NodePath.join(stateDir, nameOf(threadId)) };
 };
 
 const make = Effect.gen(function* () {
@@ -461,7 +471,7 @@ const make = Effect.gen(function* () {
   const turnFiles = new Map<string, number>();
   let revision = 0;
 
-  const folderOf = (threadId: string): string => NodePath.join(sources.stateDir, threadId);
+  const { stored, folderOf } = copyStateFolders(sources.stateDir);
   const changed = (threadId: string): void => {
     revision += 1;
     PubSub.publishUnsafe(changes, { threadId: ThreadId.make(threadId), revision });
@@ -490,10 +500,10 @@ const make = Effect.gen(function* () {
 
   /** Chats whose turn was running when the server last stopped: nobody looked at its work. */
   const stopped = new Set<string>();
-  for (const stored of storedStates(sources.stateDir)) {
-    states.set(stored.threadId, stored);
-    if (stored.work !== null && stored.mode !== null) byWork.set(stored.work, stored);
-    if (stored.running === true) stopped.add(stored.threadId);
+  for (const state of stored) {
+    states.set(state.threadId, state);
+    if (state.work !== null && state.mode !== null) byWork.set(state.work, state);
+    if (state.running === true) stopped.add(state.threadId);
   }
   setWorkingCopyLookup({
     byFolder: (cwd) => copyOf(byWork.get(cwd)),
