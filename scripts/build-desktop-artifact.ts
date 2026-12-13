@@ -35,6 +35,7 @@ import {
   type WebAssetBrand,
 } from "./lib/brand-assets.ts";
 import { getDefaultBuildArch } from "./lib/build-target-arch.ts";
+import { bundleLinuxRuntime } from "./lib/linux-node-runtime.ts";
 import { missingSiblingFiles } from "./lib/packaged-sibling-files.ts";
 import {
   findInlinedExternalPackages,
@@ -3838,6 +3839,8 @@ export const validateLinuxPackagedPayload = Effect.fn(
     for (const file of [
       "apps/server/dist/bin.mjs",
       "apps/server/runtime/LICENSE",
+      "apps/server/runtime/lib/libatomic.so.1",
+      "apps/server/runtime/lib/libatomic.so.1.LICENSE",
       "apps/desktop/dist-electron/compileCache.cjs",
       "apps/desktop/dist-electron/backend/DesktopBackendRecoveryWorker.cjs",
     ]) {
@@ -4089,6 +4092,12 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     yield* fs.copyFile(node, path.join(runtime, "node"));
     yield* fs.chmod(path.join(runtime, "node"), 0o755);
     yield* fs.copyFile(path.resolve(node, "../../LICENSE"), path.join(runtime, "LICENSE"));
+    yield* bundleLinuxRuntime({
+      repoRoot,
+      contentDir: runtime,
+      executablePath: path.join(runtime, "node"),
+      arch: options.arch,
+    });
   }
   yield* stageResourceMonitor({
     repoRoot,
