@@ -18,6 +18,9 @@ import { resolveDesktopBaseDir, resolveDesktopStateDir } from "./DesktopStatePat
 import { isNightlyDesktopVersion } from "../updates/updateChannels.ts";
 import type { OtlpProtocol } from "@t3tools/shared/observability";
 
+export const LINUX_SERVER_ROOT = "app.asar.unpacked";
+export const LINUX_SERVER_NODE = "apps/server/runtime/node";
+
 export interface MakeDesktopEnvironmentInput {
   readonly dirname: string;
   readonly homeDirectory: string;
@@ -57,6 +60,8 @@ export class DesktopEnvironment extends Context.Service<
     readonly rootDir: string;
     readonly appRoot: string;
     readonly serverRoot: string;
+    readonly backendExecutable: string;
+    readonly backendRecoveryPath: string;
     readonly backendEntryPath: string;
     readonly clientAssetsDir: string;
     readonly backendCwd: string;
@@ -166,10 +171,15 @@ const make = Effect.fn("desktop.environment.make")(function* (
   });
   const rootDir = path.resolve(input.dirname, "../../..");
   const appRoot = input.isPackaged ? input.appPath : rootDir;
-  const serverRoot =
-    input.isPackaged && input.platform === "win32"
+  const linuxServer = input.isPackaged && input.platform === "linux";
+  const serverRoot = linuxServer
+    ? path.join(input.resourcesPath, LINUX_SERVER_ROOT)
+    : input.isPackaged && input.platform === "win32"
       ? path.join(input.resourcesPath, "server.asar")
       : appRoot;
+  const backendScripts = linuxServer
+    ? path.join(serverRoot, "apps/desktop/dist-electron")
+    : input.dirname;
   const branding = resolveDesktopAppBranding({
     isDevelopment,
     appVersion: input.appVersion,
@@ -214,12 +224,14 @@ const make = Effect.fn("desktop.environment.make")(function* (
     rootDir,
     appRoot,
     serverRoot,
+    backendExecutable: linuxServer ? path.join(serverRoot, LINUX_SERVER_NODE) : process.execPath,
     backendEntryPath: path.join(serverRoot, "apps/server/dist/bin.mjs"),
     clientAssetsDir: path.join(serverRoot, "apps/server/dist/client"),
     backendCwd: input.isPackaged ? homeDirectory : appRoot,
     preloadPath: path.join(input.dirname, "preload.cjs"),
     previewPickPreloadPath: path.join(input.dirname, "preview-pick-preload.cjs"),
-    compileCachePath: path.join(input.dirname, "compileCache.cjs"),
+    compileCachePath: path.join(backendScripts, "compileCache.cjs"),
+    backendRecoveryPath: path.join(backendScripts, "backend/DesktopBackendRecoveryWorker.cjs"),
     appUpdateYmlPath: input.isPackaged
       ? path.join(resourcesPath, "app-update.yml")
       : path.join(input.appPath, "dev-app-update.yml"),

@@ -24,7 +24,7 @@ const cmdWord = (value: string) => `"${cmdText(value)}"`;
 const MOVED = "DoeDesk has moved or been removed. Open the app once to update this command.";
 
 export type CliShimTarget =
-  | { readonly kind: "appimage"; readonly appImage: string; readonly executableName: string }
+  | { readonly kind: "appimage"; readonly appImage: string }
   | { readonly kind: "direct"; readonly executable: string; readonly entry: string }
   | { readonly kind: "windows"; readonly executable: string; readonly entry: string };
 
@@ -86,8 +86,7 @@ export const renderCliShim = (input: {
   if (target.kind === "direct") {
     return [...header, `exec "$app" ${shellWord(target.entry)} "$@"`, ""].join("\n");
   }
-  const run = (root: string) =>
-    `"${root}/${target.executableName}" "${root}/resources/app.asar/${SERVER_ENTRY}" "$@"`;
+  const root = `$mount/resources/${DesktopEnvironment.LINUX_SERVER_ROOT}`;
   return [
     ...header,
     // Extract-and-run would make the runtime start the app instead of mounting it.
@@ -146,7 +145,7 @@ export const renderCliShim = (input: {
     `trap 'if [ -n "$cli" ]; then kill -TERM "$cli" 2>/dev/null; else pending=TERM; fi' TERM`,
     `trap 'if [ -n "$cli" ]; then kill -HUP "$cli" 2>/dev/null; else pending=HUP; fi' HUP`,
     "trap '' INT",
-    `${run("$mount")} <&9 9<&- &`,
+    `"${root}/${DesktopEnvironment.LINUX_SERVER_NODE}" "${root}/${SERVER_ENTRY}" "$@" <&9 9<&- &`,
     "cli=$!",
     '[ -z "$pending" ] || kill -"$pending" "$cli" 2>/dev/null',
     "exec 9<&-",
@@ -186,14 +185,17 @@ export const install = Effect.gen(function* () {
   const shimPath = launcherPath(environment);
   const entry = path.join(environment.serverRoot, SERVER_ENTRY);
   const target: CliShimTarget = windows
-    ? { kind: "windows", executable: process.execPath, entry }
+    ? { kind: "windows", executable: environment.backendExecutable, entry }
     : Option.match(environment.appImagePath, {
         onSome: (appImage) => ({
           kind: "appimage" as const,
           appImage,
-          executableName: path.basename(process.execPath),
         }),
-        onNone: () => ({ kind: "direct" as const, executable: process.execPath, entry }),
+        onNone: () => ({
+          kind: "direct" as const,
+          executable: environment.backendExecutable,
+          entry,
+        }),
       });
   const content = renderCliShim({ target, shimPath, t3Home: environment.baseDir });
 

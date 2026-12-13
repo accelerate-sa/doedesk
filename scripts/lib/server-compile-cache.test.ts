@@ -43,7 +43,13 @@ it.each([
     resources: "Fixture.app/Contents/Resources",
     executable: "Fixture.app/Contents/MacOS/Fixture",
   },
-  { platform: "linux", hostArch: "x64", arch: 1, resources: "resources", executable: "fixture" },
+  {
+    platform: "linux",
+    hostArch: "x64",
+    arch: 1,
+    resources: "resources",
+    executable: "resources/app.asar.unpacked/apps/server/runtime/node",
+  },
 ])("prepares $platform/$hostArch cache", async ({ platform, hostArch, arch, ...layout }) => {
   const { spawnSync } = await import("node:child_process");
   const root = NodeFS.realpathSync(
@@ -51,7 +57,8 @@ it.each([
   );
   try {
     const resources = NodePath.join(root, layout.resources);
-    const archive = NodePath.join(resources, "app.asar");
+    const rootName = platform === "linux" ? "app.asar.unpacked" : "app.asar";
+    const archive = NodePath.join(resources, rootName);
     const dist = NodePath.join(archive, "apps/server/dist");
     const helper = NodePath.join(archive, "apps/desktop/dist-electron/serverCompileCache.cjs");
     NodeFS.mkdirSync(dist, { recursive: true });
@@ -97,11 +104,11 @@ it.each([
       ),
     ).toEqual([
       {
-        module: "app.asar/apps/server/dist/binCli-fixture.mjs",
+        module: `${rootName}/apps/server/dist/binCli-fixture.mjs`,
         file: expect.stringMatching(/^[a-f0-9]{8}$/),
       },
       {
-        module: "app.asar/apps/server/dist/server-fixture.mjs",
+        module: `${rootName}/apps/server/dist/server-fixture.mjs`,
         file: expect.stringMatching(/^[a-f0-9]{8}$/),
       },
     ]);

@@ -38,6 +38,24 @@ const makeEnvironment = (
 ) => DesktopEnvironment.DesktopEnvironment.pipe(Effect.provide(layerEnvironment(overrides, env)));
 
 describe("DesktopEnvironment", () => {
+  it.effect("loads the packaged Linux backend and cache outside Electron and its archive", () =>
+    Effect.gen(function* () {
+      const environment = yield* makeEnvironment({
+        platform: "linux",
+        isPackaged: true,
+        appPath: "/install/resources/app.asar",
+        resourcesPath: "/install/resources",
+      });
+      const root = "/install/resources/app.asar.unpacked";
+      assert.equal(environment.backendExecutable, `${root}/apps/server/runtime/node`);
+      assert.equal(environment.backendEntryPath, `${root}/apps/server/dist/bin.mjs`);
+      assert.equal(
+        environment.compileCachePath,
+        `${root}/apps/desktop/dist-electron/compileCache.cjs`,
+      );
+    }),
+  );
+
   it.effect("uses the packaged Windows server sidecar as the backend root", () =>
     Effect.gen(function* () {
       const environment = yield* makeEnvironment({

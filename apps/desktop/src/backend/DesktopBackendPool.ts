@@ -51,6 +51,8 @@ const makeRecovery = Effect.gen(function* () {
   if (!supported) return undefined;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   return DesktopBackendRecoveryProcess.make({
+    executable: environment.backendExecutable,
+    worker: environment.backendRecoveryPath,
     appDataDirectory: environment.appDataDirectory,
     stateDir: environment.stateDir,
     onRecovery: (pid) =>

@@ -1169,6 +1169,7 @@ export const LINUX_BROWSER_SECRET_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/browser-secret", to: "browser-secret" },
 ] as const;
 export const LINUX_REQUIRED_RESOURCE_EXECUTABLES = [
+  "app.asar.unpacked/apps/server/runtime/node",
   `resource-monitor/${resourceMonitorExecutableName("linux")}`,
   "kde-capture/t3-kde-snap-shot",
   "hyprland-capture/t3-hyprland-snap-shot",
@@ -2847,6 +2848,16 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       : {
           asarUnpack: [
             "**/node_modules/@transcribe-cpp/**/*.{dylib,so,so.*}",
+            // On Linux the server runs under Node, which cannot read ASAR entries.
+            ...(platform === "linux"
+              ? [
+                  "apps/server/**/*",
+                  "apps/desktop/dist-electron/{compileCache,serverCompileCache}.cjs",
+                  "apps/desktop/dist-electron/backend/**/*",
+                  "node_modules/**/*",
+                  "package.json",
+                ]
+              : []),
             // Independent ZIP entries let the Mac updater reuse these assets across ASAR changes.
             ...(platform === "mac"
               ? ["apps/server/dist/client/assets/*.{otf,ttf,woff,woff2,glb}"]
@@ -3814,11 +3825,23 @@ export const validateLinuxPackagedPayload = Effect.fn(
       }
       wrongArchitectureFiles.push(relativePath);
     });
+    const vips = `node_modules/@img/sharp-libvips-linux-${targetArch}/lib/libvips-cpp.so.`;
+    if (!unpackedFiles.some((file) => file.startsWith(vips))) {
+      missingFiles.push(`app.asar.unpacked/${vips}*`);
+    }
     for (const unpackedFile of unpackedFiles) {
-      yield* checkFile(`app.asar.unpacked/${unpackedFile}`, false);
+      yield* checkFile(`app.asar.unpacked/${unpackedFile}`, unpackedFile.startsWith(vips));
     }
     for (const helper of LINUX_REQUIRED_RESOURCE_EXECUTABLES) {
       yield* checkFile(helper, true);
+    }
+    for (const file of [
+      "apps/server/dist/bin.mjs",
+      "apps/server/runtime/LICENSE",
+      "apps/desktop/dist-electron/compileCache.cjs",
+      "apps/desktop/dist-electron/backend/DesktopBackendRecoveryWorker.cjs",
+    ]) {
+      yield* checkFile(`app.asar.unpacked/${file}`, false);
     }
     if (missingFiles.length > 0 || wrongArchitectureFiles.length > 0) {
       return yield* invalid({ missingFiles, wrongArchitectureFiles });
@@ -3827,6 +3850,24 @@ export const validateLinuxPackagedPayload = Effect.fn(
     // The probe runs the server on the host Node, which cannot load another arch's natives.
     if (targetArch === hostArch) {
       yield* verifyPackagedBundleIsSelfContained({ asarPath, verbose: input.verbose ?? false });
+      const untrusted = yield* Config.Boolean("T3CODE_DESKTOP_UNTRUSTED_BUNDLE").pipe(
+        Config.withDefault(false),
+      );
+      if (!untrusted) {
+        const root = path.join(resourcesDir, "app.asar.unpacked/apps/server");
+        yield* runCommand(
+          ChildProcess.make(
+            path.join(root, "runtime/node"),
+            [
+              path.join(yield* RepoRoot, "packages/privacy-gateway/scripts/packaged-formats.mjs"),
+              "--server",
+              path.join(root, "dist/bin.mjs"),
+            ],
+            { cwd: root, env: { ...process.env, NODE_OPTIONS: "", NODE_PATH: "" } },
+          ),
+          { label: "Linux packaged file check", verbose: input.verbose ?? false },
+        ).pipe(Effect.timeout("3 minutes"));
+      }
     } else {
       yield* Effect.log(
         `[desktop-artifact] Skipped the bundle self-check for ${targetArch} on a ${hostArch} host.`,
@@ -4038,6 +4079,16 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   }
   if (options.platform !== "win") {
     yield* fs.copy(distDirs.serverDist, path.join(stageAppDir, "apps/server/dist"));
+  }
+  if (options.platform === "linux") {
+    // Electron brings in system GLib. Its symbols collide with sharp's private GLib even
+    // with ELECTRON_RUN_AS_NODE=1. Ship the build's standalone Node distribution instead.
+    const node = yield* fs.realPath(yield* HostProcess.ExecutablePath);
+    const runtime = path.join(stageAppDir, "apps/server/runtime");
+    yield* fs.makeDirectory(runtime, { recursive: true });
+    yield* fs.copyFile(node, path.join(runtime, "node"));
+    yield* fs.chmod(path.join(runtime, "node"), 0o755);
+    yield* fs.copyFile(path.resolve(node, "../../LICENSE"), path.join(runtime, "LICENSE"));
   }
   yield* stageResourceMonitor({
     repoRoot,

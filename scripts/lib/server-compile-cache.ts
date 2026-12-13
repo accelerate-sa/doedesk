@@ -45,7 +45,9 @@ export function seedPreparedCache(prepared: string, active: string, runtime: str
         typeof entry?.module !== "string" ||
         typeof entry?.file !== "string" ||
         !/^[a-f0-9]{8}$/.test(entry.file) ||
-        !/^(app|server)\.asar\/apps\/server\/dist\/[^/\\]+\.mjs$/.test(entry.module)
+        !/^(?:app\.asar(?:\.unpacked)?|server\.asar)\/apps\/server\/dist\/[^/\\]+\.mjs$/.test(
+          entry.module,
+        )
       )
         return false;
       const source = NodePath.join(prepared, entry.file);
@@ -68,7 +70,7 @@ export function seedPreparedCache(prepared: string, active: string, runtime: str
 
 export function enablePreparedServerCache(entry: string, cacheRoot: string): boolean {
   try {
-    const archive = entry.match(/^(.*[\\/](?:app|server)\.asar)[\\/]/)?.[1];
+    const archive = entry.match(/^(.*[\\/](?:app|server)\.asar(?:\.unpacked)?)[\\/]/)?.[1];
     if (!archive) return false;
     const resources = NodeFS.realpathSync(NodePath.dirname(archive));
     // Keep different installations and builds separate without reading or copying their source files.
@@ -146,7 +148,9 @@ export async function generatePreparedServerCache(resourcesInput: string): Promi
   const prepared = NodePath.join(resources, "server-compile-cache");
   const archive = NodeFS.existsSync(NodePath.join(resources, "server.asar"))
     ? "server.asar"
-    : "app.asar";
+    : NodeFS.existsSync(NodePath.join(resources, "app.asar.unpacked/apps/server/dist"))
+      ? "app.asar.unpacked"
+      : "app.asar";
   const dist = NodePath.join(resources, archive, "apps/server/dist");
   NodeFS.mkdirSync(prepared, { recursive: true });
   const result = NodeModule.enableCompileCache({ directory: prepared, portable: true });

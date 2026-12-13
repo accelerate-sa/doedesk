@@ -2,7 +2,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- This desktop-only helper owns a Node child process.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
-import * as NodePath from "node:path";
 
 import { recoveryDirectory } from "./DesktopBackendRecoveryDirectory.ts";
 
@@ -18,6 +17,8 @@ const fastCheckDeadlineMs = 100;
 
 /** Runs recovery's native process inspection in a helper so a stall cannot block desktop main. */
 export function make(input: {
+  readonly executable: string;
+  readonly worker: string;
   readonly appDataDirectory: string;
   readonly stateDir: string;
   readonly onRecovery: (pid: number) => void;
@@ -33,8 +34,7 @@ export function make(input: {
       let worker: NodeChildProcess.ChildProcess;
       try {
         worker = NodeChildProcess.fork(
-          // Main is bundled to dist-electron/main.cjs; the worker is a separate entry under it.
-          NodePath.join(__dirname, "backend", "DesktopBackendRecoveryWorker.cjs"),
+          input.worker,
           [
             operation,
             input.appDataDirectory,
@@ -43,9 +43,14 @@ export function make(input: {
             ...(options.backendPid === undefined ? [] : [String(options.backendPid)]),
           ],
           {
-            // The default macOS Helper executable would not match the backend's recorded executable.
-            execPath: process.execPath,
-            env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+            // Recovery verifies that the backend runs under the exact same executable.
+            execPath: input.executable,
+            env: {
+              ...process.env,
+              ELECTRON_RUN_AS_NODE: "1",
+              NODE_OPTIONS: undefined,
+              NODE_PATH: undefined,
+            },
             execArgv: [],
             stdio: ["ignore", "ignore", "inherit", "ipc"],
           },

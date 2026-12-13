@@ -35,8 +35,10 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
     electronPlatformName === "darwin"
       ? path.join(appOutDir, `${product}.app`, "Contents", "Resources")
       : path.join(appOutDir, "resources");
-  const executable =
-    electronPlatformName === "darwin"
+  const linux = electronPlatformName === "linux";
+  const executable = linux
+    ? path.join(resources, "app.asar.unpacked", "apps/server/runtime/node")
+    : electronPlatformName === "darwin"
       ? path.join(appOutDir, `${product}.app`, "Contents", "MacOS", product)
       : path.join(
           appOutDir,
@@ -44,7 +46,7 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
         );
   const helper = path.join(
     resources,
-    "app.asar",
+    linux ? "app.asar.unpacked" : "app.asar",
     "apps/desktop/dist-electron/serverCompileCache.cjs",
   );
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };
@@ -68,5 +70,5 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
   }
   if (result.status !== 0)
     throw new Error(`Server compile cache generation failed: ${result.error || result.stderr}`);
-  console.log("[server-compile-cache] Prepared server bytecode with packaged Electron");
+  console.log("[server-compile-cache] Prepared server bytecode with the packaged runtime");
 };

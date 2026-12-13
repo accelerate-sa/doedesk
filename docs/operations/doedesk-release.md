@@ -141,8 +141,16 @@ set ELECTRON_RUN_AS_NODE=1
 "%LOCALAPPDATA%\Programs\doedesk\DoeDesk.exe" packaged-formats.mjs
 ```
 
-On macOS and Linux the same, with the program inside the app (`--server <bin.mjs>` names the
-server where the script does not find it beside the program). It needs no checkout, account or
+On macOS use the program inside the app. On Linux, use the standalone Node the app carries:
+running image decoding under Electron loads two incompatible copies of GLib. To check an
+extracted AppImage (replace `squashfs-root` with the install folder for a deb):
+
+```sh
+server=squashfs-root/resources/app.asar.unpacked/apps/server
+"$server/runtime/node" packages/privacy-gateway/scripts/packaged-formats.mjs --server "$server/dist/bin.mjs"
+```
+
+The check needs no checkout, account or
 network: the server runs on a home of its own under the temporary folder, and reading and
 detection are stood in for on that computer. It prints one row per file and exits non-zero when
 one failed, with the server's own words for the failure. `--samples <folder>` puts your own
