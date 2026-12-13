@@ -123,6 +123,13 @@ describe("ten-digit numbers", () => {
       ["1234", "PHONE"],
     ]);
     expect(await masked("تحويلة الموظف: ٤٨٣٢؛ المبلغ: ٤٨٣٢ ريال")).toEqual([["٤٨٣٢", "PHONE"]]);
+    expect(await masked("هاتف مباشر: ٤٨؛ عدد النسخ: ٤٨")).toEqual([["٤٨", "PHONE"]]);
+    const spoken = "six four nine two";
+    expect(
+      await masked(`Call ${spoken}`, [
+        { detect: async () => [[{ start: 5, end: 5 + spoken.length, kind: "PHONE" }]] },
+      ]),
+    ).toEqual([[spoken, "PHONE"]]);
     expect(await masked("Direct dial\tUnits sold\n317\t317")).toEqual([["317", "PHONE"]]);
     expect(await masked("Call duration: 317 minutes; extension of 30 days; 4832")).toEqual([]);
   });

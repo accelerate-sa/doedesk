@@ -438,7 +438,7 @@ const CONTACT_WORDS =
   /جوال|هاتف|تواصل|اتصال|اتصل|تحويلة|واتس|فاكس|(?<![a-z])(?:phone|mobile|tel|telephone|call|dial|extension|ring|fax|whatsapp|contact)(?![a-z])/giu;
 // Short numbers need a field of their own, not just a nearby mention of a call.
 const PHONE_FIELD =
-  /(?<!\p{L})(?:(?:direct (?:dial|line)|phone|telephone|mobile|tel|ext\.?|(?:phone|use|dial) extension|extension(?=\s*[:#]))(?: (?:number|no\.?))?|(?:ال)?تحويلة(?: الموظف)?|(?:ال)?رقم الداخلي|(?:ال)?(?:هاتف|جوال)(?: المباشر)?)\s*[:：=#]?\s*$/iu;
+  /(?<!\p{L})(?:(?:direct (?:dial|line)|phone|telephone|mobile|tel|ext\.?|(?:phone|use|dial) extension|extension(?=\s*[:#]))(?: (?:number|no\.?))?|(?:ال)?تحويلة(?: الموظف)?|(?:ال)?رقم الداخلي|(?:ال)?(?:هاتف|جوال)(?: (?:ال)?مباشر)?)\s*[:：=#]?\s*$/iu;
 
 const MEASURE_AFTER = /^\s*(?:units? sold|bytes|sqm|متر(?:اً)? مربع)(?!\p{L})/iu;
 const CURRENCY_AFTER =

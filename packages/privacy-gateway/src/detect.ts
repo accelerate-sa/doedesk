@@ -441,7 +441,8 @@ export const normalizeSpans = (
       /^(?:plot|parcel|lot|(?:رقم )?(?:ال)?قطعة(?: رقم)?)$/iu.test(trimmed)
     )
       continue;
-    if (entity.kind === "PHONE" && !/\p{Nd}/u.test(trimmed)) continue;
+    // A caller may spell the number out in words.
+    if (entity.kind === "PHONE" && !/[\p{L}\p{Nd}]/u.test(trimmed)) continue;
     normalized.push({ start, end: start + trimmed.length, kind: entity.kind });
   }
   return normalized;
