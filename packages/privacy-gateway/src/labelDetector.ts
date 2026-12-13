@@ -1,4 +1,5 @@
 import type { DetectedEntity } from "./fixedFormats.ts";
+import { resolveOverlaps } from "./overlaps.ts";
 import type { EntityKind } from "./placeholders.ts";
 
 /**
@@ -21,8 +22,29 @@ const RULES: ReadonlyArray<LabelRule> = [
   {
     kind: "PERSON",
     shape: "person",
-    english: ["full name", "name in full", "owner name", "owner's name", "owner"],
-    arabic: ["الاسم الكامل", "اسم الشخص", "اسم المالك", "المالك"],
+    english: [
+      "full name",
+      "name in full",
+      "owner name",
+      "owner's name",
+      "owner",
+      "applicant name",
+      "customer name",
+      "patient name",
+      "employee name",
+      "client name",
+    ],
+    arabic: [
+      "الاسم الكامل",
+      "اسم الشخص",
+      "اسم المالك",
+      "المالك",
+      "صاحب الطلب",
+      "اسم مقدم الطلب",
+      "اسم المريض",
+      "اسم العميل",
+      "اسم الموظف",
+    ],
   },
   {
     kind: "ORG",
@@ -43,8 +65,14 @@ const RULES: ReadonlyArray<LabelRule> = [
   {
     kind: "ADDRESS",
     shape: "address",
-    english: ["business address"],
-    arabic: ["عنوان المنشأة"],
+    english: [
+      "business address",
+      "home address",
+      "national address",
+      "mailing address",
+      "residential address",
+    ],
+    arabic: ["عنوان المنشأة", "العنوان الوطني", "عنوان السكن", "عنوان المراسلات"],
   },
   {
     kind: "DATE",
@@ -71,14 +99,14 @@ const HEADER_ONLY: ReadonlyArray<LabelRule> = [
   {
     kind: "PERSON",
     shape: "person",
-    english: ["name", "first name", "last name", "customer name", "employee name", "client name"],
-    arabic: ["الاسم", "الاسم الأول", "اسم العائلة", "اسم العميل", "اسم الموظف"],
+    english: ["name", "first name", "last name"],
+    arabic: ["الاسم", "الاسم الأول", "اسم العائلة"],
   },
   {
     kind: "ADDRESS",
     shape: "address",
-    english: ["address", "home address", "national address"],
-    arabic: ["العنوان", "العنوان الوطني"],
+    english: ["address"],
+    arabic: ["العنوان"],
   },
 ];
 
@@ -173,12 +201,12 @@ const NAME_PARTICLES = new Set(
 const NAME_WORD = /^\p{L}[\p{L}\p{M}'’.-]*$/u;
 const CAPITALISED = /^\p{Lu}/u;
 const ARABIC = /\p{Script=Arabic}/u;
-const DIGITS = "[0-9٠-٩]";
+const DIGITS = "[0-9٠-٩۰-۹]";
 const DATE_VALUE = new RegExp(
   `${DIGITS}{1,4}\\s?[/.\\-]\\s?${DIGITS}{1,2}\\s?[/.\\-]\\s?${DIGITS}{1,4}|${DIGITS}{1,2}\\s+\\p{L}{3,12}\\s+${DIGITS}{4}`,
   "u",
 );
-const BOX_VALUE = new RegExp(`^${DIGITS}{1,7}(?!${DIGITS})`, "u");
+const BOX_VALUE = new RegExp(`^${DIGITS}{1,7}(?:-${DIGITS}{1,7})?(?!${DIGITS})`, "u");
 const POSTCODE_VALUE = new RegExp(`^${DIGITS}{4,6}(?:-${DIGITS}{4})?(?!${DIGITS})`, "u");
 
 interface Span {
@@ -277,7 +305,7 @@ const valueIn = (shape: Shape, text: string, sure: boolean): Span | undefined =>
     // One word in lower case is a word, not a name: "phone", left beside a label by a table.
     const [only] = tokens;
     if (tokens.length === 1 && only !== undefined) {
-      if (bare(only.text).length < 3 || (latin && !CAPITALISED.test(only.text))) return undefined;
+      if (bare(only.text).length < 2 || (latin && !CAPITALISED.test(only.text))) return undefined;
     }
     return within(spanOf(tokens));
   }
@@ -360,15 +388,18 @@ const labelsIn = (text: string): ReadonlyArray<LabelMatch> => {
   }
   const kept: Array<LabelMatch> = [];
   for (const match of all.toSorted(
-    (left, right) => right.end - right.start - (left.end - left.start) || left.start - right.start,
+    (left, right) => left.start - right.start || right.end - left.end,
   )) {
-    if (kept.every((other) => match.end <= other.start || match.start >= other.end)) {
+    if ((kept.at(-1)?.end ?? 0) <= match.start) {
       kept.push(match);
     }
   }
-  return kept.toSorted((left, right) => left.start - right.start);
+  return kept;
 };
 
+// A reader may flatten several labelled fields into the same line.
+const NEXT_FIELD =
+  /(?<!\s)\s+(?=(?:(?:national |employee )?id|email|e-mail|phone|mobile|tel|date|amount|salary|(?:رقم )?(?:الهاتف|الجوال|الهوية|الإقامة|الحساب)|الراتب|التاريخ|البريد(?: الإلكتروني)?)\s*[:：=])/iu;
 const SEPARATOR = /^\s*(?:[:：=]|[-–—]\s|\.{3,}|_{3,})|^\s{2,}/u;
 /** Shapes exact enough to be taken after their label wherever it stands in a line. */
 const EXACT_SHAPES: ReadonlySet<Shape> = new Set(["date", "box", "postcode"]);
@@ -390,7 +421,7 @@ const inCell = (cell: Cell): ReadonlyArray<DetectedEntity> => {
     const next = labels[index + 1];
     const previous = labels[index - 1];
     const afterEnd = next?.start ?? cell.text.length;
-    const raw = cell.text.slice(label.end, afterEnd);
+    const raw = cell.text.slice(label.end, afterEnd).split(NEXT_FIELD, 1)[0] ?? "";
     // "Owner/Manager", "owner's": the label is part of a longer wording, not a field's name.
     if (/^[/\\'’]/u.test(raw)) return;
     const notes = /^(?:\s*\([^)]*\)?|\s*\*)*/u.exec(raw)?.[0].length ?? 0;
@@ -425,7 +456,7 @@ const ARABIC_TITLE =
   /(?<!\p{L})(السيد[ةه]?|الس[اأ]د[ةه]|ال[أا]ستاذ[ةه]?|المهندس[ةه]?|الدكتور[ةه]?|المكرم[ةه]?)(?!\p{Script=Arabic})[ \t]*[/:]?[ \t]*(?=\p{L})/gu;
 /** What follows a name in a letter's greeting: the name ends before it. */
 const AFTER_A_NAME = new Set(
-  "المحترم المحترمة المحترمين الموقر الموقرة حفظه حفظها وفقه وفقها سلمه سلمها تحية السلام المذكور".split(
+  "المحترم المحترمة المحترمين الموقر الموقرة حفظه حفظها وفقه وفقها سلمه سلمها تحية السلام المذكور أحد إحدى احد احدى بشأن بخصوص بصفته بصفتها لدى بموجب مبلغ وقدره بمبلغ نفيدكم نبلغكم وعنوانه وعنوانها".split(
     " ",
   ),
 );
@@ -476,6 +507,12 @@ const afterTitles = (line: string): ReadonlyArray<DetectedEntity> => {
       const words: Array<Token> = [];
       for (const token of tokens.slice(0, 6)) {
         const word = bare(token.text);
+        if (
+          words.length &&
+          /^(?:صاحب|صاحبة|حامل|حاملة|ذو|ذات)$/u.test(word) &&
+          /^(?:ال)?(?:هوية|جواز|إقامة|سجل|رقم|حساب)$/u.test(tokens[words.length + 1]?.text ?? "")
+        )
+          break;
         if (!ARABIC_WORD.test(word) || AFTER_A_NAME.has(word) || FUNCTION_WORDS.has(word)) break;
         words.push(token);
         if (/[,،;؛.]$/u.test(token.text)) break;
@@ -506,9 +543,7 @@ export const findLabelledValues = (text: string): ReadonlyArray<DetectedEntity> 
       const start = lineStart + entity.start;
       const end = lineStart + entity.end;
       if (end <= start) continue;
-      if (found.every((other) => end <= other.start || start >= other.end)) {
-        found.push({ start, end, kind: entity.kind });
-      }
+      found.push({ start, end, kind: entity.kind });
     }
   };
   let lineStart = 0;
@@ -521,5 +556,5 @@ export const findLabelledValues = (text: string): ReadonlyArray<DetectedEntity> 
     }
     lineStart += line.length + 1;
   }
-  return found.toSorted((left, right) => left.start - right.start);
+  return resolveOverlaps(found);
 };

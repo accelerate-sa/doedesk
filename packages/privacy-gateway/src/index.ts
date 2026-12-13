@@ -186,6 +186,7 @@ export type {
   ZatcaInvoice,
 } from "./redaction/barcodes.ts";
 export type { LayoutReader, RedactedRegion } from "./redaction/redactImage.ts";
+export { type Protection, protectionStamp } from "./protection.ts";
 export { findLabelledValues } from "./labelDetector.ts";
 export { Vault } from "./vault.ts";
 export { neverHideRefusal } from "./rules.ts";

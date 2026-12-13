@@ -17,6 +17,8 @@ import {
   type DeidentifyOfficeLayoutRequest,
   type DeidentifyPolicy,
   type DeidentifyPolicyRequest,
+  DeidentifyMode,
+  DeidentifyProtection,
   type DeidentifyPreview,
   type DeidentifyRulesRequest,
   type DeidentifyRulesResult,
@@ -44,6 +46,8 @@ import {
   type NormalizedPoint,
   type OfficeLayout,
   isLayerReadAsNow,
+  isProtectionCurrent,
+  protectionStamp,
   openOfficeLayout,
   previewPageSizes,
   previewPicture,
@@ -259,10 +263,10 @@ export class DeidentificationService extends Context.Service<
       },
     ) => Effect.Effect<Option.Option<ReviewedCopy>, DeidentificationError>;
     /**
-     * For a project's files: a stamp of what the person has decided about each here, undefined
-     * for a file they never opened. It changes whenever their decisions do, and starts with the
+     * A stamp of the folder rules, including for unopened files. Once opened, a file's own
+     * decisions also count. It changes whenever their decisions do, and starts with the
      * review state (`reviewed:`, `unreviewed:`, `stale:`). An attached file named by id is asked
-     * for as `:attached/<id>`, and has a stamp once a person opened it here.
+     * for as `:attached/<id>`, and also has the folder's stamp before it is opened.
      */
     readonly decisions: (
       projectId: string,
@@ -513,28 +517,38 @@ const make = Effect.gen(function* () {
   };
 
   /** A folder's policy as it is kept, with the words that are never hidden there. */
-  type StoredPolicy = Partial<DeidentifyPolicy> & { readonly neverHide?: unknown };
+  const StoredPolicy = Schema.Struct({
+    defaultMode: Schema.optional(DeidentifyMode),
+    requireReviewBeforeAi: Schema.optional(Schema.Boolean),
+    alwaysReviewBeforeSend: Schema.optional(Schema.Boolean),
+    protection: Schema.optional(DeidentifyProtection),
+    neverHide: Schema.optional(Schema.Array(Schema.String)),
+  });
+  type StoredPolicy = typeof StoredPolicy.Type;
+  const isPolicies = Schema.is(Schema.Record(Schema.String, StoredPolicy));
 
   const readPolicies = (): Record<string, StoredPolicy> => {
     try {
       const stored: unknown = JSON.parse(NodeFS.readFileSync(policiesPath, "utf8"));
-      return typeof stored === "object" && stored !== null && !Array.isArray(stored)
-        ? (stored as Record<string, StoredPolicy>)
-        : {};
-    } catch {
-      return {};
+      if (!isPolicies(stored)) throw new Error("Invalid folder privacy settings.");
+      return stored;
+    } catch (cause) {
+      if (typeof cause === "object" && cause !== null && "code" in cause && cause.code === "ENOENT")
+        return {};
     }
+    // Fail closed without exposing the private phrases in a JSON parse error.
+    throw new Error("Folder privacy settings could not be read.");
   };
 
   const neverHiddenIn = (projectId: string | undefined): ReadonlyArray<string> => {
     if (projectId === undefined) return [];
-    const words = readPolicies()[projectId]?.neverHide;
-    return Array.isArray(words) ? words.filter((word) => typeof word === "string") : [];
+    return readPolicies()[projectId]?.neverHide ?? [];
   };
 
   const policyOf = (projectId: string): DeidentifyPolicy => {
     const stored = readPolicies()[projectId] ?? {};
     return {
+      ...(stored.protection === undefined ? {} : { protection: stored.protection }),
       defaultMode: stored.defaultMode === "redact" ? "redact" : DEFAULT_POLICY.defaultMode,
       requireReviewBeforeAi: stored.requireReviewBeforeAi === true,
       alwaysReviewBeforeSend:
@@ -639,7 +653,7 @@ const make = Effect.gen(function* () {
   const currentLayer = async (
     located: Located,
     source: SourceFile,
-    context: DeidentifyContext,
+    context: DeidentifyContext & { readonly protectionProject?: string | undefined },
     options: { readonly rescan?: boolean | undefined } = {},
   ): Promise<DeidentificationLayer> => {
     const stored = store.read(located.namespace, located.layerPath);
@@ -649,14 +663,22 @@ const make = Effect.gen(function* () {
     const layer = await deidentifyFile(source, context, {
       projectId: located.namespace,
       existing,
-      ...(existing === undefined ? { defaultMode: policyOf(located.namespace).defaultMode } : {}),
+      ...(existing === undefined
+        ? { defaultMode: policyOf(context.protectionProject ?? located.namespace).defaultMode }
+        : {}),
     });
     const settled =
       options.rescan === true && layer.reviewState === "stale"
         ? setReviewState(layer, "unreviewed")
         : layer;
-    if (settled !== stored) store.write(settled);
-    return settled;
+    const scoped =
+      (located.namespace === ATTACHMENT_NAMESPACE || located.namespace === STAGED_NAMESPACE) &&
+      context.protectionProject !== undefined &&
+      settled.protectionProject !== context.protectionProject
+        ? { ...settled, protectionProject: context.protectionProject }
+        : settled;
+    if (scoped !== stored) store.write(scoped);
+    return scoped;
   };
 
   /** A file's layout is read once and asked for page by page: it is kept by what the file holds. */
@@ -896,8 +918,11 @@ const make = Effect.gen(function* () {
     }
   };
 
-  const statusOf = (located: Located): DeidentifyFileStatus => {
-    const layer = store.read(located.namespace, located.layerPath);
+  const statusOf = (
+    located: Located,
+    stamp: string | undefined,
+    layer = store.read(located.namespace, located.layerPath),
+  ): DeidentifyFileStatus => {
     if (layer === undefined) return "notScanned";
     let stat: NodeFS.Stats;
     try {
@@ -906,7 +931,7 @@ const make = Effect.gen(function* () {
       return "notScanned";
     }
     // A layer from before its kind of file was read as it is now has to be looked at again.
-    if (!isLayerReadAsNow(layer)) {
+    if (!isLayerReadAsNow(layer) || !isProtectionCurrent(layer, stamp)) {
       return layer.reviewState === "unreviewed" ? "unreviewed" : "stale";
     }
     if (stat.mtimeMs === layer.fileMtimeMs) return layer.reviewState;
@@ -927,6 +952,7 @@ const make = Effect.gen(function* () {
   const listWorkspace = (
     projectId: string,
     root: string,
+    stamp: string | undefined,
   ): { readonly files: ReadonlyArray<DeidentifyWorkspaceFile>; readonly truncated: boolean } => {
     const folder = NodePath.resolve(root);
     const files: Array<DeidentifyWorkspaceFile> = [];
@@ -959,13 +985,17 @@ const make = Effect.gen(function* () {
         files.push({
           path: layerPath,
           family: handler.family,
-          status: statusOf({
-            namespace: projectId,
-            layerPath,
-            absolutePath,
-            name: entry.name,
-            canReveal: true,
-          }),
+          status: statusOf(
+            {
+              namespace: projectId,
+              layerPath,
+              absolutePath,
+              name: entry.name,
+              canReveal: true,
+            },
+            stamp,
+            layer,
+          ),
           itemCount: layer?.items.filter((item) => item.action !== "keep").length ?? 0,
           listKept:
             layer?.items.filter((item) => item.rule === "keep" && item.action === "keep").length ??
@@ -1008,17 +1038,22 @@ const make = Effect.gen(function* () {
     return isRefusal(found) ? yield* found : found;
   });
 
-  /** The folder a file belongs to. What is attached to a chat from elsewhere belongs to none. */
-  const folderOf = (file: DeidentifyFileRef): string | undefined =>
-    file.kind === "workspace" ? file.projectId : undefined;
+  const folderOf = (file: DeidentifyFileRef, place?: Located): string | undefined =>
+    file.projectId ??
+    (place === undefined
+      ? undefined
+      : store.read(place.namespace, place.layerPath)?.protectionProject);
 
   /** The gateway's context with the words never hidden in a folder: its files keep them. */
-  const contextNow = Effect.fnUntraced(function* (projectId?: string) {
+  const contextNow = Effect.fnUntraced(function* (projectId?: string, attached = false) {
     const context = yield* sources.context;
     if (context === undefined) return yield* refuse("unavailable");
     // A word that has since become a value of a sealed file is no longer sent as written.
     const { vault } = context.pseudonymizer;
-    const words = neverHiddenIn(projectId).filter((word) => !vault.isSealedValue(word));
+    const words = neverHiddenIn(attached ? undefined : projectId).filter(
+      (word) => !vault.isSealedValue(word),
+    );
+    const choice = projectId === undefined ? undefined : policyOf(projectId).protection;
     const services = yield* Effect.context<never>();
     const onOcrFailure: DeidentifyContext["onOcrFailure"] = (event) => {
       context.onOcrFailure?.(event);
@@ -1026,6 +1061,10 @@ const make = Effect.gen(function* () {
     };
     return {
       ...context,
+      ...(choice === undefined || projectId === undefined
+        ? {}
+        : { pseudonymizer: context.pseudonymizer.withProtection(choice, projectId) }),
+      ...(projectId === undefined ? {} : { protectionProject: projectId }),
       ...(words.length === 0 ? {} : { neverMask: [...(context.neverMask ?? []), ...words] }),
       onOcrFailure,
     };
@@ -1035,7 +1074,7 @@ const make = Effect.gen(function* () {
     "DeidentificationService.inspect",
   )(function* (input) {
     const place = yield* located(input.file);
-    const context = yield* contextNow(folderOf(input.file));
+    const context = yield* contextNow(folderOf(input.file, place), input.file.kind !== "workspace");
     return yield* attempt(() =>
       oneAtATime(place, async () => {
         const source = readSource(place);
@@ -1055,7 +1094,7 @@ const make = Effect.gen(function* () {
     "DeidentificationService.found",
   )(function* (input) {
     const place = yield* located(input.file);
-    const context = yield* contextNow(folderOf(input.file));
+    const context = yield* contextNow(folderOf(input.file, place), input.file.kind !== "workspace");
     return yield* attempt(() =>
       oneAtATime(place, async () => {
         const layer = await currentLayer(place, readSource(place), context, {
@@ -1070,14 +1109,17 @@ const make = Effect.gen(function* () {
     "DeidentificationService.updateLayer",
   )(function* (input) {
     const place = yield* located(input.file);
-    const context = yield* contextNow(folderOf(input.file));
+    const context = yield* contextNow(folderOf(input.file, place), input.file.kind !== "workspace");
     return yield* attempt(() =>
       oneAtATime(place, async () => {
         const source = readSource(place);
         const before = store.read(place.namespace, place.layerPath);
         let layer = await currentLayer(place, source, context);
         const fileChanged =
-          before !== undefined && (before.fileHash !== layer.fileHash || !isLayerReadAsNow(before));
+          before !== undefined &&
+          (before.fileHash !== layer.fileHash ||
+            !isLayerReadAsNow(before) ||
+            !isProtectionCurrent(before, context.pseudonymizer.protectionStamp));
         for (const change of input.changes) {
           layer = await applyChange(
             layer,
@@ -1114,7 +1156,7 @@ const make = Effect.gen(function* () {
     "DeidentificationService.preview",
   )(function* (input) {
     const place = yield* located(input.file);
-    const context = yield* contextNow(folderOf(input.file));
+    const context = yield* contextNow(folderOf(input.file, place), input.file.kind !== "workspace");
     return yield* attempt(async () => {
       const source = readSource(place);
       if (input.view === "original") return previewPicture(source, input.place, context);
@@ -1161,7 +1203,7 @@ const make = Effect.gen(function* () {
     "DeidentificationService.exportCopy",
   )(function* (file) {
     const place = yield* located(file);
-    const context = yield* contextNow(folderOf(file));
+    const context = yield* contextNow(folderOf(file, place), file.kind !== "workspace");
     return yield* attempt(() =>
       oneAtATime(place, async () => {
         const source = readSource(place);
@@ -1174,7 +1216,7 @@ const make = Effect.gen(function* () {
     "DeidentificationService.reviewedCopy",
   )(function* (file, options) {
     const place = yield* located(file);
-    const context = yield* contextNow(folderOf(file));
+    const context = yield* contextNow(folderOf(file, place), file.kind !== "workspace");
     return yield* attempt(() =>
       oneAtATime(place, async () => {
         const stored = store.read(place.namespace, place.layerPath);
@@ -1183,11 +1225,12 @@ const make = Effect.gen(function* () {
         const source = readSource(place);
         if (hashOfFile(source.bytes) !== stored.fileHash) return Option.none();
         // Brought up to the person's lists where they changed since: a word they hid after the
-        // review is hidden here. A search that cannot be made leaves the review as it stands.
+        // review is hidden here. A stale review must not stand in for a failed check.
         const layer =
           stored.rules === rulesStamp(context)
             ? stored
-            : await currentLayer(place, source, context).catch(() => stored);
+            : await currentLayer(place, source, context);
+        if (layer.reviewState !== "reviewed") return Option.none();
         const alsoRedact = options?.alsoRedact;
         const moved =
           alsoRedact === undefined
@@ -1229,7 +1272,7 @@ const make = Effect.gen(function* () {
     if (store.read(place.namespace, place.layerPath) === undefined) return Option.none();
     // From here the person has made choices about this file: a failure is a failure, never a
     // copy made without them.
-    const context = yield* contextNow(folderOf(file));
+    const context = yield* contextNow(folderOf(file, place), file.kind !== "workspace");
     return yield* attempt(() =>
       oneAtATime(place, async () => {
         if (store.read(place.namespace, place.layerPath) === undefined) return Option.none();
@@ -1279,7 +1322,13 @@ const make = Effect.gen(function* () {
     const stampOf = (layer: DeidentificationLayer): string => {
       const scan = isLayerReadAsNow(layer) ? `s${layer.scan ?? 1}` : "rescan";
       const ink = layer.coverUnreadMarks === undefined ? "" : `:ink=${layer.coverUnreadMarks}`;
-      const decided = `${layer.reviewState}:${layer.updatedAt}:${scan}${ink}`;
+      const state =
+        layer.reviewState === "reviewed" &&
+        Option.isSome(context) &&
+        !isProtectionCurrent(layer, context.value.pseudonymizer.protectionStamp)
+          ? "stale"
+          : layer.reviewState;
+      const decided = `${state}:${layer.updatedAt}:${scan}${ink}`;
       return lists === undefined ? decided : `${decided}:${lists}`;
     };
     const attached = new Set(attachedIds ?? []);
@@ -1292,7 +1341,11 @@ const make = Effect.gen(function* () {
         const original = originals().get(attachmentId);
         const layer =
           original === undefined ? undefined : store.read(ATTACHMENT_NAMESPACE, original);
-        return layer === undefined ? undefined : stampOf(layer);
+        return layer === undefined
+          ? lists === undefined
+            ? undefined
+            : "lists:" + lists
+          : stampOf(layer);
       }
       const place = locate({ kind: "workspace", projectId, path }, root);
       if (isRefusal(place)) return undefined;
@@ -1362,7 +1415,16 @@ const make = Effect.gen(function* () {
   const status: DeidentificationService["Service"]["status"] = Effect.fn(
     "DeidentificationService.status",
   )(function* (file) {
-    return statusOf(yield* located(file));
+    const place = yield* located(file);
+    const projectId = folderOf(file, place);
+    return yield* attempt(async () =>
+      statusOf(
+        place,
+        projectId === undefined
+          ? undefined
+          : protectionStamp(policyOf(projectId).protection, projectId),
+      ),
+    );
   });
 
   const reveal: DeidentificationService["Service"]["reveal"] = Effect.fn(
@@ -1398,10 +1460,13 @@ const make = Effect.gen(function* () {
     "DeidentificationService.workspace",
   )(function* (projectId) {
     const root = yield* rootOf(projectId);
-    return yield* attempt(async () => ({
-      policy: policyOf(projectId),
-      ...listWorkspace(projectId, root),
-    }));
+    return yield* attempt(async () => {
+      const policy = policyOf(projectId);
+      return {
+        policy,
+        ...listWorkspace(projectId, root, protectionStamp(policy.protection, projectId)),
+      };
+    });
   });
 
   const scanWorkspace: DeidentificationService["Service"]["scanWorkspace"] = Effect.fn(
@@ -1412,7 +1477,7 @@ const make = Effect.gen(function* () {
     return yield* attempt(async () => {
       const paths =
         input.paths ??
-        listWorkspace(input.projectId, root)
+        listWorkspace(input.projectId, root, context.pseudonymizer.protectionStamp)
           .files.filter((file) => file.status === "notScanned" || file.status === "stale")
           .map((file) => file.path);
       await settleEach(paths, SCAN_CONCURRENCY, async (path) => {
@@ -1422,7 +1487,15 @@ const make = Effect.gen(function* () {
           await currentLayer(place, readSource(place), context);
         });
       });
-      return { policy: policyOf(input.projectId), ...listWorkspace(input.projectId, root) };
+      const policy = policyOf(input.projectId);
+      return {
+        policy,
+        ...listWorkspace(
+          input.projectId,
+          root,
+          protectionStamp(policy.protection, input.projectId),
+        ),
+      };
     });
   });
 
@@ -1433,6 +1506,8 @@ const make = Effect.gen(function* () {
       const current = policyOf(input.projectId);
       if (input.policy === undefined) return current;
       const next: DeidentifyPolicy = {
+        ...current,
+        ...(input.policy.protection === undefined ? {} : { protection: input.policy.protection }),
         defaultMode: input.policy.defaultMode ?? current.defaultMode,
         requireReviewBeforeAi: input.policy.requireReviewBeforeAi ?? current.requireReviewBeforeAi,
         alwaysReviewBeforeSend:

@@ -1,9 +1,5 @@
 import type { EntityKind } from "../../placeholders.ts";
-import {
-  type DeidentificationMode,
-  otherOccurrences,
-  REDACTED_LABEL,
-} from "../../pseudonymizer.ts";
+import { type DeidentificationMode, REDACTED_LABEL } from "../../pseudonymizer.ts";
 import {
   type CodeInspection,
   type DetectedCode,
@@ -20,6 +16,8 @@ import {
   paintRegions,
   type RedactionPolicy,
   type RedactionResult,
+  type RedactedRegion,
+  documentMatches,
   UNREADABLE_LABEL,
 } from "../../redaction/redactImage.ts";
 import type { PageWords } from "../../redaction/words.ts";
@@ -45,23 +43,39 @@ export interface PictureFinding {
 
 export interface PictureAnalysis {
   readonly findings: ReadonlyArray<PictureFinding>;
+  readonly contained?: ReadonlyArray<KnownValue> | undefined;
   readonly warnings: ReadonlyArray<string>;
-  /** The picture's words with what was found taken out, when it was read. */
-  readonly rest?: string | undefined;
+  readonly reviewWith?: Extract<RedactionResult, { kind: "redacted" }>["reviewWith"];
+  readonly size?: { readonly width: number; readonly height: number };
 }
 
 /** The values read in a picture's writing: what the rest of its file should be searched for. */
-export const valuesIn = (analysis: PictureAnalysis): ReadonlyArray<KnownValue> =>
-  analysis.findings.flatMap((finding) =>
+export const valuesIn = (analysis: PictureAnalysis): ReadonlyArray<KnownValue> => [
+  ...(analysis.contained ?? []),
+  ...analysis.findings.flatMap((finding) =>
     finding.origin === "value" && finding.preview !== undefined
       ? [{ kind: finding.kind, surface: finding.preview }]
       : [],
-  );
+  ),
+];
 
-/** True when one of the values still stands in what was left of a picture's words. */
-export const stillShows = (analysis: PictureAnalysis, values: ReadonlyArray<KnownValue>): boolean =>
-  analysis.rest !== undefined &&
-  otherOccurrences(analysis.rest.replace(/\s+/gu, " "), values, []).length > 0;
+/** Complete each page from the same evidence, independently of processing order. */
+export const reconcilePictures = (values: ReadonlyArray<KnownValue>) => {
+  const find = documentMatches(values);
+  return async (
+    analysis: PictureAnalysis,
+    raster: () => Promise<Raster>,
+  ): Promise<PictureAnalysis> => {
+    const draw = analysis.reviewWith?.(find);
+    const size = analysis.size;
+    if (!draw || !size) return analysis;
+    const added = await draw(await raster());
+    return {
+      ...analysis,
+      findings: [...analysis.findings, ...added.map((region) => findingOf(region, size))],
+    };
+  };
+};
 
 /**
  * A copy for a person to review is as large as the file it came from, and the reader is asked
@@ -80,6 +94,12 @@ const WHOLE: ReadonlyArray<NormalizedPoint> = [
   { x: 1, y: 1 },
   { x: 0, y: 1 },
 ];
+
+export const isUnreadPicture = (item: LayerItem): boolean =>
+  !item.overridden &&
+  item.origin === "unreadable" &&
+  (item.target.type === "region" || item.target.type === "media") &&
+  JSON.stringify(item.target.polygon) === JSON.stringify(WHOLE);
 
 const share = (value: number, of: number): number =>
   Math.min(1, Math.max(0, value / Math.max(1, of)));
@@ -141,28 +161,35 @@ const redactorOf = (context: DeidentifyContext): ImageRedactor | undefined => {
   return redactor;
 };
 
+const findingOf = (
+  region: RedactedRegion,
+  size: { readonly width: number; readonly height: number },
+): PictureFinding => ({
+  polygon: normalized(region.polygon, size.width, size.height),
+  kind: region.kind,
+  label:
+    region.code?.inspection.summary ??
+    (region.source === "value"
+      ? labelOfKind(region.kind)
+      : region.source === "ink"
+        ? "Marks that could not be read"
+        : "Writing that could not be read"),
+  preview: region.surface,
+  origin: region.source,
+  ...(region.code === undefined
+    ? {}
+    : { code: saidOf(region.code.format, region.code.inspection) }),
+  hide: region.covered,
+});
+
 const findingsOf = (
   result: Extract<RedactionResult, { readonly kind: "redacted" }>,
 ): PictureAnalysis => ({
-  findings: result.regions.map((region): PictureFinding => ({
-    polygon: normalized(region.polygon, result.width, result.height),
-    kind: region.kind,
-    label:
-      region.code?.inspection.summary ??
-      (region.source === "value"
-        ? labelOfKind(region.kind)
-        : region.source === "ink"
-          ? "Marks that could not be read"
-          : "Writing that could not be read"),
-    preview: region.surface,
-    origin: region.source,
-    ...(region.code === undefined
-      ? {}
-      : { code: saidOf(region.code.format, region.code.inspection) }),
-    hide: region.covered,
-  })),
+  findings: result.regions.map((region) => findingOf(region, result)),
   warnings: [],
-  rest: result.maskedText,
+  reviewWith: result.reviewWith,
+  size: { width: result.width, height: result.height },
+  contained: result.contained,
 });
 
 /** Fail-closed result for a picture or page whose text could not be read: hidden whole, codes checked locally. */
@@ -296,10 +323,17 @@ export const pictureItem = (
 const boxLabel = (item: LayerItem, context: DeidentifyContext): string => {
   if (item.action === "redact") return REDACTED_LABEL;
   if (item.preview !== undefined && item.preview.trim() !== "") {
-    return context.pseudonymizer.vault.tokenFor(item.kind, item.preview);
+    return context.pseudonymizer.tokenFor(item.kind, item.preview);
   }
   return item.source === "auto" ? UNREADABLE_LABEL : REDACTED_LABEL;
 };
+
+const boundsOf = (points: ReadonlyArray<NormalizedPoint>) => ({
+  left: Math.min(...points.map((p) => p.x)),
+  right: Math.max(...points.map((p) => p.x)),
+  top: Math.min(...points.map((p) => p.y)),
+  bottom: Math.max(...points.map((p) => p.y)),
+});
 
 /** Paints the boxes of every item that is not kept, and records what each one says. */
 export const paintItems = (
@@ -308,10 +342,24 @@ export const paintItems = (
   context: DeidentifyContext,
   replacements: Map<string, string>,
 ): Raster => {
+  const strict = items
+    .filter((item) => item.action === "redact")
+    .map((item) => boundsOf(item.polygon));
+  // A manual redaction has no transcript. An overlapping OCR mask must not store it.
+  const touchesRedaction = (polygon: ReadonlyArray<NormalizedPoint>) => {
+    if (!strict.length) return false;
+    const a = boundsOf(polygon);
+    return strict.some(
+      (b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top,
+    );
+  };
   const boxes = items
     .filter((item) => item.action !== "keep")
     .map((item) => {
-      const label = boxLabel(item, context);
+      const label =
+        item.action === "mask" && touchesRedaction(item.polygon)
+          ? REDACTED_LABEL
+          : boxLabel(item, context);
       replacements.set(item.id, label);
       return { polygon: item.polygon, label };
     });

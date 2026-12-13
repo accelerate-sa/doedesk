@@ -258,6 +258,25 @@ describe("what is covered", () => {
     expect(result.maskedText).toBe(`Ref ${phone} and ${person} agreed`);
   });
 
+  it("does not grow a complete identifier across a column boundary into the date and total", async () => {
+    const words = [
+      ...line(80, ["ID", "1092524973"]),
+      ...line(80, ["١٤٤٦/٠٩/٠٩"], 430),
+      ...line(80, ["75", "SAR"], 720),
+    ];
+    const result = redacted(
+      await makeImageRedactor({
+        reader: plantedReader(WIDTH, words),
+        pseudonymizer: makePseudonymizer(),
+      }).redact(await pngOf(paintPage(WIDTH, HEIGHT, words))),
+    );
+    for (const word of words) {
+      expect(await shows(result.image.bytes, WIDTH, word), word.text).toBe(
+        word.text === "1092524973" ? "hidden" : "shown",
+      );
+    }
+  });
+
   it("covers the piece of a number the detector left off, and a sign beside it", async () => {
     const words = line(80, ["Card", "(", "4421", "9000", "1177", "3382", ")", "expires", "soon"]);
     const pseudonymizer = new Pseudonymizer(new Vault(), {
@@ -900,6 +919,38 @@ describe("what is sent", () => {
     );
     expect(result.legend).toContain("Only the first of 2 frames or pages was sent.");
     expect((await sharp(result.image.bytes).metadata()).pages ?? 1).toBe(1);
+  });
+
+  it("does not share in-flight redactions of identical pages with different document evidence", async () => {
+    const words = line(80, ["Yesterday", "Sara", "Nasser", "replied"]);
+    const bytes = await pngOf(paintPage(WIDTH, HEIGHT, words));
+    const redactor = makeImageRedactor({
+      reader: plantedReader(WIDTH, words),
+      pseudonymizer: makePseudonymizer(),
+    });
+    const [plain, protectedCopy] = await Promise.all([
+      redactor.redact(bytes, [], "redact"),
+      redactor.redact(bytes, [], "redact", [{ kind: "PERSON", surface: "Sara Nasser" }]),
+    ]);
+    expect(redacted(plain).maskedText).toContain("Sara Nasser");
+    expect(redacted(protectedCopy).maskedText).not.toContain("Nasser");
+    expect(await shows(redacted(protectedCopy).image.bytes, WIDTH, words[1] as Planted)).toBe(
+      "hidden",
+    );
+  });
+
+  it("does not test the digits in tool images against sealed records", async () => {
+    const words = line(80, ["Meter", "ZX", "6875", "4126", "today"]);
+    const vault = new Vault();
+    vault.sealedTokenFor("ID", "ZX68754126", true);
+    const result = redacted(
+      await makeImageRedactor({
+        reader: plantedReader(WIDTH, words),
+        pseudonymizer: new Pseudonymizer(vault, { detect: async (texts) => texts.map(() => []) }),
+      }).redact(await pngOf(paintPage(WIDTH, HEIGHT, words))),
+    );
+    expect(result.maskedText).toBe("Meter ZX 6875 4126 today");
+    expect(result.regions).toHaveLength(0);
   });
 
   it("is the same bytes on every turn, read once, until the vault learns a value in it", async () => {

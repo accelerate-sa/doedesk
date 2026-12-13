@@ -4,10 +4,12 @@ import { patternDetector } from "../detect.ts";
 import { Pseudonymizer } from "../pseudonymizer.ts";
 
 import {
+  addLayerItem,
   applyLayer,
   deidentifyFile,
   type DeidentificationLayer,
   type LayerItem,
+  manualItem,
   rulesStamp,
   setItemAction,
   setReviewState,
@@ -74,7 +76,8 @@ describe("a value the person asked to be hidden wherever it stands", () => {
     const context = contextWith(["Sami Alharbi"]);
     const before = await layerOf(text, context);
     expect(said(before)).toEqual(["Sami Alharbi:mask"]);
-    expect(before.rules).toBeUndefined();
+    expect(before.rules).toBeDefined();
+    expect(before.rules).toBe(rulesStamp(context));
     const reviewed = setReviewState(before, "reviewed");
 
     context.pseudonymizer.vault.pin("OTHER", "Project Sidr");
@@ -146,7 +149,11 @@ describe("a part of a name the person hides on its own", () => {
     const text = "Layla Al-Mansour signed. LAYLA AL-MANSOUR agreed. Al-Mansour's claim stands.";
     const context = contextWith(["Layla Al-Mansour"]);
     const before = await layerOf(text, context);
-    expect(said(before)).toEqual(["Layla Al-Mansour:mask", "LAYLA AL-MANSOUR:mask"]);
+    expect(said(before)).toEqual([
+      "Layla Al-Mansour:mask",
+      "LAYLA AL-MANSOUR:mask",
+      "Al-Mansour:mask",
+    ]);
 
     context.pseudonymizer.vault.pin("PERSON", "Al-Mansour");
     const after = await layerOf(text, context, before);
@@ -208,6 +215,41 @@ describe("a choice made before the person named a value", () => {
 });
 
 describe("a second search that finds less than the first", () => {
+  it("does not reopen the ends of an earlier redaction or carry approval to a different reading", async () => {
+    const text = "Sami Talal Alharbi signed.";
+    const before = await layerOf(text, contextWith(["Sami Talal Alharbi"]));
+    const reviewed = setReviewState(
+      setItemAction(before, itemAt(before, 0).id, "redact"),
+      "reviewed",
+    );
+    const context = contextWith(["Talal"]);
+    const after = await layerOf(text, context, { ...reviewed, rules: undefined });
+    expect(await copyOf(text, after, context)).toBe("[REDACTED] signed.");
+    expect(context.pseudonymizer.vault.size).toBe(0);
+    expect(after.reviewState).toBe("stale");
+  });
+
+  it("covers the union when the new name crosses an old one and a manual mark crosses both", async () => {
+    const text = "Sami Talal Alharbi signed.";
+    const before = await layerOf(text, contextWith(["Sami Talal"]));
+    const context = contextWith(["Talal Alharbi"]);
+    const after = await layerOf(text, context, { ...before, rules: undefined });
+    const copy = await copyOf(text, after, context);
+    expect(copy).not.toMatch(/Sami|Talal|Alharbi/iu);
+    expect(context.pseudonymizer.unmask(copy)).toBe(text);
+    const fresh = contextWith();
+    const marked = addLayerItem(
+      after,
+      manualItem({
+        target: { type: "text", start: 5, end: 10 },
+        action: "redact",
+        preview: "Talal",
+      }),
+    );
+    expect(await copyOf(text, marked, fresh)).toBe("[REDACTED] signed.");
+    expect(fresh.pseudonymizer.vault.size).toBe(0);
+  });
+
   it("leaves hidden what was hidden", async () => {
     const text = "Sami Alharbi wrote about Project Sidr.";
     const context = contextWith(["Sami Alharbi"]);
@@ -287,5 +329,61 @@ describe("a value the person said is never hidden", () => {
     const after = await layerOf(short, context, hidden);
     expect(said(after)).toEqual(["Riyadh:redact:keep"]);
     expect(await copyOf(short, after, context)).toBe("From [REDACTED].");
+  });
+});
+
+describe("evidence inside one document", () => {
+  it("adding a private term must not remove name evidence on a different page", async () => {
+    const plain = contextWith(["Dana Imani Ellis"]);
+    const context = {
+      pseudonymizer: plain.pseudonymizer.withProtection(
+        {
+          dates: "keep",
+          ages: "keep",
+          roles: false,
+          places: false,
+          salaries: false,
+          amounts: false,
+          terms: ["Contact Dana Imani Ellis"],
+        },
+        "p",
+      ),
+    };
+    const source = "Signed by Ellis.\nContact Dana Imani Ellis.";
+    const layer = await layerOf(source, context);
+    expect(said(layer)).toEqual(["Ellis:mask", "Contact Dana Imani Ellis:mask:hide"]);
+    expect((await context.pseudonymizer.deidentify(source, { mode: "redact" })).text).not.toContain(
+      "Ellis",
+    );
+  });
+
+  it("does not let a partial hit in one copy expose the middle of a repeated name", async () => {
+    const text = "Dana Imani Ellis signed. Witness: DANA IMANI ELLIS.";
+    const context = contextWith(["Dana Imani Ellis", "ELLIS"]);
+    const layer = await layerOf(text, context);
+    expect(said(layer)).toEqual(["Dana Imani Ellis:mask", "DANA IMANI ELLIS:mask"]);
+    const redacted = await context.pseudonymizer.deidentify(text, { mode: "redact" });
+    expect(redacted.text).toBe("[REDACTED] signed. Witness: [REDACTED].");
+  });
+  it("finds the continuous spelling of an identifier read across two lines", async () => {
+    const text = "Index: ٨١٦٩٤٠٣٢٧٦٢٨.\n\nPayment account: 81694\n0327628.";
+    const context = contextWith([]);
+    const value = "81694\n0327628";
+    const offset = text.indexOf(value);
+    const pseudo = new Pseudonymizer(context.pseudonymizer.vault, {
+      detect: async () => [[{ start: offset, end: offset + value.length, kind: "ACCOUNT" }]],
+    });
+    expect((await pseudo.deidentify(text, { mode: "redact" })).text).toBe(
+      "Index: [REDACTED].\n\nPayment account: [REDACTED].",
+    );
+  });
+  it("covers short and abbreviated mentions and the same record printed in different scripts without substring matches", async () => {
+    const text =
+      "Li signed; Ellis replied to مي, ٩٤٧ ٦١٢. Limit: 19476120. Ellison. Li Ming, Rani Ellis, مي سالم. Case no. 947612.";
+    const context = contextWith(["Li Ming", "Rani Ellis", "مي سالم"]);
+    const layer = await layerOf(text, context);
+    const masked = await copyOf(text, layer, context);
+    expect(masked).toContain("Limit: 19476120. Ellison.");
+    expect(masked).not.toMatch(/\bLi\b|\bEllis\b|٩٤٧|٦١٢|Rani|Ming|مي/u);
   });
 });

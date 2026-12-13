@@ -1,3 +1,5 @@
+import { toLatinDigits } from "./calendar.ts";
+import { protectionFor, type Protection } from "./protection.ts";
 import { fileNameOf, isCodeToken, wordsOfFileName } from "./codeTokens.ts";
 import { typeOf } from "./fileLabels.ts";
 import { fileNameTokens, type NameToken } from "./fileNameTokens.ts";
@@ -9,16 +11,17 @@ import {
   partsToLookFor,
 } from "./knownParts.ts";
 import { openName, partsBeside, type Replacement, replacementsInName } from "./sealedLabels.ts";
-import type { DetectedEntity, Detector } from "./detect.ts";
+import { checked, type DetectedEntity, type Detector, resolveOverlaps } from "./detect.ts";
 import { findInitials, holdsInitials, type KnownValues, splitAttachedPrefix } from "./names.ts";
 import {
   type EntityKind,
+  isProfileKind,
   kindOfPlaceholder,
   mayHoldPlaceholder,
   placeholderPattern,
 } from "./placeholders.ts";
 import { type JoinedText, joinSeparated, originalSpan, Printed } from "./separated.ts";
-import { makeValueMatcher } from "./valueMatch.ts";
+import { completeMentions, mentionsIn, occurrenceFinder, outside } from "./occurrences.ts";
 import { normalizeForVault, type Vault } from "./vault.ts";
 import type { WorkspaceFiles } from "./workspaceFiles.ts";
 
@@ -83,50 +86,6 @@ export interface DeidentifyOptions {
   readonly neverMask?: ReadonlyArray<string> | undefined;
 }
 
-/**
- * Finds where the given values stand in any text, whole: in the spellings `makeValueMatcher`
- * takes for the same value, so «والمنصوري» and "DUNECREST" are found for «المنصوري» and
- * "Dunecrest". Made once for a file's values and asked about each of its texts.
- */
-export const occurrenceFinder = (
-  values: ReadonlyArray<{ readonly surface: string; readonly kind: EntityKind }>,
-  /** Found in any case: for words the person named themselves. */
-  anyCase = false,
-): ((
-  text: string,
-  taken: ReadonlyArray<{ readonly start: number; readonly end: number }>,
-) => ReadonlyArray<DetectedEntity>) => {
-  const kinds: Array<EntityKind> = [];
-  const matcher = makeValueMatcher(
-    [...new Map(values.map((value) => [value.surface, value.kind]))].map(([surface, kind]) => {
-      kinds.push(kind);
-      return { surface, id: String(kinds.length - 1), anyCase };
-    }),
-  );
-  if (matcher === undefined) return () => [];
-  return (text, taken) =>
-    matcher
-      // Beside a stretch that is taken, a shorter value is still looked for.
-      .find(text, false, (start, end) =>
-        taken.every((other) => end <= other.start || start >= other.end),
-      )
-      .flatMap((match) => {
-        const kind = kinds[Number(match.id)];
-        return kind === undefined ? [] : [{ start: match.start, end: match.end, kind }];
-      });
-};
-
-/**
- * Where else the given values stand in a text, whole and outside the spans already taken. A
- * detector that found a name once may miss it three lines on; a value is hidden everywhere or
- * it is not hidden.
- */
-export const otherOccurrences = (
-  text: string,
-  values: ReadonlyArray<{ readonly surface: string; readonly kind: EntityKind }>,
-  taken: ReadonlyArray<{ readonly start: number; readonly end: number }>,
-): ReadonlyArray<DetectedEntity> => occurrenceFinder(values)(text, taken);
-
 /** Names of the tools themselves. A detector that flags these would confuse the agent. */
 const DEFAULT_NEVER_MASK = [
   "Claude",
@@ -139,7 +98,6 @@ const DEFAULT_NEVER_MASK = [
   "Gemini",
   "Google",
   "Cursor",
-  "DoeDesk",
   "DoeDesk",
   "GitHub",
   "Microsoft",
@@ -172,10 +130,51 @@ const NAME_KINDS: ReadonlySet<EntityKind> = new Set(["PERSON", "ORG", "LOCATION"
 const NO_FILES: ReadonlySet<string> = new Set();
 
 type Detected = ReadonlyArray<{
+  readonly typed?: boolean;
   readonly index: number;
   readonly text: string;
   readonly detected: ReadonlyArray<DetectedEntity>;
 }>;
+
+/** A reading-specific layout artefact is not an exception for the underlying value. */
+interface ImageReadings {
+  readonly ignore: (index: number, entity: DetectedEntity) => boolean;
+}
+
+type Range = Pick<DetectedEntity, "start" | "end">;
+
+/** A detector can read a stand-in as part of the neighbouring name. Protect the
+ * remaining text without altering the stand-in or putting it back in the vault. */
+const besideStandIns = (text: string, span: DetectedEntity, taken: ReadonlyArray<Range>) => {
+  let start = span.start;
+  const parts: Array<DetectedEntity> = [];
+  const add = (end: number) => {
+    if (start >= end) return;
+    const piece = text.slice(start, end);
+    const value = piece.trim();
+    if (!/[\p{L}\p{N}]/u.test(value)) return;
+    const from = start + piece.indexOf(value);
+    const kind = span.kind === "DAY" || span.kind === "BAND" ? "TERM" : span.kind;
+    parts.push({ start: from, end: from + value.length, kind });
+  };
+  let lo = 0;
+  let hi = taken.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((taken[mid]?.end ?? Infinity) <= start) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = lo; i < taken.length; i++) {
+    const token = taken[i];
+    if (!token) break;
+    if (token.start >= span.end) break;
+    add(token.start);
+    start = token.end;
+  }
+  if (start === span.start) return [span];
+  add(span.end);
+  return parts;
+};
 
 const firstWordOf = (value: string): string => value.split(" ")[0] ?? "";
 
@@ -329,6 +328,8 @@ const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\
 export class Pseudonymizer {
   readonly vault: Vault;
   readonly #detector: Detector;
+  readonly #profile: ReturnType<typeof protectionFor>;
+  readonly #base: Detector;
   readonly #neverMask: ReadonlySet<string>;
   readonly #workspace: WorkspaceFiles | undefined;
   readonly #remembered: Readonly<Record<MaskMode, Map<string, Remembered>>> = {
@@ -351,11 +352,42 @@ export class Pseudonymizer {
     neverMask: ReadonlyArray<string> = [],
     /** Tells the name of a file agents work with from a name. Without it no file name is left alone. */
     workspace?: WorkspaceFiles,
+    profile?: ReturnType<typeof protectionFor>,
   ) {
     this.vault = vault;
-    this.#detector = detector;
+    this.#profile = profile;
+    this.#base = detector;
+    this.#detector = profile?.wrap(detector) ?? detector;
     this.#neverMask = new Set([...DEFAULT_NEVER_MASK, ...neverMask].map(normalizeForVault));
     this.#workspace = workspace;
+  }
+
+  /** A projection owns its cache, never changing the shared detector while other chats are active. */
+  withProtection(choice: Protection, projectId: string): Pseudonymizer {
+    const profile = protectionFor(choice, projectId);
+    if (profile?.stamp === this.#profile?.stamp) return this;
+    return new Pseudonymizer(
+      this.vault,
+      this.#base,
+      [...this.#neverMask],
+      this.#workspace,
+      profile,
+    );
+  }
+
+  get protectionStamp(): string | undefined {
+    return this.#profile?.stamp;
+  }
+
+  tokenFor(kind: EntityKind, surface: string): string {
+    // A picture gets one label. Its OCR line wraps must not appear in a later typed response.
+    return this.vault.tokenFor(kind, surface.replace(/[\r\n\t]+/gu, " "), this.#profile?.scope);
+  }
+
+  /** A single finding can span rows. Preserve the actual structure when rewriting text. */
+  maskTextValue(kind: EntityKind, surface: string): string {
+    if (!/[\r\n\t]/u.test(surface)) return this.tokenFor(kind, surface);
+    return surface.replace(/\S(?:[^\r\n\t]*\S)?/gu, (part) => this.tokenFor(kind, part));
   }
 
   /**
@@ -434,7 +466,7 @@ export class Pseudonymizer {
     const found =
       toDetect.length + asked.length === 0
         ? []
-        : await this.#detector.detect([...toDetect.map(readOf), ...asked]);
+        : await checked(this.#detector, [...toDetect.map(readOf), ...asked]);
     const detected = found.slice(0, toDetect.length);
     asked.forEach((opened, position) =>
       openedNames.set(opened, found[toDetect.length + position] ?? NO_SPANS),
@@ -462,6 +494,7 @@ export class Pseudonymizer {
             {
               index: itemIndex,
               text: readOf(itemIndex),
+              typed: items[itemIndex]?.mode === "typed",
               detected: detectedByItem.get(itemIndex) ?? NO_SPANS,
             },
           ]
@@ -479,7 +512,7 @@ export class Pseudonymizer {
     });
     if (again.length > 0) {
       const distinct = [...new Set(again)];
-      const answers = await this.#detector.detect(distinct);
+      const answers = await checked(this.#detector, distinct);
       distinct.forEach((opened, position) =>
         openedNames.set(opened, answers[position] ?? NO_SPANS),
       );
@@ -514,20 +547,33 @@ export class Pseudonymizer {
         joinedText,
         spansByItem.get(index) ?? NO_SPANS,
         sealed,
+        batchNeverMask,
       );
-      // Where both found something, the longer span is kept: the loop below skips what overlaps.
+      // Rewriting a name or part of a sealed value can make a longer spelling unfindable.
+      // Match before editing; the sealed index is not consulted for tool output.
+      const known =
+        inNames !== undefined || (sealed && inProse.length && this.vault.hasSealedValues)
+          ? this.vault.findKnown(item.text, sealed, batchNeverMask)
+          : [];
       const spans =
-        inNames === undefined
+        inNames === undefined && !known.length
           ? inProse
-          : [...inProse, ...inNames].toSorted(
+          : [...inProse, ...(inNames ?? []), ...known].toSorted(
               (left, right) => left.start - right.start || right.end - left.end,
             );
       // One pass, left to right: a long text with many values is copied once, not once a value.
       let rewritten = "";
       let cursor = 0;
       for (const span of spans) {
-        if (span.start < cursor) continue;
-        rewritten += item.text.slice(cursor, span.start) + span.token;
+        if (span.end <= cursor) continue;
+        if (span.start < cursor) {
+          // Two readings can cross. Cover the remaining characters with a reversible,
+          // non-searchable token, not a new global rule for part of a name or number.
+          const tail = item.text.slice(cursor, span.end);
+          rewritten += this.vault.isSealed(span.token)
+            ? this.vault.sealedTokenFor("TERM", tail, false, "overlap:" + tail)
+            : this.maskTextValue("TERM", tail);
+        } else rewritten += item.text.slice(cursor, span.start) + span.token;
         cursor = span.end;
       }
       const text = this.vault.maskKnown(
@@ -613,19 +659,19 @@ export class Pseudonymizer {
     );
     const spansOfOpened = new Map<string, ReadonlyArray<Replacement>>();
     openedTexts.forEach((text, index) => {
-      const spans = (toMask.get(index) ?? NO_SPANS).map((entity) => ({
+      const spans = this.#withKnown(
+        text,
+        toMask.get(index) ?? NO_SPANS,
+        batchNeverMask,
+        "name",
+      ).map((entity) => ({
         start: entity.start,
         end: entity.end,
-        token: this.vault.tokenFor(entity.kind, text.slice(entity.start, entity.end)),
+        token: entity.token ?? this.tokenFor(entity.kind, text.slice(entity.start, entity.end)),
       }));
-      const known = this.vault
-        .findKnown(text, false, batchNeverMask, true)
-        .filter((span) =>
-          spans.every((other) => span.end <= other.start || span.start >= other.end),
-        );
       spansOfOpened.set(
         text,
-        [...spans, ...known].toSorted((left, right) => left.start - right.start),
+        spans.toSorted((left, right) => left.start - right.start),
       );
     });
     // Minted above, the batch's own values are among the known ones here.
@@ -774,21 +820,23 @@ export class Pseudonymizer {
     joined: JoinedText | undefined,
     detected: ReadonlyArray<DetectedEntity>,
     sealed: boolean,
+    batchNeverMask: ReadonlySet<string>,
   ): ReadonlyArray<{ readonly start: number; readonly end: number; readonly token: string }> {
-    const spans = detected.map((entity) => ({
+    const covered =
+      detected.length === 0 ? [] : this.#withKnown(read, detected, batchNeverMask, "intersecting");
+    const spans = covered.map((entity) => ({
       start: entity.start,
       end: entity.end,
-      token: this.vault.tokenFor(entity.kind, read.slice(entity.start, entity.end)),
+      token: entity.token ?? this.maskTextValue(entity.kind, read.slice(entity.start, entity.end)),
     }));
     if (joined === undefined) return spans.toSorted((left, right) => left.start - right.start);
-    for (const known of this.vault.findKnown(read, sealed)) {
+    for (const known of this.vault.findKnown(read, sealed, batchNeverMask)) {
       if (!knownApart(joined, known.start, known.end)) continue;
-      if (spans.some((span) => known.start < span.end && known.end > span.start)) continue;
       spans.push(known);
     }
     return spans
       .map((span) => ({ ...originalSpan(joined, span.start, span.end), token: span.token }))
-      .toSorted((left, right) => left.start - right.start);
+      .toSorted((left, right) => left.start - right.start || right.end - left.end);
   }
 
   /**
@@ -800,42 +848,37 @@ export class Pseudonymizer {
   async locate(
     texts: ReadonlyArray<string>,
     neverMask: ReadonlyArray<string> = [],
+    image?: ImageReadings,
   ): Promise<ReadonlyArray<ReadonlyArray<LocatedSpan>>> {
     const batchNeverMask = new Set(neverMask.map(normalizeForVault));
     const toDetect = texts.flatMap((text, index) => (text.trim().length > 0 ? [index] : []));
     const detected =
       toDetect.length === 0
         ? []
-        : await this.#detector.detect(toDetect.map((index) => texts[index] ?? ""));
+        : await checked(
+            this.#detector,
+            toDetect.map((index) => texts[index] ?? ""),
+          );
     const batch = toDetect.map((textIndex, position) => ({
       index: textIndex,
       text: texts[textIndex] ?? "",
-      detected: detected[position] ?? [],
+      detected: (detected[position] ?? []).filter((span) => !image?.ignore(textIndex, span)),
     }));
-    const found = this.#spansToMask(batch, batchNeverMask, await this.#workspaceFilesIn(batch));
-    const spansByText = new Map<number, ReadonlyArray<LocatedSpan>>();
-    for (const [textIndex, spans] of found) {
-      const text = texts[textIndex] ?? "";
-      spansByText.set(
-        textIndex,
-        spans.map((entity) => ({
-          ...entity,
-          token: this.vault.tokenFor(entity.kind, text.slice(entity.start, entity.end)),
-          known: false,
-        })),
-      );
-    }
-    // Known values second, after every token of the batch exists, as in `mask`.
-    return texts.map((text, index) => {
-      const spans = spansByText.get(index) ?? [];
-      const known = this.vault
-        .findKnown(text, false, batchNeverMask)
-        .filter((span) =>
-          spans.every((other) => span.end <= other.start || span.start >= other.end),
-        )
-        .map((span) => ({ ...span, kind: kindOfPlaceholder(span.token), known: true }));
-      return [...spans, ...known].toSorted((left, right) => left.start - right.start);
-    });
+    const found = this.#spansToMask(
+      batch,
+      batchNeverMask,
+      await this.#workspaceFilesIn(batch),
+      "label",
+    );
+    // Known values second, after every token of the batch exists.
+    return texts.map((text, index) =>
+      this.#withKnown(text, found.get(index) ?? [], batchNeverMask, image ? "image" : "all").map(
+        (span) => ({
+          ...span,
+          token: span.token ?? this.tokenFor(span.kind, text.slice(span.start, span.end)),
+        }),
+      ),
+    );
   }
 
   /**
@@ -847,18 +890,24 @@ export class Pseudonymizer {
     texts: ReadonlyArray<string>,
     neverMask: ReadonlyArray<string> = [],
     /** Asked in place of this pseudonymizer's own: for a text only the local rules should see. */
-    detector: Detector = this.#detector,
+    override?: Detector,
+    image?: ImageReadings,
   ): Promise<ReadonlyArray<ReadonlyArray<FoundSpan>>> {
+    const detector =
+      override === undefined ? this.#detector : (this.#profile?.wrap(override) ?? override);
     const batchNeverMask = new Set(neverMask.map(normalizeForVault));
     const toDetect = texts.flatMap((text, index) => (text.trim().length > 0 ? [index] : []));
     const detected =
       toDetect.length === 0
         ? []
-        : await detector.detect(toDetect.map((index) => texts[index] ?? ""));
+        : await checked(
+            detector,
+            toDetect.map((index) => texts[index] ?? ""),
+          );
     const batch = toDetect.map((textIndex, position) => ({
       index: textIndex,
       text: texts[textIndex] ?? "",
-      detected: detected[position] ?? [],
+      detected: (detected[position] ?? []).filter((span) => !image?.ignore(textIndex, span)),
     }));
     const found = this.#spansToMask(
       batch,
@@ -866,22 +915,40 @@ export class Pseudonymizer {
       await this.#workspaceFilesIn(batch),
       false,
     );
-    return texts.map((text, index) => {
-      const spans = (found.get(index) ?? []).map((entity): FoundSpan => {
-        // Looked up, never made: the stand-in of a value the vault holds in this spelling.
-        const surface = text.slice(entity.start, entity.end);
-        const held = this.vault
-          .findKnown(surface)
-          .find((span) => span.start === 0 && span.end === surface.length);
-        return { ...entity, known: false, ...(held === undefined ? {} : { token: held.token }) };
-      });
-      const known = this.vault
-        .findKnown(text, false, batchNeverMask)
-        .filter((span) =>
-          spans.every((other) => span.end <= other.start || span.start >= other.end),
-        )
-        .map((span) => ({ ...span, kind: kindOfPlaceholder(span.token), known: true }));
-      return [...spans, ...known].toSorted((left, right) => left.start - right.start);
+    return texts.map((text, index) =>
+      this.#withKnown(text, found.get(index) ?? [], batchNeverMask, image ? "image" : "all"),
+    );
+  }
+
+  /** Replacing only the middle of a known value makes the whole unfindable on
+   * the next pass. Reconcile before rewriting, without consulting sealed values. */
+  #withKnown(
+    text: string,
+    detected: ReadonlyArray<DetectedEntity>,
+    batchNeverMask: ReadonlySet<string>,
+    mode: "image" | "intersecting" | "all" | "name",
+  ): ReadonlyArray<FoundSpan> {
+    const available = mode === "intersecting" ? outside(detected) : undefined;
+    const known = this.vault
+      .findKnown(text, false, batchNeverMask, mode === "name")
+      .filter((span) => !available?.(span.start, span.end))
+      .map((span) => ({ ...span, kind: kindOfPlaceholder(span.token) }));
+    const byStart = new Map(known.map((span) => [span.start, span]));
+    const direct = new Map(detected.map((span) => [span.start, span]));
+    // On an exact tie the local context, not the first mention, determines the kind.
+    const extra = known.filter((span) => direct.get(span.start)?.end !== span.end);
+    // A picture ranks competing readings by format and geometry before choosing
+    // a label per word. Do not discard a well-formed reading in favour of a longer one.
+    const spans =
+      extra.length === 0
+        ? detected
+        : mode === "image"
+          ? [...detected, ...extra]
+          : resolveOverlaps([...detected, ...extra]);
+    return spans.map((span) => {
+      const held = byStart.get(span.start);
+      if (held?.end !== span.end || isProfileKind(span.kind)) return { ...span, known: false };
+      return { ...span, known: held === span, token: held.token };
     });
   }
 
@@ -895,32 +962,34 @@ export class Pseudonymizer {
     options: DeidentifyOptions,
   ): Promise<{ readonly text: string; readonly spans: ReadonlyArray<DeidentifiedSpan> }> {
     const [found = []] = await this.find([text], options.neverMask ?? []);
-    const decided = found.map((span) => {
+    const repeatedIn = occurrenceFinder(mentionsIn(text, found));
+    const completed = completeMentions(text, found, repeatedIn);
+    const decided = new Map<FoundSpan, DeidentificationAction>();
+    const actionOf = new Map<string, DeidentificationAction>();
+    const detected = new Set(found);
+    for (const span of completed) {
+      if (!detected.has(span)) continue;
       const surface = text.slice(span.start, span.end);
-      return { span, surface, action: options.actionFor?.(span, surface) ?? options.mode };
-    });
-    const actionOf = new Map(decided.map((entry) => [entry.surface, entry.action]));
-    const repeated = otherOccurrences(
-      text,
-      decided.map((entry) => ({ surface: entry.surface, kind: entry.span.kind })),
-      found,
-    ).map((span) => {
-      const surface = text.slice(span.start, span.end);
-      return { span: { ...span, known: false }, surface, action: actionOf.get(surface) ?? "keep" };
-    });
+      const action = options.actionFor?.(span, surface) ?? options.mode;
+      decided.set(span, action);
+      actionOf.set(surface, action);
+    }
     const spans: Array<DeidentifiedSpan> = [];
     let rewritten = "";
     let cursor = 0;
-    for (const { span, surface, action } of [...decided, ...repeated].toSorted(
-      (left, right) => left.span.start - right.span.start,
-    )) {
-      if (span.start < cursor) continue;
+    for (const span of completed) {
+      const surface = text.slice(span.start, span.end);
+      const action =
+        decided.get(span) ??
+        actionOf.get(surface) ??
+        options.actionFor?.(span, surface) ??
+        options.mode;
       const replacement =
         action === "keep"
           ? surface
           : action === "redact"
             ? REDACTED_LABEL
-            : this.vault.tokenFor(span.kind, surface);
+            : this.maskTextValue(span.kind, surface);
       rewritten += text.slice(cursor, span.start) + replacement;
       cursor = span.end;
       spans.push({
@@ -949,36 +1018,46 @@ export class Pseudonymizer {
     batchNeverMask: ReadonlySet<string>,
     workspaceFiles: ReadonlySet<string>,
     /** False to only find: no stand-in is made, and the vault is left exactly as it was. */
-    mint = true,
+    mint: "text" | "label" | false = "text",
   ): Map<number, ReadonlyArray<DetectedEntity>> {
-    const checked = batch.map(({ index, text, detected }) => {
+    const checked = batch.map(({ index, text, detected, typed }) => {
       // Found once for the text, not once for each span in it.
-      const standIns =
-        detected.length > 0 && mayHoldPlaceholder(text)
-          ? [...text.matchAll(placeholderPattern())].map((match) => ({
-              start: match.index,
-              end: match.index + match[0].length,
-            }))
-          : [];
+      const standIns = mayHoldPlaceholder(text)
+        ? [...text.matchAll(placeholderPattern())].map((match) => ({
+            start: match.index,
+            end: match.index + match[0].length,
+          }))
+        : [];
       return {
         index,
         text,
-        spans: detected.filter(
-          (entity) =>
-            this.#shouldMask(text, entity, batchNeverMask, standIns) && !isCodeToken(text, entity),
-        ),
+        typed,
+        standIns,
+        spans: detected
+          .filter(
+            (entity) =>
+              this.#shouldMask(text, entity, batchNeverMask) && !isCodeToken(text, entity),
+          )
+          .flatMap((entity) =>
+            standIns.length === 0 ? [entity] : besideStandIns(text, entity, standIns),
+          ),
       };
     });
     const filtered =
       workspaceFiles.size === 0 ? checked : this.#withoutWorkspaceFiles(checked, workspaceFiles);
     // The values found in this batch, and which names start with each word.
     const batchValues = new Set<string>();
+    const protectedFacts = this.#profile ? new Set<string>() : undefined;
     const batchFirstWords = new Map<string, Set<string>>();
     const isName = (kind: EntityKind) => kind === "PERSON" || kind === "ORG";
     for (const { text, spans } of filtered) {
       for (const entity of spans) {
         const key = normalizeForVault(text.slice(entity.start, entity.end));
         batchValues.add(key);
+        if (!isProfileKind(entity.kind)) protectedFacts?.add(toLatinDigits(key));
+        for (const hit of entity.contained ?? []) {
+          protectedFacts?.add(toLatinDigits(normalizeForVault(text.slice(hit.start, hit.end))));
+        }
         if (!isName(entity.kind)) continue;
         const word = firstWordOf(key);
         batchFirstWords.set(word, (batchFirstWords.get(word) ?? new Set()).add(key));
@@ -987,7 +1066,7 @@ export class Pseudonymizer {
     const vaultFirstWords = new Set(
       this.vault
         .entries()
-        .filter((entry) => isName(entry.kind))
+        .filter((entry) => !entry.sealed && isName(entry.kind))
         .flatMap((entry) =>
           entry.surfaces.map((surface) => firstWordOf(normalizeForVault(surface))),
         ),
@@ -995,9 +1074,16 @@ export class Pseudonymizer {
 
     const spansByIndex = new Map<number, ReadonlyArray<DetectedEntity>>();
     for (const { index, text, spans } of filtered) {
-      const splitSpans = spans.map((entity) => {
+      const splitSpans = spans.map((entity, position): DetectedEntity => {
         // What the rest of the batch knows: the span itself does not count.
         const own = normalizeForVault(text.slice(entity.start, entity.end));
+        // Never reveal a time gap or age band for a direct identifier elsewhere in this batch.
+        if (
+          (entity.kind === "DAY" || entity.kind === "BAND") &&
+          protectedFacts?.has(toLatinDigits(own))
+        ) {
+          return { ...entity, kind: entity.kind === "DAY" ? "EVENT" : "AGE" };
+        }
         const known: KnownValues = {
           has: (surface) => {
             const key = normalizeForVault(surface);
@@ -1009,32 +1095,51 @@ export class Pseudonymizer {
             return vaultFirstWords.has(key) || [...(names ?? [])].some((name) => name !== own);
           },
         };
+        // A tag break inside a word, or a continuation of an Arabic surname,
+        // isn't evidence for taking a letter off the next piece.
+        const previous = spans[position - 1];
+        if (
+          /\p{Script=Arabic}/u.test(text[entity.end] ?? "") ||
+          (previous &&
+            ["PERSON", "LOCATION", "ADDRESS"].includes(previous.kind) &&
+            /^بال/u.test(own) &&
+            previous.end < entity.start &&
+            entity.start - previous.end <= 3 &&
+            /^ +$/u.test(text.slice(previous.end, entity.start)) &&
+            !known.has(text.slice(entity.start + 1, entity.end)))
+        )
+          return entity;
         return splitAttachedPrefix(text, entity, known);
       });
       // Without its prefix letter a span can be a value the person stopped masking.
       const split = splitSpans.filter(
-        (entity) => !this.vault.isReleased(text.slice(entity.start, entity.end)),
+        (entity) =>
+          isProfileKind(entity.kind) ||
+          !this.vault.isReleased(text.slice(entity.start, entity.end)),
       );
       if (mint) {
         for (const entity of split) {
-          this.vault.tokenFor(entity.kind, text.slice(entity.start, entity.end));
+          const surface = text.slice(entity.start, entity.end);
+          if (mint === "text") this.maskTextValue(entity.kind, surface);
+          else this.tokenFor(entity.kind, surface);
         }
       }
       spansByIndex.set(index, split);
     }
 
-    const people = this.vault
-      .entries()
-      .filter((entry) => entry.kind === "PERSON")
-      .flatMap((entry) => entry.surfaces);
-    for (const { index, text } of filtered) {
+    const people = this.vault.entries().filter((entry) => entry.kind === "PERSON");
+    const ordinary = people.flatMap((entry) => (entry.sealed ? [] : entry.surfaces));
+    const all = this.vault.hasSealedValues ? people.flatMap((entry) => entry.surfaces) : ordinary;
+    for (const { index, text, standIns, typed } of filtered) {
       const spans = spansByIndex.get(index) ?? [];
-      const initials = findInitials(text, people, spans).filter((entity) =>
-        this.#shouldMask(text, entity, batchNeverMask),
+      const free = outside(standIns);
+      const initials = findInitials(text, typed ? all : ordinary, spans).filter(
+        (entity) =>
+          free(entity.start, entity.end) && this.#shouldMask(text, entity, batchNeverMask),
       );
       if (mint) {
         for (const entity of initials) {
-          this.vault.tokenFor(entity.kind, text.slice(entity.start, entity.end));
+          this.tokenFor(entity.kind, text.slice(entity.start, entity.end));
         }
       }
       if (initials.length > 0) spansByIndex.set(index, [...spans, ...initials]);
@@ -1042,26 +1147,16 @@ export class Pseudonymizer {
     return spansByIndex;
   }
 
-  #shouldMask(
-    text: string,
-    entity: DetectedEntity,
-    batchNeverMask: ReadonlySet<string>,
-    /** Where stand-ins already are in `text`. Without it they are looked for here. */
-    standIns?: ReadonlyArray<{ readonly start: number; readonly end: number }>,
-  ): boolean {
+  #shouldMask(text: string, entity: DetectedEntity, batchNeverMask: ReadonlySet<string>): boolean {
     const surface = text.slice(entity.start, entity.end);
-    if (surface.trim().length < 2) return false;
+    if (surface.trim().length < (isProfileKind(entity.kind) ? 1 : 2)) return false;
     const key = normalizeForVault(surface);
-    if (this.#neverMask.has(key) || batchNeverMask.has(key)) return false;
-    if (this.vault.isReleased(surface)) return false;
-    // A span that cuts into an existing placeholder would corrupt it.
-    const taken =
-      standIns ??
-      [...text.matchAll(placeholderPattern())].map((match) => ({
-        start: match.index,
-        end: match.index + match[0].length,
-      }));
-    return !taken.some((standIn) => entity.start < standIn.end && entity.end > standIn.start);
+    if (
+      !isProfileKind(entity.kind) &&
+      (this.#neverMask.has(key) || batchNeverMask.has(key) || this.vault.isReleased(surface))
+    )
+      return false;
+    return true;
   }
 
   /**
@@ -1085,7 +1180,7 @@ export class Pseudonymizer {
       }
     };
     for (const entry of this.vault.entries()) {
-      if (NAME_KINDS.has(entry.kind)) entry.surfaces.forEach(addName);
+      if (!entry.sealed && NAME_KINDS.has(entry.kind)) entry.surfaces.forEach(addName);
     }
     for (const { text, spans } of items) {
       for (const entity of spans) {

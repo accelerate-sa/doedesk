@@ -14,7 +14,7 @@ import type {
   DeidentifyWorkspaceFile,
 } from "@t3tools/contracts";
 import { chatFilesOf } from "@t3tools/client-runtime/state/chat-copy";
-import { ThreadId, type WorkingCopyStatus } from "@t3tools/contracts";
+import { GENERAL_PROTECTION, ThreadId, type WorkingCopyStatus } from "@t3tools/contracts";
 import { makeKnownValueMatcher, valueKey } from "@t3tools/shared/privacyKnownValues";
 import { getTranslationsSnapshot, GTProvider } from "gt-react";
 import type { ReactNode } from "react";
@@ -1205,6 +1205,67 @@ describe("reviewing the files of a chat that is under way", () => {
     // One line under the bar, above the file.
     const bar = document.querySelector("[data-studio-file]")?.closest("header");
     expect(note()?.previousElementSibling).toBe(bar);
+  });
+
+  it("keeps folder choices editable until the computer confirms them, even on a narrow screen", async () => {
+    await page.viewport(390, 740);
+    const fake = fakeClient({ "letter.txt": TEXT_FILE });
+    const writes: Array<Parameters<DeidentifyClient["policy"]>[0]> = [];
+    const client: DeidentifyClient = {
+      ...fake.client,
+      policy: async (input) => {
+        writes.push(input);
+        const old = await fake.client.policy(input);
+        return old !== null && writes.length > 1
+          ? { ...old, protection: input.policy?.protection }
+          : old;
+      },
+    };
+    await using _screen = await render(
+      <WorkspaceDeidentifyDrawer
+        client={client}
+        projectId="folder"
+        open
+        onOpenChange={() => undefined}
+      />,
+    );
+    const edit = page.getByRole("button", { name: "Change protection" });
+    await edit.click();
+    const dialog = page.getByRole("dialog", { name: "Folder protection" });
+    const save = dialog.getByRole("button", { name: "Save protection" });
+    await dialog.getByRole("radio", { name: /Custom/ }).click();
+    await dialog.getByRole("radio", { name: "Show days apart" }).click();
+    await dialog.getByRole("radio", { name: "Show age ranges" }).click();
+    await dialog.getByRole("switch", { name: "All monetary amounts, including pay" }).click();
+    await expect.element(dialog.getByRole("switch", { name: "Salaries and pay" })).toBeDisabled();
+    const words = dialog.getByRole("textbox", { name: /Always hide/ });
+    await words.fill("xy");
+    await expect.element(save).toBeDisabled();
+    await words.fill("  الصفقة الأولى\nProject Green\nProject Green");
+    await save.click();
+    await expect.element(dialog.getByText(/did not confirm/)).toBeVisible();
+    const panel = document.querySelector("[data-folder-protection-editor]");
+    expect(panel?.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+    expect(panel?.getBoundingClientRect().height).toBeLessThanOrEqual(window.innerHeight);
+    await save.click();
+    await expect.element(edit).toBeVisible();
+    expect(writes).toHaveLength(2);
+    expect(writes[1]).toEqual({
+      projectId: "folder",
+      policy: {
+        protection: {
+          ...GENERAL_PROTECTION,
+          ages: "bands",
+          dates: "relative",
+          amounts: true,
+          terms: ["الصفقة الأولى", "Project Green"],
+        },
+      },
+    });
+    await edit.click();
+    await expect.element(words).toHaveValue("الصفقة الأولى\nProject Green");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    expect(writes).toHaveLength(2);
   });
 
   it("starts at the chat's own files, attached ones first, and opens one in the chat's mode", async () => {

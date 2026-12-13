@@ -2,7 +2,22 @@
  * What the model sees in place of a value: `DOE_PERSON_FBJD2`. Letters, digits and `_` only, so
  * it means itself as a `grep` pattern, unquoted in a shell, in a file name and in YAML.
  */
+export const PROFILE_KINDS = [
+  "EVENT",
+  "DAY",
+  "AGE",
+  "BAND",
+  "ROLE",
+  "PLACE",
+  "PAY",
+  "MONEY",
+  "TERM",
+] as const;
+export const isProfileKind = (kind: string): boolean =>
+  (PROFILE_KINDS as ReadonlyArray<string>).includes(kind);
+
 export const ENTITY_KINDS = [
+  ...PROFILE_KINDS,
   "PERSON",
   "ORG",
   "LOCATION",
@@ -29,7 +44,11 @@ export type EntityKind = (typeof ENTITY_KINDS)[number];
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_LENGTH = 5;
 const CODE_CLASS = "[A-HJ-NP-Z2-9]";
-const KIND_ALTERNATION = ENTITY_KINDS.join("|");
+const KIND_ALTERNATION = [
+  ...ENTITY_KINDS,
+  "DAY(?:PLUS|MINUS)[0-9]{1,6}",
+  "AGE[0-9]{2,3}TO[0-9]{2,3}",
+].join("|");
 
 /** What every stand-in starts with. */
 export const STAND_IN_PREFIX = "DOE_";
@@ -44,17 +63,30 @@ export const placeholderPattern = (): RegExp => new RegExp(PLACEHOLDER_SOURCE, "
 /** False for a text that holds no stand-in, without running the pattern. */
 export const mayHoldPlaceholder = (text: string): boolean => text.includes(STAND_IN_PREFIX);
 
-const LONGEST_KIND = Math.max(...ENTITY_KINDS.map((kind) => kind.length));
+const LONGEST_KIND = Math.max("DAYMINUS999999".length, ...ENTITY_KINDS.map((kind) => kind.length));
 /** One short of a whole stand-in: the longest text that can still be the start of one. */
 const LONGEST_PARTIAL = STAND_IN_PREFIX.length + LONGEST_KIND + 1 + CODE_LENGTH - 1;
 const CODE_SO_FAR = new RegExp(`^${CODE_CLASS}{0,${CODE_LENGTH - 1}}$`);
 
+const utilityKind = (kind: string): EntityKind | undefined =>
+  /^DAY(?:PLUS|MINUS)[0-9]{1,6}$/u.test(kind)
+    ? "DAY"
+    : /^AGE[0-9]{2,3}TO[0-9]{2,3}$/u.test(kind)
+      ? "BAND"
+      : undefined;
+
 /** True when `body` is the start of `KIND_CODE` and not yet all of it. */
 const startsBody = (body: string): boolean => {
   const underscore = body.indexOf("_");
-  if (underscore === -1) return ENTITY_KINDS.some((kind) => kind.startsWith(body));
+  if (underscore === -1)
+    return (
+      ENTITY_KINDS.some((kind) => kind.startsWith(body)) ||
+      ["DAYPLUS", "DAYMINUS"].some((part) => part.startsWith(body)) ||
+      /^(?:DAY(?:PLUS|MINUS)[0-9]{0,6}|AGE[0-9]{1,3}(?:T(?:O[0-9]{0,3})?)?)$/u.test(body)
+    );
   return (
-    (ENTITY_KINDS as ReadonlyArray<string>).includes(body.slice(0, underscore)) &&
+    (isEntityKind(body.slice(0, underscore)) ||
+      utilityKind(body.slice(0, underscore)) !== undefined) &&
     CODE_SO_FAR.test(body.slice(underscore + 1))
   );
 };
@@ -113,5 +145,5 @@ export const isEntityKind = (value: unknown): value is EntityKind =>
 export const kindOfPlaceholder = (token: string): EntityKind => {
   const body = token.slice(STAND_IN_PREFIX.length);
   const kind = body.slice(0, body.lastIndexOf("_"));
-  return isEntityKind(kind) ? kind : "OTHER";
+  return isEntityKind(kind) ? kind : (utilityKind(kind) ?? "OTHER");
 };

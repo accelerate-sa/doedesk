@@ -85,7 +85,6 @@ describe("Microsoft Presidio", () => {
         { entity_type: "PERSON", start: 3, end: 13, score: 0.85 },
         { entity_type: "EMAIL_ADDRESS", start: 15, end: 31, score: 1 },
         { entity_type: "PHONE_NUMBER", start: 33, end: 49, score: 0.75 },
-        { entity_type: "PERSON", start: 40, end: 400, score: 0.5 },
       ]),
     );
     await expect(found(makeDetectProvider(config, runtime), text)).resolves.toEqual([
@@ -96,6 +95,22 @@ describe("Microsoft Presidio", () => {
     expect([calls[0]?.method, calls[0]?.url]).toEqual(["POST", "http://presidio:5002/analyze"]);
     expect(calls[0]?.headers.has("authorization")).toBe(false);
     expect(calls[0]?.json).toEqual({ text, language: "en" });
+  });
+
+  it("refuses the whole check when even one finding is malformed", async () => {
+    for (const invalid of [
+      null,
+      { start: 3, end: 400 },
+      { start: 2.5, end: 4 },
+      { start: 3, end: 3 },
+    ]) {
+      const { runtime } = recorded(json([{ entity_type: "PERSON", start: 0, end: 4 }, invalid]));
+      await expect(
+        makeDetectProvider(config, runtime).detect(["Sara and others"]),
+      ).rejects.toMatchObject({
+        problem: { kind: "unreadable" },
+      });
+    }
   });
 
   it("sends the language, entity types, threshold and key that were set", async () => {
@@ -150,7 +165,18 @@ describe("Microsoft Presidio", () => {
       ["PhoneNumber", "PHONE"],
       ["EMAIL_ADDRESS", "EMAIL"],
       ["URL", "URL"],
-      ["DATE_TIME", "DATE"],
+      ["DATE_TIME", "OTHER"],
+      ["Identifier", "ID"],
+      ["AccountNumber", "ACCOUNT"],
+      ["AGE", "OTHER"],
+      ["DateOfBirth", "DATE"],
+      ["CaseNumber", "CASE"],
+      ["DEED", "DEED"],
+      ["RecordReference", "CASE"],
+      ["ParcelNumber", "PARCEL"],
+      ["DeedNumber", "DEED"],
+      ["ID", "ID"],
+      ["ACCOUNT", "ACCOUNT"],
       ["IBAN_CODE", "IBAN"],
       ["InternationalBankingAccountNumber", "IBAN"],
       ["INTERNATIONAL_BANK_ACCOUNT_NUMBER", "IBAN"],

@@ -1,3 +1,4 @@
+import { isProfileKind } from "./placeholders.ts";
 import type { DetectedEntity } from "./detect.ts";
 
 /*
@@ -53,10 +54,17 @@ const UNICODE_ESCAPE = /^u[0-9a-fA-F]{4}$/;
 
 /** True when the span is a piece of code and not a name. */
 export const isCodeToken = (text: string, entity: DetectedEntity): boolean => {
+  if (isProfileKind(entity.kind)) return false;
   const surface = text.slice(entity.start, entity.end);
   // `\u0646` in escaped text, reported without its backslash.
   if (UNICODE_ESCAPE.test(surface) && text[entity.start - 1] === "\\") return true;
   if (NEVER_CODE.has(entity.kind)) return false;
+  // A subword of a name or handle (e.g. a final "in") is not a keyword.
+  if (
+    /[\p{L}\p{N}_]/u.test(text[entity.start - 1] ?? "") ||
+    /[\p{L}\p{N}_]/u.test(text[entity.end] ?? "")
+  )
+    return false;
 
   const words = surface.split(/\s+/u).filter((word) => word.length > 0);
   const [first] = words;

@@ -1,6 +1,7 @@
 import type {
   ChatPrivacyMode,
   DeidentifyItem,
+  DeidentifyProtection,
   DeidentifyWorkspaceFile,
   OrchestrationV2ThreadProjection,
   ServerProvider,
@@ -902,6 +903,39 @@ export const reviewStopWaiting = (
     )
     .map((file) => file.path);
 
+/** What each kind of stand-in is called. A kind this build does not know is shown as Other. */
+const KIND_LABELS: Readonly<Record<string, string | Msg>> = {
+  PERSON: msg({ context: "kind of masked value: names of people" })`People`,
+  ORG: msg({ context: "kind of masked value" })`Organizations`,
+  LOCATION: msg({ context: "kind of masked value: cities, districts, countries" })`Places`,
+  ADDRESS: msg({ context: "kind of masked value: street addresses" })`Addresses`,
+  PHONE: msg({ context: "kind of masked value" })`Phone numbers`,
+  EMAIL: msg({ context: "kind of masked value" })`Email addresses`,
+  ID: msg("Identifiers"),
+  IBAN: msg({ context: "kind of masked value: bank account numbers in IBAN form" })`IBANs`,
+  ACCOUNT: msg({ context: "kind of masked value" })`Account numbers`,
+  DATE: msg("Dates of birth"),
+  EVENT: msg("Event dates"),
+  DAY: msg("Relative days"),
+  AGE: msg("Ages"),
+  BAND: msg("Age ranges"),
+  ROLE: msg("Roles"),
+  PLACE: msg("Places"),
+  PAY: msg("Pay"),
+  MONEY: msg("Monetary amounts"),
+  TERM: msg("Private terms"),
+  URL: msg({ context: "kind of masked value: web addresses" })`Links`,
+  AMOUNT: msg({ context: "kind of masked value: sums of money, measurements" })`Amounts`,
+  PARCEL: msg({ context: "kind of masked value: land parcel numbers" })`Parcel numbers`,
+  DEED: msg({ context: "kind of masked value: title deed numbers" })`Deed numbers`,
+  CASE: msg("Record references"),
+  OTHER: msg({ context: "kind of masked value: none of the named kinds" })`Other`,
+};
+
+/** The label of a kind of stand-in, as a message to resolve where it is shown. */
+export const standInKindLabel = (kind: string): string | Msg =>
+  KIND_LABELS[kind] ?? KIND_LABELS.OTHER!;
+
 /** What a found value is, in the app's language. The server's own label is English. */
 export const FOUND_KIND_LABELS: Readonly<Record<string, string | Msg>> = {
   PERSON: msg({ context: "a person's name" })`Name`,
@@ -910,15 +944,24 @@ export const FOUND_KIND_LABELS: Readonly<Record<string, string | Msg>> = {
   ADDRESS: msg("Address"),
   PHONE: msg("Phone number"),
   EMAIL: msg("Email address"),
-  ID: msg("ID number"),
+  ID: msg("Identifier"),
   IBAN: msg("IBAN"),
   ACCOUNT: msg("Account number"),
-  DATE: msg("Date"),
+  DATE: msg("Date of birth"),
+  EVENT: msg("Event date"),
+  DAY: msg("Relative day"),
+  AGE: msg("Age"),
+  BAND: msg("Age range"),
+  ROLE: msg("Role"),
+  PLACE: msg("Place"),
+  PAY: msg("Pay"),
+  MONEY: msg("Monetary amount"),
+  TERM: msg("Private term"),
   URL: msg({ context: "a web address" })`Link`,
   AMOUNT: msg({ context: "an amount of money" })`Amount`,
   PARCEL: msg({ context: "a parcel of land" })`Parcel`,
   DEED: msg({ context: "a title deed" })`Deed`,
-  CASE: msg({ context: "a court case" })`Case`,
+  CASE: msg("Record reference"),
   OTHER: msg({ context: "a personal detail of no named kind" })`Other`,
 };
 
@@ -1087,3 +1130,58 @@ export const UNMASKED_CONSENT = msg(
 export const COPY_PERMISSION_NOTE = msg(
   "In a Masked or Redacted chat your AI's commands run on the de-identified copy and need no approval. With Ask first, its changes to your files wait until you approve them.",
 );
+
+export const PROTECTION_NAMES = {
+  general: msg("General"),
+  extra: msg("Enhanced"),
+  custom: msg("Custom"),
+} as const;
+export const PROTECTION_DETAILS = {
+  general: msg(
+    "Hide names, contact details, birth dates, account numbers and private record references. Keep ordinary dates and amounts useful.",
+  ),
+  extra: msg(
+    "Also hide event dates, ages, job titles, places and pay. Leave other amounts visible.",
+  ),
+  custom: msg("Keep the general protections. Choose what else to hide or show less precisely."),
+} as const;
+export const PROTECTION_FIELDS = [
+  { key: "roles", label: msg("Job titles and roles") },
+  { key: "places", label: msg("Cities and other places") },
+  { key: "salaries", label: msg("Salaries and pay") },
+  { key: "amounts", label: msg("All monetary amounts, including pay") },
+] as const;
+export const DATE_CHOICES = [
+  { value: "keep", label: msg("Keep dates") },
+  { value: "hide", label: msg("Hide dates") },
+  { value: "relative", label: msg("Show days apart") },
+] as const;
+export const AGE_CHOICES = [
+  { value: "keep", label: msg("Keep ages") },
+  { value: "hide", label: msg("Hide ages") },
+  { value: "bands", label: msg("Show age ranges") },
+] as const;
+export const protectionTerms = (value: string): ReadonlyArray<string> | null => {
+  const terms = [
+    ...new Set(
+      value
+        .split(/\r?\n/u)
+        .map((term) => term.trim())
+        .filter(Boolean),
+    ),
+  ];
+  return terms.length <= 100 && terms.every((term) => /^\S[^\r\n]{1,198}\S$/u.test(term))
+    ? terms
+    : null;
+};
+
+export const sameProtection = (
+  saved: DeidentifyProtection | undefined,
+  requested: DeidentifyProtection,
+): boolean =>
+  saved !== undefined &&
+  saved.dates === requested.dates &&
+  saved.ages === requested.ages &&
+  PROTECTION_FIELDS.every(({ key }) => saved[key] === requested[key]) &&
+  saved.terms.length === requested.terms.length &&
+  saved.terms.every((word, i) => word === requested.terms[i]);

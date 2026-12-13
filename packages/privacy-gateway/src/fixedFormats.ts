@@ -1,3 +1,4 @@
+import { BIRTH_WORDS, EVENT_WORDS, calendarDates, toLatinDigits } from "./calendar.ts";
 import type { EntityKind } from "./placeholders.ts";
 
 /**
@@ -10,13 +11,34 @@ export interface DetectedEntity {
   readonly start: number;
   readonly end: number;
   readonly kind: EntityKind;
+  /** Underlying hits when a folder rule covers more than one value. Original offsets, never copies. */
+  readonly contained?: ReadonlyArray<DetectedEntity>;
 }
 
 const DIGIT = "[0-9٠-٩۰-۹]";
-const SEPARATOR = "[\\s.-]?";
+const SEPARATOR = "[ \\u00a0\\u2009.-]?";
 
 const PATTERNS: ReadonlyArray<{ readonly kind: EntityKind; readonly source: string }> = [
-  { kind: "EMAIL", source: "[\\p{L}\\p{N}._%+-]+@[\\p{L}\\p{N}.-]+\\.[\\p{L}]{2,}" },
+  {
+    kind: "EMAIL",
+    source:
+      /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+\u200b-\u200f\u061c-]+[\s\u200b-\u200f\u061c]{0,4}@[\s\u200b-\u200f\u061c]{0,4}[\p{L}\p{N}.\u200b-\u200f\u061c-]+\.\p{L}{2,}/u
+        .source,
+  },
+  // An explicit field edge can disambiguate a broken mailbox from the last word
+  // of the preceding sentence. A line break before a whole email cannot.
+  {
+    kind: "EMAIL",
+    source:
+      /(?<=[:：=<][ \t]{0,4})[\p{L}\p{N}._%+-]{1,64}(?: {2,4}|[ ]?[\r\n\t\u00a0\u2009\u200b-\u200f\u061c]{1,3}[ ]?)[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}.-]+\.\p{L}{2,}/u
+        .source,
+  },
+  {
+    kind: "EMAIL",
+    source:
+      /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@\s{0,3}[\p{L}\p{N}-]{1,63}\.[\r\n\t\u00a0\u2009\u200b-\u200f\u061c]{1,3} {0,2}\p{L}{2,}/u
+        .source,
+  },
   // Saudi mobile numbers in local and international form. A phone number has no check digit:
   // its shape is all there is to test, so a mistyped one of the right length is masked as it is.
   {
@@ -33,10 +55,7 @@ const PATTERNS: ReadonlyArray<{ readonly kind: EntityKind; readonly source: stri
   },
 ];
 
-export const toLatinDigits = (value: string): string =>
-  value
-    .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
-    .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0));
+export { toLatinDigits };
 
 /**
  * How long each country's IBAN is, from SWIFT's registry. One of that length is an IBAN whatever
@@ -153,12 +172,17 @@ const MISREAD_DIGITS: Readonly<Record<string, string>> = {
 };
 const MISREAD = "[0-9٠-٩۰-۹OoDQIl|SsBZz]";
 /** "SA", or "5A" as a reader writes it, then twenty-two digits whole or in groups. */
+const SCAN_GAP = "[ \\u00a0\\u2009\\u200b-\\u200f\\u061c\\ufeff\\r\\n\\t‐‑–-]{0,4}";
 const MISREAD_SAUDI_IBAN = new RegExp(
-  `(?<![\\p{Script=Latin}\\p{N}])[Ss5][Aa][ \\u00A0-]?${MISREAD}{2}(?:[ \\u00A0-]?${MISREAD}){20}(?![\\p{Script=Latin}\\p{N}])`,
+  `(?<![\\p{Script=Latin}\\p{N}])[Ss5][Aa](?:${SCAN_GAP}${MISREAD}){22}(?![\\p{Script=Latin}\\p{N}])`,
   "gu",
 );
 /** Fewer true digits than this and the run is a word in capitals, not an account. */
 const MIN_TRUE_DIGITS = 16;
+// A reader can fuse the country code's first letter with a field label. The
+// rest must be a spelled-out bank number, not the start of an ordinary word.
+const SPELLING_OF_IBAN =
+  /(?:account|acct|iban|آيبان|ايبان|حساب)[: ]{0,3}(S[ \u00a0]A(?:[ \u00a0][0-9٠-٩۰-۹]){20,24})(?![\p{L}\p{N}])/giu;
 
 /**
  * Saudi IBANs as a scan gives them, a few digits read as the letters they look like. Only the
@@ -171,13 +195,17 @@ const findMisreadSaudiIbans = (
   const misread: Array<DetectedEntity> = [];
   for (const match of text.matchAll(MISREAD_SAUDI_IBAN)) {
     const end = match.index + match[0].length;
-    if (found.some((iban) => match.index < iban.end && end > iban.start)) continue;
-    const digits = toLatinDigits(match[0].slice(2)).replace(/[ \u00A0-]/g, "");
+    if (found.some((iban) => match.index >= iban.start && end <= iban.end)) continue;
+    const digits = toLatinDigits(match[0].slice(2)).replace(/[\s\u200b-\u200f\u061c‐‑–-]/gu, "");
     const trueDigits = digits.match(/[0-9]/g)?.length ?? 0;
     const read = [...digits].map((character) => MISREAD_DIGITS[character] ?? character).join("");
     if (trueDigits >= MIN_TRUE_DIGITS && /^[0-9]{22}$/.test(read)) {
       misread.push({ start: match.index, end, kind: "IBAN" });
     }
+  }
+  for (const match of text.matchAll(SPELLING_OF_IBAN)) {
+    const end = match.index + match[0].length;
+    misread.push({ start: end - (match[1]?.length ?? 0), end, kind: "IBAN" });
   }
   return misread;
 };
@@ -194,6 +222,12 @@ const IDENTIFIER_WORDS = new RegExp(
     "سجل(?:ه|ها)? المدني",
     "سجل مدني",
     "الحدود",
+    "جواز",
+    "ترخيص",
+    "رقم (?:ال)?تسجيل|(?:ال)?تسجيل رقم",
+    "الاشتراك",
+    "الرقم الوطني",
+    "الرقم الشخصي",
     "سجل(?:ها|ه)? تجاري",
     "السجل التجاري",
     "س\\s?\\.\\s?ت",
@@ -201,7 +235,10 @@ const IDENTIFIER_WORDS = new RegExp(
     "القيمة المضافة",
     "الوطني الموحد",
     "بطاق[ةته]",
-    "(?<![a-z])(?:national|civil|resident|residence|identity|iqama|id|border|commercial|registration|unified national|c\\.\\s?r|cr|vat|trn|tin|tax)(?![a-z])",
+    "رقم (?:ملف (?:ال)?مريض|المريض|الموظف|عضوي[ةه]|العضوي[ةه]|المستفيد|الجواز|جواز|الرخص[ةه]|الإقامة)",
+    "المعرف|معرّ?ف (?:ال)?(?:موظف|مستخدم)|الرقم الوظيفي",
+    "(?<![a-z])(?:mrn|ssn|patient|passport|employee|member|badge|licen[sc]e|beneficiary)(?![a-z])",
+    "(?<![a-z])(?:national|civil|resident|residence|identity|iqama|id|border|commercial(?: registration)?|registration|unified national|c\\.\\s?r|cr|vat|trn|tin|tax)(?![a-z])",
   ].join("|"),
   "giu",
 );
@@ -216,18 +253,25 @@ const wordsPattern = (words: {
   );
 
 /** Words for a sum of money: the number after them stays readable, so it can be computed with. */
+// Only a complete Arabic word can release a suspected identifier. "المستأجر"
+// contains "أجر" (wage), and "المقيمة" contains "قيمة" (amount).
+const arabicWords = (alternatives: ReadonlyArray<string>): string =>
+  "(?<!\\p{L})[وف]?(?:لل|[بكل]?(?:ال)?)(?:" +
+  alternatives.join("|") +
+  ")(?:ها|ه|هم|هن|كم|كن|ك|ي|نا)?(?!\\p{L})";
+
 const AMOUNT_WORDS = {
   arabic: [
-    "ريال",
+    "ريال(?:ات|ا)?",
     "ر\\s?\\.\\s?س",
     "مبلغ",
     "قيم[ةته]",
     "رأس ?مال",
     "رصيد",
-    "إجمالي",
-    "اجمالي",
+    "[إا]جمالي[ةه]?",
     "سعر",
     "إيجار",
+    "راتب|أجر|الأجور|إيرادات|الدخل|تكلفة|مبيعات|أرباح",
   ],
   english: [
     "amount",
@@ -241,24 +285,43 @@ const AMOUNT_WORDS = {
     "riyals?",
     "usd",
     "payment",
+    "earned",
+    "charged",
+    "paid",
+    "fee",
+    "wages?",
+    "revenue",
+    "salary",
+    "payroll",
+    "profit",
+    "gross",
+    "eur",
+    "dollars?",
     "rent",
   ],
 };
-/** References that point to a person: their policy, case, deed, account as a customer, claim. */
-const PERSON_REFERENCE_WORDS = {
-  arabic: ["دعوى", "قضي[ةه]", "صك", "العميل", "بوليص[ةه]", "مطالب[ةه]"],
-  english: ["case", "customer", "deed", "policy", "claim"],
-};
-/** References to a business record, which people may sort and search by. */
+/** Reference numbers point to private records. Business references need stable stand-ins too. */
 const RECORD_REFERENCE_WORDS = {
   arabic: [
+    "دعوى",
+    "قضي[ةه]",
+    "العميل",
+    "بوليص[ةه]",
+    "مطالب[ةه]",
+    "وثيقة التأمين",
+    "تذكر[ةه]",
+    "الحجز",
+    "الشكوى",
+    "الصفق[ةه]",
+    "(?<![ء-ي])(?:ال)?بلاغ",
+    "إيصال",
     "فاتور[ةه]",
     "حوال[ةه]",
     "تحويل",
     "مرجع",
     "أمر (?:ال)?(?:شراء|صرف|عمل)",
-    "طلب",
-    "عقد",
+    "(?<![ء-ي])(?:[وف]?[بل]?(?:ال)?|لل)طلب(?:كم|ك|ه|ها)?(?![ء-ي])",
+    "(?<![ء-ي])(?:[وف]?[بل]?(?:ال)?|لل)عقد(?: (?:ال)?[إا]يجار)?(?![ء-ي])",
     "شحن[ةه]",
     "كشف حساب",
     "عملي[ةه]",
@@ -266,6 +329,15 @@ const RECORD_REFERENCE_WORDS = {
     "سند",
   ],
   english: [
+    "case",
+    "docket",
+    "claim",
+    "customer",
+    "policy",
+    "matter",
+    "booking",
+    "agreement",
+    "client ref(?:erence)?",
     "invoice",
     "inv",
     "transfer",
@@ -285,46 +357,109 @@ const RECORD_REFERENCE_WORDS = {
 };
 /** Technical counters and Unix timestamps: ten-digit numbers beside them are never IDs. */
 const TECHNICAL_READABLE_WORDS = {
-  arabic: ["الطابع الزمني", "الوقت الزمني"],
-  english: ["timestamp", "epoch", "unix", "metric", "cycles", "counter", "duration", "uptime"],
+  arabic: [
+    "الطابع الزمني",
+    "الوقت الزمني",
+    "رمز التعرفة",
+    "عدد الوحدات",
+    "رقم الصنف",
+    "رمز المنتج",
+    "رقم المنتج",
+    "قراءة العداد",
+    "عدد الأسهم",
+    "عدد المشاهدات",
+    "مساح[ةه]",
+  ],
+  english: [
+    "timestamp",
+    "epoch",
+    "unix",
+    "metric",
+    "cycles",
+    "counter",
+    "duration",
+    "uptime",
+    "sku(?: id)?",
+    "product (?:code|no|id|number)",
+    "catalog(?:ue)? (?:id|code)",
+    "slide id",
+    "part (?:number|no)",
+    "catalog(?:ue)? number",
+    "tariff code",
+    "isbn",
+    "bytes",
+    "units sold",
+    "page views",
+    "quantity",
+  ],
 };
-type WordList = typeof AMOUNT_WORDS;
-const joinWords = (lists: ReadonlyArray<WordList>): RegExp =>
-  wordsPattern({
-    arabic: lists.flatMap((words) => words.arabic),
-    english: lists.flatMap((words) => words.english),
-  });
-
-const REFERENCE_WORD_LISTS = [PERSON_REFERENCE_WORDS, RECORD_REFERENCE_WORDS];
-/** References whose bare numbers of five digits or more are masked; the rest stay readable. */
-const MASKED_REFERENCE_WORD_LISTS = [PERSON_REFERENCE_WORDS];
-
-const AMOUNT_PATTERN = wordsPattern(AMOUNT_WORDS);
-const REFERENCE_WORDS = joinWords(MASKED_REFERENCE_WORD_LISTS);
-const READABLE_WORDS = joinWords([
-  AMOUNT_WORDS,
-  TECHNICAL_READABLE_WORDS,
-  ...REFERENCE_WORD_LISTS.filter((words) => !MASKED_REFERENCE_WORD_LISTS.includes(words)),
-]);
+const AMOUNT_PATTERN = wordsPattern({
+  ...AMOUNT_WORDS,
+  arabic: [arabicWords(AMOUNT_WORDS.arabic)],
+});
+const REFERENCE_WORDS = wordsPattern(RECORD_REFERENCE_WORDS);
+const COUNTER_WORDS = wordsPattern(TECHNICAL_READABLE_WORDS);
+const PAY_WORDS = wordsPattern({
+  arabic: [arabicWords(["راتب", "رواتب", "أجر", "أجور", "مكافأة", "بدل السكن"])],
+  english: [
+    "salary",
+    "salaries",
+    "compensation",
+    "wages?",
+    "(?:(?:monthly|base|gross|net|annual) )?pay",
+    "payroll",
+    "bonus",
+  ],
+});
+/** Product and public standard codes have explicit labels, not merely a familiar digit count. */
+const PRODUCT =
+  /(?:\b(?:sku|model(?=\s*[:=#])|(?:product|model|item|part|catalog(?:ue)?|cat\.?) (?:code|id|numbers?|nos?\.?|ref\.?)|isbn|iso|iec|saso|ieee|astm|din|rfc|nist)|(?:رقم|رمز|كود) (?:ال)?(?:منتج|صنف|سلعة|طراز|موديل|قطعة الغيار)(?: (?:لدى المورد|بالمستودع|ف[يى] (?:ال)?كتالوج))?)\s*[:=#.ـ-]?\s*$/iu;
+const AGE_WORDS =
+  /(?<![a-z])(?:age[d]?|age in years)(?![a-z])|العمر|عمر(?:ه[ا]?)?(?!\p{L})|السن(?!\p{L})/giu;
+const DEED_WORDS = /صك(?:وك)?|(?<![a-z])deed(?![a-z])/giu;
+const PARCEL_WORDS =
+  /(?:رقم\s+(?:ال)?(?:قطع[ةه]|مخطط)|(?:قطع[ةه]|مخطط)(?:\s+(?:ال)?أرض)?\s+(?:رقم|برقم)|قطعة الأرض)|(?<![a-z])(?:plot|parcel)(?![a-z])/giu;
+const DATE_OF_RECORD =
+  /(?:تاريخ(?:\s+(?:تحرير|تسجيل|إصدار|اصدار|توثيق|انتهاء|تجديد|توقيع))?|انتهاء|إصدار|موعد|تجديد|ميلاد|ولادة)\s+(?:ال|لل)?$/u;
+const EVENT_AFTER = /^\s*(?:هـ+|هجري|ميلادي|AH|CE|AD)(?!\p{L})/iu;
+const BIRTH_NOTE =
+  /^[\s()\-:\u200e\u200f]*(?:(?:(?:حسب |وفق )?(?:ب?ال)?(?:تاريخ|تقويم)\s+)?(?:ب?ال)?(?:هجري|ميلادي)|(?:في\s+)?(?:يوم\s+)?ب?تاريخ|(?:في|حسب|كما في|بموجب|وفق) (?:ال)?(?:هوي[ةه]|إقام[ةه]|جواز|سجل مدني)|AH|CE|(?:Hijri|Gregorian|civil)(?: date| calendar)?|(?:as )?on (?:the )?(?:id|passport))[\s()\-:\u200e\u200f]*$/iu;
+const RECORD_LABEL = /(?:\b(?:ref(?:erence)?|number|no\.?|id)\b|#|[بلا]?رقم|معرّ?ف)\s*[:#./]?\s*$/iu;
 /** Between an amount word and the reference it is the amount of, in Arabic: "إجمالي الفاتورة". */
 const AMOUNT_OF_REFERENCE_GAP = /^\s+(?:ال|لل)?$/u;
 /** Words that name a bank account: the long number beside them is the account. */
 const ACCOUNT_WORDS =
-  /رقم\s+ال?حساب|ال?حساب\s+ال?بنكي|(?<![a-z])(?:account\s*(?:number|num|no|#)|bank\s+account|a\/c|acct)(?![a-z])/giu;
+  /رقم\s+(?:ال)?حساب|(?:ال)?حساب(?:ي|نا|ك|ها?|كم|هم|ات)?(?!\p{L})|محفظ(?:ة|ت(?:ي|نا|ها?|ك|كم|هم))(?!\p{L})|بطاقة (?:ال)?(?:ائتمان|خصم)|(?<![a-z])(?:account(?:\s*(?:number|num|no|#))?|(?:credit|debit|payment)\s+card|card\s*(?:number|no|#)|wallet|a\/c|acct)(?![a-z])/giu;
 /** The same words standing after the number, as an Arabic line read left to right has them. */
-const ACCOUNT_WORDS_AFTER = /^\s{0,3}(?:رقم\s+ال?حساب|ال?حساب\s+ال?بنكي)/u;
+const ACCOUNT_WORDS_AFTER =
+  /^\s{0,3}(?:رقم\s+(?:ال)?حساب|(?:ال)?حساب\s+(?:(?:ال)?بنكي|المستفيد|المصرفي))/u;
 /** Words for a way to reach someone: the number after them is a phone number, never readable. */
 const CONTACT_WORDS =
   /جوال|هاتف|تواصل|اتصال|واتس|فاكس|(?<![a-z])(?:phone|mobile|tel|call|fax|whatsapp|contact)(?![a-z])/giu;
-const CURRENCY_AFTER = /^\s*(?:ريال|ر\s?\.\s?س|SAR|SR|riyals?|USD|dollars?)(?![a-z])/iu;
+const MEASURE_AFTER = /^\s*(?:units? sold|bytes|sqm|متر(?:اً)? مربع)(?!\p{L})/iu;
+const CURRENCY_AFTER =
+  /^\s*\(?(?:ريال(?:اً|ات)?|ر\s?\.\s?س|دولار|درهم|دينار|SAR|SR|riyals?|USD|EUR|AED|QAR|KWD|GBP|dollars?)(?!\p{L})/iu;
 const CONTEXT_REACH = 48;
 
-/**
- * "readable" is an amount or a reference left readable; "reference" is one whose bare number of
- * five digits or more is masked, while a shorter one (an ordinal, a year) stays readable;
- * "account" is a bank account's own number.
- */
-type NumberContext = "identifier" | "contact" | "readable" | "reference" | "account" | undefined;
+type NumberContext =
+  | "identifier"
+  | "contact"
+  | "readable"
+  | "product"
+  | "money"
+  | "pay"
+  | "age"
+  | "reference"
+  | "account"
+  | "deed"
+  | "parcel"
+  | "date"
+  | "event"
+  | "birth"
+  | undefined;
+
+export const readableNumber = (cue: NumberContext): boolean =>
+  cue === "readable" || cue === "product" || cue === "money" || cue === "pay";
 
 const lastMatch = (pattern: RegExp, text: string): { start: number; end: number } => {
   let found = { start: -1, end: -1 };
@@ -334,35 +469,125 @@ const lastMatch = (pattern: RegExp, text: string): { start: number; end: number 
   return found;
 };
 
-const contextOfWords = (words: string): NumberContext => {
+const contextOfWords = (source: string): NumberContext => {
+  const words = source.replace(/[\u064b-\u0652\u0670\u061c\u200e\u200f\u0640]/gu, "");
+  if (PRODUCT.test(words)) return "product";
   const reference = lastMatch(REFERENCE_WORDS, words);
+  const date = lastMatch(EVENT_WORDS, words);
+  const birth = lastMatch(BIRTH_WORDS, words);
+  if (birth.end !== -1 && BIRTH_NOTE.test(words.slice(birth.end))) return "birth";
+  const wages = lastMatch(PAY_WORDS, words);
+  if (
+    wages.end >= 0 &&
+    /^[\s:(=]*(?:SAR|AED|USD|GBP|EUR|ريال|[$£€﷼])[\s:()=]*$/iu.test(words.slice(wages.end))
+  )
+    return "pay";
   const nearest = (
     [
-      ["identifier", lastMatch(IDENTIFIER_WORDS, words).end],
-      ["contact", lastMatch(CONTACT_WORDS, words).end],
-      ["account", lastMatch(ACCOUNT_WORDS, words).end],
-      ["readable", lastMatch(READABLE_WORDS, words).end],
-      ["reference", reference.end],
+      ["birth", birth],
+      ["date", date],
+      ["account", lastMatch(ACCOUNT_WORDS, words)],
+      ["contact", lastMatch(CONTACT_WORDS, words)],
+      ["parcel", lastMatch(PARCEL_WORDS, words)],
+      ["deed", lastMatch(DEED_WORDS, words)],
+      ["reference", reference],
+      ["identifier", lastMatch(IDENTIFIER_WORDS, words)],
+      ["age", lastMatch(AGE_WORDS, words)],
+      ["pay", wages],
+      ["money", lastMatch(AMOUNT_PATTERN, words)],
+      ["readable", lastMatch(COUNTER_WORDS, words)],
     ] as const
-  ).reduce((best, next) => (next[1] > best[1] ? next : best));
-  // The nearer word wins: "transfer to the holder of ID 1…" is an ID.
-  if (nearest[1] === -1) return undefined;
-  if (nearest[0] === "reference") {
-    const amount = lastMatch(AMOUNT_PATTERN, words.slice(0, reference.start));
+  ).reduce((best, next) =>
+    // On the same last word the complete phrase wins ("product ID" over "ID").
+    next[1].end > best[1].end || (next[1].end === best[1].end && next[1].start < best[1].start)
+      ? next
+      : best,
+  );
+  const [kind, hit] = nearest;
+  if (hit.end === -1) return undefined;
+  const gap = words.slice(hit.end);
+  if (/[0-9٠-٩۰-۹]/.test(gap)) return undefined;
+  const prefix = words.slice(0, hit.start);
+  if (
+    kind === "date" &&
+    /اليوم(?!\p{L})|انتهاء|إصدار|سريان|موعد|التحاق|مباشر[ةت]|توقيع|تحرير|انعقاد|تجديد|جلسة|تسجيل|\b(?:issued?|expiry|expires?|effective|signed|filed|executed|reviewed|hearing|appointment|admitted|discharged|renewed|due|renewal|opening|admission|hire|start|end)\b/iu.test(
+      words,
+    )
+  )
+    return "event";
+  if (kind === "money" || kind === "pay" || kind === "readable") {
+    // The person's role, or purpose of an account, can itself sound like a sum.
+    if (/(?:هوي[ةته]|الرقم الوظيفي|رقم (?:جواز|الهوية|الموظف))\s*$/u.test(prefix))
+      return "identifier";
+    if (
+      /(?:رقم\s+(?:ال)?حساب|معرف\s+(?:ال)?حساب|\baccount (?:number|no\.?|id))\s*[:#]?\s*$/iu.test(
+        prefix,
+      )
+    )
+      return "account";
+  }
+  // An earlier sum of money must not unmask an intervening account, person or document.
+  // In particular "reference value" isn't evidence of an amount on its own.
+  if (
+    (kind === "money" || kind === "pay" || kind === "readable") &&
+    (gap.trim().length > 16 ||
+      /(?:\bcard\b|\bbank\b|\bto\b|\bfrom\b|\bid\b|حساب|بطاقة|لحامل|باسم|هوية)/iu.test(gap) ||
+      /[\n|;\u061b(]/u.test(gap) ||
+      /(?:رقم|number|\bno\.?|\bid|#)\s*[:=]?\s*$/iu.test(gap))
+  )
+    return undefined;
+  if (
+    kind === "money" &&
+    reference.end >= 0 &&
+    /^(?:value|payment)$/i.test(words.slice(hit.start, hit.end)) &&
+    /^\s*$/u.test(prefix.slice(reference.end)) &&
+    words.slice(reference.start, reference.end).toLowerCase() === "reference"
+  )
+    return "reference";
+  if (
+    kind === "reference" ||
+    kind === "deed" ||
+    kind === "identifier" ||
+    kind === "account" ||
+    kind === "parcel"
+  ) {
+    const amount = lastMatch(AMOUNT_PATTERN, prefix);
     if (
       amount.end !== -1 &&
-      AMOUNT_OF_REFERENCE_GAP.test(words.slice(amount.end, reference.start))
-    ) {
-      return "readable";
+      !(kind === "account" && /(?:payroll|salary|pay|wage|راتب|رواتب)/iu.test(prefix)) &&
+      AMOUNT_OF_REFERENCE_GAP.test(prefix.slice(amount.end)) &&
+      !RECORD_LABEL.test(gap)
+    )
+      return "money";
+    if (DATE_OF_RECORD.test(prefix) && !RECORD_LABEL.test(gap))
+      return birth.end > date.end ? "birth" : "event";
+    if (kind === "identifier" && /^(?:id|number)$/i.test(words.slice(hit.start, hit.end))) {
+      if (reference.end !== -1 && /^\s*$/u.test(prefix.slice(reference.end))) return "reference";
     }
   }
-  return nearest[0];
+  return kind;
 };
 
 /** What a text says about the numbers in it. Each table column's header is looked up once. */
 export const numberContexts = (text: string) => {
   // Keyed by the end of a line and a column: the header found above that line, if any.
   const headers = new Map<string, string | undefined>();
+  const phrases = new Map<string, NumberContext>();
+  const contextOf = (words: string) => {
+    if (!words.trim()) return undefined;
+    if (phrases.has(words)) return phrases.get(words);
+    const context = contextOfWords(words);
+    if (phrases.size < 512 && words.length <= 128) phrases.set(words, context);
+    return context;
+  };
+  let headerCells: string[] = [];
+  let headerEnd = -1;
+  let headerDelimiter = "";
+  let rowStart = -1;
+  let rowEnd = -1;
+  let delimiter: "\t" | "|" | undefined;
+  let separators: number[] = [];
+  let column = 0;
   const headerOfColumn = (
     lineStart: number,
     column: number,
@@ -377,54 +602,103 @@ export const numberContexts = (text: string) => {
         break;
       }
       visited.push(key);
-      const start = text.lastIndexOf("\n", end - 1) + 1;
-      const line = text.slice(start, end);
-      if (!line.includes(delimiter)) break;
-      const cell = line.split(delimiter)[column]?.trim() ?? "";
+      if (headerEnd !== end || delimiter !== headerDelimiter) {
+        headerEnd = end;
+        headerDelimiter = delimiter;
+        headerCells = text.slice(text.lastIndexOf("\n", end - 1) + 1, end).split(delimiter);
+      }
+      if (headerCells.length < 2) break;
+      const cell = headerCells[column]?.trim() ?? "";
       if (/\p{L}/u.test(cell) && !/[0-9٠-٩۰-۹]/.test(cell)) {
         header = cell;
         break;
       }
-      end = start - 1;
+      end = text.lastIndexOf("\n", end - 1);
     }
     for (const key of visited) headers.set(key, header);
     return header;
   };
 
   return (start: number, end: number): NumberContext => {
-    const lineStart = text.lastIndexOf("\n", start - 1) + 1;
-    const lineBreak = text.indexOf("\n", end);
-    const lineEnd = lineBreak === -1 ? text.length : lineBreak;
-    const lineText = text.slice(lineStart, lineEnd);
-    const delimiter: "\t" | "|" | undefined = lineText.includes("\t")
-      ? "\t"
-      : lineText.includes("|")
-        ? "|"
-        : undefined;
-    const cellStart =
-      delimiter === undefined
-        ? lineStart
-        : Math.max(lineStart, text.lastIndexOf(delimiter, start - 1) + 1);
+    if (start < rowStart || start >= rowEnd || end > rowEnd) {
+      rowStart = start === 0 ? 0 : text.lastIndexOf("\n", start - 1) + 1;
+      const at = text.indexOf("\n", end);
+      rowEnd = at < 0 ? text.length : at;
+      const line = text.slice(rowStart, rowEnd);
+      delimiter = line.includes("\t") ? "\t" : line.includes("|") ? "|" : undefined;
+      separators = [];
+      column = 0;
+      if (delimiter !== undefined) {
+        for (let at = line.indexOf(delimiter); at >= 0; at = line.indexOf(delimiter, at + 1))
+          separators.push(rowStart + at);
+      }
+    }
+    // Each detector visits numbers mostly in order, even across very wide sheets.
+    while (column > 0 && (separators[column - 1] ?? 0) >= start) column--;
+    while ((separators[column] ?? Infinity) < start) column++;
+    const lineStart = rowStart;
+    const cellStart = (separators[column - 1] ?? rowStart - 1) + 1;
     // The words of the number's own clause: a comma ends what an earlier word can say about it.
     const clause = text.slice(Math.max(cellStart, start - CONTEXT_REACH), start).split(/[,،;؛]/u);
-    const nextSep = delimiter === undefined ? -1 : text.indexOf(delimiter, end);
-    const after = text.slice(end, nextSep === -1 || nextSep > lineEnd ? lineEnd : nextSep);
-    const before = contextOfWords(clause[clause.length - 1] ?? "");
+    const nextSep = separators[column] ?? rowEnd;
+    const after = text.slice(end, nextSep);
+    const words = clause.at(-1) ?? "";
+    const before = contextOf(words);
+    // An era suffix is evidence of a date, not evidence against a birth date. In a
+    // table the column header, not the era printed in each cell, decides its role.
+    const withEra = (cue: NumberContext): NumberContext => {
+      if (
+        cue === "birth" ||
+        cue === "identifier" ||
+        cue === "account" ||
+        cue === "contact" ||
+        EXPLICIT_RECORD.test(words)
+      )
+        return cue;
+      if ((cue === "reference" || cue === "deed" || cue === "parcel") && EVENT_AFTER.test(after))
+        return "date";
+      return cue;
+    };
     // A currency after it makes a number an amount, whatever record it belongs to.
-    if (before === "reference" && CURRENCY_AFTER.test(after)) return "readable";
-    if (before !== undefined) return before;
-    if (CURRENCY_AFTER.test(after)) return "readable";
-    if (delimiter === undefined) return undefined;
-    const cells = lineText.split(delimiter);
-    if (cells.length === 1) return undefined;
-    const column = text.slice(lineStart, start).split(delimiter).length - 1;
+    const unit = CURRENCY_AFTER.test(after)
+      ? "money"
+      : MEASURE_AFTER.test(after)
+        ? "readable"
+        : undefined;
+    if (
+      (before === "reference" || before === "deed" || before === "parcel") &&
+      unit &&
+      !RECORD_LABEL.test(words)
+    )
+      return unit;
+    if (
+      unit === "money" &&
+      before === "identifier" &&
+      /(?:\bvat|\btax|ضريبة القيمة المضافة)\s*[:=]?\s*$/iu.test(words)
+    )
+      return "money";
+    if (before !== undefined) return withEra(before);
+    if (unit) return unit;
+    if (delimiter === undefined) {
+      if (lineStart > 0 && !words.trim() && start - lineStart < 6) {
+        const previous =
+          text
+            .slice(Math.max(0, lineStart - 64), lineStart - 1)
+            .split("\n")
+            .at(-1) ?? "";
+        if (!/[0-9٠-٩۰-۹|\t]/u.test(previous)) return withEra(contextOf(previous));
+      }
+      return undefined;
+    }
     // A two-cell tab row is a label and its value ("Customer no. <tab> 1…"); a wider row is a
     // record under a header row.
-    if (delimiter === "\t" && cells.length === 2 && column === 1) {
-      return contextOfWords(cells[0] ?? "");
+    if (separators.length === 1 && column === 1) {
+      const cell = text.slice(rowStart, separators[0]);
+      const label = /[0-9٠-٩۰-۹]/u.test(cell) ? undefined : contextOf(cell);
+      if (label !== undefined) return label;
     }
     const header = headerOfColumn(lineStart, column, delimiter);
-    return header === undefined ? undefined : contextOfWords(header);
+    return header === undefined ? undefined : contextOf(header);
   };
 };
 
@@ -433,10 +707,18 @@ export const numberContexts = (text: string) => {
  * or an amount written with separators or decimals.
  */
 const REFERENCE_DIGITS = new RegExp(
-  `(?<![\\p{L}\\p{N}_.,٫٬-])${DIGIT}{5,}(?![\\p{L}\\p{N}_]|[.,٫٬]${DIGIT})`,
+  `(?<![\\p{L}\\p{N}_.,٫٬-])${DIGIT}{5,}(?:(?=هـ+(?!\\p{L}))|(?![\\p{L}\\p{N}_]|[.,٫٬]${DIGIT}))`,
   "gu",
 );
-export const isReferenceNumber = (surface: string): boolean => /^[0-9٠-٩۰-۹]{5,}$/u.test(surface);
+const SHORT_OR_COMPOSITE =
+  /(?<![\p{L}\p{N}_./-])(?:[A-Za-z]{1,8}[-/]?)?(?:[0-9٠-٩۰-۹]{1,6}(?:\.[0-9٠-٩۰-۹]{1,6}){2}|[0-9٠-٩۰-۹]{1,20})(?:[-/][\p{L}\p{N}]{1,14}){0,4}(?![\p{L}\p{N}_/-]|[.,٫٬][0-9٠-٩۰-۹])/gu;
+const RECORD_PREFIX =
+  /^(?:INV|CLM|ORD|PO|TKT|TCK|POL|CASE|CNT|CTR|TXN|REF|DOC|REC|INC|TRX|DCK|RCPT|RMA)[-/]/u;
+const EXPLICIT_RECORD =
+  /(?:\b(?:number|no\.?|id)|#|رقم(?:\s+(?:ال)?[\p{L}]{2,14}){0,2})\s*[:#./]?\s*$/iu;
+const GEO_PAIR =
+  /(?<![\p{N}.])[+-]?[0-9]{1,2}\.[0-9]{4,12}\s{0,3}[,،]\s{0,3}[+-]?[0-9]{1,3}\.[0-9]{4,12}(?![\p{N}.])/gu;
+
 /** How long a bank's own account numbers run. Only the text's words make a shorter one an account. */
 const isAccountLength = (digits: number): boolean => digits >= 10 && digits <= 20;
 const TEN_DIGITS = new RegExp(`(?<!${DIGIT})${DIGIT}{10}(?!${DIGIT})`, "gu");
@@ -447,6 +729,22 @@ const GROUPED_DIGITS = new RegExp(
   "gu",
 );
 
+// Crossing a row or cell is justified only by a complete fixed format, or by a
+// field label and a premise stronger than two numbers happening to be neighbours.
+const DAMAGED = /[\r\n\t\u00a0\u2009\u200b-\u200f\u061c\ufeff]| {2}/u;
+const SPLIT_ID = new RegExp(
+  `(?<!${DIGIT}[-./]?)(?:[3٣۳](?:${SCAN_GAP}${DIGIT}){13}${SCAN_GAP}[3٣۳]|${DIGIT}(?:${SCAN_GAP}${DIGIT}){9})(?![-./]?${DIGIT})`,
+  "gu",
+);
+const SPLIT_MOBILE = new RegExp(
+  `(?<!${DIGIT}[-./]?)(?:[0٠۰]|(?:\\+|00|٠٠|۰۰)?[9٩۹][6٦۶][6٦۶])${SCAN_GAP}[5٥۵](?:${SCAN_GAP}${DIGIT}){8}(?![-./]?${DIGIT})`,
+  "gu",
+);
+const SPLIT_RECORD =
+  /(?<![\p{L}\p{N}_])(?:[A-Z]{1,4}[\s\u200b-\u200f\u061c]{1,3})?[A-Z]{1,6}[\s\u200b-\u200f\u061c]{0,3}[-/][\s\u200b-\u200f\u061c-]{0,3}[0-9٠-٩۰-۹]{4,20}(?![\p{L}\p{N}])/gu;
+const SPLIT_ACCOUNT =
+  /(?<!\p{N})\p{Nd}{1,19}(?:[\u00a0\u2009\u200b-\u200f\u061c\ufeff]{1,3}\p{Nd}{1,19})+(?!\p{N})/gu;
+
 /**
  * National IDs and iqamas, registration numbers named as such, VAT numbers (fifteen digits, 3
  * first and last), ten digits after a phone word, references of five digits or more, and the
@@ -455,6 +753,46 @@ const GROUPED_DIGITS = new RegExp(
 const findIdentifiers = (text: string): ReadonlyArray<DetectedEntity> => {
   const found: Array<DetectedEntity> = [];
   const contextOfNumber = numberContexts(text);
+  for (const date of calendarDates(text, contextOfNumber)) {
+    if (date.birth) found.push({ start: date.start, end: date.end, kind: "DATE" });
+  }
+  for (const match of toLatinDigits(text).matchAll(GEO_PAIR)) {
+    const [latitude, longitude] = match[0].split(/[,،]/).map(Number);
+    if (
+      latitude !== undefined &&
+      longitude !== undefined &&
+      Math.abs(latitude) <= 90 &&
+      Math.abs(longitude) <= 180
+    ) {
+      found.push({ start: match.index, end: match.index + match[0].length, kind: "LOCATION" });
+    }
+  }
+  for (const match of text.matchAll(SHORT_OR_COMPOSITE)) {
+    const start = match.index;
+    const end = start + match[0].length;
+    const raw = toLatinDigits(match[0]);
+    if (/^[0-9]{5,}$/.test(raw)) continue;
+    if (STANDARDS.has(raw.split(/[-/]/)[0] ?? "")) continue;
+    const context = contextOfNumber(start, end);
+    const explicit = EXPLICIT_RECORD.test(text.slice(Math.max(0, start - 38), start));
+    if (raw.includes(".") && !explicit && context !== "deed" && context !== "reference") continue;
+    const digits = raw.replace(/[^0-9]/g, "").length;
+    if (context === "parcel") {
+      found.push({ start, end, kind: "PARCEL" });
+    } else if (
+      (context === "reference" || context === "deed") &&
+      (digits >= 5 || (explicit && digits >= 2) || (digits >= 3 && /[a-z]/i.test(raw)))
+    ) {
+      found.push({ start, end, kind: context === "deed" ? "DEED" : "CASE" });
+    } else if (RECORD_PREFIX.test(raw) && digits >= 4 && !readableNumber(context)) {
+      found.push({ start, end, kind: "CASE" });
+    } else if (
+      context === "identifier" &&
+      ((digits >= 2 && explicit) || (digits >= 4 && /[a-z]/i.test(raw)))
+    ) {
+      found.push({ start, end, kind: "ID" });
+    }
+  }
   const lineAfter = (end: number): string => {
     const lineBreak = text.indexOf("\n", end);
     return text.slice(end, lineBreak === -1 ? text.length : lineBreak);
@@ -462,8 +800,24 @@ const findIdentifiers = (text: string): ReadonlyArray<DetectedEntity> => {
   for (const match of text.matchAll(REFERENCE_DIGITS)) {
     const end = match.index + match[0].length;
     const context = contextOfNumber(match.index, end);
-    if (context === "reference") {
-      found.push({ start: match.index, end, kind: "ID" });
+    if (
+      context === "reference" ||
+      context === "deed" ||
+      context === "parcel" ||
+      context === "identifier"
+    ) {
+      found.push({
+        start: match.index,
+        end,
+        kind:
+          context === "deed"
+            ? "DEED"
+            : context === "parcel"
+              ? "PARCEL"
+              : context === "reference"
+                ? "CASE"
+                : "ID",
+      });
     } else if (
       context === "account" ||
       // An Arabic line read left to right: the number stands before the words that name it.
@@ -479,7 +833,14 @@ const findIdentifiers = (text: string): ReadonlyArray<DetectedEntity> => {
     const context = contextOfNumber(match.index, end);
     // 1 and 2 start a person's ID or iqama; 70 starts an establishment's unified national number.
     const idShaped = /^(?:[12]|70)/.test(toLatinDigits(match[0]));
-    if (context === "identifier" || (context === undefined && idShaped)) {
+    if (
+      context === "identifier" ||
+      ((context === undefined ||
+        context === "date" ||
+        context === "event" ||
+        context === "birth") &&
+        idShaped)
+    ) {
       found.push({ start: match.index, end, kind: "ID" });
     } else if (context === "contact") {
       found.push({ start: match.index, end, kind: "PHONE" });
@@ -504,6 +865,42 @@ const findIdentifiers = (text: string): ReadonlyArray<DetectedEntity> => {
       found.push({ start: match.index, end, kind: "ID" });
     }
   }
+  if (DAMAGED.test(text)) {
+    for (const match of text.matchAll(SPLIT_ACCOUNT)) {
+      if (!isAccountLength(match[0].replace(/\P{Nd}/gu, "").length)) continue;
+      const start = match.index;
+      const end = start + match[0].length;
+      if (contextOfNumber(start, end) === "account") found.push({ start, end, kind: "ACCOUNT" });
+    }
+    for (const match of text.matchAll(SPLIT_MOBILE)) {
+      const end = match.index + match[0].length;
+      if (DAMAGED.test(match[0])) found.push({ start: match.index, end, kind: "PHONE" });
+    }
+    for (const match of text.matchAll(SPLIT_ID)) {
+      if (!DAMAGED.test(match[0])) continue;
+      const start = match.index;
+      const context = contextOfNumber(start, start + 1);
+      if (context === "identifier") found.push({ start, end: start + match[0].length, kind: "ID" });
+    }
+    for (const match of text.matchAll(SPLIT_RECORD)) {
+      if (!DAMAGED.test(match[0])) continue;
+      const start = match.index;
+      const cue = contextOfNumber(start, start + 1);
+      const prefix = match[0].split(/[-/]/u)[0]?.replace(/[\s\u200b-\u200f\u061c]/gu, "") ?? "";
+      if (STANDARDS.has(prefix)) continue;
+      const kind =
+        cue === "reference"
+          ? "CASE"
+          : cue === "deed"
+            ? "DEED"
+            : cue === "parcel"
+              ? "PARCEL"
+              : cue === "identifier" || /^(?:MRN|NID|CR|TRN|SSN)$/u.test(prefix)
+                ? "ID"
+                : undefined;
+      if (kind) found.push({ start, end: start + match[0].length, kind });
+    }
+  }
   return found;
 };
 
@@ -516,11 +913,27 @@ const LETTERED_RECORD = new RegExp(
   `(?<![\\p{L}\\p{N}_/.-])([A-Z]{2,5})-${DIGIT}{5,}(?![\\p{L}\\p{N}_]|[-/.][\\p{L}\\p{N}])`,
   "gu",
 );
-export const STANDARDS = new Set(["ISO", "IEC", "RFC", "IEEE", "SASO", "NIST", "CVE"]);
+export const STANDARDS = new Set([
+  "ISO",
+  "IEC",
+  "RFC",
+  "IEEE",
+  "SASO",
+  "NIST",
+  "CVE",
+  "SKU",
+  "ISBN",
+  "LOT",
+  "PRD",
+  "HTTP",
+  "DIN",
+  "ASTM",
+]);
 
 const findLetteredRecords = (text: string): ReadonlyArray<DetectedEntity> =>
   [...text.matchAll(LETTERED_RECORD)].flatMap((match) =>
-    STANDARDS.has(match[1] ?? "")
+    STANDARDS.has(match[1] ?? "") ||
+    PRODUCT.test(text.slice(Math.max(0, match.index - CONTEXT_REACH), match.index))
       ? []
       : [{ start: match.index, end: match.index + match[0].length, kind: "ID" as const }],
   );

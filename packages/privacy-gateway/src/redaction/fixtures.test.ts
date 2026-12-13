@@ -52,103 +52,9 @@ interface Recorded {
   }>;
 }
 
-/**
- * Cases that leave sensitive ink showing, with the share that shows. Each is a known gap.
- * letter_spaced: the reader ran the "S" of a spaced "S A 5 5 …" into the word before it
- * ("AccountS"), so one letter of the account's country code stays visible.
- */
-const KNOWN_BARE: Readonly<Record<string, number>> = { "disjointed--letter_spaced": 0.02 };
-
 const index = JSON.parse(
   NodeFS.readFileSync(NodePath.join(FIXTURES, "index.json"), "utf8"),
 ) as ReadonlyArray<Fixture>;
-
-const wordsOf = (text: string) =>
-  [...text.matchAll(/\S+/gu)].map((match) => ({ text: match[0], start: match.index }));
-
-/**
- * The recorded answer for a text that is a recorded one with some words taken out, each run of
- * them holding a number the local patterns mask since the recording (the reader's words around a
- * covered number go with it). The service's answer on the rest of the text stands.
- */
-const answerWithoutNumbers = (
-  asked: string,
-  recorded: ReadonlyArray<Recorded["detects"][number]>,
-): ReadonlyArray<DetectedEntity> | undefined => {
-  const askedWords = wordsOf(asked);
-  for (const { text, entities } of recorded) {
-    const words = wordsOf(text);
-    const shift = new Map<number, number>();
-    let next = 0;
-    let index = 0;
-    while (index < words.length) {
-      const word = words[index] as (typeof words)[number];
-      if (word.text === askedWords[next]?.text) {
-        shift.set(word.start, (askedWords[next]?.start ?? 0) - word.start);
-        index += 1;
-        next += 1;
-        continue;
-      }
-      let end = index;
-      while (end < words.length && words[end]?.text !== askedWords[next]?.text) end += 1;
-      const dropped = words.slice(index, end).map((gone) => gone.text);
-      // Joined: an IBAN in groups of four has no group of five digits.
-      if (!/[0-9٠-٩]{5,}/u.test(dropped.join(""))) break;
-      index = end;
-    }
-    if (index < words.length || next !== askedWords.length) continue;
-    return entities.flatMap(({ start, end, kind }) => {
-      const first = words.findLast((word) => word.start <= start);
-      const delta = first === undefined ? undefined : shift.get(first.start);
-      if (delta === undefined) return [];
-      const moved = { start: start + delta, end: end + delta, kind };
-      return asked.slice(moved.start, moved.end) === text.slice(start, end) ? [moved] : [];
-    });
-  }
-  return undefined;
-};
-
-/**
- * Fixtures recorded before stand-ins moved from `[ID_UJ85]` to `DOE_ID_UJ85X` can expose the old
- * label's words (`ID`, `UJ85`) when a tighter box no longer overlaps the old overly-wide label.
- */
-const legacyLabelWords = (reads: Recorded["reads"]): ReadonlySet<string> => {
-  const words = new Set<string>();
-  for (const read of reads.slice(1)) {
-    for (const match of read.text.matchAll(/\[([A-Z]+)_([A-Z0-9]{4,5})\]/g)) {
-      if (match[1] !== undefined) words.add(match[1]);
-      if (match[2] !== undefined) words.add(match[2]);
-    }
-  }
-  return words;
-};
-
-const answerWithoutLegacyLabels = (
-  asked: string,
-  recorded: ReadonlyArray<Recorded["detects"][number]>,
-  legacy: ReadonlySet<string>,
-): ReadonlyArray<DetectedEntity> | undefined => {
-  if (legacy.size === 0) return undefined;
-  const askedWords = wordsOf(asked);
-  const kept = askedWords.filter((word) => !legacy.has(word.text));
-  if (kept.length === askedWords.length) return undefined;
-  for (const { text, entities } of recorded) {
-    const recWords = wordsOf(text);
-    if (recWords.length !== kept.length) continue;
-    if (!recWords.every((word, i) => word.text === kept[i]?.text)) continue;
-    const shift = new Map(
-      recWords.map((word, i) => [word.start, (kept[i]?.start ?? 0) - word.start]),
-    );
-    return entities.flatMap(({ start, end, kind }) => {
-      const first = recWords.findLast((word) => word.start <= start);
-      const delta = first === undefined ? undefined : shift.get(first.start);
-      if (delta === undefined) return [];
-      const moved = { start: start + delta, end: end + delta, kind };
-      return asked.slice(moved.start, moved.end) === text.slice(start, end) ? [moved] : [];
-    });
-  }
-  return undefined;
-};
 
 const replay = async (fixture: Fixture) => {
   const folder = NodePath.join(FIXTURES, fixture.id);
@@ -158,7 +64,6 @@ const replay = async (fixture: Fixture) => {
     ),
   ) as Recorded;
   const byText = new Map(recorded.detects.map((entry) => [entry.text, entry.entities]));
-  const legacy = legacyLabelWords(recorded.reads);
   let reads = 0;
   const pseudonymizer = new Pseudonymizer(
     new Vault(),
@@ -169,10 +74,7 @@ const replay = async (fixture: Fixture) => {
         detect: (texts) =>
           Promise.all(
             texts.map((text) => {
-              const entities =
-                byText.get(text) ??
-                answerWithoutNumbers(text, recorded.detects) ??
-                answerWithoutLegacyLabels(text, recorded.detects, legacy);
+              const entities = byText.get(text);
               if (entities === undefined) {
                 throw new DetectorUnavailableError("This text was not in the recording.");
               }
@@ -240,9 +142,7 @@ describe("recorded cases from the real reading and detection services", () => {
       if (result.coverage.data[pixel] !== 1) bare += 1;
     }
     expect(ink).toBeGreaterThan(0);
-    expect(bare / ink, "share of sensitive ink left outside every box").toBeLessThan(
-      KNOWN_BARE[fixture.id] ?? 0.001,
-    );
+    expect(bare / ink, "share of sensitive ink left outside every box").toBeLessThan(0.001);
 
     // Painted pixels are box or label, nothing of the picture.
     const pixels = await sharp(result.image.bytes).raw().toBuffer({ resolveWithObject: true });

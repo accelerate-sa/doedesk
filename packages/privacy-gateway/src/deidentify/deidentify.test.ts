@@ -335,6 +335,21 @@ describe("spreadsheets", () => {
     ).toEqual(["Alharbi, Sami", IBAN]);
   });
 
+  it("does not vault a redacted number inside a masked cell", async () => {
+    const context = contextWith();
+    const before = await deidentifyFile(csv, context, { projectId: "p1" });
+    const item = itemOf(before, IBAN);
+    const layer = addLayerItem(
+      setItemAction(before, item.id, "redact"),
+      manualItem({ target: columnTarget(CSV_SHEET, 3), action: "mask" }),
+    );
+    const copy = await applyLayer(csv, layer, context);
+    expect(copy.bytes.toString()).not.toContain(IBAN);
+    expect(context.pseudonymizer.vault.entries().some((entry) => entry.value.includes(IBAN))).toBe(
+      false,
+    );
+  });
+
   it("rewrites an .xlsx cell by cell, keeps every sheet, and leaves no old value anywhere in the file", async () => {
     const bytes = await xlsxOf({
       Staff: [
@@ -847,6 +862,32 @@ describe("pictures", () => {
     const [whole] = layer.items;
     const opened = await applyLayer(file, setItemAction(layer, whole?.id ?? "", "keep"), context);
     await hidden(opened.bytes, []);
+
+    const online = contextWith([NAME], plantedReader(WIDTH, words));
+    const scanned = await deidentifyFile(file, online, {
+      projectId: "p1",
+      existing: layer,
+      refresh: true,
+    });
+    expect(scanned.warnings).toEqual([]);
+    await hidden((await applyLayer(file, scanned, online)).bytes, ["Sami", "Alharbi", PHONE]);
+  });
+
+  it("does not vault text under a manual redaction when the user also masks its OCR box", async () => {
+    const { bytes } = await picture();
+    const file = { path: "scans/contract.png", bytes };
+    const context = contextWith([NAME], plantedReader(WIDTH, words));
+    const layer = await deidentifyFile(file, context, { projectId: "p1" });
+    const target = itemOf(layer, NAME).target;
+    const marked = addLayerItem(layer, manualItem({ target, action: "redact" }));
+    const applied = await applyLayer(file, marked, context);
+    await hidden(applied.bytes, ["Sami", "Alharbi", PHONE]);
+    expect(
+      context.pseudonymizer.vault
+        .entries()
+        .map((entry) => entry.value)
+        .toSorted(),
+    ).toEqual([PHONE, LINK].toSorted());
   });
 });
 
@@ -959,7 +1000,10 @@ describe("PDFs", () => {
       ...line(140, ["Sami", "Alharbi", "agreed"]),
     ];
     // Lower on its page than anything on the other: the one reader tells the pages apart by ink.
-    const closing = line(420, ["Signed", "Sami", "Alharbi", "today"]);
+    const closing = [
+      ...line(380, ["Alharbi", "replied"]),
+      ...line(420, ["Signed", "Sami", "Alharbi", "today"]),
+    ];
     const builder = new PagePdfBuilder();
     await builder.addPage(paintPage(WIDTH, HEIGHT, closing), WIDTH, HEIGHT);
     await builder.addPage(paintPage(WIDTH, HEIGHT, opening), WIDTH, HEIGHT);
@@ -1008,6 +1052,7 @@ describe("PDFs", () => {
         item.preview,
       ]),
     ).toEqual([
+      [0, "PERSON", "Alharbi"],
       [0, "PERSON", NAME],
       [1, "PERSON", NAME],
       [1, "PERSON", NAME],
@@ -1229,6 +1274,57 @@ describe("PDFs read in one request", () => {
       [1, "PERSON", NAME],
     ]);
     expect(reader.asked).toEqual(["application/pdf"]);
+  });
+
+  it("finishes a partial match across pages on the original OCR words, without another detector call", async () => {
+    const closing = [
+      ...line(100, ["Filed", "Sami", "Rayan", "Alharbi", "today"]),
+      ...line(240, ["Memo", "ZX", "6831", "4409", "done"]),
+    ];
+    const opening = [
+      ...line(70, ["Signed", "Sami", "Rayan", "Alharbi"]),
+      ...line(180, ["Record", "ZX68314409"]),
+    ];
+    const file = await twoPages(closing, opening);
+    const reader = documentReader(async () => documentLayout([closing, opening]));
+    const vault = new Vault();
+    let calls = 0;
+    const context = {
+      ...contextWith([], reader),
+      pseudonymizer: new Pseudonymizer(vault, {
+        detect: async (texts) => {
+          calls++;
+          return texts.map((text) =>
+            (text.includes("Signed")
+              ? ["Sami Rayan Alharbi", "ZX68314409"]
+              : ["Sami", "Alharbi"]
+            ).flatMap((value) => {
+              const start = text.indexOf(value);
+              return start < 0
+                ? []
+                : [
+                    {
+                      start,
+                      end: start + value.length,
+                      kind: value.startsWith("ZX") ? ("ID" as const) : ("PERSON" as const),
+                    },
+                  ];
+            }),
+          );
+        },
+      }),
+    };
+    const layer = await deidentifyFile(file, context, { projectId: "p1", defaultMode: "redact" });
+    const [firstPage] = await pagesOfPdf((await applyLayer(file, layer, context)).bytes);
+    for (const word of closing) {
+      const keep = ["Filed", "today", "Memo", "done"].includes(word.text);
+      expect(await shows(firstPage ?? Buffer.alloc(0), WIDTH, word), word.text).toBe(
+        keep ? "shown" : "hidden",
+      );
+    }
+    expect(reader.asked).toEqual(["application/pdf"]);
+    expect(calls).toBe(2);
+    expect(vault.entries()).toEqual([]);
   });
 
   it("splits large PDFs into native PDF chunks without ever falling back to page PNGs", async () => {

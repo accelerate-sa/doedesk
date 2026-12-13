@@ -10,9 +10,11 @@ review it in the De-identification Studio before you send it (see
 - **Detection is not perfect.** A name the detection service misses is given to your AI as
   written, unless the same name was caught earlier or you hid it in the De-identification
   Studio. A value that is known is found again in other capital letters, with or without Arabic
-  marks, and behind an attached و ف ب ل ك. It is not found misspelled, shortened to a part of
-  itself, or in a scan too faint to read.
-- **A word you said is never hidden is sent as written.** DoeDesk refuses IDs, account numbers,
+  marks, and behind an attached و ف ب ل ك. DoeDesk can also find a first or family name on
+  another page of the same document. A misspelling, an abbreviation, a shared surname or a
+  faint scan can still lead to a miss or a wrong match.
+- **A word you said is never hidden can be sent as written.** A matching **Always hide in this
+  folder** rule takes priority. DoeDesk refuses IDs, account numbers,
   phone numbers and emails on such a list, and a longer name that holds the word stays hidden.
   It cannot tell that a word you listed for one matter names a person in another: a folder's
   list is safer than the whole computer's, and every file says what your lists keep before it
@@ -20,11 +22,16 @@ review it in the De-identification Studio before you send it (see
 - **Some phone numbers are missed.** Phone numbers, national IDs, IBANs and emails in known
   formats are found on your computer. A phone number written as bare digits in a format those
   rules do not know is found only if your detection service finds it.
-- **De-identification hides who a document is about, not what it says.** Everything that is not
-  a personal detail is read by your AI as written: the clauses of a contract, a diagnosis, the
-  amounts in a statement.
-- **Details that identify only in combination stay.** A plot number, a district, a date or a
-  job title is not replaced, and together they can point to a person.
+- **De-identification does not hide the story.** Your AI can still read the clauses of a
+  contract or a diagnosis. An unusual sequence of events alone may identify someone.
+- **A number's meaning is not always clear.** A private reference can look like a date or an
+  amount. A missing heading or a misread digit can change what is hidden. Check both the
+  details someone could use to find a record and the figures your AI needs to work with.
+- **Details can identify someone in combination.** General normally leaves event dates, ages,
+  job titles and amounts readable. [Folder protection](./privacy.md#folder-protection) can hide
+  more, but it does not recognize every spelling, place or profession. Day counts reveal the
+  gaps between events. Someone who knows one date might work out the others. If that matters,
+  hide the dates in full.
 - **Office files.** In a Word, PowerPoint or Excel file, a name that only a detector could
   recognize is hidden where the detector finds it. The initials on a comment, and names that
   appear only in the names of styles or in settings DoeDesk does not read as text, can stay in

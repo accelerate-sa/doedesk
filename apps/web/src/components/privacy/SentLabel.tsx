@@ -1,4 +1,4 @@
-const STAND_IN = /(DOE_[A-Z]+_[A-HJ-NP-Z2-9]{5}|\[[A-Z]+_[A-HJ-NP-Z2-9]{5}\])/u;
+const STAND_IN = /(DOE_[A-Z][A-Z0-9]*_[A-HJ-NP-Z2-9]{5}|\[[A-Z][A-Z0-9]*_[A-HJ-NP-Z2-9]{5}\])/u;
 
 /**
  * What the AI company is told a sealed file is called, drawn left to right and free to wrap

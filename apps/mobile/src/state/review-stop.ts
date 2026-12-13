@@ -190,6 +190,7 @@ export function useReviewStopCheck(input: {
             ? null
             : {
                 kind: "attachment",
+                projectId: input.projectId,
                 attachmentId: attachment.uploadedAttachmentId,
                 name: attachment.name,
               },

@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import {
   type ChatAttachment,
   type ChatPrivacyMode,
+  type DeidentifyProtection,
   ProjectId,
   type RuntimeMode,
   ThreadId,
@@ -130,6 +131,7 @@ export class WorkingCopySources extends Context.Service<
       attachedIds?: ReadonlyArray<string>,
     ) => Effect.Effect<(path: string) => string | undefined>;
     /** The words the person said are never hidden in a folder: sent as written in its chats. */
+    readonly protection?: (projectId: string) => Effect.Effect<DeidentifyProtection | undefined>;
     readonly neverHidden?: (projectId: string) => Effect.Effect<ReadonlyArray<string>>;
     /** The folder of a project, for a chat that has not been sent yet. */
     readonly projectRoot?: (projectId: string) => Effect.Effect<string | undefined>;
@@ -315,8 +317,8 @@ type Settled = WorkingCopySettledChange;
 const STATE_FILE = "state.json";
 /** The values the person redacted in the chat. Real values: kept like the vault, on this computer. */
 const REDACTED_FILE = "redacted.json";
-const WHOLE_STAND_IN = /^DOE_[A-Z]+_[A-HJ-NP-Z2-9]{5}$/u;
-const STAND_IN = /DOE_[A-Z]+_[A-HJ-NP-Z2-9]{5}/gu;
+const WHOLE_STAND_IN = /^DOE_[A-Z][A-Z0-9]*_[A-HJ-NP-Z2-9]{5}$/u;
+const STAND_IN = /DOE_[A-Z][A-Z0-9]*_[A-HJ-NP-Z2-9]{5}/gu;
 /** Which server's copies these are, kept beside them: a sweep removes no other server's. */
 const OWNER_FILE = "owner";
 /** Recorded for a conversation that was started in the person's own folder. */
@@ -393,7 +395,8 @@ const standInsOf = (manifest: CopyManifest | undefined, known: (token: string) =
   const found = new Set<string>();
   for (const entry of manifest?.entries ?? []) {
     for (const segment of entry.segments ?? []) {
-      for (const token of segment.replacement.match(/DOE_[A-Z]+_[A-HJ-NP-Z2-9]{5}/gu) ?? []) {
+      for (const token of segment.replacement.match(/DOE_[A-Z][A-Z0-9]*_[A-HJ-NP-Z2-9]{5}/gu) ??
+        []) {
         if (known(token)) found.add(token);
       }
     }
@@ -404,7 +407,7 @@ const standInsOf = (manifest: CopyManifest | undefined, known: (token: string) =
 /** Every stand-in the vault can turn back, written as a redaction label, in every string. */
 const redactDeep = <T>(value: T, redacted: (token: string) => boolean): T => {
   if (typeof value === "string") {
-    return value.replace(/DOE_[A-Z]+_[A-HJ-NP-Z2-9]{5}/gu, (token) =>
+    return value.replace(/DOE_[A-Z][A-Z0-9]*_[A-HJ-NP-Z2-9]{5}/gu, (token) =>
       redacted(token) ? REDACTED_LABEL : token,
     ) as T;
   }
@@ -921,15 +924,28 @@ const make = Effect.gen(function* () {
   const neverHiddenIn = (projectId: string): Effect.Effect<ReadonlyArray<string>> =>
     sources.neverHidden === undefined ? Effect.succeed([]) : sources.neverHidden(projectId);
 
+  const contextFor = Effect.fnUntraced(function* (state: CopyState | undefined, threadId: string) {
+    const context = yield* sources.context;
+    if (context === undefined) return yield* fail(threadId, "notReady");
+    if (state === undefined) return context;
+    const words = yield* neverHiddenIn(state.projectId);
+    const choice =
+      sources.protection === undefined ? undefined : yield* sources.protection(state.projectId);
+    return {
+      ...context,
+      ...(choice === undefined
+        ? {}
+        : { pseudonymizer: context.pseudonymizer.withProtection(choice, state.projectId) }),
+      ...(words.length === 0 ? {} : { neverMask: [...(context.neverMask ?? []), ...words] }),
+    };
+  });
+
   /** Brings a chat's copy up to its selection. Called with the chat's lock held. */
   const sync = Effect.fn("WorkingCopies.sync")(function* (given: CopyState) {
     let state = given;
     const copy = copyOf(state);
     if (copy === undefined) return undefined;
-    const gateway = yield* sources.context;
-    if (gateway === undefined) return yield* fail(state.threadId, "notReady");
-    const words = yield* neverHiddenIn(state.projectId);
-    const context = words.length === 0 ? gateway : { ...gateway, neverMask: words };
+    const context = yield* contextFor(state, state.threadId);
     // A write-back that was stopped is finished first: the copy is compared with the folder as
     // the manifest says it was left.
     state = yield* settleInterrupted(state, context);
@@ -1156,11 +1172,9 @@ const make = Effect.gen(function* () {
       const state = states.get(threadId);
       const copy = copyOf(state);
       if (copy === undefined || text === "") return text;
-      const context = yield* sources.context;
-      if (context === undefined) return yield* fail(threadId, "notReady");
-      const words = state === undefined ? [] : yield* neverHiddenIn(state.projectId);
+      const context = yield* contextFor(state, threadId);
       const masked = yield* Effect.tryPromise({
-        try: () => maskForCopy(context.pseudonymizer, copy.mode, text, words),
+        try: () => maskForCopy(context.pseudonymizer, copy.mode, text, context.neverMask),
         catch: (cause) => fail(threadId, "unavailable", cause),
       });
       yield* sources.noteTurn(threadId, { replaced: masked.standIns });
@@ -1173,8 +1187,7 @@ const make = Effect.gen(function* () {
   const maskDeep = Effect.fn("WorkingCopies.maskDeep")(function* <T>(threadId: ThreadId, value: T) {
     const copy = copyOf(states.get(threadId));
     if (copy === undefined) return value;
-    const context = yield* sources.context;
-    if (context === undefined) return yield* fail(threadId, "notReady");
+    const context = yield* contextFor(states.get(threadId), threadId);
     const { vault } = context.pseudonymizer;
     const masked = yield* Effect.tryPromise({
       try: () =>
@@ -1671,6 +1684,7 @@ export const reviewedBy =
         deidentification.copyForChat(
           {
             kind: "attachment",
+            projectId: file.projectId,
             attachmentId: file.path.slice(ATTACHED_PREFIX.length),
             ...(file.name === undefined ? {} : { name: file.name }),
           },
@@ -1714,6 +1728,8 @@ export const layerSources = Layer.effect(
         ? {
             decisions: deidentification.value.decisions,
             neverHidden: deidentification.value.neverHidden,
+            protection: (projectId: string) =>
+              deidentification.value.policy({ projectId }).pipe(Effect.map((p) => p.protection)),
           }
         : {}),
       projectRoot: Effect.fn("WorkingCopySources.projectRoot")(function* (projectId: string) {

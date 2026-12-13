@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import type { DetectedEntity, Detector } from "./detect.ts";
+import { combineDetectors, type DetectedEntity, type Detector, patternDetector } from "./detect.ts";
 import type { EntityKind } from "./placeholders.ts";
 import { Pseudonymizer } from "./pseudonymizer.ts";
 import { Vault } from "./vault.ts";
@@ -97,6 +97,61 @@ describe("Arabic prefix letters", () => {
 });
 
 describe("what a batch reports", () => {
+  it("covers both ends when the sentence and the opened file name see overlapping names", async () => {
+    const text = "Rayan Saleh_Tariq.txt";
+    const pseudo = new Pseudonymizer(
+      new Vault(),
+      finds([
+        ["Rayan Saleh", "PERSON"],
+        ["Saleh Tariq", "PERSON"],
+      ]),
+    );
+    const [sent = ""] = (await pseudo.mask([{ text, mode: "detect" }])).texts;
+    expect(sent.replace(STAND_IN, "")).toBe(".txt");
+    expect(pseudo.unmask(sent)).toBe(text);
+  });
+
+  it("uses a sealed name only on the person's input, never to confirm a tool's guess", async () => {
+    const vault = new Vault();
+    const text = "Rayan Saleh Tariq";
+    const token = vault.sealedTokenFor("PERSON", text, true);
+    const pseudo = new Pseudonymizer(vault, finds([["Saleh", "PERSON"]]));
+    expect((await pseudo.mask([{ text, mode: "typed" }])).texts).toEqual([token]);
+    expect(pseudo.unmask(token)).toBe(token);
+    const sample = text + " | R. T.";
+    const [tool = ""] = (await pseudo.mask([{ text: sample, mode: "detect" }])).texts;
+    expect(tool.replace(STAND_IN, "[X]")).toBe("Rayan [X] Tariq | R. T.");
+    expect(pseudo.unmask(tool)).toBe(sample);
+  });
+
+  it("keeps the whole known value when another reading recognizes only part of it", async () => {
+    const vault = new Vault();
+    const name = "Zayna Rawan Taysir";
+    const token = vault.tokenFor("PERSON", name);
+    const pseudo = new Pseudonymizer(vault, finds([["Rawan", "PERSON"]]));
+    const text = "By " + name;
+    const strict = await pseudo.deidentify(text, { mode: "redact" });
+    expect(strict.text).toBe("By [REDACTED]");
+    expect(vault.entries()).toHaveLength(1);
+    expect((await pseudo.mask([{ text, mode: "detect" }])).texts).toEqual(["By " + token]);
+    expect((await pseudo.locate([text]))[0]).toEqual([
+      { start: 3, end: text.length, kind: "PERSON", known: true, token },
+    ]);
+  });
+
+  it("protects the real text on both sides of a stand-in without absorbing it", async () => {
+    const text = "Nadia DOE_PERSON_HKN33 Idris";
+    const pseudo = new Pseudonymizer(new Vault(), finds([[text, "PERSON"]]));
+    expect((await pseudo.deidentify(text, { mode: "redact" })).text).toBe(
+      "[REDACTED] DOE_PERSON_HKN33 [REDACTED]",
+    );
+    expect(pseudo.vault.entries()).toEqual([]);
+    const [sent = ""] = (await pseudo.mask([{ text, mode: "detect" }])).texts;
+    expect(sent).toContain(" DOE_PERSON_HKN33 ");
+    expect(sent).not.toMatch(/Nadia|Idris/u);
+    expect(pseudo.unmask(sent)).toBe(text);
+  });
+
   it("names each stand-in it wrote once, and not one the text already held", async () => {
     const pseudonymizer = new Pseudonymizer(new Vault(), finds([["Khalid Al-Otaibi", "PERSON"]]));
     const first = await pseudonymizer.mask([
@@ -827,6 +882,32 @@ describe("mask, redact and keep", () => {
       ),
   };
 
+  it("protects a wrapped value through its last digit without losing a row or cell on restore", async () => {
+    const phone = "٠٥٦١٢٣٤٥٦\r\n٧";
+    const account = "817506290\t8";
+    const text = "📠 هاتف " + phone + " | Payroll account: " + account + ".";
+    const pseudo = new Pseudonymizer(
+      new Vault(),
+      combineDetectors([
+        patternDetector,
+        finds([
+          [phone, "PHONE"],
+          [account, "ACCOUNT"],
+        ]),
+      ]),
+    );
+    const strict = await pseudo.deidentify(text, { mode: "redact" });
+    expect(strict.spans.map(({ surface }) => surface)).toEqual([phone, account]);
+    expect(strict.text).not.toMatch(/\p{N}/u);
+    expect(pseudo.vault.entries()).toEqual([]);
+    const {
+      texts: [sent = ""],
+    } = await pseudo.mask([{ text, mode: "detect" }]);
+    expect(sent.replace(STAND_IN, "X")).toBe("📠 هاتف X\r\nX | Payroll account: X\tX.");
+    expect(pseudo.unmask(sent)).toBe(text);
+    expect((await pseudo.deidentify(text, { mode: "mask" })).text).toBe(sent);
+  });
+
   it("redacts with no stand-in, nothing in the vault, and nothing to restore", async () => {
     const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "doedesk-redact-"));
     try {
@@ -912,5 +993,137 @@ describe("mask, redact and keep", () => {
     ]);
     expect(found.find((span) => span.kind === "PHONE")?.token).toBe(known);
     expect(pseudonymizer.vault.spellingCount).toBe(before);
+  });
+});
+
+describe("additional folder protection", () => {
+  const preferences = {
+    dates: "relative",
+    ages: "bands",
+    roles: true,
+    places: true,
+    salaries: true,
+    amounts: false,
+    terms: ["Project Dune"],
+  } as const;
+  it("keeps punctuation inside a title but stops at the next labelled field", async () => {
+    const source = "المهنة: مصور • محرر · Town: Bellmere — Total: 540 SAR • العدد: 73";
+    const redact = async (amounts: boolean) => {
+      const user = new Pseudonymizer(new Vault(), finds([])).withProtection(
+        { ...preferences, amounts },
+        "p",
+      );
+      return (await user.deidentify(source, { mode: "redact" })).text;
+    };
+    expect(await redact(false)).toBe(
+      "المهنة: [REDACTED] · Town: [REDACTED] — Total: 540 SAR • العدد: 73",
+    );
+    expect(await redact(true)).toBe(
+      "المهنة: [REDACTED] · Town: [REDACTED] — Total: [REDACTED] SAR • العدد: 73",
+    );
+  });
+
+  it("keeps exact restoration, equality and chronology local to the folder, even on restart", async () => {
+    const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "doedesk-fields-"));
+    try {
+      const path = NodePath.join(folder, "vault.json");
+      const vault = new Vault(path);
+      const base = new Pseudonymizer(vault, finds([]));
+      const scoped = base.withProtection(preferences, "p");
+      const source =
+        "Project Dune. Filed 2026-01-05; signed 2026-01-01; expires 2026-01-17. Age: ٣٧; salary: ١٢٬٣٤٥ ريال. Total: 98 SAR. CEO in Riyadh.";
+      const first = await scoped.deidentify(source, { mode: "mask" });
+      expect(first.text).toMatch(
+        /^DOE_TERM_\w{5}\. Filed DOE_DAYPLUS0_\w{5}; signed DOE_DAYMINUS4_\w{5}; expires DOE_DAYPLUS12_\w{5}\. Age: DOE_AGE30TO39_\w{5}; salary: DOE_PAY_\w{5} ريال\. Total: 98 SAR\. DOE_ROLE_\w{5} in DOE_PLACE_\w{5}\.$/,
+      );
+      expect(scoped.unmask(first.text)).toBe(source);
+      expect((await base.deidentify(source, { mode: "mask" })).text).toBe(source);
+      expect(
+        (await base.withProtection(preferences, "q").deidentify(source, { mode: "mask" })).text,
+      ).not.toBe(first.text);
+      vault.flush();
+      const again = new Pseudonymizer(new Vault(path), finds([]));
+      expect(again.unmask(first.text)).toBe(source);
+      expect((await again.deidentify(source, { mode: "mask" })).text).toBe(source);
+      expect(
+        (await again.withProtection(preferences, "p").deidentify(source, { mode: "mask" })).text,
+      ).toBe(first.text);
+      expect(
+        (
+          await again
+            .withProtection(preferences, "p")
+            .deidentify("Filed 2026-02-05", { mode: "mask" })
+        ).text,
+      ).toContain("DAYPLUS31_");
+    } finally {
+      NodeFS.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+  it("never derives relative days for birthdays or ambiguous dates, nor age bands for children", async () => {
+    const source = "DOB: 1990-10-03; تاريخ الإصدار ١٤٤٧/٠٩/٠٤ هـ; Date: 01/03/2026. Age: 16.";
+    const scoped = new Pseudonymizer(new Vault(), finds([["1990-10-03", "DATE"]])).withProtection(
+      preferences,
+      "p",
+    );
+    const result = await scoped.deidentify(source, { mode: "redact" });
+    expect(result.text).toBe(
+      "DOB: [REDACTED]; تاريخ الإصدار [REDACTED] هـ; Date: [REDACTED]. Age: [REDACTED].",
+    );
+    expect(scoped.vault.size).toBe(0);
+    const masked = await scoped.deidentify(source, { mode: "mask" });
+    expect(masked.text).not.toMatch(/DAY(?:PLUS|MINUS)|AGE\d/);
+    expect(scoped.unmask(masked.text)).toBe(source);
+  });
+  it("does not show timing for a date reused as a DOB or explicitly marked Hijri", async () => {
+    const birthday = "١٩٩٠-١٢-١٨";
+    const scoped = new Pseudonymizer(new Vault(), finds([[birthday, "DATE"]])).withProtection(
+      preferences,
+      "p",
+    );
+    const source =
+      "Signed 1990-12-18; DOB " + birthday + "; Date: 2021-02-01 AH; التاريخ الهجري: ٢٠٢١-٠٢-٠١";
+    const result = await scoped.deidentify(source, { mode: "mask" });
+    expect(result.text).not.toMatch(/DAY(?:PLUS|MINUS)|1990|2021|٢٠٢١/);
+    expect(scoped.unmask(result.text)).toBe(source);
+  });
+
+  it("keeps a private term private despite an older exception or conflicting detector label", async () => {
+    const vault = new Vault();
+    const base = new Pseudonymizer(
+      vault,
+      finds([
+        ["Project Dune", "ORG"],
+        ["الحساب ٣٢١", "ACCOUNT"],
+      ]),
+    );
+    const other = vault.tokenFor("ORG", "Project Dune");
+    vault.release(other);
+    const scoped = base.withProtection(
+      { ...preferences, terms: ["Project Dune", "الحساب 321"] },
+      "p",
+    );
+    const source = "Project Dune: الحساب ٣٢١";
+    const first = await scoped.deidentify(source, { mode: "mask", neverMask: ["الحساب ٣٢١"] });
+    expect(first.text).toMatch(/^DOE_TERM_\w{5}: DOE_TERM_\w{5}$/u);
+    expect(scoped.unmask(first.text)).toBe(source);
+    expect(vault.release(first.spans[0]!.replacement)).toBeUndefined();
+    expect((await base.deidentify("Project Dune", { mode: "mask" })).text).toBe("Project Dune");
+  });
+
+  it("uses table headers for roles, places, salaries and ages and leaves unrelated counters alone", async () => {
+    const source =
+      "Job title\tCity\tBase pay\tAge\tQuantity\nCoordinator\tBelmora\t9500\t35\t9500\nWriter\tMalder\t7300\t42\t12700000";
+    const scoped = new Pseudonymizer(new Vault(), finds([])).withProtection(
+      { ...preferences, amounts: true },
+      "p",
+    );
+    const result = await scoped.deidentify(source, { mode: "redact" });
+    const two = "Role\tAge\nFacilitator\t36\nDesigner\t45\nالمدينة\tبلدة تجريبية";
+    expect((await scoped.deidentify(two, { mode: "redact" })).text).toBe(
+      "Role\tAge\n[REDACTED]\t[REDACTED]\n[REDACTED]\t[REDACTED]\nالمدينة\t[REDACTED]",
+    );
+    expect(result.text).toBe(
+      "Job title\tCity\tBase pay\tAge\tQuantity\n[REDACTED]\t[REDACTED]\t[REDACTED]\t[REDACTED]\t9500\n[REDACTED]\t[REDACTED]\t[REDACTED]\t[REDACTED]\t12700000",
+    );
   });
 });

@@ -46,6 +46,51 @@ What to know before you rely on it:
 people change is under **Advanced**: who reads sealed files, Claude Code's usage reports, and
 the vault.
 
+### Folder protection
+
+Choose **Folder protection** in the project's settings or in **Review files**. On a phone, go
+to **Settings → Privacy → Folder protection and sealed files** and choose a folder. The choice
+is kept on the computer that holds the folder. It applies to files, messages and tool results
+in Masked and Redacted chats. It does not turn an Unmasked chat into a protected one.
+
+- **General** is the starting point. It looks for names, contact details, identity and account
+  numbers, birth dates and references someone could use to look up a private record. For
+  example, a claim number is hidden but the amount claimed and the date it was filed normally
+  stay readable. **Identifier** does not mean DoeDesk verified a national ID.
+- **Enhanced** also looks for event dates, ages, job titles, places and pay. Use it when those
+  details together could give someone away. It leaves other amounts available for calculations.
+- **Custom** starts with the protections in General. Choose the extra details to hide. For
+  example, keep dates for a deadline calculation but hide pay. If you hide all amounts, your AI
+  cannot calculate with them.
+
+In a **Masked** chat, **Show days apart** lets your AI see the gap between clearly labelled,
+year-first Gregorian dates. The first such date used in the folder is day zero. Birth dates,
+Hijri dates and dates with an uncertain day or month get no day count. **Show age ranges** can
+show that someone aged 37 is in their thirties. Ages below 20 or above 109 get no range. A
+**Redacted** chat gives neither hint.
+
+Under **Always hide in this folder**, put a name or phrase on each line, such as the code name
+of a deal. These words stay on the list when you change presets and take priority over a
+matching **Never hide** entry. Remove a line and save to stop applying that rule. Switching to
+General alone does not clear the list.
+
+Choose by what your AI needs to do, even within the same line of work:
+
+| Task                                        | What to leave readable                                                                                                                                 |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Check a filing deadline                     | Keep dates if the calculation depends on a particular weekday, holiday or Hijri date. A gap alone is not enough.                                       |
+| Reconcile invoices or review payroll        | Keep the amounts you want added up. For payroll, leave **Salaries and pay** visible too. Check that client references and employee numbers are hidden. |
+| Compare applicants or summarize a complaint | Hide pay and places. Keep a job title only if the job matters to the comparison.                                                                       |
+| Summarize a course of treatment             | Use days apart and age ranges if those are enough. If the condition itself is confidential, seal the file.                                             |
+
+Changing these settings makes a previous file review out of date. Check the new copy before
+sending. A second scan of an unchanged file can find a shorter name or miss a number it
+found before. DoeDesk keeps the earlier protection rather than revealing the missing part.
+If it hid an ordinary date by mistake, check the date in the Studio and choose **Keep**.
+
+Changing the settings cannot take back information already shared. If even the story in
+the document must stay private, [seal the file](#sealed-files).
+
 ### When a word is masked that should not be
 
 A detector can take an ordinary word for a name: a city, a ministry, your own firm, a term your
@@ -499,9 +544,11 @@ embedded in the document, and pictures inside an embedded workbook.
 
 ## Finding the names
 
-Fixed-format identifiers (phones, national IDs, IBANs, emails) are found on your computer.
-Names, organizations and addresses need a detection service. Choose one in the welcome page or in
-**Settings → Privacy**:
+Your computer checks formats such as phones, IDs, IBANs and emails. It also looks at the words
+beside a number and the headings in a table. For example, **تاريخ الصك** describes a date,
+**رقم الصك** a deed number and **تاريخ الميلاد** a birth date. Even the same digits can mean
+different things. To find names, organizations and addresses in ordinary writing, choose a
+detection service on the welcome page or in **Settings → Privacy**:
 
 - **DoeDesk Cloud.** Sign in with an account. The text being checked is sent to DoeDesk Cloud for
   detection and is not stored there.
@@ -513,8 +560,8 @@ With DoeDesk Cloud, the text of your messages and of each file you give a chat i
 when you send the message, before you review anything. It is checked in memory in Saudi Arabia
 and not stored.
 
-**The monthly allowance.** Each file you give a chat is checked once, and each scanned page is
-read once. During the beta a DoeDesk Cloud account can check 3,000,000 characters and read 200
+**The monthly allowance.** Changing a file or its protection can require another check.
+During the beta a DoeDesk Cloud account can check 3,000,000 characters and read 200
 pages a month, and an organization's accounts share the allowance of its agreement. A large
 folder can use much of that in one go. When the allowance is used up, DoeDesk Cloud refuses
 further checks until the next month, and your AI is not started rather than given unchecked
@@ -536,7 +583,8 @@ DoeDesk Cloud account:
 - **Entity detection** finds names, organizations and addresses: DoeDesk Cloud, Microsoft
   Presidio, Azure AI Language, AWS Comprehend, Google Cloud Sensitive Data Protection, a model
   behind an OpenAI-compatible address, or your own service. **Local rules only** sends nothing
-  anywhere and finds the fixed-format identifiers alone: names are not masked.
+  to a detection service. It can find known formats and some labelled fields but is not
+  enough to find names in ordinary writing.
 - **Sealed files model** is the worker (see Who runs the worker).
 
 So you can stay signed in to DoeDesk Cloud for reading and use your own detection, or use no

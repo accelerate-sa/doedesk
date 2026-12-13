@@ -431,7 +431,7 @@ function SealedFoldersSection(props: {
   const sealedFolders = props.status.sealedFolders ?? 0;
   return (
     <ListSection
-      title={gt`Sealed files`}
+      title={gt`Folder protection and sealed files`}
       footer={
         holdsSealed(props.status)
           ? gt`${plural({ files: sealedFiles }, { one: part`${{ files: sealedFiles }} sealed file`, other: part`${{ files: sealedFiles }} sealed files` })} and ${plural({ folders: sealedFolders }, { one: part`${{ folders: sealedFolders }} sealed folder`, other: part`${{ folders: sealedFolders }} sealed folders` })} on this computer. Choose a folder to see what is sealed in it.`

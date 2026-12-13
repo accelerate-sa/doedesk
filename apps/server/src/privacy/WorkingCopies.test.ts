@@ -7,6 +7,8 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   type ChatAttachment,
   ChatAttachmentId,
+  GENERAL_PROTECTION,
+  EXTRA_PROTECTION,
   ProjectId,
   ThreadId,
   type ChatPrivacyMode,
@@ -146,7 +148,12 @@ const withService = <A, E>(
       context: Effect.succeed(options.ready === false ? undefined : context),
       projectRoot: (projectId) => Effect.succeed(projectId === PROJECT ? real : undefined),
       ...(options.reviewed === undefined
-        ? { decisions: studio.decisions, neverHidden: studio.neverHidden }
+        ? {
+            decisions: studio.decisions,
+            neverHidden: studio.neverHidden,
+            protection: (projectId: string) =>
+              studio.policy({ projectId }).pipe(Effect.map((p) => p.protection)),
+          }
         : {}),
       reviewed: (file) => {
         if (options.reviewed === undefined) return WorkingCopies.reviewedBy(studio)(file);
@@ -1196,6 +1203,48 @@ describe("the person's lists, changed after a file was given", () => {
         assert.notMatch(yield* copies.maskText(THREAD, "Is project falcon late?"), /falcon/iu);
       }),
     ),
+  );
+
+  it.effect(
+    "applies the current folder policy to unchanged files, messages and tools without changing review preferences",
+    () =>
+      withService(
+        Effect.fn(function* ({ copies, place, put, studio, vault }) {
+          const text = "Project Dune. Filed 2025-02-23. Age 41. Total 86 SAR.";
+          put("note.txt", text);
+          put("checked.txt", text);
+          const file = { kind: "workspace" as const, projectId: PROJECT, path: "checked.txt" };
+          yield* studio.updateLayer({
+            file,
+            changes: [{ type: "setReviewState", state: "reviewed" }],
+          });
+          const copy = yield* place("masked");
+          const turn = copies.prepareTurn({ threadId: THREAD, text: "Read @.", attachments: [] });
+          yield* turn;
+          assert.strictEqual(given(copy, "note.txt"), text);
+          const protection = { ...EXTRA_PROTECTION, terms: ["Project Dune"] };
+          yield* studio.policy({ projectId: PROJECT, policy: { protection } });
+          yield* studio.policy({ projectId: PROJECT, policy: { requireReviewBeforeAi: true } });
+          assert.deepStrictEqual(
+            (yield* studio.policy({ projectId: PROJECT })).protection,
+            protection,
+          );
+          yield* turn;
+          const masked = yield* copies.maskText(THREAD, text);
+          assert.notMatch(masked, /Dune|2025|41/);
+          assert.include(masked, "86 SAR");
+          assert.strictEqual(vault.unmask(masked), text);
+          assert.strictEqual(given(copy, "note.txt"), masked);
+          assert.strictEqual(given(copy, "checked.txt"), masked);
+          assert.deepStrictEqual(yield* copies.maskDeep(THREAD, { body: text }), { body: masked });
+          yield* studio.policy({ projectId: PROJECT, policy: { protection: GENERAL_PROTECTION } });
+          yield* turn;
+          assert.strictEqual(given(copy, "note.txt"), text);
+          assert.strictEqual(given(copy, "checked.txt"), text);
+          assert.strictEqual(yield* copies.maskText(THREAD, text), text);
+          assert.isTrue((yield* studio.policy({ projectId: PROJECT })).requireReviewBeforeAi);
+        }),
+      ),
   );
 
   it.effect("keep the words they said are never hidden in this folder, and hide them again", () =>

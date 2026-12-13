@@ -38,6 +38,17 @@ describe("positions counted another way", () => {
     expect(words.map((chunk) => chunk.text).join("")).toBe("one two three four five");
     expect(words.every((chunk) => chunk.text.length <= 10)).toBe(true);
   });
+
+  it("keeps a wrapped name with the sentence that identifies it when there is a nearby break", () => {
+    for (const name of ["Lina\nFarr", "ليلى\nحبيب", "Lina Farr"]) {
+      const lead = "📄 " + "x".repeat(3934) + ". ";
+      const text = lead + "The claim for " + name + " has been reviewed as requested by the team.";
+      const chunks = splitIntoChunks(text, lead.length + 19);
+      expect(chunks.map((chunk) => chunk.text).join("")).toBe(text);
+      expect(chunks[1]?.offset).toBe(lead.length);
+      expect(chunks[1]?.text).toContain("The claim for " + name);
+    }
+  });
 });
 
 describe("imageSize", () => {

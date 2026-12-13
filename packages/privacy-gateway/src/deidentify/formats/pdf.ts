@@ -1,5 +1,4 @@
 import { ProviderError, type ProviderProblemKind } from "../../providers/types.ts";
-import type { DetectedCode } from "../../redaction/barcodes.ts";
 import {
   LayoutUnusableError,
   type LayoutPage,
@@ -7,7 +6,6 @@ import {
   parseLayout,
 } from "../../redaction/layout.ts";
 import { encodeRasterAs } from "../../redaction/raster.ts";
-import type { KnownValue } from "../../redaction/redactImage.ts";
 import { pageWordsOf } from "../../redaction/words.ts";
 import type { ItemTarget } from "../layer.ts";
 import {
@@ -26,7 +24,7 @@ import {
   paintItems,
   type PictureAnalysis,
   pictureItem,
-  stillShows,
+  reconcilePictures,
   unreadRasterAnalysis,
   valuesIn,
 } from "./pictures.ts";
@@ -159,19 +157,12 @@ export const pdfHandler: FormatHandler = {
       const warnings = new Set<string>();
       const pages: Array<PictureAnalysis | undefined> = Array.from({ length: pdf.pageCount });
       const outcomes: Array<PageOcrOutcome | undefined> = Array.from({ length: pdf.pageCount });
-      const cachedCodes: Array<ReadonlyArray<DetectedCode> | undefined> = Array.from({
-        length: pdf.pageCount,
-      });
-
       const analyseDirectPage = async (
         page: number,
         outcome: PageOcrOutcome,
-        known: ReadonlyArray<KnownValue>,
-        reuseCodes: boolean,
       ): Promise<PictureAnalysis> => {
-        const rendered = await renderPage(page, scanCodes && !reuseCodes);
-        const codes = reuseCodes ? cachedCodes[page] : rendered.codes;
-        if (!reuseCodes && rendered.codes !== undefined) cachedCodes[page] = rendered.codes;
+        const rendered = await renderPage(page, scanCodes);
+        const codes = rendered.codes;
         if (!outcome.ok) {
           return unreadRasterAnalysis(rendered.raster, outcome.warning, context, codes);
         }
@@ -191,44 +182,21 @@ export const pdfHandler: FormatHandler = {
           rendered.raster,
           { page: { ...prepared, readerHeight }, text: outcome.text },
           context,
-          known,
+          [],
           codes,
         );
       };
 
       if (imageOnly) {
         // Image-only layout providers (Reducto, AWS Textract): page PNGs, rendered off-thread.
-        const values: Array<KnownValue> = [];
         for (let page = 0; page < pdf.pageCount; page += 1) {
           const rendered = await renderPage(page, false);
-          const analysis = await analysePicture(
-            await encodeRasterAs(rendered.raster, "png"),
-            context,
-            values,
-          );
-          pages[page] = analysis;
-          values.push(...valuesIn(analysis));
+          pages[page] = await analysePicture(await encodeRasterAs(rendered.raster, "png"), context);
           await yieldEventLoop();
-        }
-        for (let page = 0; page < pages.length; page += 1) {
-          if (stillShows(pages[page] as PictureAnalysis, values)) {
-            const rendered = await renderPage(page, false);
-            pages[page] = await analysePicture(
-              await encodeRasterAs(rendered.raster, "png"),
-              context,
-              values,
-            );
-            await yieldEventLoop();
-          }
         }
       } else if (context.reader === undefined) {
         for (let page = 0; page < pdf.pageCount; page += 1) {
-          pages[page] = await analyseDirectPage(
-            page,
-            { ok: false, warning: "no-reader" },
-            [],
-            false,
-          );
+          pages[page] = await analyseDirectPage(page, { ok: false, warning: "no-reader" });
           await yieldEventLoop();
         }
       } else {
@@ -260,12 +228,10 @@ export const pdfHandler: FormatHandler = {
 
         if (splitFailure !== undefined) {
           for (let page = 0; page < pdf.pageCount; page += 1) {
-            pages[page] = await analyseDirectPage(
-              page,
-              { ok: false, warning: `unread-picture: ${splitFailure}` },
-              [],
-              false,
-            );
+            pages[page] = await analyseDirectPage(page, {
+              ok: false,
+              warning: `unread-picture: ${splitFailure}`,
+            });
             await yieldEventLoop();
           }
         } else {
@@ -274,13 +240,18 @@ export const pdfHandler: FormatHandler = {
           const pageWorkConcurrency = workers?.concurrency ?? 1;
           const queuedPages: Array<number> = [];
           const activePageTasks = new Set<Promise<void>>();
+          let failed = false;
           const drainPageQueue = () => {
             while (queuedPages.length > 0 && activePageTasks.size < pageWorkConcurrency) {
               const page = queuedPages.shift() as number;
               const outcome = outcomes[page] as PageOcrOutcome;
-              const task = analyseDirectPage(page, outcome, [], false)
+              const task = analyseDirectPage(page, outcome)
                 .then((analysis) => {
                   pages[page] = analysis;
+                  outcomes[page] = undefined;
+                })
+                .catch(() => {
+                  failed = true;
                 })
                 .finally(() => {
                   activePageTasks.delete(task);
@@ -359,31 +330,27 @@ export const pdfHandler: FormatHandler = {
             await Promise.all(activePageTasks);
           }
 
-          // Cross-page pass: any value found on one page is marked on every other page that
-          // still shows it. Reuses cached barcode results so ZXing does not re-run.
-          const values = pages.flatMap((analysis) =>
-            analysis === undefined ? [] : valuesIn(analysis),
-          );
-          if (values.length > 0) {
-            for (let page = 0; page < pages.length; page += 1) {
-              const analysis = pages[page];
-              const outcome = outcomes[page];
-              if (
-                analysis !== undefined &&
-                outcome !== undefined &&
-                outcome.ok &&
-                stillShows(analysis, values)
-              ) {
-                pages[page] = await analyseDirectPage(page, outcome, values, true);
-                await yieldEventLoop();
-              }
-            }
-          }
+          if (failed) throw new Error("A PDF page could not be checked.");
         }
       }
 
-      const items = pages.flatMap((analysis, page) => {
-        if (analysis === undefined) return [];
+      const analyses = Array.from(pages, (page) => {
+        if (!page) throw new Error("A PDF page was not checked.");
+        return page;
+      });
+      const values = analyses.flatMap(valuesIn);
+      if (values.length && analyses.length > 1) {
+        const reconcile = reconcilePictures(values);
+        for (const [page, analysis] of analyses.entries()) {
+          analyses[page] = await reconcile(
+            analysis,
+            async () => (await renderPage(page, false)).raster,
+          );
+          await yieldEventLoop();
+        }
+      }
+
+      const items = analyses.flatMap((analysis, page) => {
         for (const warning of analysis.warnings) warnings.add(warning);
         return analysis.findings.map((finding) =>
           pictureItem(finding, { type: "region", page, polygon: finding.polygon }, mode),

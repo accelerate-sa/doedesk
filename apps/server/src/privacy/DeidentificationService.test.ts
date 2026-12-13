@@ -6,6 +6,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   ChatAttachmentId,
+  EXTRA_PROTECTION,
+  GENERAL_PROTECTION,
   type ChatFileAttachment,
   type DeidentifyFileRef,
   type DeidentifyItem,
@@ -735,6 +737,77 @@ describe("DeidentificationService", () => {
           service.inspect({ file: { kind: "staged", stagedId: "../vault.json" } }),
         );
         assert.strictEqual(missing.reason, "missing");
+      }),
+    ),
+  );
+
+  it.effect(
+    "does not carry an approval across a folder profile change or an unreadable policy",
+    () =>
+      withService(({ service, write, file, stateDir }) =>
+        Effect.gen(function* () {
+          const ref = file("letter.txt");
+          const date = "2025-10-26";
+          write("letter.txt", LETTER + "Filed " + date);
+          const approve = () =>
+            service.updateLayer({
+              file: ref,
+              changes: [{ type: "setReviewState", state: "reviewed" }],
+            });
+          const set = (protection: typeof GENERAL_PROTECTION) =>
+            service.policy({ projectId: PROJECT, policy: { protection } });
+          yield* approve();
+          yield* set(GENERAL_PROTECTION);
+          assert.strictEqual(yield* service.status(ref), "reviewed");
+          yield* set(EXTRA_PROTECTION);
+          assert.strictEqual(yield* service.status(ref), "stale");
+          assert.strictEqual((yield* service.workspace(PROJECT)).files[0]?.status, "stale");
+          assert.isTrue(Option.isNone(yield* service.reviewedCopy(ref)));
+          const refreshed = yield* service.inspect({ file: ref });
+          assert.strictEqual(refreshed.layer.reviewState, "stale");
+          assert.strictEqual(itemOf(refreshed.layer.items, date).action, "mask");
+          yield* approve();
+          assert.isTrue(Option.isSome(yield* service.reviewedCopy(ref)));
+          yield* set(GENERAL_PROTECTION);
+          assert.strictEqual((yield* approve()).reviewState, "stale");
+          assert.strictEqual((yield* approve()).reviewState, "reviewed");
+          const path = NodePath.join(stateDir, "privacy", "deidentify-policies.json");
+          for (const damaged of [
+            null,
+            { protection: { dates: "invalid" } },
+            { requireReviewBeforeAi: "false" },
+          ]) {
+            NodeFS.writeFileSync(path, JSON.stringify({ [PROJECT]: damaged }));
+            assert.strictEqual(
+              (yield* Effect.exit(service.policy({ projectId: PROJECT })))._tag,
+              "Failure",
+            );
+          }
+        }),
+      ),
+  );
+
+  it.effect("keeps the correct policy on a staged upload when reviewed again by id alone", () =>
+    withService(({ service }) =>
+      Effect.gen(function* () {
+        yield* service.policy({
+          projectId: PROJECT,
+          policy: { protection: EXTRA_PROTECTION, defaultMode: "redact" },
+        });
+        const date = "2025-10-26";
+        const stagedId = yield* service.stage("letter.txt", Buffer.from("Filed " + date));
+        const ref = { kind: "staged" as const, stagedId, name: "letter.txt" };
+        const viewed = yield* service.inspect({ file: { ...ref, projectId: PROJECT } });
+        assert.strictEqual(itemOf(viewed.layer.items, date).action, "redact");
+        yield* service.updateLayer({
+          file: ref,
+          changes: [{ type: "setReviewState", state: "reviewed" }],
+        });
+        const copy = Option.getOrThrow(yield* service.reviewedCopy(ref));
+        assert.notInclude(copy.bytes.toString(), date);
+        assert.include(copy.bytes.toString(), REDACTED_LABEL);
+        yield* service.policy({ projectId: PROJECT, policy: { protection: GENERAL_PROTECTION } });
+        assert.isTrue(Option.isNone(yield* service.reviewedCopy(ref)));
       }),
     ),
   );

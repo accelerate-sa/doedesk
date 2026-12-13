@@ -2,10 +2,12 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { calendarDates, toLatinDigits } from "./calendar.ts";
 import { FileLabels } from "./fileLabels.ts";
 import {
   type EntityKind,
   isEntityKind,
+  isProfileKind,
   makePlaceholder,
   mayHoldPlaceholder,
   placeholderPattern,
@@ -38,6 +40,8 @@ export interface VaultEntry {
    * is found in any case, and listed as theirs.
    */
   readonly pinnedAt?: string;
+  /** Optional fields restore normally, but are never learned as identifiers across folders. */
+  readonly profile?: string;
 }
 
 interface StoredVault {
@@ -74,6 +78,8 @@ export class Vault {
   readonly #byToken = new Map<string, VaultEntry>();
   readonly #tokenByKey = new Map<string, string>();
   /** Sealed values are filed apart: looking up an ordinary value never yields a sealed token. */
+  readonly #profileByKey = new Map<string, string>();
+  readonly #dayOrigins = new Map<string, number>();
   readonly #sealedByKey = new Map<string, string>();
   /** Values the person stopped masking, by key, with the token each one had. */
   readonly #releasedByKey = new Map<string, string>();
@@ -106,6 +112,10 @@ export class Vault {
    */
   get rulesRevision(): number {
     return this.#rules;
+  }
+
+  get hasSealedValues(): boolean {
+    return this.#sealedByKey.size > 0;
   }
 
   get spellingCount(): number {
@@ -146,7 +156,12 @@ export class Vault {
    */
   release(token: string): VaultEntry | undefined {
     const entry = this.#byToken.get(token);
-    if (entry === undefined || entry.sealed === true || entry.releasedAt !== undefined) {
+    if (
+      entry === undefined ||
+      entry.sealed === true ||
+      entry.profile !== undefined ||
+      entry.releasedAt !== undefined
+    ) {
       return undefined;
     }
     const released = { ...entry, releasedAt: new Date().toISOString() };
@@ -247,7 +262,20 @@ export class Vault {
   }
 
   /** The token for a value, minting one the first time the value is seen. */
-  tokenFor(kind: EntityKind, surface: string): string {
+  tokenFor(kind: EntityKind, surface: string, profile?: string): string {
+    if (isProfileKind(kind)) {
+      // A value already protected as a direct identifier never acquires a revealing hint.
+      if (kind === "DAY" || kind === "BAND") {
+        const known = this.#tokenByKey.get(normalizeForVault(surface));
+        if (known !== undefined) return known;
+      }
+      const scope = profile ?? "";
+      const profileKey = JSON.stringify([scope, kind, surface]);
+      return (
+        this.#profileByKey.get(profileKey) ??
+        this.#mint(kind, profileKey, surface, [], false, undefined, scope)
+      );
+    }
     const key = normalizeForVault(surface);
     const existing = this.#tokenByKey.get(key);
     if (existing !== undefined) {
@@ -291,6 +319,27 @@ export class Vault {
     return false;
   }
 
+  // No calendar conversion or assumed day/month order. Day zero is the first eligible
+  // event in this folder, not a fixed epoch which would disclose every date.
+  #utility(kind: EntityKind, value: string, scope: string): string | undefined {
+    if (kind === "BAND") {
+      const age = Number(toLatinDigits(value));
+      if (Number.isInteger(age) && age >= 20 && age < 110) {
+        const from = Math.floor(age / 10) * 10;
+        return "AGE" + from + "TO" + (from + 9);
+      }
+    }
+    if (kind === "DAY" && scope !== "") {
+      const [date] = calendarDates(value, () => "date");
+      if (date?.isoDay !== undefined && date.start === 0 && date.end === value.length) {
+        const origin = this.#dayOrigins.get(scope) ?? date.isoDay;
+        this.#dayOrigins.set(scope, origin);
+        return "DAY" + (date.isoDay >= origin ? "PLUS" : "MINUS") + Math.abs(date.isoDay - origin);
+      }
+    }
+    return undefined;
+  }
+
   #mint(
     kind: EntityKind,
     key: string,
@@ -298,9 +347,15 @@ export class Vault {
     surfaces: ReadonlyArray<string>,
     sealed: boolean,
     sealedKey?: string,
+    profile?: string,
   ): string {
-    let token = makePlaceholder(kind, NodeCrypto.randomBytes(8));
-    while (this.#byToken.has(token)) token = makePlaceholder(kind, NodeCrypto.randomBytes(8));
+    const hint = profile === undefined ? undefined : this.#utility(kind, value, profile);
+    const fresh = () => {
+      const token = makePlaceholder(kind, NodeCrypto.randomBytes(8));
+      return hint === undefined ? token : token.replace("_" + kind + "_", "_" + hint + "_");
+    };
+    let token = fresh();
+    while (this.#byToken.has(token)) token = fresh();
     this.#byToken.set(token, {
       token,
       kind,
@@ -309,8 +364,10 @@ export class Vault {
       createdAt: new Date().toISOString(),
       ...(sealed ? { sealed: true } : {}),
       ...(sealedKey === undefined ? {} : { sealedKey }),
+      ...(profile === undefined ? {} : { profile }),
     });
-    (sealed ? this.#sealedByKey : this.#tokenByKey).set(key, token);
+    if (profile !== undefined) this.#profileByKey.set(key, token);
+    else (sealed ? this.#sealedByKey : this.#tokenByKey).set(key, token);
     for (const surface of surfaces) this.#spellings.push({ surface, kind });
     this.#changed();
     return token;
@@ -520,6 +577,14 @@ export class Vault {
       if (typeof entry.token !== "string" || !isEntityKind(entry.kind)) continue;
       if (typeof entry.value !== "string" || !Array.isArray(entry.surfaces)) continue;
       this.#byToken.set(entry.token, entry);
+      if (typeof entry.profile === "string") {
+        this.#profileByKey.set(
+          JSON.stringify([entry.profile, entry.kind, entry.value]),
+          entry.token,
+        );
+        this.#utility(entry.kind, entry.value, entry.profile);
+        continue;
+      }
       // A sealed value that is never searched for has no surface, and is still one value.
       if (typeof entry.sealedKey === "string") {
         this.#sealedByKey.set(entry.sealedKey, entry.token);

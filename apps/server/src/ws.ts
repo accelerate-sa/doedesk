@@ -4693,6 +4693,7 @@ export const layerWsRpc = (
             Effect.map((found) => ({ ok: true as const, ...found })),
             Effect.catch(deidentifyRefusal),
           ),
+        [WS_METHODS.privacyDeidentifyPolicy]: (input) => deidentification.policy(input),
         [WS_METHODS.privacyDeidentifyUpdate]: (input) =>
           deidentification.updateLayer(input).pipe(
             Effect.map((layer) => ({ ok: true as const, layer })),

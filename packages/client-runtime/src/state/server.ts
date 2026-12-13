@@ -1983,6 +1983,11 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:read-deidentify-found",
       tag: WS_METHODS.privacyDeidentifyFound,
     }),
+    deidentifyPolicy: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:deidentify-policy",
+      tag: WS_METHODS.privacyDeidentifyPolicy,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
     updateDeidentifyLayer: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:update-deidentify-layer",
       tag: WS_METHODS.privacyDeidentifyUpdate,

@@ -1,17 +1,22 @@
 import * as NodeCrypto from "node:crypto";
 
+import { calendarDates } from "./calendar.ts";
+
 import {
   type DetectedEntity,
   findFixedFormats,
-  isReferenceNumber,
   numberContexts,
+  readableNumber,
   toLatinDigits,
 } from "./fixedFormats.ts";
 import { findLabelledValues } from "./labelDetector.ts";
-import { isEntityKind } from "./placeholders.ts";
+import { resolveOverlaps } from "./overlaps.ts";
+import { isEntityKind, isProfileKind } from "./placeholders.ts";
+import { splitIntoChunks, splitsCharacter } from "./providers/offsets.ts";
 import { ProxyError } from "./upstream.ts";
 
 export type { DetectedEntity };
+export { resolveOverlaps };
 
 export interface Detector {
   /** One result list per input text, in order. Rejects when the text could not be checked. */
@@ -104,33 +109,9 @@ const wait = (milliseconds: number): Promise<void> =>
     setTimeout(resolve, milliseconds);
   });
 
-/** Longest text sent in one piece. Longer texts are split at line or word boundaries. */
-const MAX_CHUNK_LENGTH = 4000;
 const MAX_CHUNKS_PER_REQUEST = 25;
 /** Calls open at once for one long text. More would only queue at the service. */
 const MAX_CALLS_AT_ONCE = 4;
-
-const splitIntoChunks = (
-  text: string,
-): ReadonlyArray<{ readonly offset: number; readonly text: string }> => {
-  if (text.length <= MAX_CHUNK_LENGTH) return [{ offset: 0, text }];
-  const chunks: Array<{ offset: number; text: string }> = [];
-  let offset = 0;
-  while (offset < text.length) {
-    let end = Math.min(offset + MAX_CHUNK_LENGTH, text.length);
-    if (end < text.length) {
-      const window = text.slice(offset, end);
-      const lineBreak = window.lastIndexOf("\n");
-      const space = window.lastIndexOf(" ");
-      const cut =
-        lineBreak > MAX_CHUNK_LENGTH / 2 ? lineBreak : space > MAX_CHUNK_LENGTH / 2 ? space : -1;
-      if (cut !== -1) end = offset + cut + 1;
-    }
-    chunks.push({ offset, text: text.slice(offset, end) });
-    offset = end;
-  }
-  return chunks;
-};
 
 /**
  * Name and free-text detection by a service: DoeDesk Cloud, or one the user hosts.
@@ -288,20 +269,35 @@ export const makeRemoteDetector = (options: RemoteDetectorOptions): Detector => 
         readonly entities?: ReadonlyArray<Record<string, unknown>>;
       }>;
     };
-    if (!Array.isArray(body.results) || body.results.length !== chunks.length) {
-      throw new DetectorUnavailableError(
+    const unreadable = () =>
+      new DetectorUnavailableError(
         `The detection service at ${host} returned an answer DoeDesk could not read. If it is your own service, check that it follows the detection contract.`,
         { problem: { kind: "unreadable", host } },
       );
-    }
+    if (!Array.isArray(body?.results) || body.results.length !== chunks.length) throw unreadable();
     return body.results.map((result, index) => {
       const length = chunks[index]?.length ?? 0;
       const entities: Array<DetectedEntity> = [];
-      for (const entity of result.entities ?? []) {
-        const { start, end, kind } = entity;
-        if (typeof start !== "number" || typeof end !== "number") continue;
-        if (start < 0 || end > length || start >= end) continue;
-        entities.push({ start, end, kind: isEntityKind(kind) ? kind : "OTHER" });
+      if (!Array.isArray(result?.entities)) throw unreadable();
+      for (const entity of result.entities) {
+        const { start, end, kind } = entity ?? {};
+        if (
+          typeof start !== "number" ||
+          typeof end !== "number" ||
+          !Number.isInteger(start) ||
+          !Number.isInteger(end) ||
+          start < 0 ||
+          end > length ||
+          start >= end ||
+          splitsCharacter(chunks[index] ?? "", start) ||
+          splitsCharacter(chunks[index] ?? "", end)
+        )
+          throw unreadable();
+        entities.push({
+          start,
+          end,
+          kind: isEntityKind(kind) && !isProfileKind(kind) ? kind : "OTHER",
+        });
       }
       return entities;
     });
@@ -350,34 +346,109 @@ export const makeRemoteDetector = (options: RemoteDetectorOptions): Detector => 
 const EDGE_NOISE = /^[\s()[\]{}<>.,;:،؛"'`|]+|[\s()[\]{}<>.,;:،؛"'`|]+$/g;
 const MIN_PHONE_DIGITS = 7;
 
+/** A short tag needs corroboration before the noise filters. A short phone
+ * next to the other half, or a signed letter of a serial, isn't noise. */
+const fragmentKind = (text: string, left: DetectedEntity, right: DetectedEntity) => {
+  if (left.end > right.start || right.start - left.end > 8) return;
+  const gap = text.slice(left.end, right.start);
+  const a = left.end - left.start,
+    b = right.end - right.start;
+  const large = a > b ? left : right;
+  if (
+    (a === 1 || b === 1) &&
+    /^[\p{M}\u200c-\u200f\u061c]*$/u.test(gap) &&
+    /^(?:[\p{L}\p{N}][\p{L}\p{N}/-]|[/-][\p{L}\p{N}])$/u.test(
+      (text[left.end - 1] ?? "") + (text[right.start] ?? ""),
+    )
+  )
+    return large.kind;
+  if (!/^[ \u00a0\u200e\u200f\r\n./-]{0,3}$/u.test(gap)) return;
+  if (
+    (a === 1 || b === 1) &&
+    /[\p{L}\p{N}]/u.test(text[a === 1 ? left.start : right.start] ?? "")
+  ) {
+    if (left.kind === right.kind && !["PHONE", "DATE", "OTHER"].includes(left.kind))
+      return left.kind;
+    // Plates and other short codes may switch classes between groups.
+    if (
+      /[\p{N}]/u.test(text.slice(large.start, large.end)) ||
+      /^(?:\p{L} ){1,3}\p{L}$/u.test(text.slice(left.start, right.end))
+    ) {
+      if (["ID", "ACCOUNT", "CASE", "DEED", "PARCEL"].includes(large.kind)) return large.kind;
+    }
+  }
+  const shortPhone = (s: DetectedEntity) =>
+    s.kind === "PHONE" &&
+    s.end - s.start <= 16 &&
+    (text.slice(s.start, s.end).match(/\p{Nd}/gu)?.length ?? 0) < MIN_PHONE_DIGITS;
+  if (!(shortPhone(left) || shortPhone(right))) return;
+  // Optical readers exchange 0 with O or ه, and 1 with I, l or ا.
+  if (
+    left.kind === right.kind &&
+    right.end - left.start <= 32 &&
+    /^[+()\p{Nd}OoIlهاأ .\r\n\-\u00a0\u200e\u200f]+$/u.test(text.slice(left.start, right.end))
+  )
+    return "PHONE";
+  if (
+    !/\p{Nd}$/u.test(text.slice(left.start, left.end)) ||
+    !/^\p{Nd}/u.test(text.slice(right.start, right.end))
+  )
+    return;
+
+  const other = left.kind === "PHONE" ? right : left;
+  if (
+    ["ACCOUNT", "CASE", "DEED", "ID", "IBAN", "PARCEL"].includes(other.kind) ||
+    (other.kind === "ADDRESS" && !/\s/u.test(gap))
+  )
+    return other.kind;
+};
+
+const joinFragments = (text: string, entities: ReadonlyArray<DetectedEntity>) => {
+  const result: Array<DetectedEntity> = [];
+  for (const span of entities.toSorted((a, b) => a.start - b.start || b.end - a.end)) {
+    const prev = result.at(-1);
+    const kind = prev && fragmentKind(text, prev, span);
+    if (prev && kind) result[result.length - 1] = { start: prev.start, end: span.end, kind };
+    else result.push(span);
+  }
+  return result;
+};
+
 /**
- * Tidies what a detector reports so a span is safe to replace and restore.
- *
- * A span never crosses a line: detectors sometimes run a number into the next line, and
- * restoring that would write a stray line break into the user's files. Surrounding punctuation
- * is left outside the span, and a "phone number" too short to be one is dropped.
+ * Keep the detector's logical unit until rendering. OCR often wraps the last digit
+ * onto a line of its own; a fragment is neither a new field nor a short phone.
  */
 export const normalizeSpans = (
   text: string,
   entities: ReadonlyArray<DetectedEntity>,
 ): ReadonlyArray<DetectedEntity> => {
   const normalized: Array<DetectedEntity> = [];
-  for (const entity of entities) {
-    let lineStart = entity.start;
+  for (const entity of joinFragments(text, entities)) {
     const surface = text.slice(entity.start, entity.end);
-    // Tabs split too: file listings put a line number and a tab before each line.
-    for (const line of surface.split(/[\n\t]/)) {
-      const leading = line.length - line.replace(/^[\s()[\]{}<>.,;:،؛"'`|]+/, "").length;
-      const trimmed = line.replace(EDGE_NOISE, "");
-      const start = lineStart + leading;
-      lineStart += line.length + 1;
-      if (trimmed.length < 2) continue;
-      if (entity.kind === "PHONE") {
-        const digits = trimmed.match(/[0-9\u0660-\u0669\u06F0-\u06F9]/g)?.length ?? 0;
-        if (digits < MIN_PHONE_DIGITS) continue;
-      }
-      normalized.push({ start, end: start + trimmed.length, kind: entity.kind });
+    let trimmed = surface.replace(EDGE_NOISE, "");
+    if (trimmed.length < 2) continue;
+    const start = entity.start + surface.indexOf(trimmed);
+    if (
+      entity.kind === "ORG" &&
+      /(?:\bCo|\bInc|\bLtd|\bCorp|\bLLP|\bB\.V|\bS\.A|ذ\.م\.م)$/iu.test(trimmed) &&
+      text[start + trimmed.length] === "." &&
+      start + trimmed.length < entity.end
+    )
+      trimmed += ".";
+    if (
+      entity.kind === "PARCEL" &&
+      /^(?:plot|parcel|lot|(?:رقم )?(?:ال)?قطعة(?: رقم)?)$/iu.test(trimmed)
+    )
+      continue;
+    if (entity.kind === "PHONE") {
+      const digits = trimmed.match(/\p{Nd}/gu)?.length ?? 0;
+      if (
+        digits < MIN_PHONE_DIGITS &&
+        !(digits >= 5 && (trimmed.match(/[0-9٠-٩۰-۹OlI]/gu)?.length ?? 0) >= MIN_PHONE_DIGITS)
+      )
+        continue;
     }
+    normalized.push({ start, end: start + trimmed.length, kind: entity.kind });
   }
   return normalized;
 };
@@ -386,34 +457,97 @@ const BARE_NUMBER = /^[1-9١-٩۱-۹][0-9٠-٩۰-۹]*(?:[,.٫٬][0-9٠-٩۰-۹]+
 /** Letters joined to the number, as in `POL-857713407`: a record's own number, never an amount. */
 const LETTERS_BEFORE = /[A-Za-z]-?$/u;
 
-/**
- * A number the text calls an amount, or a reference too short to point to anyone (an ordinal, a
- * year), is not personal data, whatever a detector took it for (a phone, an ID, the tail of an
- * account). Phone numbers (0 or + first) and VAT numbers are left alone, and so is the number part
- * of a lettered record number.
- */
-const dropReadableNumbers = (
+/** Only a positive reading of the same span can set aside a model guess. No generic
+ * "probably a number" exemption: an ambiguous number stays protected. */
+const reconcile = (
   text: string,
   entities: ReadonlyArray<DetectedEntity>,
 ): ReadonlyArray<DetectedEntity> => {
+  if (!entities.length) return [];
   const contextOfNumber = numberContexts(text);
-  return entities.filter((entity) => {
-    const surface = text.slice(entity.start, entity.end);
-    if (!BARE_NUMBER.test(surface) || /^3[0-9]{13}3$/.test(toLatinDigits(surface))) return true;
-    if (LETTERS_BEFORE.test(text.slice(Math.max(0, entity.start - 2), entity.start))) return true;
-    const context = contextOfNumber(entity.start, entity.end);
-    if (context === "reference") return isReferenceNumber(surface);
-    return context !== "readable";
-  });
+  const dates = calendarDates(text, contextOfNumber);
+  let cursor = 0;
+  return entities
+    .toSorted((a, b) => a.start - b.start)
+    .map((entity): DetectedEntity => {
+      // A mistyped employee identifier can look exactly like a local mobile.
+      // Its own field decides the label; either way the digits remain hidden.
+      if (
+        entity.kind === "PHONE" &&
+        /^[0٠۰][5٥۵][0-9٠-٩۰-۹]{8}$/u.test(text.slice(entity.start, entity.end)) &&
+        contextOfNumber(entity.start, entity.end) === "identifier"
+      )
+        return { ...entity, kind: "ID" };
+      return entity;
+    })
+    .filter((entity) => {
+      const surface = text.slice(entity.start, entity.end);
+      if (
+        ["ID", "CASE", "PARCEL", "DEED", "ACCOUNT", "PHONE", "DATE", "OTHER"].includes(entity.kind)
+      ) {
+        while (cursor < dates.length && (dates[cursor]?.through ?? 0) <= entity.start) cursor++;
+        const date = dates[cursor];
+        if (
+          entity.kind !== "DATE" &&
+          /^[A-Za-z0-9٠-٩۰-۹][A-Za-z0-9٠-٩۰-۹./-]*$/u.test(surface) &&
+          !/^3[0-9]{13}3$/.test(toLatinDigits(surface)) &&
+          contextOfNumber(entity.start, entity.end) === "product"
+        )
+          return false;
+        if (
+          date &&
+          date.start <= entity.start &&
+          date.through >= entity.end &&
+          !date.birth &&
+          (entity.kind === "DATE"
+            ? date.definiteEvent
+            : date.event || entity.kind === "ID" || entity.kind === "OTHER")
+        )
+          return false;
+      }
+      if (!BARE_NUMBER.test(surface) || /^3[0-9]{13}3$/.test(toLatinDigits(surface))) return true;
+      if (LETTERS_BEFORE.test(text.slice(Math.max(0, entity.start - 2), entity.start))) return true;
+      const context = contextOfNumber(entity.start, entity.end);
+      return (
+        !readableNumber(context) ||
+        !["ID", "CASE", "OTHER", "PHONE", "ACCOUNT", "DEED", "PARCEL"].includes(entity.kind)
+      );
+    });
 };
 
-/** Runs every detector and keeps the longest span where two overlap. */
+export const checked = async (detector: Detector, texts: ReadonlyArray<string>) => {
+  const results = await detector.detect(texts);
+  if (
+    results.length !== texts.length ||
+    texts.some((text, i) => {
+      const spans = results[i];
+      return (
+        !Array.isArray(spans) ||
+        spans.some(
+          ({ start, end }: DetectedEntity) =>
+            !Number.isInteger(start) ||
+            !Number.isInteger(end) ||
+            start < 0 ||
+            start >= end ||
+            end > text.length ||
+            splitsCharacter(text, start) ||
+            splitsCharacter(text, end),
+        )
+      );
+    })
+  ) {
+    throw new DetectorUnavailableError("The detection service did not check every text.");
+  }
+  return results;
+};
+
+/** Merge evidence before applying the sharing policy. */
 export const combineDetectors = (detectors: ReadonlyArray<Detector>): Detector => ({
   detect: async (texts) => {
-    const all = await Promise.all(detectors.map((detector) => detector.detect(texts)));
+    const all = await Promise.all(detectors.map((detector) => checked(detector, texts)));
     return texts.map((text, textIndex) =>
       resolveOverlaps(
-        dropReadableNumbers(
+        reconcile(
           text,
           normalizeSpans(
             text,
@@ -427,16 +561,16 @@ export const combineDetectors = (detectors: ReadonlyArray<Detector>): Detector =
 
 /**
  * Adds what a second detector finds to what the first found. The second runs only while
- * `second()` returns one, and it is not subject to the rule that drops numbers the text calls a
- * reference: references are what it is for.
+ * `second()` returns one, and its explicit extra protections are not filtered
+ * as if they were model guesses.
  */
 export const withSecondPass = (first: Detector, second: () => Detector | undefined): Detector => ({
   detect: async (texts) => {
     const extra = second();
-    if (extra === undefined) return first.detect(texts);
+    if (extra === undefined) return checked(first, texts);
     const [found, more] = await Promise.all([
-      first.detect(texts),
-      ignoreAppAuthoredBlocks(extra).detect(texts),
+      checked(first, texts),
+      checked(ignoreAppAuthoredBlocks(extra), texts),
     ]);
     return texts.map((text, index) =>
       resolveOverlaps([...(found[index] ?? []), ...normalizeSpans(text, more[index] ?? [])]),
@@ -459,21 +593,6 @@ export const ignoreAppAuthoredBlocks = (inner: Detector): Detector => ({
     ),
 });
 
-export const resolveOverlaps = (
-  entities: ReadonlyArray<DetectedEntity>,
-): ReadonlyArray<DetectedEntity> => {
-  const byLength = entities.toSorted(
-    (left, right) => right.end - right.start - (left.end - left.start) || left.start - right.start,
-  );
-  const kept: Array<DetectedEntity> = [];
-  for (const entity of byLength) {
-    if (kept.every((other) => entity.end <= other.start || entity.start >= other.end)) {
-      kept.push(entity);
-    }
-  }
-  return kept.toSorted((left, right) => left.start - right.start);
-};
-
 /**
  * Remembers what was found in a text. A conversation resends its whole history on every turn,
  * so without this each turn would pay to re-check everything already checked.
@@ -484,15 +603,21 @@ export const cacheDetector = (inner: Detector, maxEntries = 5000): Detector => {
   return {
     detect: async (texts) => {
       const keys = texts.map(keyOf);
+      // A long batch, or another request while we await the detector, can evict entries
+      // needed for this result. Pin them for this call only.
+      const pinned = new Map<string, ReadonlyArray<DetectedEntity>>();
       const missing = new Map<string, string>();
       keys.forEach((key, index) => {
-        if (!cache.has(key)) missing.set(key, texts[index] ?? "");
+        const hit = cache.get(key);
+        if (hit !== undefined) pinned.set(key, hit);
+        else missing.set(key, texts[index] ?? "");
       });
       if (missing.size > 0) {
-        const missingKeys = [...missing.keys()];
-        const detected = await inner.detect([...missing.values()]);
-        missingKeys.forEach((key, index) => {
-          cache.set(key, detected[index] ?? []);
+        const detected = await checked(inner, [...missing.values()]);
+        [...missing.keys()].forEach((key, index) => {
+          const result = detected[index] ?? [];
+          pinned.set(key, result);
+          cache.set(key, result);
         });
         while (cache.size > maxEntries) {
           const oldest = cache.keys().next().value;
@@ -500,7 +625,7 @@ export const cacheDetector = (inner: Detector, maxEntries = 5000): Detector => {
           cache.delete(oldest);
         }
       }
-      return keys.map((key) => cache.get(key) ?? []);
+      return keys.map((key) => pinned.get(key) ?? []);
     },
   };
 };

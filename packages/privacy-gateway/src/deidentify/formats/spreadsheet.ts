@@ -285,13 +285,21 @@ const planCells = (
     const partial = here.filter(
       ({ target }) => target.start !== undefined && target.end !== undefined,
     );
+    const redactions = partial.filter(({ item }) => item.action === "redact");
     const changed = new Map<string, string>();
     for (const row of sheet.rows) {
       row.cells.forEach((text, column) => {
         if (text.trim() === "") return;
         const rule = whole.findLast(({ target }) => covers(target, row.index, column));
         if (rule !== undefined) {
-          const replacement = replacementFor(rule.item, text, context);
+          const strict =
+            rule.item.action === "mask" &&
+            redactions.some(({ target }) => covers(target, row.index, column));
+          const replacement = replacementFor(
+            strict ? { ...rule.item, action: "redact" } : rule.item,
+            text,
+            context,
+          );
           if (replacement === undefined) return;
           changed.set(keyOf(row.index, column), replacement);
           // One rule over many cells writes a stand-in for each: only a single cell's is the item's.

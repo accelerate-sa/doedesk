@@ -300,11 +300,21 @@ class TextBuilder {
 
 /** The words a span of a mapped text came from. */
 export const wordsIn = (mapped: MappedText, start: number, end: number): ReadonlyArray<number> => {
-  const found: Array<number> = [];
-  for (const span of mapped.spans) {
-    if (span.start < end && span.end > start && !found.includes(span.word)) found.push(span.word);
+  // TextBuilder appends in text order, even for a reversed or reflowed OCR view.
+  let first = 0;
+  let last = mapped.spans.length;
+  while (first < last) {
+    const mid = (first + last) >>> 1;
+    if ((mapped.spans[mid]?.end ?? 0) <= start) first = mid + 1;
+    else last = mid;
   }
-  return found;
+  const found = new Set<number>();
+  for (let i = first; i < mapped.spans.length; i++) {
+    const span = mapped.spans[i];
+    if (!span || span.start >= end) break;
+    found.add(span.word);
+  }
+  return [...found];
 };
 
 /**
@@ -474,6 +484,8 @@ const hyphenatedLines = (
 
 /** A gap this many times the row's writing height is the edge of a cell, not a space. */
 const CELL_GAP = 1.5;
+export const differentCells = (a: Word, b: Word): boolean =>
+  gapBetween(a, b) > CELL_GAP * Math.max(a.frame.height, b.frame.height);
 /**
  * How far from a row's middle a word may stand and still be on it, in writing heights. Wide
  * enough for a value centred beside a label of two lines, which stands between them; lines of a
@@ -534,7 +546,7 @@ export const tableRows = (
   return asLines(variants);
 };
 
-/** Several mapped texts as one, a line each. Detection never joins a value across lines. */
+/** Several OCR readings as one, a line each. Each piece keeps its original word index. */
 function asLines(texts: ReadonlyArray<MappedText>): MappedText {
   let text = "";
   const spans: Array<{ start: number; end: number; word: number }> = [];

@@ -209,13 +209,20 @@ export function usePreSendDeidentification({
     if (ref === null && attachment.uploadedAttachmentId !== undefined) {
       ref = {
         kind: "attachment",
+        ...(projectId ? { projectId } : {}),
         attachmentId: attachment.uploadedAttachmentId,
         name: attachment.name,
       };
     }
     if (ref === null && attachment.file !== null && attachment.file !== undefined) {
       const staged = await client.stage(attachment.file);
-      if (staged.ok) ref = { kind: "staged", stagedId: staged.stagedId, name: attachment.name };
+      if (staged.ok)
+        ref = {
+          kind: "staged",
+          ...(projectId ? { projectId } : {}),
+          stagedId: staged.stagedId,
+          name: attachment.name,
+        };
     }
     const result = ref === null ? null : await client.inspect(ref);
     return result === null || !result.ok

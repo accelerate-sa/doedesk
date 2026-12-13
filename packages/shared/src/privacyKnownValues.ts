@@ -24,12 +24,15 @@ export interface KnownValueMatcher {
 }
 
 /** A stand-in: `DOE_PERSON_FBJD2`. */
-const PLACEHOLDER = /DOE_[A-Z]{2,8}_[A-HJ-NP-Z2-9]{5}/g;
+const PLACEHOLDER = /DOE_[A-Z][A-Z0-9]{1,13}_[A-HJ-NP-Z2-9]{5}/g;
 
 /** The kind a stand-in names, such as `PERSON` for `DOE_PERSON_FBJD2`. */
 export const standInKind = (token: string): string => {
   const body = token.startsWith("[") ? token.slice(1, -1) : token.slice("DOE_".length);
-  return body.slice(0, body.lastIndexOf("_"));
+  const kind = body.slice(0, body.lastIndexOf("_"));
+  if (/^DAY(?:PLUS|MINUS)[0-9]{1,6}$/u.test(kind)) return "DAY";
+  if (/^AGE[0-9]{2,3}TO[0-9]{2,3}$/u.test(kind)) return "BAND";
+  return kind;
 };
 
 interface MatchValue {
@@ -220,6 +223,7 @@ const makeValueMatcher = (values: Iterable<MatchValue>): ValueMatcher | undefine
   for (const value of values) {
     if (value.surface.trim().length < MIN_SURFACE_LENGTH) continue;
     const key = looseKey(value.surface);
+    if (!key) continue;
     const spelling = spellingFor(value);
     const spellings = byKey.get(key);
     if (spellings === undefined) byKey.set(key, [spelling]);

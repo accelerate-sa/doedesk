@@ -2,7 +2,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { describeMaskingFailure } from "./core.ts";
 import {
+  cacheDetector,
   combineDetectors,
+  resolveOverlaps,
   type DetectedEntity,
   type Detector,
   DetectorUnavailableError,
@@ -40,12 +42,12 @@ describe("ten-digit numbers", () => {
       ["المراجع (1098765432) لم يستكمل الطلب.", [["1098765432", "ID"]]],
       ["بلغت القيمة الإجمالية للعقد 1234500000 ريال سعودي.", []],
       ["The total contract value is SAR 2345600000 payable in stages.", []],
-      ["Please quote invoice number 1987654321 in all correspondence.", []],
+      ["Please quote invoice number 1987654321 in all correspondence.", [["1987654321", "CASE"]]],
       // The nearer word decides.
       ["حولنا 2087654321 ريال لصاحب الهوية 1098765432", [["1098765432", "ID"]]],
       // A table: the column's header decides.
       ["المبلغ\tالتاريخ\n1662447745\t25/04/2025", []],
-      ["رقم الفاتورة\tالتاريخ\tالمبلغ\n1662447745\t25/04/2025\t32750", []],
+      ["رقم الفاتورة\tالتاريخ\tالمبلغ\n1662447745\t25/04/2025\t32750", [["1662447745", "CASE"]]],
       ["باب المصروفات | سقف الاعتماد بالريال | الحالة\nالمعدات | 1260850000 | مرحل", []],
       ["Unix timestamp: 1786953614 and enqueue epoch 1796542031.", []],
       [
@@ -121,6 +123,24 @@ describe("ten-digit numbers", () => {
     ]);
   });
 
+  it("does not turn a card, bank account or birthday into an amount or event", async () => {
+    const records: ReadonlyArray<readonly [string, string, DetectedEntity["kind"]]> = [
+      ["Paid to account: ", "618273950281", "ACCOUNT"],
+      ["Pay by: [x] card ", "5872195602381771", "ACCOUNT"],
+      ["Date of birth (civil calendar): ", "11/02/1997", "DATE"],
+      ["تاريخ الميـلاد حسب التقويم الهجري: ", "١٤٠٨/١٢/١١", "DATE"],
+      ["Client key: ", "2024-02-29", "CASE"],
+    ];
+    for (const [label, value, kind] of records) {
+      const source: Detector = {
+        detect: async () => [[{ start: label.length, end: label.length + value.length, kind }]],
+      };
+      expect(await masked(label + value, [patternDetector, source]), label).toEqual([
+        [value, kind],
+      ]);
+    }
+  });
+
   it("keeps a number that letters before it make a record's number, whatever word names it", async () => {
     // The detection service reports only the digits of `POL-857713407` (seen in the evaluation).
     const digitsAsIds: Detector = {
@@ -146,29 +166,66 @@ describe("ten-digit numbers", () => {
       await masked("Please quote policy 857713407 in all correspondence.", [digitsAsIds]),
     ).toEqual([["857713407", "ID"]]);
   });
+
+  it("keeps the far end of an identifier broken by the scanner without joining the next field", async () => {
+    for (const [label, value, kind] of [
+      ["IBAN: ", "SA٠٤٨٠٠٠٠٠٠٠٦٠٨٠١٠١٦٧٥١\n٩", "IBAN"],
+      ["رقم الهوية: ", "١٠٢٢٣٤٥٦٧\t٨", "ID"],
+      ["Contact: ", "0551\u200f20\u200b1234", "PHONE"],
+      ["E-mail: ", "fareed.hilal @\nopal.example", "EMAIL"],
+      ["البريد: ", "fay\u200fal@iris.example", "EMAIL"],
+      ["Reply to: ", "far-\need@opal.example", "EMAIL"],
+      ["Contact: ", "sae\ned@iris.example", "EMAIL"],
+      ["Mail: ", "mira@lavender.\nnet", "EMAIL"],
+      ["A/C: ", "8\u00a045032611203", "ACCOUNT"],
+      ["Patient no. ", "MR\nN-438510", "ID"],
+      ["رقم الطلب: ", "IF-\n728506", "CASE"],
+    ] as const) {
+      expect(await masked(label + value + "\t2000 SAR"), label).toEqual([[value, kind]]);
+    }
+    expect(await masked("SKU: FX-918293   |   quantity: 2345986123")).toEqual([]);
+    expect(await masked("Product ID: 1645123870; customer ID: 1719146388")).toEqual([
+      ["1719146388", "CASE"],
+    ]);
+    expect(
+      await masked("Catalogue ID: 1645123870\nSlide ID: 1763349493", [digitsAsPhones]),
+    ).toEqual([]);
+    expect(await masked("Batch size: 50\n1505 units sold")).toEqual([]);
+    expect(await masked("Contact\nhelp@iris.example")).toEqual([["help@iris.example", "EMAIL"]]);
+    expect(await masked("Account number\tAmount\n281936321439\t4532 USD")).toEqual([
+      ["281936321439", "ACCOUNT"],
+    ]);
+  });
 });
 
 describe("bare reference numbers", () => {
   it("masks five digits or more after a reference word, and leaves short numbers, years and amounts readable", async () => {
     const cases: ReadonlyArray<readonly [string, ReadonlyArray<ReadonlyArray<string>>]> = [
-      ["Customer 48213 asked about case 2 of 5.", [["48213", "ID"]]],
-      ["Claim #5566778 was filed under policy 4821.", [["5566778", "ID"]]],
-      // Business record references stay readable; person references are masked.
-      ["Order 99812, ticket 104553 and invoice 7710023 are open.", []],
+      ["Customer 48213 asked about case 2 of 5.", [["48213", "CASE"]]],
+      ["Claim #5566778 was filed under policy 4821.", [["5566778", "CASE"]]],
+      // Linked records must be joinable without revealing their lookup numbers.
+      [
+        "Order 99812, ticket 104553 and invoice 7710023 are open.",
+        [
+          ["99812", "CASE"],
+          ["104553", "CASE"],
+          ["7710023", "CASE"],
+        ],
+      ],
       ["The contract 2026 renewal and deed 1446 are on file.", []],
-      ["The total amount is 150000 for policy 857713407.", [["857713407", "ID"]]],
+      ["The total amount is 150000 for policy 857713407.", [["857713407", "CASE"]]],
       ["Invoice 150000 SAR is due.", []],
       ["Policy 1,250,000 cover; case 12345.50 settled.", []],
-      ["رقم القضية 45678 لدى المحكمة.", [["45678", "ID"]]],
-      ["صك رقم ٤٣١٠١٢٣٤٥٦ باسم المالك.", [["٤٣١٠١٢٣٤٥٦", "ID"]]],
-      ["بوليصة التأمين ٥٥٦٦٧٧ سارية.", [["٥٥٦٦٧٧", "ID"]]],
-      ["رقم المطالبة 556677 قيد المراجعة.", [["556677", "ID"]]],
+      ["رقم القضية 45678 لدى المحكمة.", [["45678", "CASE"]]],
+      ["صك رقم ٤٣١٠١٢٣٤٥٦ باسم المالك.", [["٤٣١٠١٢٣٤٥٦", "DEED"]]],
+      ["بوليصة التأمين ٥٥٦٦٧٧ سارية.", [["٥٥٦٦٧٧", "CASE"]]],
+      ["رقم المطالبة 556677 قيد المراجعة.", [["556677", "CASE"]]],
       ["عقد 2026 وصك 1446هـ والقضية 3.", []],
       // The amount of a reference, in Arabic word order, is still an amount.
       ["إجمالي الفاتورة 150000 ورصيد العميل 250000.", []],
       ["مبلغ المطالبة ٧٥٠٠٠ مستحق.", []],
       // A table column of references, and one of amounts.
-      ["رقم العميل\tالمبلغ\n1117764\t32750", [["1117764", "ID"]]],
+      ["رقم العميل\tالمبلغ\n1117764\t32750", [["1117764", "CASE"]]],
     ];
     for (const [text, expected] of cases) {
       expect(await masked(text), text).toEqual(expected);
@@ -191,7 +248,7 @@ describe("lettered record numbers", () => {
       ],
       ["رقم الهوية NID-44820193 مسجل.", [["NID-44820193", "ID"]]],
       ["الملف MRN-١٧٨٨٨٧٦ لدى العيادة.", [["MRN-١٧٨٨٨٧٦", "ID"]]],
-      ["Ticket ABCDE-12345 is open.", [["ABCDE-12345", "ID"]]],
+      ["Ticket ABCDE-12345 is open.", [["ABCDE-12345", "CASE"]]],
       // Too few digits, too many letters, or lower case.
       ["COVID-19 and IFRS-17 apply; see ABCDEF-12345.", []],
       ["Run mrn-1788876 or build-20260101 again.", []],
@@ -263,7 +320,7 @@ describe("what a bank's letter and a ministry's certificate carry", () => {
       ["المنشأة (7012345678) لم تستكمل الطلب.", [["7012345678", "ID"]]],
       ["ID 7012345678", [["7012345678", "ID"]]],
       // Ten digits starting with 7 and another digit are as often anything else.
-      ["Ticket 7312345678 was closed.", []],
+      ["Ticket 7312345678 was closed.", [["7312345678", "CASE"]]],
       ["Build 7312345678 finished.", []],
       // An amount is an amount whatever it starts with.
       ["بلغت القيمة الإجمالية للعقد 7012345678 ريال سعودي.", []],
@@ -565,5 +622,190 @@ describe("the detection service", () => {
       expect(busy.calls()).toBe(4);
       expect(busy.waits).toEqual([500, 1500, 4000]);
     }
+  });
+});
+
+describe("calendar evidence and partial answers", () => {
+  const guess: Detector = {
+    detect: async (texts) =>
+      texts.map((text) =>
+        [...text.matchAll(/[\p{Nd}][\p{Nd}/.\-–\u200f]+/gu)].map((m): DetectedEntity => ({
+          start: m.index,
+          end: m.index + m[0].length,
+          kind: "ID",
+        })),
+      ),
+  };
+  it("distinguishes a calendar event from a DOB and a record with identical digits", async () => {
+    const detectors = [patternDetector, guess];
+    for (const value of ["١٤٤٦-٠٨-٢٩", "۱۴۴۶/۰۸/۲۹", "14460829", "٢٩\u200f–٠٨\u200f–١٤٤٦"]) {
+      expect(await masked("تاريخ الصك: " + value + " هـ", detectors)).toEqual([]);
+      expect(await masked("تاريخ الميلاد (هجري): " + value + " هـ", detectors)).toEqual([
+        [value, "DATE"],
+      ]);
+    }
+    expect(await masked("رقم الصك 14460829", detectors)).toEqual([["14460829", "DEED"]]);
+    expect(await masked("رقم القضية ٤٨٣٧٢٩١٦ بتاريخ ١٤٤٦٠٨٢٩ هـ", detectors)).toEqual([
+      ["٤٨٣٧٢٩١٦", "CASE"],
+    ]);
+    expect(await masked("2024-02-29", detectors)).toEqual([]);
+    expect(await masked("2024-19-45", detectors)).toEqual([["2024-19-45", "ID"]]);
+    expect(await masked("D.O.B.: 1989/05/02; filed 2024/04/16", detectors)).toEqual([
+      ["1989/05/02", "DATE"],
+    ]);
+    expect(await masked("رقم القطعة ٣١/ب ومساحتها ١٤٤٦ متر مربع")).toEqual([["٣١/ب", "PARCEL"]]);
+  });
+
+  it("keeps the role of a date in a table and of a number after an earlier payment", async () => {
+    const detectors = [patternDetector, guess];
+    const table = "تاريخ الميلاد\tتاريخ التحرير\n١٤٠٠/٢/١هـ\t١٤٤٠/٢/١هـ\n١٤٠٢/١٢/١هـ\t١٤٤١/١٢/١هـ";
+    expect(await masked(table, detectors)).toEqual([
+      ["١٤٠٠/٢/١", "DATE"],
+      ["١٤٠٢/١٢/١", "DATE"],
+    ]);
+    expect(
+      await masked("تاريخ الميلاد في جواز ١٤٠٣/٢/١هـ، تاريخ التجديد ١٤٤٨/٠٢/٠١هـ", detectors),
+    ).toEqual([["١٤٠٣/٢/١", "DATE"]]);
+    expect(await masked("حوّلنا المبلغ من حسابنا 712345082313", detectors)).toEqual([
+      ["712345082313", "ACCOUNT"],
+    ]);
+    expect(await masked("عقد الإيجار ١٠٢٤٥٢٤٩٨٧", detectors)).toEqual([["١٠٢٤٥٢٤٩٨٧", "CASE"]]);
+    expect(
+      await masked("MAYA7192", [
+        {
+          detect: async () => [
+            [
+              { kind: "ID", start: 0, end: 1 },
+              { kind: "ADDRESS", start: 1, end: 8 },
+            ],
+          ],
+        },
+      ]),
+    ).toEqual([["MAYA7192", "ADDRESS"]]);
+  });
+
+  it("keeps birth labels more specific than a following calendar qualifier", async () => {
+    for (const key of [
+      "Birth date",
+      "Birthdate",
+      "DOB (Gregorian date)",
+      "تاريخ الميلاد (بالتاريخ الهجري)",
+      "المولود بتاريخ",
+      "ولدت في",
+      "ولد في يوم",
+    ]) {
+      expect(await masked(key + ": 1997-03-04", [patternDetector, guess]), key).toEqual([
+        ["1997-03-04", "DATE"],
+      ]);
+    }
+    expect(await masked("صدر الصك في ١٤٤٥/٠٨/١٧", [patternDetector, guess])).toEqual([]);
+    for (const separator of ["الموافق ", "("]) {
+      expect(
+        await masked(
+          "ولدت بتاريخ ١٤٢٤/٠٥/١٥ هـ " + separator + "٢٠٠٣/٠٧/١٥ م، صدرت في ٢٠٢٣/٠٢/٠١ م",
+          [patternDetector, guess],
+        ),
+      ).toEqual([
+        ["١٤٢٤/٠٥/١٥", "DATE"],
+        ["٢٠٠٣/٠٧/١٥", "DATE"],
+      ]);
+    }
+    expect(await masked("رقم الصك 14460829هـ")).toEqual([["14460829", "DEED"]]);
+    expect(await masked("صك رقم ١٤٤٥/٠٨/١٧")).toEqual([["١٤٤٥/٠٨/١٧", "DEED"]]);
+    expect(await masked("Employee ID: 42; رقم الموظف: ٩٧٢")).toEqual([
+      ["42", "ID"],
+      ["٩٧٢", "ID"],
+    ]);
+    expect(await masked("Employee earned 11223333 SAR; VAT 25000 SAR")).toEqual([]);
+  });
+
+  it("does not take an amount word inside a person's role for evidence against a private number", async () => {
+    const detectors = [patternDetector, guess];
+    for (const label of ["هوية المستأجر", "رقم هوية المقيمة", "هوية المبلّغ"]) {
+      expect(await masked(label + "\t١٠٧٥٣٢٤٨٠٨", detectors), label).toEqual([
+        ["١٠٧٥٣٢٤٨٠٨", "ID"],
+      ]);
+    }
+    expect(await masked("رقم حساب الرواتب: ١٠٧٥٣٢٤٨٠٨", detectors)).toEqual([
+      ["١٠٧٥٣٢٤٨٠٨", "ACCOUNT"],
+    ]);
+    expect(await masked("تاريخ ميلاد المستأجرة ١٤٠٩/٨/٥", detectors)).toEqual([
+      ["١٤٠٩/٨/٥", "DATE"],
+    ]);
+    expect(await masked("رقم التسجيل: ١٤٠٩/٨/٥", detectors)).toEqual([["١٤٠٩/٨/٥", "ID"]]);
+    expect(await masked("تاريخ التسجيل: ١٤٠٩/٨/٥", detectors)).toEqual([]);
+    expect(await masked("إجمالي أجر المستشار: ٣١٢٤٠٠ ريال", detectors)).toEqual([]);
+  });
+
+  it("distinguishes mobile-shaped product codes from a phone next to one", async () => {
+    expect(await masked("Part No. WHEEL-532491; Model: AX-834739; Serial: PU-148029")).toEqual([
+      ["PU-148029", "ID"],
+    ]);
+    expect(await masked("رقم الطراز: XY-177273؛ هوية الموظف: ٠٥٤١٢٣٤٥٦٧")).toEqual([
+      ["٠٥٤١٢٣٤٥٦٧", "ID"],
+    ]);
+    expect(await masked("Account number: 0553094821; Case number: 0558364120")).toEqual([
+      ["0553094821", "ACCOUNT"],
+      ["0558364120", "CASE"],
+    ]);
+    expect(
+      await masked("رمز الصنف في الكتالوج جوال: ٠٥٥١٢٣٤٠٩٩", [patternDetector, guess]),
+    ).toEqual([["٠٥٥١٢٣٤٠٩٩", "PHONE"]]);
+    expect(await masked("SKU: 0551234099; mobile 0551234099")).toEqual([["0551234099", "PHONE"]]);
+    expect(await masked("رقم الصنف: ٠٥٥١٢٣٤٠٩٩، جوال المورد: ٠٥٥١٢٣٤٠٩٩")).toEqual([
+      ["٠٥٥١٢٣٤٠٩٩", "PHONE"],
+    ]);
+    expect(await masked("رمز الصنف\tرقم الجوال\n0543497820\t0542793240")).toEqual([
+      ["0542793240", "PHONE"],
+    ]);
+  });
+
+  it("retains a letter next to a combining mark between two parts of a name", async () => {
+    expect(
+      await masked("سَحر", [
+        {
+          detect: async () => [
+            [
+              { kind: "PERSON", start: 0, end: 1 },
+              { kind: "PERSON", start: 2, end: 4 },
+            ],
+          ],
+        },
+      ]),
+    ).toEqual([["سَحر", "PERSON"]]);
+  });
+
+  it("requires neighbouring evidence for a damaged number or one-letter serial component", async () => {
+    const detector: Detector = {
+      detect: async () => [
+        [
+          { kind: "PHONE", start: 0, end: 7 },
+          { kind: "PHONE", start: 8, end: 12 },
+          { kind: "ID", start: 14, end: 15 },
+          { kind: "ID", start: 16, end: 21 },
+          { kind: "PHONE", start: 23, end: 26 },
+        ],
+      ],
+    };
+    expect(await masked("٠ه٦ ٤٨ا ٧٤٢٨; X 12345; 991", [detector])).toEqual([
+      ["٠ه٦ ٤٨ا ٧٤٢٨", "PHONE"],
+      ["X 12345", "ID"],
+    ]);
+  });
+
+  it("never discards an overlapping tail or an answer evicted during a batch", async () => {
+    expect(
+      resolveOverlaps([
+        { start: 0, end: 6, kind: "ID" },
+        { start: 3, end: 12, kind: "ACCOUNT" },
+      ]),
+    ).toEqual([{ start: 0, end: 12, kind: "ACCOUNT" }]);
+    const cached = cacheDetector(guess, 1);
+    const texts = ["11111", "22222", "33333", "11111"];
+    await cached.detect([texts[0]!]);
+    expect(await cached.detect(texts)).toEqual(await guess.detect(texts));
+    await expect(combineDetectors([{ detect: async () => [[]] }]).detect(texts)).rejects.toThrow(
+      DetectorUnavailableError,
+    );
   });
 });

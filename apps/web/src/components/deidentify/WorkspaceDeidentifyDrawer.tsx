@@ -5,6 +5,7 @@ import {
   type ReviewStop,
   reviewStopOf,
   reviewStopPolicy,
+  sameProtection,
   type WorkingCopyAttachedFile,
 } from "@t3tools/client-runtime/state/chat-copy";
 import type {
@@ -36,6 +37,7 @@ import { cn } from "~/lib/utils";
 import { type DeidentifyClient, liveDeidentifyClient } from "~/privacy/deidentifyClient";
 import { rememberDeidentifyPolicy } from "~/privacy/deidentifyPolicy";
 
+import { FolderProtection } from "./FolderProtection";
 import { FoundCount } from "./DeidentifyControls";
 import { DeidentifyStudioDialog } from "./DeidentifyStudioDialog";
 import { FAILURE_LABELS, FAMILY_ICONS, STATUS_DOTS, STATUS_LABELS } from "./deidentifyLabels";
@@ -246,6 +248,8 @@ function DrawerBody({
   const m = useMessages();
   const stopLabelId = useId();
   const [listing, setListing] = useState<DeidentifyWorkspace | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [neverHidden, setNeverHidden] = useState<ReadonlyArray<string>>([]);
   // Opened from a chat that has files, the list starts at them: what the person just sent.
   const [chosenFilter, setFilter] = useState<DrawerFilter>(() =>
@@ -302,13 +306,24 @@ function DrawerBody({
   };
 
   const setPolicy = async (policy: Partial<DeidentifyPolicy>, current: Listing) => {
-    if (projectId === null) return;
-    setListing({ ...current, policy: { ...current.policy, ...policy } });
-    const saved = await client.policy({ projectId, policy });
-    if (saved === null) return;
-    setListing({ ...current, policy: saved });
-    // The message box of this folder's chats follows the choice at once.
+    if (projectId === null || saving) return false;
+    setSaving(true);
+    setSaveFailed(false);
+    const saved = await client.policy({ projectId, policy }).catch(() => null);
+    if (
+      saved === null ||
+      (policy.protection && !sameProtection(saved.protection, policy.protection))
+    ) {
+      setSaving(false);
+      setSaveFailed(!policy.protection);
+      return false;
+    }
+    // A profile change can invalidate approvals, even with no file changes.
+    const next = policy.protection ? await client.workspace(projectId) : current;
+    setListing(next.ok ? { ...next, policy: saved } : next);
+    setSaving(false);
     rememberDeidentifyPolicy(projectId, saved);
+    return true;
   };
 
   // A chat with no folder has no listing to wait for.
@@ -356,7 +371,14 @@ function DrawerBody({
   const queue: ReadonlyArray<DeidentifyFileRef> = [
     ...shownAttached.flatMap((file): ReadonlyArray<DeidentifyFileRef> =>
       canDeidentify(file.name)
-        ? [{ kind: "attachment", attachmentId: file.id, name: file.name }]
+        ? [
+            {
+              kind: "attachment",
+              ...(projectId ? { projectId } : {}),
+              attachmentId: file.id,
+              name: file.name,
+            },
+          ]
         : [],
     ),
     ...(projectId === null
@@ -388,7 +410,7 @@ function DrawerBody({
         </div>
         {listing === null ? null : (
           <Button
-            disabled={progress !== null}
+            disabled={progress !== null || saving}
             onClick={() => void scanAll(listing)}
             size="sm"
             variant="outline"
@@ -442,7 +464,12 @@ function DrawerBody({
               file={file}
               key={file.id}
               onOpen={() =>
-                openFrom({ kind: "attachment", attachmentId: file.id, name: file.name })
+                openFrom({
+                  kind: "attachment",
+                  ...(projectId ? { projectId } : {}),
+                  attachmentId: file.id,
+                  name: file.name,
+                })
               }
             />
           ))}
@@ -459,12 +486,25 @@ function DrawerBody({
         </ul>
       )}
       {listing === null ? null : (
+        <FolderProtection
+          current={listing.policy.protection}
+          disabled={saving || progress !== null}
+          save={(protection) => setPolicy({ protection }, listing)}
+        />
+      )}
+      {listing === null ? null : (
         <div className="flex shrink-0 flex-col gap-2 border-t px-4 py-3 text-xs">
+          {saveFailed ? (
+            <p role="alert" className="text-destructive">
+              <T>Your review preference could not be saved.</T>
+            </p>
+          ) : null}
           <p className="font-medium" id={stopLabelId}>
             <T>Before a message gives your AI new files</T>
           </p>
           <RadioGroup
             aria-labelledby={stopLabelId}
+            disabled={saving || progress !== null}
             data-review-stop-choice={reviewStopOf(listing.policy)}
             onValueChange={(value) => {
               if (isReviewStop(value)) void setPolicy(reviewStopPolicy(value), listing);

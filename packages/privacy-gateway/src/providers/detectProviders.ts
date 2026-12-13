@@ -12,7 +12,7 @@ import {
   makeRemoteDetector,
   patternDetector,
 } from "../detect.ts";
-import { type EntityKind, isEntityKind } from "../placeholders.ts";
+import { type EntityKind, isEntityKind, isProfileKind } from "../placeholders.ts";
 import { callWorker, WorkerEndpointError } from "../worker/client.ts";
 import { parseAnswer } from "../worker/fields.ts";
 import { callAwsJson } from "./awsSigV4.ts";
@@ -31,7 +31,12 @@ import {
   unreadable,
 } from "./http.ts";
 import { DOEDESK_CLOUD_URL } from "./ocrProviders.ts";
-import { codePointsToUtf16, splitIntoChunks, utf8BytesToUtf16 } from "./offsets.ts";
+import {
+  codePointsToUtf16,
+  splitIntoChunks,
+  splitsCharacter,
+  utf8BytesToUtf16,
+} from "./offsets.ts";
 import { openAiCredentials, withApiVersion } from "./openAi.ts";
 import {
   type DetectProvider,
@@ -79,9 +84,17 @@ const KINDS: Readonly<Record<string, EntityKind>> = {
   URL: "URL",
   DOMAINNAME: "URL",
   DATE: "DATE",
-  DATETIME: "DATE",
+  DATETIME: "OTHER",
+  IDENTIFIER: "ID",
+  ACCOUNTNUMBER: "ACCOUNT",
   DATEOFBIRTH: "DATE",
-  TIME: "DATE",
+  CASENUMBER: "CASE",
+  RECORDREFERENCE: "CASE",
+  INVOICENUMBER: "CASE",
+  CONTRACTNUMBER: "CASE",
+  PARCELNUMBER: "PARCEL",
+  DEEDNUMBER: "DEED",
+  TIME: "OTHER",
   // A plate or a chassis number names a thing: neither an ID of a person nor an account.
   LICENSEPLATE: "OTHER",
   VEHICLEIDENTIFICATIONNUMBER: "OTHER",
@@ -95,7 +108,7 @@ const kindOf = (category: unknown): EntityKind => {
   if (typeof category !== "string") return "OTHER";
   const name = category.toUpperCase().replace(/[^A-Z0-9]/g, "");
   return (
-    KINDS[name] ??
+    (isEntityKind(name) && !isProfileKind(name) ? name : KINDS[name]) ??
     (IBAN_NAMED.test(name)
       ? "IBAN"
       : ACCOUNT_NAMED.test(name)
@@ -106,15 +119,36 @@ const kindOf = (category: unknown): EntityKind => {
   );
 };
 
+/** A malformed finding is not evidence that the text was clean. */
+const findings = (value: unknown, service: string, url: string) => {
+  const list = recordsOf(value);
+  if (!Array.isArray(value) || list.length !== value.length) throw unreadable(service, url);
+  return list;
+};
+
 const spanOf = (
+  service: string,
+  url: string,
+  text: string,
   start: number | undefined,
   end: number | undefined,
-  length: number,
   category: unknown,
-): ReadonlyArray<DetectedEntity> =>
-  start === undefined || end === undefined || start < 0 || end > length || start >= end
-    ? []
-    : [{ start, end, kind: kindOf(category) }];
+): DetectedEntity => {
+  if (
+    start === undefined ||
+    end === undefined ||
+    !Number.isInteger(start) ||
+    !Number.isInteger(end) ||
+    start < 0 ||
+    end > text.length ||
+    start >= end ||
+    splitsCharacter(text, start) ||
+    splitsCharacter(text, end)
+  ) {
+    throw unreadable(service, url, "a finding is outside the text");
+  }
+  return { start, end, kind: kindOf(category) };
+};
 
 /**
  * Checks each text in pieces a service takes, a few calls at a time, and puts every span back
@@ -273,11 +307,13 @@ const presidio = (
         if (!Array.isArray(results)) throw unreadable(service, url);
         const toUnits = codePointsToUtf16(text);
         return [
-          recordsOf(results).flatMap((result) =>
+          findings(results, service, url).map((result) =>
             spanOf(
+              service,
+              url,
+              text,
               toUnits(finite(result.start) ?? -1),
               toUnits(finite(result.end) ?? -1),
-              text.length,
               result.entity_type,
             ),
           ),
@@ -337,26 +373,29 @@ const azureLanguagePii = (
           }),
         });
         const results = asRecord((await readJson(response, service, url)).results);
-        const refusal = asRecord(recordsOf(results?.errors)[0]?.error)?.message;
-        if (recordsOf(results?.errors).length > 0) {
+        const errors = results?.errors === undefined ? [] : findings(results.errors, service, url);
+        const refusal = asRecord(errors[0]?.error)?.message;
+        if (errors.length > 0) {
           throw new ProviderError(
             `${service} at ${hostOf(url) ?? ""} could not check a text${typeof refusal === "string" ? ` (${refusal.slice(0, 300).replace(/\.$/, "")})` : ""}.`,
             { kind: "refused", host: hostOf(url) },
           );
         }
-        const byId = new Map(
-          recordsOf(results?.documents).map((document) => [document.id, document]),
-        );
+        const documents = findings(results?.documents, service, url);
+        if (documents.length !== texts.length) throw unreadable(service, url);
+        const byId = new Map(documents.map((document) => [document.id, document]));
         return texts.map((text, index) => {
           const document = byId.get(String(index));
           if (document === undefined) throw unreadable(service, url, "a text is missing from it");
-          return recordsOf(document.entities).flatMap((entity) => {
+          return findings(document.entities, service, url).map((entity) => {
             const offset = finite(entity.offset);
             const length = finite(entity.length);
             return spanOf(
+              service,
+              url,
+              text,
               offset,
               offset === undefined || length === undefined ? undefined : offset + length,
-              text.length,
               entity.category,
             );
           });
@@ -381,8 +420,10 @@ const awsComprehendPii = (
       : hostOf(settings.endpoint),
     (current) =>
       inPieces(1, async ([text = ""]) => {
+        const service = "AWS Comprehend";
+        const url = settings.endpoint ?? "https://comprehend." + settings.region + ".amazonaws.com";
         const body = await callAwsJson({
-          service: "AWS Comprehend",
+          service,
           runtime: current,
           region: settings.region,
           signingName: "comprehend",
@@ -400,11 +441,13 @@ const awsComprehendPii = (
         }
         const toUnits = codePointsToUtf16(text);
         return [
-          recordsOf(body.Entities).flatMap((entity) =>
+          findings(body.Entities, service, url).map((entity) =>
             spanOf(
+              service,
+              url,
+              text,
               toUnits(finite(entity.BeginOffset) ?? -1),
               toUnits(finite(entity.EndOffset) ?? -1),
-              text.length,
               entity.Type,
             ),
           ),
@@ -467,17 +510,20 @@ const googleCloudDlp = (
         }
         const toUnits = utf8BytesToUtf16(text);
         return [
-          recordsOf(result.findings).flatMap((finding) => {
-            const range = asRecord(asRecord(finding.location)?.byteRange);
-            return range === undefined
-              ? []
-              : spanOf(
-                  toUnits.start(Number(range.start ?? 0)),
-                  toUnits.end(Number(range.end ?? 0)),
-                  text.length,
-                  asRecord(finding.infoType)?.name,
-                );
-          }),
+          findings(result.findings === undefined ? [] : result.findings, service, url).map(
+            (finding) => {
+              const range = asRecord(asRecord(finding.location)?.byteRange);
+              if (range === undefined) throw unreadable(service, url);
+              return spanOf(
+                service,
+                url,
+                text,
+                toUnits.start(Number(range.start ?? 0)),
+                toUnits.end(Number(range.end ?? 0)),
+                asRecord(finding.infoType)?.name,
+              );
+            },
+          ),
         ];
       }),
     runtime,
@@ -633,11 +679,13 @@ const openaiCompatible = (
         return [
           locate(
             text,
-            recordsOf(listed).flatMap((entry) =>
-              typeof entry.text === "string"
-                ? [{ text: entry.text, kind: isEntityKind(entry.kind) ? entry.kind : "OTHER" }]
-                : [],
-            ),
+            findings(listed, service, settings.baseUrl).map((entry) => {
+              if (typeof entry.text !== "string") throw unreadable(service, settings.baseUrl);
+              return {
+                text: entry.text,
+                kind: isEntityKind(entry.kind) && !isProfileKind(entry.kind) ? entry.kind : "OTHER",
+              };
+            }),
           ),
         ];
       });

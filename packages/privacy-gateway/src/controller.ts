@@ -2840,7 +2840,7 @@ export const startPrivacyController = async (
         token: entry.token,
         kind: entry.kind,
         value: entry.value,
-        removable: entry.sealed !== true,
+        removable: entry.sealed !== true && entry.profile === undefined,
         pinned: entry.pinnedAt !== undefined,
       })),
     unmaskedValues: () =>

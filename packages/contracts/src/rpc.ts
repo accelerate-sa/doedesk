@@ -449,6 +449,8 @@ import {
   DeidentifyFoundResult,
   DeidentifyInspectRequest,
   DeidentifyScanRequest,
+  DeidentifyPolicyRequest,
+  DeidentifyPolicy,
   DeidentifyUpdateRequest,
   DeidentifyUpdateResult,
   DeidentifyWorkspace,
@@ -828,6 +830,7 @@ export const WS_METHODS = {
   privacyDeidentifyScan: "privacy.deidentify.scan",
   privacyDeidentifyFound: "privacy.deidentify.found",
   privacyDeidentifyUpdate: "privacy.deidentify.update",
+  privacyDeidentifyPolicy: "privacy.deidentify.policy",
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -2798,6 +2801,12 @@ const WsPrivacyDeidentifyFoundRpc = Rpc.make(WS_METHODS.privacyDeidentifyFound, 
   error: EnvironmentAuthorizationError,
 });
 
+const WsPrivacyDeidentifyPolicyRpc = Rpc.make(WS_METHODS.privacyDeidentifyPolicy, {
+  payload: DeidentifyPolicyRequest,
+  success: DeidentifyPolicy,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsPrivacyDeidentifyUpdateRpc = Rpc.make(WS_METHODS.privacyDeidentifyUpdate, {
   payload: DeidentifyUpdateRequest,
   success: DeidentifyUpdateResult,
@@ -3084,6 +3093,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPrivacyDeidentifyScanRpc,
   WsPrivacyDeidentifyFoundRpc,
   WsPrivacyDeidentifyUpdateRpc,
+  WsPrivacyDeidentifyPolicyRpc,
   WsOrchestrationV2DispatchCommandRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,
   WsOrchestrationV2GetNativeChildWorkRpc,

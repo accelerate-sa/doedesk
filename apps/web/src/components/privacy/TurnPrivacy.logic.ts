@@ -3,31 +3,8 @@ import type {
   PrivacyTurnRecord,
   PrivacyTurnValues,
 } from "@t3tools/contracts";
-import { msg, type Msg } from "gt-react";
 
-/** What each kind of stand-in is called. A kind this build does not know is shown as Other. */
-const KIND_LABELS: Readonly<Record<string, string | Msg>> = {
-  PERSON: msg({ context: "kind of masked value: names of people" })`People`,
-  ORG: msg({ context: "kind of masked value" })`Organizations`,
-  LOCATION: msg({ context: "kind of masked value: cities, districts, countries" })`Places`,
-  ADDRESS: msg({ context: "kind of masked value: street addresses" })`Addresses`,
-  PHONE: msg({ context: "kind of masked value" })`Phone numbers`,
-  EMAIL: msg({ context: "kind of masked value" })`Email addresses`,
-  ID: msg({ context: "kind of masked value: national ID, iqama, registration" })`ID numbers`,
-  IBAN: msg({ context: "kind of masked value: bank account numbers in IBAN form" })`IBANs`,
-  ACCOUNT: msg({ context: "kind of masked value" })`Account numbers`,
-  DATE: msg({ context: "kind of masked value" })`Dates`,
-  URL: msg({ context: "kind of masked value: web addresses" })`Links`,
-  AMOUNT: msg({ context: "kind of masked value: sums of money, measurements" })`Amounts`,
-  PARCEL: msg({ context: "kind of masked value: land parcel numbers" })`Parcel numbers`,
-  DEED: msg({ context: "kind of masked value: title deed numbers" })`Deed numbers`,
-  CASE: msg({ context: "kind of masked value: court or file numbers" })`Case numbers`,
-  OTHER: msg({ context: "kind of masked value: none of the named kinds" })`Other`,
-};
-
-/** The label of a kind of stand-in, as a message to resolve where it is shown. */
-export const standInKindLabel = (kind: string): string | Msg =>
-  KIND_LABELS[kind] ?? KIND_LABELS.OTHER!;
+export { standInKindLabel } from "@t3tools/client-runtime/state/chat-copy";
 
 type TurnValue = NonNullable<PrivacyTurnValues["values"]>[number];
 

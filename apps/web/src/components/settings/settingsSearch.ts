@@ -391,6 +391,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Folder overview"),
     to: "/settings/projects",
     searchTerms: [
+      msg("Folder protection"),
       msg("Pin"),
       msg("Pinned folders come first in folder pickers."),
       msg("name icon emoji image checkout remove delete"),

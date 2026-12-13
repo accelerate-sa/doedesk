@@ -70,6 +70,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // what the AI is given.
   [WS_METHODS.privacyDeidentifyScan]: AuthOrchestrationOperateScope,
   [WS_METHODS.privacyDeidentifyUpdate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.privacyDeidentifyPolicy]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadsMoveWorkspace]: AuthOrchestrationOperateScope,
   [WS_METHODS.sourceControlCloneRepository]: AuthSourceControlWriteScope,
   [WS_METHODS.sourceControlPublishRepository]: AuthSourceControlWriteScope,

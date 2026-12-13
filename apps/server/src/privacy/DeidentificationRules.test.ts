@@ -223,7 +223,8 @@ describe("DeidentificationService: words never hidden in a folder", () => {
         assert.deepStrictEqual(said(before), ["Sami Alharbi:mask", "Riyadh:mask", "RIYADH:mask"]);
         const decisions = yield* service.decisions(PROJECT);
         const stamp = decisions("note.txt");
-        assert.isUndefined(decisions("unopened.txt"));
+        const unopened = decisions("unopened.txt");
+        assert.isDefined(unopened);
 
         assert.deepStrictEqual(
           yield* service.rules({
@@ -245,7 +246,7 @@ describe("DeidentificationService: words never hidden in a folder", () => {
         // What a chat was given is made again: for a file opened here, and one never opened.
         const after = yield* service.decisions(PROJECT);
         assert.notStrictEqual(after("note.txt"), stamp);
-        assert.isDefined(after("unopened.txt"));
+        assert.notStrictEqual(after("unopened.txt"), unopened);
 
         const kept = yield* service.found({ file: file("note.txt") });
         assert.deepStrictEqual(said(kept.layer), [

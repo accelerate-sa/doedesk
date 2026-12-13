@@ -27,6 +27,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { describeClearAnswer } from "../privacy/privacy.logic";
 import { NOT_ALLOWED, UNREACHABLE } from "../privacy/privacyMessages";
 import { LOCK_SYMBOL } from "../privacy/privacySymbols";
+import { FolderProtectionSection } from "./FolderProtectionSection";
 import { SettingsScreen } from "./components/SettingsScreen";
 
 type SealedTarget = { readonly environmentId: EnvironmentId; readonly projectId: ProjectId };
@@ -133,6 +134,11 @@ export function SettingsPrivacySealedRouteScreen({ route }: StaticScreenProps<Se
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
+        <FolderProtectionSection
+          key={JSON.stringify([environmentId, projectId])}
+          environmentId={environmentId}
+          projectId={projectId}
+        />
         {!allowed ? (
           <Notice icon={LOCK_SYMBOL} message={m(NOT_ALLOWED)} />
         ) : listing === null ? (

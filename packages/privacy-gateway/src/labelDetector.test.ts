@@ -75,6 +75,14 @@ describe("a value on the line of its label", () => {
       ],
       ["Applicant's date of birth 14/03/1991 was confirmed.", [["14/03/1991", "DATE"]]],
       ["ص.ب 4521 الرياض", [["4521", "ADDRESS"]]],
+      ["ص.ب ۲۹۴-۸۳۴۰", [["۲۹۴-۸۳۴۰", "ADDRESS"]]],
+      ["صاحب الطلب: سمر راضي   رقم الهاتف: 0551112223", [["سمر راضي", "PERSON"]]],
+      ["Customer name: Jan Park   Email: jp@example.test", [["Jan Park", "PERSON"]]],
+      [
+        "العنوان الوطني: ٦٤٣٢ شارع العبير، جدة   الهاتف: ٠٥٧١٢٣٤٥٦٧",
+        [["٦٤٣٢ شارع العبير، جدة", "ADDRESS"]],
+      ],
+      ["لم يقدم صاحب الطلب ما يثبت موافقته.", []],
       // Prose and code that happen to use a label's word.
       ["Owner: the user who created it", []],
       ["The owner agreed to the terms.", []],
@@ -100,6 +108,9 @@ describe("a name after a title", () => {
       ["السيد/ مؤسسة الواحة التقنية", [["مؤسسة الواحة التقنية", "ORG"]]],
       ["السادةAcme Trading", [["Acme Trading", "ORG"]]],
       ["قال السيد سامي إن الموعد غدا", [["سامي", "PERSON"]]],
+      ["السيد هلال الربيع بخصوص تسليم المستندات", [["هلال الربيع", "PERSON"]]],
+      ["استلمت من السيدة مي طاهر مبلغ ألف ريال", [["مي طاهر", "PERSON"]]],
+      ["السيد محمد علي صاحب الهوية رقم ١٠٠٣٤٥٦٧٨٩", [["محمد علي", "PERSON"]]],
       // Lower case in the middle of a sentence is the sentence.
       ["mr. smith went to the market and bought apples", []],
       ["The Ms office suite", []],

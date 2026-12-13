@@ -251,6 +251,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.privacyDeidentifyScan]: "server",
   [WS_METHODS.privacyDeidentifyFound]: "server",
   [WS_METHODS.privacyDeidentifyUpdate]: "server",
+  [WS_METHODS.privacyDeidentifyPolicy]: "server",
   [WS_METHODS.vcsRefreshStatus]: "vcs",
   [WS_METHODS.vcsPull]: "git",
   [WS_METHODS.gitRunStackedAction]: "vcs",

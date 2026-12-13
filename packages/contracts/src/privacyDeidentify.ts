@@ -170,11 +170,13 @@ export const DeidentifyFileRef = Schema.Union([
   }),
   Schema.Struct({
     kind: Schema.Literal("attachment"),
+    projectId: Schema.optional(Schema.String),
     attachmentId: Schema.String,
     name: Schema.optional(Schema.String),
   }),
   Schema.Struct({
     kind: Schema.Literal("staged"),
+    projectId: Schema.optional(Schema.String),
     stagedId: Schema.String,
     name: Schema.optional(Schema.String),
   }),
@@ -783,7 +785,51 @@ export type DeidentifyUpdateResult = typeof DeidentifyUpdateResult.Type;
 export const DeidentifyFileRequest = Schema.Struct({ file: DeidentifyFileRef });
 export type DeidentifyFileRequest = typeof DeidentifyFileRequest.Type;
 
+/** An additive policy. "keep" only applies to ordinary dates and ages, never to DOB or IDs. */
+export const DeidentifyProtection = Schema.Struct({
+  dates: Schema.Literals(["keep", "hide", "relative"]),
+  ages: Schema.Literals(["keep", "hide", "bands"]),
+  places: Schema.Boolean,
+  roles: Schema.Boolean,
+  salaries: Schema.Boolean,
+  amounts: Schema.Boolean,
+  terms: Schema.Array(Schema.String.check(Schema.isPattern(/^\S[^\r\n]{1,198}\S$/u))).check(
+    Schema.isMaxLength(100),
+  ),
+});
+export type DeidentifyProtection = typeof DeidentifyProtection.Type;
+
+export const GENERAL_PROTECTION: DeidentifyProtection = {
+  dates: "keep",
+  ages: "keep",
+  places: false,
+  roles: false,
+  salaries: false,
+  amounts: false,
+  terms: [],
+};
+export const EXTRA_PROTECTION: DeidentifyProtection = {
+  dates: "hide",
+  ages: "hide",
+  places: true,
+  roles: true,
+  salaries: true,
+  amounts: false,
+  terms: [],
+};
+export const protectionPreset = (choice: DeidentifyProtection): "general" | "extra" | "custom" => {
+  const same = (preset: DeidentifyProtection) =>
+    choice.dates === preset.dates &&
+    choice.ages === preset.ages &&
+    choice.places === preset.places &&
+    choice.roles === preset.roles &&
+    choice.salaries === preset.salaries &&
+    choice.amounts === preset.amounts;
+  return same(GENERAL_PROTECTION) ? "general" : same(EXTRA_PROTECTION) ? "extra" : "custom";
+};
+
 export const DeidentifyPolicy = Schema.Struct({
+  protection: Schema.optional(DeidentifyProtection),
   defaultMode: DeidentifyMode,
   requireReviewBeforeAi: Schema.Boolean,
   alwaysReviewBeforeSend: Schema.Boolean,
@@ -795,6 +841,7 @@ export const DeidentifyPolicyRequest = Schema.Struct({
   /** Left out to read the policy as it stands. */
   policy: Schema.optional(
     Schema.Struct({
+      protection: Schema.optional(DeidentifyProtection),
       defaultMode: Schema.optional(DeidentifyMode),
       requireReviewBeforeAi: Schema.optional(Schema.Boolean),
       alwaysReviewBeforeSend: Schema.optional(Schema.Boolean),

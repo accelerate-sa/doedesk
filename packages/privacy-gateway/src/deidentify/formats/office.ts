@@ -132,7 +132,8 @@ export const applyToParts = (
     const words = item.target.type === "xml" || item.target.type === "cells";
     if (!words || item.action === "keep") continue;
     const value = item.preview ?? "";
-    if (value.trim() !== "" && !hidden.has(value)) hidden.set(value, item);
+    if (value.trim() !== "" && (!hidden.has(value) || item.action === "redact"))
+      hidden.set(value, item);
   }
   for (const part of texts.parts) {
     const here: Array<Spanned> = items.flatMap((item) =>

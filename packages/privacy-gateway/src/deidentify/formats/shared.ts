@@ -1,8 +1,8 @@
+import { completeMentions, mentionsIn, occurrenceFinder, outside } from "../../occurrences.ts";
 import { type EntityKind, kindOfPlaceholder } from "../../placeholders.ts";
 import {
   type DeidentificationMode,
   type FoundSpan,
-  occurrenceFinder,
   type Pseudonymizer,
   REDACTED_LABEL,
 } from "../../pseudonymizer.ts";
@@ -100,7 +100,7 @@ const KIND_LABELS: Readonly<Record<EntityKind, string>> = {
   ADDRESS: "Address",
   PHONE: "Phone number",
   EMAIL: "Email address",
-  ID: "ID number",
+  ID: "Identifier",
   IBAN: "IBAN",
   ACCOUNT: "Account number",
   DATE: "Date",
@@ -108,7 +108,16 @@ const KIND_LABELS: Readonly<Record<EntityKind, string>> = {
   AMOUNT: "Amount",
   PARCEL: "Parcel",
   DEED: "Deed",
-  CASE: "Case",
+  CASE: "Record reference",
+  EVENT: "Event date",
+  DAY: "Relative date",
+  AGE: "Age",
+  BAND: "Age group",
+  PLACE: "Place",
+  ROLE: "Role",
+  PAY: "Pay",
+  MONEY: "Amount",
+  TERM: "Private term",
   OTHER: "Other",
 };
 
@@ -129,12 +138,7 @@ export const findInTexts = async (
   const { vault } = context.pseudonymizer;
   const found = await context.pseudonymizer.find(texts, neverMask);
   const values = [
-    ...texts.flatMap((text, index) =>
-      (found[index] ?? []).map((span) => ({
-        surface: text.slice(span.start, span.end),
-        kind: span.kind,
-      })),
-    ),
+    ...texts.flatMap((text, index) => mentionsIn(text, found[index] ?? [])),
     // Last: what the file says a value is stands before what a detector took it for elsewhere.
     ...names.filter((name) => !isNeverHidden(context, name.surface)),
   ];
@@ -146,25 +150,15 @@ export const findInTexts = async (
   );
   return texts.map((text, index) => {
     const spans = found[index] ?? [];
-    const detected = spans.filter((span) => !span.known);
-    const again = repeatedIn(text, detected).map((span): FoundSpan => ({ ...span, known: false }));
-    // Where a known value and a repeated one overlap, the longer is taken first: with the
-    // family name known, the full name in capitals is still hidden whole. What a longer one
-    // pushes out is looked for again in the room that is left, so nothing is hidden less.
+    const hidden = completeMentions(text, spans, repeatedIn);
+    const available = outside(hidden);
     const apart = (left: FoundSpan, right: FoundSpan) =>
       left.end <= right.start || left.start >= right.end;
-    const hidden: Array<FoundSpan> = [...detected];
-    for (const span of [...spans.filter((each) => each.known), ...again].toSorted(
-      (left, right) => right.end - right.start - (left.end - left.start),
-    )) {
-      if (hidden.every((other) => apart(other, span))) hidden.push(span);
-    }
-    for (const span of repeatedIn(text, hidden)) hidden.push({ ...span, known: false });
     const kept = [
       ...vault.findReleased(text).map((span) => ({ ...span, kind: kindOfPlaceholder(span.token) })),
-      ...keptIn(text, []),
+      ...keptIn(text),
     ]
-      .filter((span) => hidden.every((other) => span.end <= other.start || span.start >= other.end))
+      .filter((span) => available(span.start, span.end))
       .map((span): FoundSpan => ({
         start: span.start,
         end: span.end,
@@ -225,7 +219,7 @@ export const replacementFor = (
   // the same value, and takes the value's own stand-in.
   const whole = `ا${surface}`;
   const elided = item.value !== undefined && valueKey(whole) === item.value;
-  return context.pseudonymizer.vault.tokenFor(item.kind, elided ? whole : surface);
+  return context.pseudonymizer.maskTextValue(item.kind, elided ? whole : surface);
 };
 
 export interface SpanEdit {
@@ -235,8 +229,9 @@ export interface SpanEdit {
 }
 
 /**
- * The stretches of one text that items act on, in order and apart: where two overlap, a
- * person's own item stands before a found one, and a longer before a shorter.
+ * The stretches of one text that items act on, in order and apart. An explicit keep can
+ * release a whole finding, not one end of a longer value. Overlapping marks cover their
+ * union; no part of a redaction may enter the vault through a mask.
  */
 export const spanEdits = (
   text: string,
@@ -246,29 +241,42 @@ export const spanEdits = (
   context: DeidentifyContext,
   replacements: Map<string, string>,
 ): ReadonlyArray<SpanEdit> => {
-  const ranked = items
-    .filter(
-      (item) =>
-        item.span.start >= 0 && item.span.end <= text.length && item.span.start < item.span.end,
-    )
+  const ordered = items
+    .filter(({ span }) => span.start >= 0 && span.end <= text.length && span.start < span.end)
     .toSorted(
-      (left, right) =>
-        Number(right.source === "manual") - Number(left.source === "manual") ||
-        right.span.end - right.span.start - (left.span.end - left.span.start),
+      (a, b) =>
+        a.span.start - b.span.start ||
+        b.span.end - a.span.end ||
+        Number(b.action === "keep") - Number(a.action === "keep") ||
+        Number(b.source === "manual") - Number(a.source === "manual"),
     );
-  const taken: Array<{ readonly start: number; readonly end: number; readonly item: LayerItem }> =
-    [];
-  for (const item of ranked) {
-    if (taken.every((other) => item.span.end <= other.start || item.span.start >= other.end)) {
-      taken.push({ ...item.span, item });
+  const groups: Array<{ start: number; end: number; item: LayerItem; ids: string[] }> = [];
+  let keepThrough = 0;
+  for (const item of ordered) {
+    const { start, end } = item.span;
+    if (item.action === "keep") {
+      if (item.overridden || item.rule === "keep" || item.source === "manual")
+        keepThrough = Math.max(keepThrough, end);
+      continue;
     }
+    if (item.source === "auto" && end <= keepThrough) continue;
+    const group = groups.at(-1);
+    if (group === undefined || group.end <= start) {
+      groups.push({ start, end, item, ids: [item.id] });
+      continue;
+    }
+    group.ids.push(item.id);
+    if (item.action === "redact") group.item = item;
+    else if (group.item.action !== "redact" && (end > group.end || item.kind !== group.item.kind)) {
+      group.item = { ...group.item, kind: "OTHER", value: undefined };
+    }
+    group.end = Math.max(group.end, end);
   }
   const edits: Array<SpanEdit> = [];
-  for (const { start, end, item } of taken.toSorted((left, right) => left.start - right.start)) {
-    // A kept item still holds its place: nothing found under it is hidden against its word.
+  for (const { start, end, item, ids } of groups) {
     const replacement = replacementFor(item, text.slice(start, end), context);
     if (replacement === undefined) continue;
-    replacements.set(item.id, replacement);
+    for (const id of ids) replacements.set(id, replacement);
     edits.push({ start, end, replacement });
   }
   return edits;

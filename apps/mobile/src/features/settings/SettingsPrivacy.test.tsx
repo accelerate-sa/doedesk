@@ -1,7 +1,9 @@
 import {
   EnvironmentId,
+  GENERAL_PROTECTION,
   type PrivacyStatus,
   type PrivacyVault,
+  ProjectId,
   type UsageDataStatus,
 } from "@t3tools/contracts";
 import { act, type ReactNode, useSyncExternalStore } from "react";
@@ -48,6 +50,7 @@ const { Slot, computers, phone, changes, alerts, navigation, row } = vi.hoisted(
       setUsageData: vi.fn(),
       changeVault: vi.fn(),
       setPreference: vi.fn(),
+      folderPolicy: vi.fn(),
     },
     phone: { allowed: true },
     alerts: [] as Array<{ title: string; message: string; buttons: ReadonlyArray<AlertButton> }>,
@@ -106,6 +109,13 @@ vi.mock("./settings-environment-filter", () => ({
 }));
 vi.mock("../../state/entities", () => ({
   useProjects: () => [{ environmentId: "office", id: "project-1", title: "Case files" }],
+}));
+vi.mock("@effect/atom-react", () => ({ useAtomValue: () => phone.allowed }));
+vi.mock("../../state/server", () => ({
+  serverEnvironment: { deidentifyPolicy: { permissionAtom: () => null } },
+}));
+vi.mock("../../state/use-atom-command", () => ({
+  useAtomCommand: () => computers.folderPolicy,
 }));
 vi.mock("../../state/session", () => ({
   useEnvironmentScope: () => {
@@ -247,6 +257,7 @@ vi.mock("./components/SettingsSwitchRow", () => ({
 }));
 
 import { TermsAcceptanceSheet } from "../privacy/TermsAcceptanceSheet";
+import { FolderProtectionSection } from "./FolderProtectionSection";
 import { SettingsPrivacyRouteScreen } from "./SettingsPrivacyRouteScreen";
 
 const office = EnvironmentId.make("office");
@@ -341,6 +352,44 @@ const reset = () => {
 };
 
 const screen = () => <SettingsPrivacyRouteScreen />;
+
+it("asks for a folder's private terms only when editing and checks the host's answer before closing", async () => {
+  reset();
+  const projectId = ProjectId.make("project-1");
+  const protection = { ...GENERAL_PROTECTION, terms: ["Orchid Run"] };
+  const next = {
+    ...protection,
+    dates: "relative",
+    ages: "hide",
+    roles: true,
+    terms: ["Project Hail"],
+  };
+  const request = { environmentId: office, input: { projectId, policy: { protection: next } } };
+  const ask = computers.folderPolicy;
+  ask.mockReset();
+  ask
+    .mockResolvedValueOnce({ _tag: "Success", value: { protection } })
+    .mockResolvedValueOnce({ _tag: "Success", value: {} })
+    .mockResolvedValueOnce({ _tag: "Success", value: { protection: next } });
+  using screen = await mount(() => (
+    <FolderProtectionSection projectId={projectId} environmentId={office} />
+  ));
+  expect(ask).not.toHaveBeenCalled();
+  await screen.press("Change protection");
+  expect(ask).toHaveBeenCalledWith({ environmentId: office, input: { projectId } });
+  await screen.press("Custom");
+  await screen.press("Show days apart");
+  await screen.press("Hide ages");
+  await screen.press("Job titles and roles");
+  await screen.type("Always hide in this folder", "Project Hail");
+  await screen.press("Save protection");
+  expect(ask).toHaveBeenLastCalledWith(request);
+  expect(screen.container.textContent).toContain("did not confirm");
+  await screen.press("Save protection");
+  expect(ask).toHaveBeenLastCalledWith(request);
+  expect(screen.container.querySelector("input")).toBeNull();
+  expect(screen.find("Change protection").getAttribute("aria-description")).toBe("Custom");
+});
 
 it("shows one computer's privacy at a time, and turns de-identification off only once the person confirms", async () => {
   reset();

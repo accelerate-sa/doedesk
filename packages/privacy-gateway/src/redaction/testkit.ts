@@ -152,6 +152,7 @@ export const plantedReader = (
   let calls = 0;
   const seen: Array<Buffer> = [];
   return {
+    supportsPdfLayout: false,
     calls: () => calls,
     seen,
     readLayout: async (bytes) => {

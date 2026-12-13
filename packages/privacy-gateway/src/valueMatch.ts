@@ -196,11 +196,15 @@ const spellingOf = (
  * A matcher for these values, or nothing when none of them can be searched for. Where two
  * values share a spelling, the later one in the list is found.
  */
-export const makeValueMatcher = (values: Iterable<MatchValue>): ValueMatcher | undefined => {
+export const makeValueMatcher = (
+  values: Iterable<MatchValue>,
+  minimumLength = MIN_SURFACE_LENGTH,
+): ValueMatcher | undefined => {
   const byKey = new Map<string, Array<Spelling>>();
   for (const value of values) {
-    if (value.surface.trim().length < MIN_SURFACE_LENGTH) continue;
+    if (value.surface.trim().length < minimumLength) continue;
     const key = looseKey(value.surface);
+    if (!key) continue;
     const spelling = spellingFor(value);
     const spellings = byKey.get(key);
     if (spellings === undefined) byKey.set(key, [spelling]);
@@ -228,7 +232,7 @@ export const makeValueMatcher = (values: Iterable<MatchValue>): ValueMatcher | u
   }
   return {
     find: (text, exact = false, free) => {
-      if (text.length < MIN_SURFACE_LENGTH) return [];
+      if (text.length < minimumLength) return [];
       const folded = fold(text);
       const found: Array<ValueMatch> = [];
       /** The value `key` is at this place, or nothing where the spelling there is not it. */

@@ -1,13 +1,10 @@
 import * as NodeCrypto from "node:crypto";
 
-import { patternDetector } from "../detect.ts";
-import { type EntityKind, placeholderPattern } from "../placeholders.ts";
-import {
-  type DeidentificationMode,
-  otherOccurrences,
-  type Pseudonymizer,
-  REDACTED_LABEL,
-} from "../pseudonymizer.ts";
+import { combineDetectors, type DetectedEntity, patternDetector } from "../detect.ts";
+import { toLatinDigits } from "../calendar.ts";
+import { mentionsIn, occurrenceFinder } from "../occurrences.ts";
+import { type EntityKind, isProfileKind, placeholderPattern } from "../placeholders.ts";
+import { type DeidentificationMode, type Pseudonymizer, REDACTED_LABEL } from "../pseudonymizer.ts";
 import { normalizeForVault } from "../vault.ts";
 import {
   type CodeInspection,
@@ -45,6 +42,7 @@ import {
   compactOf,
   compactText,
   detectionTexts,
+  differentCells,
   type MappedText,
   pageLines,
   type PageWords,
@@ -244,6 +242,10 @@ export type RedactionResult =
       readonly legend: string;
       /** The image's text with every covered word replaced by what its box says. */
       readonly maskedText: string;
+      /** Review only. Original values inside a larger box, never for a request. */
+      readonly contained?: ReadonlyArray<KnownValue>;
+      /** Local review only. Reconcile with other pages without retaining the raster. */
+      readonly reviewWith?: ReturnType<typeof reviewWords>;
       readonly stats: RedactionStats;
       /** The pixels that were painted, for measurement. */
       readonly coverage: Coverage;
@@ -383,7 +385,7 @@ const TIME = new RegExp(
  * or an account has no such shape, and a number that only resembles a date is not one here.
  */
 const isDateOrTime = (text: string): boolean => {
-  const ascii = text.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660));
+  const ascii = toLatinDigits(text);
   const within = (value: string | undefined, low: number, high: number): boolean =>
     value !== undefined && Number(value) >= low && Number(value) <= high;
   const date = DATE.exec(ascii)?.groups;
@@ -418,6 +420,7 @@ const typicalHeight = (heights: ReadonlyArray<number>): number | undefined =>
   heights.toSorted((left, right) => left - right)[Math.floor(heights.length / 2)];
 
 const MIN_COMPACT_LENGTH = 8;
+const formDetector = combineDetectors([patternDetector]);
 /** A re-read word this much inside words already judged tells nothing new. */
 const JUDGED_SHARE = 0.7;
 
@@ -435,6 +438,107 @@ const reasonOf = (cause: unknown): string => {
     : "The image could not be read.";
 };
 
+// Long enough, and with a run of digits: a short number would match every amount on the page.
+const longSerial = (compact: string): boolean =>
+  compact.length >= MIN_COMPACT_LENGTH && /\d{4}/.test(compact);
+const markSerials = (
+  texts: ReadonlyArray<MappedText>,
+  entries: ReadonlyMap<string, () => Mark>,
+  marks: Map<number, Mark>,
+): void => {
+  if (entries.size === 0) return;
+  for (const mapped of texts) {
+    const compact = compactText(mapped);
+    for (const [value, mark] of entries) {
+      let from = compact.text.indexOf(value);
+      while (from !== -1) {
+        for (const word of wordsIn(compact, from, from + value.length)) {
+          if (!marks.has(word)) marks.set(word, mark());
+        }
+        from = compact.text.indexOf(value, from + 1);
+      }
+    }
+  }
+};
+
+/** Index document evidence once. A stand-in in already rewritten text would interrupt a
+ * longer name or number, so search the original OCR views and add only uncovered words. */
+export const documentMatches = (values: ReadonlyArray<KnownValue>) => {
+  const find = occurrenceFinder(values);
+  const serials = new Map<string, () => Mark>();
+  for (const { surface, kind } of values) {
+    if (isProfileKind(kind) && kind !== "TERM") continue;
+    const compact = compactOf(surface);
+    if (!longSerial(compact) || serials.has(compact)) continue;
+    const mark = { kind, surface, redacted: kind + ":" + normalizeForVault(surface) };
+    serials.set(compact, () => mark);
+  }
+  return (page: PageWords) => {
+    const texts = detectionTexts(page);
+    const marks = new Map<number, Mark>();
+    for (const mapped of texts) {
+      for (const span of find(mapped.text)) {
+        const surface = mapped.text.slice(span.start, span.end);
+        const mark = {
+          kind: span.kind,
+          surface,
+          redacted: span.kind + ":" + normalizeForVault(surface),
+        };
+        for (const index of wordsIn(mapped, span.start, span.end)) {
+          if (!marks.has(index)) marks.set(index, mark);
+        }
+      }
+    }
+    markSerials(texts, serials, marks);
+    spreadOverRuns(
+      spacedRuns(page, (word) => word.text),
+      marks,
+      isValue,
+    );
+    return marks;
+  };
+};
+
+const reviewWords =
+  (
+    page: PageWords,
+    covered: ReadonlySet<number>,
+    codes: ReadonlyArray<ReadonlyArray<Point>>,
+    width: number,
+    height: number,
+    policy: RedactionPolicy,
+  ) =>
+  (find: ReturnType<typeof documentMatches>) => {
+    const marks = find(page);
+    for (const index of covered) marks.delete(index);
+    unmarkCodes(page, marks, codes);
+    if (!marks.size) return undefined;
+    // Only render a second time where it buys a new box. The original boxes and
+    // code decisions are never replaced or removed by the cross-page pass.
+    return async (image: Raster): Promise<ReadonlyArray<RedactedRegion>> => {
+      const padded = padRaster(image, policy.minReadEdge, policy.minReadEdge);
+      const ink = inkOf(await resizeRaster(padded, width, height));
+      return Redaction.boxes(
+        policy,
+        page,
+        marks,
+        width / page.width,
+        height / page.height,
+        1,
+        ink,
+      ).map((box) => {
+        if (!isValue(box.mark)) throw new Error("Invalid document match.");
+        return {
+          source: "value",
+          polygon: box.hull,
+          kind: box.mark.kind,
+          covered: true,
+          surface: box.mark.surface,
+        };
+      });
+    };
+  };
+
 class Redaction {
   readonly #options: ImageRedactorOptions;
   readonly #policy: RedactionPolicy;
@@ -443,6 +547,7 @@ class Redaction {
   readonly #known: ReadonlyArray<KnownValue>;
   /** What the picture's covered codes hold: a number is often printed again under its bars. */
   codeValues: ReadonlyArray<KnownValue> = [];
+  readonly contained: Array<KnownValue> = [];
   reads = 0;
   /** The text of the first reading: the image's own text, before any box. */
   firstText: string | undefined;
@@ -470,7 +575,7 @@ class Redaction {
       return { redacted: `${kind}:${normalizeForVault(surface)}`, kind, surface };
     }
     return {
-      token: token ?? this.#options.pseudonymizer.vault.tokenFor(kind, surface),
+      token: token ?? this.#options.pseudonymizer.tokenFor(kind, surface),
       kind,
       surface,
     };
@@ -511,8 +616,8 @@ class Redaction {
     page: PageWords,
     visible: (word: Word) => boolean,
     textOf: (word: Word) => string,
-    /** False on a re-read: with the values boxed, what is left of a row is not label and value. */
-    asForm = true,
+    /** On a re-read, where a previously covered value interrupts the text. */
+    painted?: Coverage,
   ): Promise<Map<number, Mark>> {
     const policy = this.#policy;
     const { pseudonymizer } = this.#options;
@@ -523,20 +628,18 @@ class Redaction {
         .filter((line) => line.length > 0),
     };
     const marks = new Map<number, Mark>();
-    const texts = detectionTexts(seen, textOf);
+    const views = detectionTexts(seen, textOf);
+    const texts = painted ? views.map((view) => separateBoxes(view, page, painted)) : views;
     const read = texts.map((mapped) => mapped.text);
-    const neverMask = [...this.#neverMask, ...(await this.#overruns(seen, texts, !asForm))];
-    const located: ReadonlyArray<
-      ReadonlyArray<{
-        readonly start: number;
-        readonly end: number;
-        readonly kind: EntityKind;
-        readonly token?: string;
-      }>
-    > =
+    const overruns = await this.#overruns(seen, texts, painted !== undefined);
+    // Only the flattened view invented this join. The original reading may independently
+    // identify the same digits across a wrap; a page-wide exemption would expose both.
+    const ignore = (view: number, span: DetectedEntity) =>
+      view === 1 && overruns.has(span.start + ":" + span.end);
+    const located: ReadonlyArray<ReadonlyArray<DetectedEntity & { readonly token?: string }>> =
       this.#mode === "redact"
-        ? await pseudonymizer.find(read, neverMask)
-        : await pseudonymizer.locate(read, neverMask);
+        ? await pseudonymizer.find(read, this.#neverMask, undefined, { ignore })
+        : await pseudonymizer.locate(read, this.#neverMask, { ignore });
     // The same words are often found more than once: whole in a rewritten line and in pieces in
     // the page as read, or the other way round. A word shows the stand-in of the value written
     // in a known format (a whole IBAN, a phone number in order), then of the longest, then of
@@ -550,6 +653,9 @@ class Redaction {
     }> = [];
     const consider = (mapped: MappedText, spans: (typeof located)[number], rewritten: boolean) => {
       for (const span of spans) {
+        if (span.contained) {
+          for (const value of mentionsIn(mapped.text, span.contained)) this.contained.push(value);
+        }
         candidates.push({
           words: wordsIn(mapped, span.start, span.end),
           kind: span.kind,
@@ -562,17 +668,23 @@ class Redaction {
     texts.forEach((mapped, index) => consider(mapped, located[index] ?? [], index > 1));
     // The page as rows of a form, for the local rules alone: a label names the value in the
     // cell beside it. Found without a stand-in; one is made only for a value that is covered.
-    const rows = asForm ? tableRows(seen, textOf) : undefined;
+    const rows = painted ? undefined : tableRows(seen, textOf);
     if (rows !== undefined && rows.text.trim().length > 0) {
-      const [inRows = []] = await pseudonymizer.find([rows.text], this.#neverMask, patternDetector);
+      const [inRows = []] = await pseudonymizer.find([rows.text], this.#neverMask, formDetector);
       consider(rows, inRows, true);
     }
     // A value is hidden everywhere or it is not hidden: what was found once on the page, and
     // what the rest of its file holds, wherever else it stands here.
-    const values = [...this.#known, ...this.codeValues, ...candidates];
-    texts.forEach((mapped, index) =>
-      consider(mapped, otherOccurrences(mapped.text, values, located[index] ?? []), index > 1),
-    );
+    const values = [...this.#known, ...this.codeValues, ...this.contained, ...candidates];
+    const repeatedIn = occurrenceFinder(values);
+    texts.forEach((mapped, index) => {
+      const taken = new Map((located[index] ?? []).map((span) => [span.start, span.end]));
+      consider(
+        mapped,
+        repeatedIn(mapped.text).filter((s) => taken.get(s.start) !== s.end),
+        index > 1,
+      );
+    });
     const formats = await patternDetector.detect(candidates.map((candidate) => candidate.surface));
     const wellFormed = candidates.map((candidate, index) =>
       (formats[index] ?? []).some(
@@ -663,21 +775,25 @@ class Redaction {
     // value spreads: a word that could not be read says nothing of the number beside it.
     const hasDigit = (index: number | undefined): boolean =>
       index !== undefined && /\p{Nd}/u.test(textOf(page.words[index] as Word));
+    const extend = (index: number, beside: number) => {
+      if (marks.has(index)) return;
+      const mark = marks.get(beside);
+      if (!mark || !isValue(mark) || !hasDigit(beside) || !hasDigit(index)) return;
+      const here = page.words[index] as Word;
+      const there = page.words[beside] as Word;
+      if (differentCells(here, there)) return;
+      if (
+        isDateOrTime(textOf(here)) &&
+        ["PHONE", "ID", "ACCOUNT", "IBAN"].includes(mark.kind) &&
+        compactOf(mark.surface).length >= 7
+      )
+        return;
+      marks.set(index, mark);
+    };
     for (const line of seen.lines) {
-      for (let changed = true; changed;) {
-        changed = false;
-        line.forEach((index, position) => {
-          if (marks.has(index) || !hasDigit(index)) return;
-          for (const beside of [line[position - 1], line[position + 1]]) {
-            const mark = beside === undefined ? undefined : marks.get(beside);
-            if (mark !== undefined && isValue(mark) && hasDigit(beside)) {
-              marks.set(index, mark);
-              changed = true;
-              return;
-            }
-          }
-        });
-      }
+      // Sweep both ways. A seed on the right must not cost a scan of the line per digit.
+      for (let i = 1; i < line.length; i++) extend(line[i] as number, line[i - 1] as number);
+      for (let i = line.length - 2; i >= 0; i--) extend(line[i] as number, line[i + 1] as number);
     }
     // A sign standing alone beside a covered value belongs to it: the plus the reader set apart
     // from a phone number, a bracket, a dash between two covered parts.
@@ -703,42 +819,44 @@ class Redaction {
     page: PageWords,
     texts: ReadonlyArray<MappedText>,
     reread: boolean,
-  ): Promise<ReadonlyArray<string>> {
+  ): Promise<ReadonlySet<string>> {
     const [byLine, flat] = texts;
-    if (byLine === undefined || flat === undefined) return [];
+    if (byLine === undefined || flat === undefined) return new Set();
     const [onLines = [], runTogether = []] = await patternDetector.detect([byLine.text, flat.text]);
     const onALine = onLines.map((span) => ({
       kind: span.kind,
       words: wordsIn(byLine, span.start, span.end),
     }));
-    return runTogether.flatMap((span) => {
-      const words = wordsIn(flat, span.start, span.end);
-      const ended = words.some((word, position) => {
-        const next = page.words[words[position + 1] ?? -1];
-        const here = page.words[word];
-        return (
-          here !== undefined &&
-          next !== undefined &&
-          next.line !== here.line &&
-          endedWithRoom(page, here.line, next)
+    return new Set(
+      runTogether.flatMap((span) => {
+        const words = wordsIn(flat, span.start, span.end);
+        const ended = words.some((word, position) => {
+          const next = page.words[words[position + 1] ?? -1];
+          const here = page.words[word];
+          return (
+            here !== undefined &&
+            next !== undefined &&
+            next.line !== here.line &&
+            endedWithRoom(page, here.line, next)
+          );
+        });
+        const heldByALine = onALine.some(
+          (value) =>
+            value.kind === span.kind &&
+            value.words.length > 0 &&
+            value.words.length < words.length &&
+            value.words.every((word) => words.includes(word)),
         );
-      });
-      const heldByALine = onALine.some(
-        (value) =>
-          value.kind === span.kind &&
-          value.words.length > 0 &&
-          value.words.length < words.length &&
-          value.words.every((word) => words.includes(word)),
-      );
-      const opens = page.lines.findIndex((line) => line[0] === words[0]);
-      const before = page.words[page.lines[opens - 1]?.at(-1) ?? -1];
-      const first = page.words[words[0] ?? -1];
-      const afterAnEndedLine =
-        before !== undefined && first !== undefined && endedWithRoom(page, before.line, first);
-      return (ended && (heldByALine || reread)) || (reread && afterAnEndedLine)
-        ? [flat.text.slice(span.start, span.end)]
-        : [];
-    });
+        const opens = page.lines.findIndex((line) => line[0] === words[0]);
+        const before = page.words[page.lines[opens - 1]?.at(-1) ?? -1];
+        const first = page.words[words[0] ?? -1];
+        const afterAnEndedLine =
+          before !== undefined && first !== undefined && endedWithRoom(page, before.line, first);
+        return (ended && (heldByALine || reread)) || (reread && afterAnEndedLine)
+          ? [span.start + ":" + span.end]
+          : [];
+      }),
+    );
   }
 
   #knownCompact(
@@ -746,9 +864,6 @@ class Redaction {
     marks: Map<number, Mark>,
     values: ReadonlyArray<KnownValue>,
   ): void {
-    // Long enough, and with a run of digits: a short number would match every amount on the page.
-    const identifier = (compact: string): boolean =>
-      compact.length >= MIN_COMPACT_LENGTH && /\d{4}/.test(compact);
     // A stand-in is made for a value only where it is found: a mark is not made before then.
     const once = (make: () => Mark): (() => Mark) => {
       let made: Mark | undefined;
@@ -756,9 +871,10 @@ class Redaction {
     };
     const entries = new Map<string, () => Mark>();
     for (const entry of this.#options.pseudonymizer.vault.entries()) {
+      if (entry.sealed) continue;
       for (const surface of entry.surfaces) {
         const compact = compactOf(surface);
-        if (identifier(compact) && !entries.has(compact)) {
+        if (longSerial(compact) && !entries.has(compact)) {
           entries.set(
             compact,
             once(() => this.valueMark(entry.kind, entry.value, entry.token)),
@@ -767,31 +883,21 @@ class Redaction {
       }
     }
     for (const value of values) {
+      if (isProfileKind(value.kind) && value.kind !== "TERM") continue;
       const compact = compactOf(value.surface);
-      if (identifier(compact) && !entries.has(compact)) {
+      if (longSerial(compact) && !entries.has(compact)) {
         entries.set(
           compact,
           once(() => this.valueMark(value.kind, value.surface)),
         );
       }
     }
-    if (entries.size === 0) return;
-    for (const mapped of texts) {
-      const compact = compactText(mapped);
-      for (const [value, mark] of entries) {
-        let from = compact.text.indexOf(value);
-        while (from !== -1) {
-          for (const word of wordsIn(compact, from, from + value.length)) {
-            if (!marks.has(word)) marks.set(word, mark());
-          }
-          from = compact.text.indexOf(value, from + 1);
-        }
-      }
-    }
+    markSerials(texts, entries, marks);
   }
 
   /** One box for each run of marked words that stand together on a line with the same mark. */
-  boxes(
+  static boxes(
+    policy: RedactionPolicy,
     page: PageWords,
     marks: ReadonlyMap<number, Mark>,
     scaleX: number,
@@ -800,7 +906,6 @@ class Redaction {
     /** The picture's marks, to grow each box to the gaps around its text. */
     ink?: Coverage,
   ): ReadonlyArray<Box> {
-    const policy = this.#policy;
     const boxes: Array<Box> = [];
     const scaled = (word: Word) =>
       word.quad.map((point) => ({ x: point.x * scaleX, y: point.y * scaleY }));
@@ -1053,6 +1158,38 @@ const centreOf = (quad: ReadonlyArray<Point>): Point => ({
   y: quad.reduce((sum, point) => sum + point.y, 0) / Math.max(1, quad.length),
 });
 
+/** Removing a word in a box must not move the next column under its label.
+ * Break that clause without shifting any of the reader's UTF-16 positions. */
+const separateBoxes = (view: MappedText, page: PageWords, painted: Coverage): MappedText => {
+  let out = "";
+  let cursor = 0;
+  for (let i = 1; i < view.spans.length; i++) {
+    const before = view.spans[i - 1];
+    const here = view.spans[i];
+    if (!before || !here || before.end >= here.start) continue;
+    const left = page.words[before.word];
+    const right = page.words[here.word];
+    if (!left || !right || !differentCells(left, right)) continue;
+    const a = centreOf(left.quad);
+    const b = centreOf(right.quad);
+    if (
+      left.line !== right.line &&
+      Math.abs(a.y - b.y) > Math.min(left.frame.height, right.frame.height)
+    )
+      continue;
+    const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2);
+    for (let step = 1; step < steps; step++) {
+      const x = Math.floor(a.x + ((b.x - a.x) * step) / steps);
+      const y = Math.floor(a.y + ((b.y - a.y) * step) / steps);
+      if (x < 0 || x >= painted.width || painted.data[y * painted.width + x] !== 1) continue;
+      out += view.text.slice(cursor, before.end) + ";";
+      cursor = before.end + 1;
+      break;
+    }
+  }
+  return cursor === 0 ? view : { ...view, text: out + view.text.slice(cursor) };
+};
+
 /**
  * Drops the marks of "words" that lie in a decoded code. A reader takes a code's modules for
  * small unsure writing; the code's own box, or its being left open, is what decides there.
@@ -1279,7 +1416,7 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
       const everyWord = new Map(
         page.words.map((word) => [word.index, { unreadable: true } as Mark]),
       );
-      for (const box of work.boxes(page, everyWord, scaleX, scaleY, 1)) {
+      for (const box of Redaction.boxes(policy, page, everyWord, scaleX, scaleY, 1)) {
         fillConvex(accounted, box.hull);
       }
       // A code that decoded is accounted for: covered by its own box, or known to be harmless.
@@ -1299,7 +1436,7 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
     let settled = !policy.verify;
     const skipRender = policy.renderOutput === false && !policy.verify;
     for (let round = 1; ; round += 1) {
-      const wordBoxes = work.boxes(page, marks, scaleX, scaleY, widen, ink);
+      const wordBoxes = Redaction.boxes(policy, page, marks, scaleX, scaleY, widen, ink);
       const boxes = [...wordBoxes, ...codeBoxes, ...inkBoxes, ...lateBoxes];
       let coverage: Coverage;
       let raster: Raster;
@@ -1351,7 +1488,7 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
           shareOf(word) > 0.1 ? withoutLabels(word.text) : word.text;
         const visible = (word: Word): boolean =>
           shareOf(word) < 0.9 && /[\p{L}\p{N}]/u.test(textOf(word));
-        found = await work.marks(reread, visible, textOf, false);
+        found = await work.marks(reread, visible, textOf, coverage);
         unmarkCodes(reread, found, codeHulls);
         // Words the first reading read with confidence and the detector passed were judged then.
         // Beside a box and at the sent size they come back unsure or misspelt: that is not
@@ -1412,6 +1549,21 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
           height: raster.height,
           legend: legend.text(decoded.frames),
           maskedText,
+          ...(policy.renderOutput === false
+            ? {
+                reviewWith: reviewWords(
+                  page,
+                  new Set(marks.keys()),
+                  codesAsRead,
+                  raster.width,
+                  raster.height,
+                  policy,
+                ),
+              }
+            : {}),
+          ...(policy.renderOutput === false && work.contained.length > 0
+            ? { contained: work.contained }
+            : {}),
           coverage,
           regions: [
             ...boxes.map((box): RedactedRegion => ({
@@ -1485,7 +1637,7 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
           if (!marks.has(word.index) && overlapping(quad, late.quad)) marks.set(word.index, mark);
         }
       }
-      lateBoxes.push(...work.boxes(reread, found, 1, 1, fresh > 0 ? 1.6 : 1, ink));
+      lateBoxes.push(...Redaction.boxes(policy, reread, found, 1, 1, fresh > 0 ? 1.6 : 1, ink));
       if (fresh > 0) {
         // Something showed that the first reading did not account for: a value cut too close
         // or missed. Every box is widened and the result is read again.
@@ -1508,7 +1660,17 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
   return {
     redact: async (bytes, neverMask = [], mode = "mask", known = []) => {
       const key = `${NodeCrypto.createHash("sha256").update(bytes).digest("base64")}:${mode}:${neverMask.join("\u0000")}`;
-      const running = pending.get(key);
+      // Identical page pixels in different documents may have different names to cover.
+      // The saved reading can be shared, but an unfinished marking cannot.
+      const task =
+        known.length === 0
+          ? key
+          : key +
+            ":" +
+            NodeCrypto.createHash("sha256")
+              .update(JSON.stringify(known.map(({ surface, kind }) => [kind, surface])))
+              .digest("hex");
+      const running = pending.get(task);
       if (running !== undefined) return running;
       const promise = (async (): Promise<RedactionResult> => {
         try {
@@ -1542,11 +1704,11 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
           return result;
         }
       })();
-      pending.set(key, promise);
+      pending.set(task, promise);
       try {
         return await promise;
       } finally {
-        pending.delete(key);
+        pending.delete(task);
       }
     },
     redactPrepared: async (

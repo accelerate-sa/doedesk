@@ -2,6 +2,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { endBefore } from "../occurrences.ts";
 import { type EntityKind, isEntityKind } from "../placeholders.ts";
 import type { DeidentificationAction, DeidentificationMode } from "../pseudonymizer.ts";
 import type { CodeHolds } from "../redaction/barcodes.ts";
@@ -113,6 +114,8 @@ export interface LayerItem {
 export interface DeidentificationLayer {
   readonly version: 1;
   readonly projectId: string;
+  /** A pending upload lives outside its folder, but its optional protections travel with it. */
+  readonly protectionProject?: string | undefined;
   readonly filePath: string;
   readonly family: FormatFamily;
   /** SHA-256 of the file's bytes, in hex, as they were when the items were found. */
@@ -126,8 +129,8 @@ export interface DeidentificationLayer {
   /** What could not be checked, for a person to be told: "no-reader", "unscanned-media:…". */
   readonly warnings: ReadonlyArray<string>;
   /**
-   * The person's lists as they stood when the items were found (`DeidentifyFileOptions.rules`).
-   * Absent while they have none. When it is not the lists' stamp now, the file is searched again.
+   * The person's lists, policy and detector generation when the items were found.
+   * When the stamp changes the file is searched again.
    */
   readonly rules?: string | undefined;
   /**
@@ -430,51 +433,29 @@ export const reconcileLayerOnFileChange = (
   };
 };
 
-/** A rectangle around an outline, as shares of its page. */
-const boundsOf = (polygon: ReadonlyArray<NormalizedPoint>) => ({
-  left: Math.min(...polygon.map((point) => point.x)),
-  right: Math.max(...polygon.map((point) => point.x)),
-  top: Math.min(...polygon.map((point) => point.y)),
-  bottom: Math.max(...polygon.map((point) => point.y)),
-});
-
-const outlinesMeet = (
-  left: ReadonlyArray<NormalizedPoint>,
-  right: ReadonlyArray<NormalizedPoint>,
-): boolean => {
-  const [one, other] = [boundsOf(left), boundsOf(right)];
-  return (
-    one.left < other.right &&
-    one.right > other.left &&
-    one.top < other.bottom &&
-    one.bottom > other.top
-  );
+/** A shorter second reading must not release part of the first, even in the same cell.
+ * For polygons only identical geometry establishes this without rendering them. */
+const targetRange = (target: ItemTarget) => {
+  if (target.type === "text") return { key: "text", start: target.start, end: target.end };
+  if (target.type === "xml")
+    return { key: "xml:" + target.part, start: target.start, end: target.end };
+  if (target.type === "cells") {
+    const { start = 0, end = Infinity, ...area } = target;
+    return { key: JSON.stringify(area), start, end };
+  }
+  return { key: JSON.stringify(target), start: 0, end: 1 };
 };
 
-/** True where two items mark some of the same place in the file. */
-const targetsMeet = (left: ItemTarget, right: ItemTarget): boolean => {
-  if (left.type === "text" && right.type === "text") {
-    return left.start < right.end && left.end > right.start;
-  }
-  if (left.type === "xml" && right.type === "xml") {
-    return left.part === right.part && left.start < right.end && left.end > right.start;
-  }
-  if (left.type === "region" && right.type === "region") {
-    return left.page === right.page && outlinesMeet(left.polygon, right.polygon);
-  }
-  if (left.type === "media" && right.type === "media") {
-    return left.part === right.part && outlinesMeet(left.polygon, right.polygon);
-  }
-  if (left.type === "cells" && right.type === "cells") {
-    const within = (from: number, to: number | null, at: number, end: number | null) =>
-      (to === null || at <= to) && (end === null || from <= end);
-    return (
-      left.sheet === right.sheet &&
-      within(left.startRow, left.endRow, right.startRow, right.endRow) &&
-      within(left.startColumn, left.endColumn, right.startColumn, right.endColumn)
-    );
-  }
-  return false;
+const coversItem = (items: ReadonlyArray<LayerItem>) => {
+  const ranges = items
+    .filter((item) => item.action !== "keep")
+    .map((item) => targetRange(item.target));
+  const grouped = Map.groupBy(ranges, (range) => range.key);
+  const indexes = new Map([...grouped].map(([key, spans]) => [key, endBefore(spans)] as const));
+  return (target: ItemTarget) => {
+    const { key, start, end } = targetRange(target);
+    return (indexes.get(key)?.(start + 1) ?? 0) >= end;
+  };
 };
 
 /**
@@ -504,22 +485,29 @@ export const refreshLayerItems = (
       justListed && (was?.action ?? chosen.get(valueOfItem(item) ?? "")) === "keep";
     if (keptBefore) return { ...item, action: layer.defaultMode };
     if (was?.overridden === true) {
-      return { ...item, action: was.action, overridden: true, replacement: was.replacement };
+      return {
+        ...item,
+        action: was.action,
+        overridden: true,
+        replacement: was.kind === item.kind ? was.replacement : undefined,
+      };
     }
     const action = chosen.get(valueOfItem(item) ?? "");
     if (action !== undefined) return { ...item, action, overridden: true };
     const decided = item.action === "keep" ? item : { ...item, action: layer.defaultMode };
-    return was?.replacement === undefined || was.action !== decided.action
+    return was?.replacement === undefined || was.action !== decided.action || was.kind !== item.kind
       ? decided
       : { ...decided, replacement: was.replacement };
   });
   const places = new Set(items.map(placeOf));
+  const covered = coversItem(items);
+  const redacted = coversItem(items.filter((item) => item.action === "redact"));
   const stillHidden = auto.filter(
     (item) =>
       item.action !== "keep" &&
       !places.has(placeOf(item)) &&
       !sentAsWritten(item) &&
-      items.every((other) => !targetsMeet(other.target, item.target)),
+      !(item.action === "redact" ? redacted : covered)(item.target),
   );
   return touched(layer, {
     items: [...items, ...stillHidden, ...layer.items.filter((item) => item.source === "manual")],

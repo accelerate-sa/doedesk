@@ -1,8 +1,15 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { useAtomValue } from "@effect/atom-react";
+import { PROTECTION_NAMES, sameProtection } from "@t3tools/client-runtime/state/chat-copy";
 import { useComposerMenuState } from "../chat/useComposerMenuState";
 import { m as resolveMessage } from "../../i18n/messages";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type DeidentifyProtection,
+  GENERAL_PROTECTION,
+  protectionPreset,
+} from "@t3tools/contracts";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { mapAtomCommandResult, settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -34,6 +41,9 @@ import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environmen
 import { useThreadShells, waitForProjectRemoval } from "../../state/entities";
 import { refreshProjectFaviconUrl } from "../../state/assets";
 import { projectEnvironment } from "../../state/projects";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { ProtectionEditor } from "../deidentify/FolderProtection";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -257,6 +267,69 @@ export function ProjectSettingsPanel({
       allMembers={selected.memberProjects}
       hasOtherMembers={members.length < selected.memberProjects.length}
     />
+  );
+}
+
+function ProjectProtection({
+  member,
+  grouped,
+}: {
+  member: SidebarProjectGroupMember;
+  grouped: boolean;
+}) {
+  const gt = useGT();
+  const environmentId = member.environmentId;
+  const projectId = member.id;
+  const canEdit = useAtomValue(serverEnvironment.deidentifyPolicy.permissionAtom(environmentId));
+  const ask = useAtomCommand(serverEnvironment.deidentifyPolicy, { reportFailure: false });
+  const m = useMessages();
+  const [confirmed, setConfirmed] = useState<keyof typeof PROTECTION_NAMES | null>(null);
+  const [editing, setEditing] = useState<DeidentifyProtection | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  if (!canEdit) return null;
+  const open = async () => {
+    setLoading(true);
+    const result = await ask({ environmentId, input: { projectId } });
+    setLoading(false);
+    setFailed(result._tag !== "Success");
+    if (result._tag === "Success") {
+      const value = result.value.protection ?? GENERAL_PROTECTION;
+      setEditing(value);
+      setConfirmed(protectionPreset(value));
+    }
+  };
+  const save = async (protection: DeidentifyProtection) => {
+    const result = await ask({ environmentId, input: { projectId, policy: { protection } } });
+    const ok = result._tag === "Success" && sameProtection(result.value.protection, protection);
+    if (ok) setConfirmed(protectionPreset(protection));
+    return ok;
+  };
+  return (
+    <>
+      <SettingsRow
+        title={
+          confirmed && !failed
+            ? [gt`Folder protection`, m(PROTECTION_NAMES[confirmed])].join(" · ")
+            : gt`Folder protection`
+        }
+        description={
+          failed
+            ? gt`The computer did not confirm this change. Check your connection and DoeDesk version, then try again.`
+            : grouped
+              ? [member.environmentLabel ?? environmentId, member.workspaceRoot].join(" · ")
+              : gt`Applies to files, messages and tool results in masked and redacted chats. It cannot take back information already shared.`
+        }
+        control={
+          <Button size="sm" variant="outline" disabled={loading} onClick={() => void open()}>
+            <T>Change protection</T>
+          </Button>
+        }
+      />
+      {editing === null ? null : (
+        <ProtectionEditor current={editing} close={() => setEditing(null)} save={save} />
+      )}
+    </>
   );
 }
 
@@ -640,6 +713,13 @@ function ProjectDetail({
               </div>
             }
           />
+          {group.memberProjects.map((member) => (
+            <ProjectProtection
+              key={JSON.stringify([member.environmentId, member.id])}
+              member={member}
+              grouped={group.memberProjects.length > 1}
+            />
+          ))}
           {canOrganize ? (
             <>
               <SettingsRow

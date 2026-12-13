@@ -10,7 +10,16 @@ const usePolicies = create<{
 }>(() => ({ byProject: {} }));
 
 export const rememberDeidentifyPolicy = (projectId: string, policy: DeidentifyPolicy): void =>
-  usePolicies.setState((state) => ({ byProject: { ...state.byProject, [projectId]: policy } }));
+  usePolicies.setState((state) => ({
+    byProject: {
+      ...state.byProject,
+      [projectId]: {
+        defaultMode: policy.defaultMode,
+        requireReviewBeforeAi: policy.requireReviewBeforeAi,
+        alwaysReviewBeforeSend: policy.alwaysReviewBeforeSend,
+      },
+    },
+  }));
 
 /** Null until the server has answered for this folder. */
 export const useKnownDeidentifyPolicy = (

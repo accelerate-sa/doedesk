@@ -4,6 +4,12 @@
  */
 
 const HAS_SURROGATE = /[\uD800-\uDFFF]/;
+export const splitsCharacter = (text: string, at: number): boolean =>
+  at > 0 &&
+  at < text.length &&
+  /[\uD800-\uDBFF]/u.test(text[at - 1] ?? "") &&
+  /[\uDC00-\uDFFF]/u.test(text[at] ?? "");
+
 const ALL_ASCII = /^[\u0000-\u007F]*$/;
 
 /**
@@ -67,7 +73,11 @@ export const utf8BytesToUtf16 = (
 /** Longest text sent in one piece, as for DoeDesk's own detection service. */
 export const MAX_CHUNK_LENGTH = 4000;
 
-/** Splits a long text at a line or a word, and never between the two halves of one character. */
+// OCR can wrap a name just after its field label. Prefer a nearby sentence or paragraph
+// boundary without sending the same private text twice. Don't split at initials or "Dr.".
+const STOP = /(?:\n[ \t]*\r?\n|(?:[!?؟؛;]|[\p{Ll}\p{Script=Arabic}\p{N}]{3}\.)\s)\s*/gu;
+
+/** Splits a long text without dividing a surrogate pair. */
 export const splitIntoChunks = (
   text: string,
   maxLength = MAX_CHUNK_LENGTH,
@@ -81,9 +91,13 @@ export const splitIntoChunks = (
       const window = text.slice(offset, end);
       const lineBreak = window.lastIndexOf("\n");
       const space = window.lastIndexOf(" ");
-      const cut = lineBreak > maxLength / 2 ? lineBreak : space > maxLength / 2 ? space : -1;
+      let cut = lineBreak > maxLength / 2 ? lineBreak : space > maxLength / 2 ? space : -1;
+      const from = Math.max(Math.ceil(maxLength / 2), window.length - 192);
+      for (const stop of window.slice(from).matchAll(STOP)) {
+        cut = from + stop.index + stop[0].length - 1;
+      }
       if (cut !== -1) end = offset + cut + 1;
-      else if (/[\uD800-\uDBFF]/.test(text[end - 1] ?? "")) end -= 1;
+      else if (splitsCharacter(text, end) && end > offset + 1) end -= 1;
     }
     chunks.push({ offset, text: text.slice(offset, end) });
     offset = end;

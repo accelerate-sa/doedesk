@@ -1289,15 +1289,20 @@ export const layer: Layer.Layer<
         Deidentification.DeidentificationService,
       );
       if (Option.isSome(deidentification)) {
-        const policy = yield* deidentification.value.policy({
-          projectId: projection.thread.projectId,
-        });
-        if (policy.requireReviewBeforeAi) {
-          const workspace = yield* deidentification.value
-            .workspace(projection.thread.projectId)
-            .pipe(Effect.result);
+        const policy = yield* deidentification.value
+          .policy({
+            projectId: projection.thread.projectId,
+          })
+          .pipe(Effect.catchDefect(() => Effect.succeed(null)));
+        if (policy === null || policy.requireReviewBeforeAi) {
+          const workspace =
+            policy === null
+              ? null
+              : yield* deidentification.value
+                  .workspace(projection.thread.projectId)
+                  .pipe(Effect.result);
           const unreviewed =
-            workspace._tag === "Success"
+            workspace?._tag === "Success" && !workspace.success.truncated
               ? workspace.success.files.filter((file) => file.status !== "reviewed")
               : null;
           if (unreviewed === null || unreviewed.length > 0) {

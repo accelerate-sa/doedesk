@@ -27,6 +27,22 @@ describe("the shape of a stand-in", () => {
     expect(kindOfPlaceholder("DOE_IBAN_FBJD2")).toBe("IBAN");
   });
 
+  it("restores relative days and age bands at every possible streaming split", () => {
+    for (const [token, kind] of [
+      ["DOE_DAYMINUS123456_ABCDD", "DAY"],
+      ["DOE_DAYPLUS0_ZT3HS", "DAY"],
+      ["DOE_AGE100TO109_M2STK", "BAND"],
+      ["DOE_AGE20TO29_M2STK", "BAND"],
+    ] as const) {
+      expect(kindOfPlaceholder(token)).toBe(kind);
+      expect(token.match(placeholderPattern())).toEqual([token]);
+      for (let i = 1; i < token.length; i++) {
+        expect(partialPlaceholderStart("موعد " + token.slice(0, i))).toBe(5);
+      }
+      expect(partialPlaceholderStart("موعد " + token)).toBe(-1);
+    }
+  });
+
   it("finds where a stream may have split a stand-in", () => {
     // A code that ends in the letter a stand-in starts with must not be held back for ever.
     expect(partialPlaceholderStart("Dear DOE_PERSON_ABCDD")).toBe(-1);

@@ -1,10 +1,12 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { isProfileKind } from "../placeholders.ts";
 import type { DeidentificationAction, DeidentificationMode } from "../pseudonymizer.ts";
 import { docxHandler } from "./formats/docx.ts";
 import { imageHandler } from "./formats/image.ts";
 import { pdfHandler } from "./formats/pdf.ts";
+import { isUnreadPicture } from "./formats/pictures.ts";
 import { pptxHandler } from "./formats/pptx.ts";
 import {
   asListed,
@@ -96,20 +98,28 @@ export interface DeidentifyFileOptions {
 /**
  * The person's lists and image-graphics policy as a stamp: the vault's own count of their
  * changes, the words that are never hidden in this file's folder, and whether non-text unread
- * marks are covered. Nothing while they have no list and unread marks stay off: a layer made
- * before is as good as one made now.
+ * marks are covered. Changing baseline detection also invalidates older reviews and copies.
  */
 export const rulesStamp = (context: DeidentifyContext): string | undefined => {
   const words = (context.neverMask ?? []).map(normalizeForVault).toSorted();
   const revision = context.pseudonymizer.vault.rulesRevision;
   const coverInk = context.policy?.coverUnreadInk === true;
-  if (revision === 0 && words.length === 0 && !coverInk) return undefined;
+  const profile = context.pseudonymizer.protectionStamp;
   const base =
     revision === 0 && words.length === 0
       ? "0"
       : `${revision}:${hashOfFile(Buffer.from(words.join("\n"), "utf8")).slice(0, 16)}`;
-  return coverInk ? `${base}:ink` : base;
+  return protectionPrefix(profile) + base + (coverInk ? ":ink" : "");
 };
+
+// A new detector generation can change the boundaries of an approved mask. List edits
+// within the same generation and profile are already the person's own decisions.
+const protectionPrefix = (stamp: string | undefined) => "v5.1:" + (stamp ?? "") + ":";
+
+export const isProtectionCurrent = (
+  layer: DeidentificationLayer,
+  stamp: string | undefined,
+): boolean => layer.rules?.startsWith(protectionPrefix(stamp)) === true;
 
 /**
  * What was found, as the person's lists decide it: a value they said is never hidden is kept
@@ -124,6 +134,7 @@ export const withRules = (
   // What the person asked for in any case is one value in every case.
   return withValues(items, pinned).map((item): LayerItem => {
     if (item.source !== "auto" || item.preview === undefined) return item;
+    if (isProfileKind(item.kind)) return { ...item, rule: "hide" };
     if (isNeverHidden(context, item.preview)) return { ...item, action: "keep", rule: "keep" };
     return pinned(item.preview) ? { ...item, rule: "hide" } : item;
   });
@@ -158,7 +169,10 @@ export const deidentifyFile = async (
     const same = reconcileLayerOnFileChange(existing, { fileHash, fileMtimeMs, items: [] }).layer;
     if (same.rules === rules && options.refresh !== true) return same;
     const again = await handler.detect(file, effectiveContext, same.defaultMode);
+    const recovered = same.warnings.length > 0 && again.warnings.length === 0;
     const sentAsWritten = (item: LayerItem) =>
+      (recovered && isUnreadPicture(item)) ||
+      (isProfileKind(item.kind) && !item.overridden) ||
       (item.preview !== undefined && isNeverHidden(effectiveContext, item.preview)) ||
       (!effectiveCoverInk && item.origin === "ink" && item.overridden !== true);
     return {
@@ -168,6 +182,11 @@ export const deidentifyFile = async (
         again.warnings,
         sentAsWritten,
       ),
+      reviewState:
+        same.reviewState === "reviewed" &&
+        (recovered || !isProtectionCurrent(same, effectiveContext.pseudonymizer.protectionStamp))
+          ? "stale"
+          : same.reviewState,
       rules,
     };
   }
