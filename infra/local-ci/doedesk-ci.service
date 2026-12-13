@@ -1,0 +1,10 @@
+[Unit]
+Description=DoeDesk offline checks for the latest default branch commit
+
+[Service]
+Type=oneshot
+ExecStart=%h/doedesk-ci/control/report poll
+TimeoutStartSec=20min
+UMask=0077
+NoNewPrivileges=yes
+SuccessExitStatus=75

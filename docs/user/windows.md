@@ -4,9 +4,26 @@ What is different on Windows, in one place. Everything else in this guide applie
 
 ## Installing
 
-Run `DoeDesk-x64.exe` from [doedesk.com/download](https://doedesk.com/download). The installer
-is not code-signed yet, so Windows shows a SmartScreen warning: choose **More info**, then
-**Run anyway**. It installs for your account alone and does not ask for an administrator.
+Download `DoeDesk-x64.exe` from [doedesk.com/download](https://doedesk.com/download) or the
+[official release](https://github.com/accelerate-sa/doedesk/releases/latest). It installs for
+your account without administrator access. The installer is not yet code-signed.
+
+### Windows 11 installation blocks
+
+Check which warning Windows shows. On a managed PC, ask your IT team before changing any settings.
+
+- **“Windows protected your PC” (SmartScreen):** If you downloaded the installer from an official
+  link above, choose **More info → Run anyway** when available. Leave SmartScreen on.
+- **Microsoft Store apps only:** Open **Settings → Apps → Advanced app settings → Choose where
+  to get apps**. Select **Anywhere**, run the installer, then restore your previous setting.
+  [Microsoft’s app installation settings](https://support.microsoft.com/en-us/windows/apps/change-your-app-recommendation-settings-in-windows)
+- **“Smart App Control blocked an app”:** There is no exception for just DoeDesk. Turning this
+  protection off affects **every app on the PC**. Recent Windows updates let you turn it back on,
+  but older versions may require a reset or reinstall. Read the confirmation before proceeding.
+  If you accept that trade-off, open **Windows Security → App & browser control → Smart App
+  Control settings**, select **Off**, confirm and retry the installer. To restore protection,
+  return to the same settings and select **On** if available.
+  [Microsoft’s Smart App Control FAQ](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)
 
 ## Which AI tools work on confidential files
 

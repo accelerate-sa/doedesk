@@ -13,8 +13,8 @@ DoeDesk is a desktop app for Mac, Windows and Linux. Download it from
 - **Mac:** open the `.dmg` and drag DoeDesk to Applications. The app is signed and notarized by
   Apple. Keep it on the Mac's startup disk: from an external disk or the disk image it cannot
   update itself.
-- **Windows:** run the installer. It is not code-signed yet, so Windows shows a SmartScreen
-  warning: choose **More info**, then **Run anyway**.
+- **Windows:** run the installer. If Windows blocks it, [check which warning you see](./windows.md#windows-11-installation-blocks)
+  before changing any security settings.
 - **Linux:** make the AppImage executable and run it (`chmod +x DoeDesk-*.AppImage`), or
   install the package with `sudo apt install ./DoeDesk-amd64.deb` (`DoeDesk-arm64.deb` on Arm).
 

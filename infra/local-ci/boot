@@ -1,0 +1,11 @@
+set -euo pipefail
+cd /tmp
+# Never unpack the source on the host or in the outer container.
+cat > source.tgz
+cp /base ramdisk
+echo source.tgz | cpio -o -H newc >> ramdisk
+rm source.tgz
+exec timeout -k 5 600 qemu-system-x86_64 \
+  -nodefaults -no-user-config -no-reboot -display none -monitor none -serial stdio \
+  -nic none -accel tcg -cpu max -m 2048 -sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny \
+  -kernel /kernel -initrd ramdisk -append 'console=ttyS0 quiet panic=1 random.trust_cpu=on'

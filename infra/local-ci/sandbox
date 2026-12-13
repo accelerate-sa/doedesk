@@ -1,0 +1,6 @@
+#!/bin/bash
+set -euo pipefail
+exec docker run --rm -i --pull=never --network=none --read-only --cap-drop=ALL \
+  --security-opt=no-new-privileges --pids-limit=32 --cpus=2 --memory=4g --memory-swap=4g \
+  --user=65534:65534 --tmpfs=/tmp:rw,noexec,nosuid,nodev,size=800m \
+  --log-driver=none doedesk-offline:v1

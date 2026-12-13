@@ -1,6 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off
-// Checks DoeDesk's Windows and Linux release files before they are uploaded
-// (.github/workflows/doedesk-release*.yml).
+// Checks DoeDesk's Windows and Linux release files before they are uploaded.
 //
 //   payload --resources <dir> --update-repository <owner/repo> [--fonts <dir>] [--relay-url <origin>]
 //     The packaged app's resources folder: app-update.yml points the updater at

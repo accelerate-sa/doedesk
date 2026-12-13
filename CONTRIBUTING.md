@@ -2,7 +2,7 @@
 
 ## DoeDesk
 
-DoeDesk does not take public issues or pull requests. To report a problem or ask for something, write to [hello@doedesk.com](mailto:hello@doedesk.com). Security reports follow [SECURITY.md](./SECURITY.md).
+Public issues are closed. Please contact us before opening a pull request. A maintainer can run offline checks on a reviewed commit. New commits require a fresh review. To report a problem or ask for something, write to [hello@doedesk.com](mailto:hello@doedesk.com). Security reports follow [SECURITY.md](./SECURITY.md).
 
 DoeDesk is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code). A fix for something DoeDesk shares with T3 Code (the agent runtime, remote access, the developer tools) belongs upstream, in T3 Code's repository and under its rules, and reaches DoeDesk when the next T3 Code version is merged. Do not open DoeDesk-specific issues or pull requests there.
 

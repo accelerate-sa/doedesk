@@ -1,0 +1,29 @@
+#!/bin/busybox sh
+set -eu
+/bin/busybox --install -s /bin
+export PATH=/bin HOME=/tmp
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+trap 'poweroff -f' EXIT
+cd /work
+chown 65534:65534 .
+# Run the archive reader and tests without access to the guest console.
+cat >/check <<'CHECK'
+set -eu
+tar -xzf /source.tgz --strip-components=1
+bun /parse.ts
+cd packages/shared/src
+for name in String cliArgs changedFileKind; do
+  sed -i 's|"vite-plus/test"|"bun:test"|' "$name.test.ts"
+done
+bun test ./String.test.ts ./cliArgs.test.ts ./changedFileKind.test.ts
+CHECK
+mkdir /etc
+echo 'nobody:x:65534:65534::/tmp:/bin/sh' >/etc/passwd
+chmod 644 /source.tgz
+setpriv --nnp su -s /bin/sh nobody -c 'sh /check' </dev/null >/dev/null 2>&1 || {
+  echo DOEDESK_FAILURE
+  exit 1
+}
+echo DOEDESK_SUCCESS

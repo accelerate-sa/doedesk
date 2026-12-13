@@ -1,0 +1,80 @@
+#!/bin/bash
+# Install out of tree on the maintainer's PC. Never source files from the revision under test.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+root=$(dirname "$PWD")
+repo=accelerate-sa/doedesk
+export GH_HOST=github.com GH_PROMPT_DISABLED=1 DOCKER_CONFIG="$root/docker-config"
+exec 9>"$root/report.lock"
+flock -n 9 || exit 75
+api() { timeout 40 gh api "repos/$repo/$1" "${@:2}"; }
+head_sha() { api git/ref/heads/doedesk --jq .object.sha; }
+valid() { [[ $1 =~ ^[0-9a-f]{40}$ ]]; }
+mode=${1:-poll}
+context=doedesk/offline
+label="Workspace TS syntax and shared smoke tests"
+case "$mode" in
+  poll)
+    sha=$(head_sha)
+    valid "$sha" || exit 2
+    [[ $(cat "$root/last-offline" 2>/dev/null || :) != "$sha" ]] || exit 0
+    ;;
+  pr)
+    [[ $# == 3 && $2 =~ ^[1-9][0-9]{0,9}$ ]] && valid "$3" || exit 2
+    sha=$(api "pulls/$2" --jq 'select(.state=="open" and .base.ref=="doedesk") | .head.sha')
+    [[ "$sha" == "$3" ]] || { echo "PR closed, wrong base or head changed; review again." >&2; exit 2; }
+    ;;
+  full|release_smoke)
+    [[ $# == 2 ]] && valid "$2" || exit 2
+    sha=$(head_sha)
+    [[ "$sha" == "$2" ]] || { echo "Only the reviewed doedesk tip is eligible." >&2; exit 2; }
+    context=doedesk/$mode
+    label="Trusted local CI: $mode"
+    ;;
+  *) exit 2 ;;
+esac
+
+status() {
+  api "statuses/$sha" -X POST -f "state=$1" -f "context=$context" -f "description=$label: $2" --silent
+}
+work=$(mktemp -d "$root/run.XXXXXXXX")
+pending=false
+cleanup() {
+  if $pending; then status error 'runner interrupted or unavailable' || :; fi
+  rm -rf -- "$work"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
+status pending running
+pending=true
+result=failure
+case "$mode" in
+  poll|pr)
+    # Public, immutable archive. Never fetch a contributor URL or unpack on the host.
+    curl --disable -fsS --proto '=https' --max-filesize 314572800 --max-time 180 \
+      "https://codeload.github.com/$repo/tar.gz/$sha" -o "$work/source"
+    (ulimit -f 128; ./sandbox <"$work/source" >"$work/result")
+    case "$(tr -d '\r' <"$work/result" | grep -Ex 'DOEDESK_(SUCCESS|FAILURE)' || :)" in
+      DOEDESK_SUCCESS) result=success ;;
+      DOEDESK_FAILURE) ;;
+      *) exit 1 ;;
+    esac
+    ;;
+  full|release_smoke)
+    # Only a locally approved, already merged commit may use the networked build caches.
+    git init -q --bare "$work/source.git"
+    GIT_TERMINAL_PROMPT=0 timeout 300 git -C "$work/source.git" -c credential.helper= \
+      fetch --quiet --no-tags --depth=1 "https://github.com/$repo.git" "$sha"
+    chmod -R a+rX "$work/source.git"
+    job=all
+    if [[ $mode == release_smoke ]]; then job=release_smoke; fi
+    if LOCAL_CI_REPO="$work/source.git" "$root/local-ci/local-ci.sh" "$sha" "$job" \
+        >"$root/$sha-$mode.log" 2>&1; then result=success; fi
+    ;;
+esac
+status "$result" "$result"
+pending=false
+if [[ $mode == poll ]]; then printf '%s\n' "$sha" >"$root/last-offline"; fi
+echo "$context $sha $result"
+[[ $result == success ]]
