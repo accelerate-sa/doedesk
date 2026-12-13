@@ -6,7 +6,21 @@
   ${StrRep}
   !define T3StrRep '${StrRep}'
   Var t3AppWasRunning
+  !ifndef DO_NOT_CREATE_DESKTOP_SHORTCUT
+    Var doeHadDesktopLink
+  !endif
 !endif
+
+; The old uninstaller can delete the shortcut even when asked to keep it.
+; Remember the user's choice before it runs, not after uninstallOldVersion.
+!macro customInit
+  !ifndef DO_NOT_CREATE_DESKTOP_SHORTCUT
+    !insertmacro setLinkVars
+    ${If} ${FileExists} "$oldDesktopLink"
+      StrCpy $doeHadDesktopLink 1
+    ${EndIf}
+  !endif
+!macroend
 
 !macro customAppRunningMessages
   !ifndef BUILD_UNINSTALLER
@@ -61,6 +75,16 @@
 !macroend
 
 !macro customInstall
+  !ifndef DO_NOT_CREATE_DESKTOP_SHORTCUT
+    ${If} $doeHadDesktopLink == 1
+    ${AndIfNot} ${isNoDesktopShortcut}
+    ${AndIfNot} ${FileExists} "$newDesktopLink"
+      CreateShortCut "$newDesktopLink" "$appExe" "" "$appExe" 0 "" "" "${APP_DESCRIPTION}"
+      ClearErrors
+      WinShell::SetLnkAUMI "$newDesktopLink" "${APP_ID}"
+    ${EndIf}
+  !endif
+
   !ifndef DO_NOT_CREATE_START_MENU_SHORTCUT
     ${IfNot} ${FileExists} "$newStartMenuLink"
       !insertmacro createMenuDirectory
