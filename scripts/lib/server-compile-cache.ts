@@ -148,7 +148,7 @@ export async function generatePreparedServerCache(resourcesInput: string): Promi
   const prepared = NodePath.join(resources, "server-compile-cache");
   const archive = NodeFS.existsSync(NodePath.join(resources, "server.asar"))
     ? "server.asar"
-    : NodeFS.existsSync(NodePath.join(resources, "app.asar.unpacked/apps/server/dist"))
+    : NodeFS.existsSync(NodePath.join(resources, "app.asar.unpacked/apps/server/dist/bin.mjs"))
       ? "app.asar.unpacked"
       : "app.asar";
   const dist = NodePath.join(resources, archive, "apps/server/dist");

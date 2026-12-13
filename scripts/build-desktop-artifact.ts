@@ -2852,8 +2852,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
             ...(platform === "linux"
               ? [
                   "apps/server/**/*",
-                  "apps/desktop/dist-electron/{compileCache,serverCompileCache}.cjs",
-                  "apps/desktop/dist-electron/backend/**/*",
+                  // The cache and recovery entry points share content-hashed chunks.
+                  "apps/desktop/dist-electron/**/*.cjs",
                   "node_modules/**/*",
                   "package.json",
                 ]

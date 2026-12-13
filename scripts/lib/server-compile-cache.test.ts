@@ -62,6 +62,10 @@ it.each([
     const dist = NodePath.join(archive, "apps/server/dist");
     const helper = NodePath.join(archive, "apps/desktop/dist-electron/serverCompileCache.cjs");
     NodeFS.mkdirSync(dist, { recursive: true });
+    NodeFS.mkdirSync(NodePath.join(resources, "app.asar.unpacked/apps/server/dist/client/assets"), {
+      recursive: true,
+    });
+    NodeFS.writeFileSync(NodePath.join(dist, "bin.mjs"), "");
     NodeFS.mkdirSync(NodePath.dirname(helper), { recursive: true });
     NodeFS.writeFileSync(NodePath.join(dist, "binCli-fixture.mjs"), "export const answer = 42;");
     NodeFS.writeFileSync(NodePath.join(dist, "server-fixture.mjs"), "export const answer = 43;");
