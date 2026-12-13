@@ -1,4 +1,5 @@
 import { toLatinDigits } from "./calendar.ts";
+import { isShortDial } from "./fixedFormats.ts";
 import { protectionFor, type Protection } from "./protection.ts";
 import { fileNameOf, isCodeToken, wordsOfFileName } from "./codeTokens.ts";
 import { typeOf } from "./fileLabels.ts";
@@ -381,13 +382,21 @@ export class Pseudonymizer {
 
   tokenFor(kind: EntityKind, surface: string): string {
     // A picture gets one label. Its OCR line wraps must not appear in a later typed response.
-    return this.vault.tokenFor(kind, surface.replace(/[\r\n\t]+/gu, " "), this.#profile?.scope);
+    // A direct extension in one file is not a global rule for every future amount or year.
+    return this.vault.tokenFor(
+      kind,
+      surface.replace(/[\r\n\t]+/gu, " "),
+      this.#profile?.scope,
+      !isShortDial(kind, surface),
+    );
   }
 
   /** A single finding can span rows. Preserve the actual structure when rewriting text. */
   maskTextValue(kind: EntityKind, surface: string): string {
     if (!/[\r\n\t]/u.test(surface)) return this.tokenFor(kind, surface);
-    return surface.replace(/\S(?:[^\r\n\t]*\S)?/gu, (part) => this.tokenFor(kind, part));
+    return surface.replace(/\S(?:[^\r\n\t]*\S)?/gu, (part) =>
+      this.vault.tokenFor(kind, part, this.#profile?.scope),
+    );
   }
 
   /**

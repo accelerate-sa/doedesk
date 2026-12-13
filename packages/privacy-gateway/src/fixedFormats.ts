@@ -435,7 +435,11 @@ const ACCOUNT_WORDS_AFTER =
   /^\s{0,3}(?:رقم\s+(?:ال)?حساب|(?:ال)?حساب\s+(?:(?:ال)?بنكي|المستفيد|المصرفي))/u;
 /** Words for a way to reach someone: the number after them is a phone number, never readable. */
 const CONTACT_WORDS =
-  /جوال|هاتف|تواصل|اتصال|واتس|فاكس|(?<![a-z])(?:phone|mobile|tel|call|fax|whatsapp|contact)(?![a-z])/giu;
+  /جوال|هاتف|تواصل|اتصال|اتصل|تحويلة|واتس|فاكس|(?<![a-z])(?:phone|mobile|tel|telephone|call|dial|extension|ring|fax|whatsapp|contact)(?![a-z])/giu;
+// Short numbers need a field of their own, not just a nearby mention of a call.
+const PHONE_FIELD =
+  /(?<!\p{L})(?:(?:direct (?:dial|line)|phone|telephone|mobile|tel|ext\.?|(?:phone|use|dial) extension|extension(?=\s*[:#]))(?: (?:number|no\.?))?|(?:ال)?تحويلة(?: الموظف)?|(?:ال)?رقم الداخلي|(?:ال)?(?:هاتف|جوال)(?: المباشر)?)\s*[:：=#]?\s*$/iu;
+
 const MEASURE_AFTER = /^\s*(?:units? sold|bytes|sqm|متر(?:اً)? مربع)(?!\p{L})/iu;
 const CURRENCY_AFTER =
   /^\s*\(?(?:ريال(?:اً|ات)?|ر\s?\.\s?س|دولار|درهم|دينار|SAR|SR|riyals?|USD|EUR|AED|QAR|KWD|GBP|dollars?)(?!\p{L})/iu;
@@ -444,6 +448,7 @@ const CONTEXT_REACH = 48;
 type NumberContext =
   | "identifier"
   | "contact"
+  | "phoneField"
   | "readable"
   | "product"
   | "money"
@@ -458,6 +463,9 @@ type NumberContext =
   | "birth"
   | undefined;
 
+export const isShortDial = (kind: EntityKind, value: string): boolean =>
+  kind === "PHONE" && /^\p{Nd}{2,6}$/u.test(value);
+
 export const readableNumber = (cue: NumberContext): boolean =>
   cue === "readable" || cue === "product" || cue === "money" || cue === "pay";
 
@@ -471,6 +479,7 @@ const lastMatch = (pattern: RegExp, text: string): { start: number; end: number 
 
 const contextOfWords = (source: string): NumberContext => {
   const words = source.replace(/[\u064b-\u0652\u0670\u061c\u200e\u200f\u0640]/gu, "");
+  if (PHONE_FIELD.test(words)) return "phoneField";
   if (PRODUCT.test(words)) return "product";
   const reference = lastMatch(REFERENCE_WORDS, words);
   const date = lastMatch(EVENT_WORDS, words);
@@ -652,6 +661,7 @@ export const numberContexts = (text: string) => {
         cue === "identifier" ||
         cue === "account" ||
         cue === "contact" ||
+        cue === "phoneField" ||
         EXPLICIT_RECORD.test(words)
       )
         return cue;
@@ -777,7 +787,9 @@ const findIdentifiers = (text: string): ReadonlyArray<DetectedEntity> => {
     const explicit = EXPLICIT_RECORD.test(text.slice(Math.max(0, start - 38), start));
     if (raw.includes(".") && !explicit && context !== "deed" && context !== "reference") continue;
     const digits = raw.replace(/[^0-9]/g, "").length;
-    if (context === "parcel") {
+    if (context === "phoneField" && /^[0-9]{2,4}$/.test(raw)) {
+      found.push({ start, end, kind: "PHONE" });
+    } else if (context === "parcel") {
       found.push({ start, end, kind: "PARCEL" });
     } else if (
       (context === "reference" || context === "deed") &&
@@ -800,7 +812,9 @@ const findIdentifiers = (text: string): ReadonlyArray<DetectedEntity> => {
   for (const match of text.matchAll(REFERENCE_DIGITS)) {
     const end = match.index + match[0].length;
     const context = contextOfNumber(match.index, end);
-    if (
+    if (context === "phoneField" && match[0].length < 10) {
+      found.push({ start: match.index, end, kind: "PHONE" });
+    } else if (
       context === "reference" ||
       context === "deed" ||
       context === "parcel" ||
@@ -842,7 +856,7 @@ const findIdentifiers = (text: string): ReadonlyArray<DetectedEntity> => {
         idShaped)
     ) {
       found.push({ start: match.index, end, kind: "ID" });
-    } else if (context === "contact") {
+    } else if (context === "contact" || context === "phoneField") {
       found.push({ start: match.index, end, kind: "PHONE" });
     }
   }

@@ -106,7 +106,7 @@ describe("ten-digit numbers", () => {
       ["0551234567", "PHONE"],
       ["6012345678", "PHONE"],
     ]);
-    // Eight-digit local phones and Persian-digit phones survive normalization; shorter numbers drop.
+    // A direct extension is a way to reach someone, even when it is shorter than a local number.
     const phoneDetector: Detector = {
       detect: () =>
         Promise.resolve([
@@ -120,7 +120,11 @@ describe("ten-digit numbers", () => {
     expect(await masked("Call 3912-4567 or ۰۹۱۲۳۴۵۶۷ ext 1234", [phoneDetector])).toEqual([
       ["3912-4567", "PHONE"],
       ["۰۹۱۲۳۴۵۶۷", "PHONE"],
+      ["1234", "PHONE"],
     ]);
+    expect(await masked("تحويلة الموظف: ٤٨٣٢؛ المبلغ: ٤٨٣٢ ريال")).toEqual([["٤٨٣٢", "PHONE"]]);
+    expect(await masked("Direct dial\tUnits sold\n317\t317")).toEqual([["317", "PHONE"]]);
+    expect(await masked("Call duration: 317 minutes; extension of 30 days; 4832")).toEqual([]);
   });
 
   it("does not turn a card, bank account or birthday into an amount or event", async () => {

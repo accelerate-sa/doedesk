@@ -5,6 +5,7 @@ import { calendarDates } from "./calendar.ts";
 import {
   type DetectedEntity,
   findFixedFormats,
+  isShortDial,
   numberContexts,
   readableNumber,
   toLatinDigits,
@@ -344,7 +345,7 @@ export const makeRemoteDetector = (options: RemoteDetectorOptions): Detector => 
 };
 
 const EDGE_NOISE = /^[\s()[\]{}<>.,;:،؛"'`|]+|[\s()[\]{}<>.,;:،؛"'`|]+$/g;
-const MIN_PHONE_DIGITS = 7;
+const PHONE_FRAGMENT_DIGITS = 7;
 
 /** A short tag needs corroboration before the noise filters. A short phone
  * next to the other half, or a signed letter of a serial, isn't noise. */
@@ -380,7 +381,7 @@ const fragmentKind = (text: string, left: DetectedEntity, right: DetectedEntity)
   const shortPhone = (s: DetectedEntity) =>
     s.kind === "PHONE" &&
     s.end - s.start <= 16 &&
-    (text.slice(s.start, s.end).match(/\p{Nd}/gu)?.length ?? 0) < MIN_PHONE_DIGITS;
+    (text.slice(s.start, s.end).match(/\p{Nd}/gu)?.length ?? 0) < PHONE_FRAGMENT_DIGITS;
   if (!(shortPhone(left) || shortPhone(right))) return;
   // Optical readers exchange 0 with O or ه, and 1 with I, l or ا.
   if (
@@ -440,14 +441,7 @@ export const normalizeSpans = (
       /^(?:plot|parcel|lot|(?:رقم )?(?:ال)?قطعة(?: رقم)?)$/iu.test(trimmed)
     )
       continue;
-    if (entity.kind === "PHONE") {
-      const digits = trimmed.match(/\p{Nd}/gu)?.length ?? 0;
-      if (
-        digits < MIN_PHONE_DIGITS &&
-        !(digits >= 5 && (trimmed.match(/[0-9٠-٩۰-۹OlI]/gu)?.length ?? 0) >= MIN_PHONE_DIGITS)
-      )
-        continue;
-    }
+    if (entity.kind === "PHONE" && !/\p{Nd}/u.test(trimmed)) continue;
     normalized.push({ start, end: start + trimmed.length, kind: entity.kind });
   }
   return normalized;
@@ -504,6 +498,10 @@ const reconcile = (
             : date.event || entity.kind === "ID" || entity.kind === "OTHER")
         )
           return false;
+      }
+      if (isShortDial(entity.kind, surface)) {
+        const cue = contextOfNumber(entity.start, entity.end);
+        return cue !== undefined && !readableNumber(cue);
       }
       if (!BARE_NUMBER.test(surface) || /^3[0-9]{13}3$/.test(toLatinDigits(surface))) return true;
       if (LETTERS_BEFORE.test(text.slice(Math.max(0, entity.start - 2), entity.start))) return true;

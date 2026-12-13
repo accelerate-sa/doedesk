@@ -1,5 +1,6 @@
 import { toLatinDigits } from "./calendar.ts";
 import { type DetectedEntity, resolveOverlaps } from "./detect.ts";
+import { isShortDial, numberContexts, readableNumber } from "./fixedFormats.ts";
 import type { FoundSpan } from "./pseudonymizer.ts";
 import { type EntityKind, isProfileKind } from "./placeholders.ts";
 import { makeValueMatcher, MIN_SURFACE_LENGTH, type MatchValue } from "./valueMatch.ts";
@@ -117,8 +118,14 @@ export const occurrenceFinder = (
   return (original) => {
     const text = anyCase ? original : toLatinDigits(original);
     const found: DetectedEntity[] = [];
+    let context: ReturnType<typeof numberContexts> | undefined;
     for (const m of matcher.find(text)) {
       const kind = kinds[Number(m.id)];
+      if (kind === "PHONE" && isShortDial(kind, text.slice(m.start, m.end))) {
+        context ??= numberContexts(text);
+        const cue = context(m.start, m.end);
+        if (readableNumber(cue) || cue === "date" || cue === "event") continue;
+      }
       if (kind) found.push({ kind, start: m.start, end: m.end });
     }
     if (serials) {

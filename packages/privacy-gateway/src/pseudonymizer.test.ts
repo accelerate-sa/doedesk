@@ -908,6 +908,18 @@ describe("mask, redact and keep", () => {
     expect((await pseudo.deidentify(text, { mode: "mask" })).text).toBe(sent);
   });
 
+  it("protects an extension without turning the same amount into a permanent phone number", async () => {
+    const pseudo = new Pseudonymizer(new Vault(), combineDetectors([patternDetector]));
+    const text = "تحويلة الموظف: ٤٨٣٢؛ المبلغ: ٤٨٣٢ ريال";
+    const first = await pseudo.deidentify(text, { mode: "mask" });
+    expect(first.text.replace(STAND_IN, "X")).toBe("تحويلة الموظف: X؛ المبلغ: ٤٨٣٢ ريال");
+    expect(pseudo.unmask(first.text)).toBe(text);
+    expect((await pseudo.mask([{ text, mode: "detect" }])).texts).toEqual([first.text]);
+    expect(pseudo.vault.maskKnown("٤٨٣٢ ريال")).toBe("٤٨٣٢ ريال");
+    pseudo.vault.pin("PHONE", "٤٨٣٢");
+    expect(pseudo.vault.maskKnown("٤٨٣٢ ريال").replace(STAND_IN, "X")).toBe("X ريال");
+  });
+
   it("redacts with no stand-in, nothing in the vault, and nothing to restore", async () => {
     const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "doedesk-redact-"));
     try {

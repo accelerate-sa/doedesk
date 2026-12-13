@@ -262,7 +262,7 @@ export class Vault {
   }
 
   /** The token for a value, minting one the first time the value is seen. */
-  tokenFor(kind: EntityKind, surface: string, profile?: string): string {
+  tokenFor(kind: EntityKind, surface: string, profile?: string, searchable = true): string {
     if (isProfileKind(kind)) {
       // A value already protected as a direct identifier never acquires a revealing hint.
       if (kind === "DAY" || kind === "BAND") {
@@ -280,7 +280,7 @@ export class Vault {
     const existing = this.#tokenByKey.get(key);
     if (existing !== undefined) {
       const entry = this.#byToken.get(existing);
-      if (entry !== undefined && !entry.surfaces.includes(surface)) {
+      if (searchable && entry !== undefined && !entry.surfaces.includes(surface)) {
         this.#byToken.set(existing, { ...entry, surfaces: [...entry.surfaces, surface] });
         this.#spellings.push({ surface, kind: entry.kind });
         this.#changed();
@@ -290,7 +290,7 @@ export class Vault {
     // A released value keeps its one entry. Callers leave it alone: see `isReleased`.
     const released = this.#releasedByKey.get(key);
     if (released !== undefined) return released;
-    return this.#mint(kind, key, surface, [surface], false);
+    return this.#mint(kind, key, surface, searchable ? [surface] : [], false);
   }
 
   /**
