@@ -1,6 +1,6 @@
 # Releasing DoeDesk
 
-How the DoeDesk builds are made today. Everything is built on the owner's Mac. The Mac and iPhone
+The owner's Mac builds the packages. The Windows PC signs the Windows release. The Mac and iPhone
 apps use Xcode, the repository's dependencies (`vp i`), and the signing identities in the login
 keychain. The Windows and Linux apps are built there in Linux containers. The release is then put
 together and uploaded by hand. The local PC checks the latest `doedesk` tip. No push or tag starts a release.
@@ -9,7 +9,7 @@ A release, top to bottom:
 
 1. Pick the commit on `doedesk` and run [CI](#ci) on it.
 2. Build the [Windows and Linux apps](#windows-and-linux-apps) and the [Mac app](#mac-app) from
-   that commit.
+   that commit. [Sign the Windows build](#sign-the-windows-build) before testing it.
 3. Install the Windows installer on a real Windows machine, run the [file check](#file-check)
    with it, and run a chat.
 4. Run the [isolation check](#isolation-check) on macOS, Windows and Linux.
@@ -185,12 +185,43 @@ machine before every release: install it, run the [file check](#file-check), ope
 run a chat to its end. A Masked chat with Claude Code also runs `doedesk-confine.exe`. These are
 the only checks that the installed app and its native programs work on Windows.
 
-The Windows installer is **not code-signed**: there is no certificate yet, and SmartScreen warns
-on first run ("More info", "Run anyway"). See [Windows installation blocks](../user/windows.md#windows-11-installation-blocks).
-
 The Windows app has no WSL backend: T3 Code embeds its Linux CLI archive for it, and that archive
 cannot be built for DoeDesk (a Node single executable cannot load `sharp`, which the privacy
 gateway uses). For the same reason the releases carry no `doedesk` CLI archives.
+
+### Sign the Windows build
+
+Use the full reviewed commit SHA as the build ref. On the Mac, from the private local runner
+directory, check the unsigned installer against the intended build and run:
+
+```sh
+python3 windows-signing/release.py <full-commit-sha> <reviewed-unsigned-installer-sha256>
+```
+
+This is a separate, manual release step, never a job for a push or pull request. It needs the
+Mac's unlocked Bitwarden CLI and the signing worker on `ssh pc`. The private packaging step
+adds Microsoft's x64 VC runtime (`msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`) beside
+`DoeDesk.exe` from the pinned Visual Studio Redist directory, not from System32. Don't skip this
+step: on a clean machine onboarding can work while file search and speech both fail to load.
+When servicing the runtime, update the pinned hashes and repeat the clean-VM tests. Keep the
+Microsoft signatures. The worker verifies publishers, timestamps and the Windows trust chain,
+including cached signatures. The packager embeds the signed libraries, helpers and
+uninstaller before signing the installer and generating its update files. Never sign an installer
+in place after generating its blockmap. Only use the three files from `signed-win-x64/` together;
+if the step fails, do not fall back to the unsigned build. The `signed:` summary lists newly signed
+files, not cache hits or vendor signatures. Use `--rehearsal` for private tests in `qa-win-x64/`.
+
+With a warm cache, expect three new signatures for a routine Windows release: the app,
+uninstaller and installer. The resource monitor, confinement launcher and names DLL are
+rebuilt with reproducible linking in release mode. The first such build needs three extra
+signatures. If they keep changing, check the Rust toolchain, linker, debug settings and
+locked dependencies. Only reuse signatures for byte-identical inputs; never skip signing a
+changed helper to reach the expected count.
+
+Test the exact signed installer as an internet download on clean Windows 11 with Smart App Control
+**On**, not just in Evaluation. Check SmartScreen at download and first launch separately from
+runtime blocks. Exercise native features and uninstall; a valid installer alone does not verify
+the libraries it loads. See [Microsoft's test guide](https://learn.microsoft.com/windows/apps/develop/smart-app-control/test-your-app-with-smart-app-control).
 
 ## Brand fonts
 
@@ -280,9 +311,9 @@ The disk image, the zip, both blockmaps and `latest-mac.yml` go into the release
 
 ## The GitHub release
 
-Put every file in one folder: the five Mac files, and from each
-`builds/<ref>-<commit>/desktop-*/` folder the AppImage, the deb, the Windows installer with its
-blockmap, and the `latest*.yml` feed. Then add copies with fixed names, which
+Put every file in one folder: the five Mac files, the AppImage, deb and update feed from each
+`builds/<ref>-<commit>/desktop-linux-*/` folder, and the verified Windows installer, blockmap
+and `latest.yml` from `signed-win-x64/`. Then add copies with fixed names, which
 `doedesk.com/download` links to on the latest release:
 
 ```sh
@@ -315,6 +346,15 @@ node scripts/doedesk-check-release.ts manifests --dir <folder>
 It prints one line for each file a feed names and exits non-zero when a file is missing or its
 sha512 or size differs. Do not upload until it passes: an installed app refuses an update that
 does not match its feed.
+
+Before building, update `apps/web/src/doedesk/releaseNotes.json` with the exact version,
+upstream base and matching plain-text bullets (up to eight per language, 220 characters each).
+Settings → About uses that file when the installed version matches. For the update preview,
+keep the two headings and generate the GitHub body from the same file at the release commit:
+
+```sh
+bun -e 'import n from "./apps/web/src/doedesk/releaseNotes.json"; console.log("Based on T3 Code v"+n.base+".\n\n## English\n\n- "+n.en.join("\n- ")+"\n\n## العربية\n\n- "+n.ar.join("\n- "))' > <notes-file>
+```
 
 Then push the tag, create the release as a draft, upload, look it over, and publish:
 

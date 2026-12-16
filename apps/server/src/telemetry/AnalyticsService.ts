@@ -20,6 +20,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
+import { productEvent } from "./ProductEvent.ts";
 import * as UsageDataConsent from "./UsageDataConsent.ts";
 
 interface BufferedAnalyticsEvent {
@@ -27,6 +28,8 @@ interface BufferedAnalyticsEvent {
   readonly event: string;
   readonly properties?: Readonly<Record<string, unknown>>;
   readonly capturedAt: string;
+  readonly installation: string;
+  readonly detailsAt?: string;
   /** Sent under its own id, without the install id, so it links to nothing else. */
   readonly anonymous?: true;
 }
@@ -65,33 +68,7 @@ const TelemetryEnvConfig = Config.all({
   maxBufferedEvents: Config.Number("T3CODE_TELEMETRY_MAX_BUFFERED_EVENTS").pipe(
     Config.withDefault(1_000),
   ),
-  wslDistroName: Config.String("WSL_DISTRO_NAME").pipe(Config.option),
 });
-
-// Users name or import their own distros, so only well-known families are reported.
-const WSL_DISTRO_FAMILIES = [
-  ["ubuntu", "Ubuntu"],
-  ["debian", "Debian"],
-  ["kali", "Kali"],
-  ["opensuse", "openSUSE"],
-  ["suse", "SUSE"],
-  ["sles", "SUSE"],
-  ["oraclelinux", "OracleLinux"],
-  ["almalinux", "AlmaLinux"],
-  ["rockylinux", "RockyLinux"],
-  ["fedora", "Fedora"],
-  ["archlinux", "Arch"],
-  ["alpine", "Alpine"],
-  ["nixos", "NixOS"],
-  ["pengwin", "Pengwin"],
-  ["docker-desktop", "docker-desktop"],
-] as const;
-
-const wslDistroFamily = (distroName: string): string | undefined => {
-  const name = distroName.trim().toLowerCase();
-  if (name === "") return undefined;
-  return WSL_DISTRO_FAMILIES.find(([prefix]) => name.startsWith(prefix))?.[1] ?? "other";
-};
 
 export class AnalyticsService extends Context.Service<
   AnalyticsService,
@@ -123,7 +100,6 @@ function serverOsFromNodePlatform(platform: string): ClientOs {
 }
 
 /** @public */
-/** @public */
 export const make = Effect.gen(function* () {
   const telemetryConfig = yield* TelemetryEnvConfig;
   const ingest = yield* UsageDataConsent.IngestConfig;
@@ -145,16 +121,13 @@ export const make = Effect.gen(function* () {
   const flushLock = yield* Semaphore.make(1);
   const clientType = serverConfig.mode === "desktop" ? "desktop-app" : "cli-web-client";
   const hostPlatform = yield* HostProcess.Platform;
-  const hostArchitecture = yield* HostProcess.Architecture;
-  const wslDistro = Option.getOrUndefined(
-    Option.flatMapNullishOr(telemetryConfig.wslDistroName, wslDistroFamily),
-  );
-
   const enqueueBufferedEvent = (
     uuid: string,
     event: string,
     properties: Readonly<Record<string, unknown>> | undefined,
     anonymous: boolean,
+    installation: string,
+    detailsAt: string | undefined,
   ) =>
     Effect.flatMap(DateTime.now, (now) =>
       Ref.modify(bufferRef, (current) => {
@@ -164,6 +137,8 @@ export const make = Effect.gen(function* () {
             uuid,
             event,
             ...(properties ? { properties } : {}),
+            installation,
+            ...(detailsAt === undefined ? {} : { detailsAt }),
             capturedAt: DateTime.formatIso(now),
             ...(anonymous ? { anonymous: true as const } : {}),
           } satisfies BufferedAnalyticsEvent,
@@ -190,11 +165,18 @@ export const make = Effect.gen(function* () {
     // Events recorded while usage data was on are dropped if it has been turned off since.
     const sending = yield* consent.sending;
     if (Option.isNone(sending)) return;
-    const { installId, consent: stamp } = sending.value;
+    const { installId, consent: stamp, detailConsent } = sending.value;
+    // Never replay a retry under a new installation or a later grant of diagnostics.
+    const allowed = events.filter(
+      (row) =>
+        row.installation === installId &&
+        (row.detailsAt === undefined || row.detailsAt === detailConsent?.at),
+    );
+    if (allowed.length === 0) return;
 
     const payload = {
       api_key: ingest.key,
-      batch: events.map((event) => ({
+      batch: allowed.map((event) => ({
         uuid: event.uuid,
         event: event.event,
         // One random identifier names the installation in both places. An anonymous event
@@ -213,16 +195,11 @@ export const make = Effect.gen(function* () {
               ...(stamp === undefined ? {} : { consent: stamp }),
               $process_person_profile: false,
               platform: hostPlatform,
-              wsl: wslDistro,
-              arch: hostArchitecture,
+              ...(event.detailsAt === undefined ? {} : { detailConsent }),
               t3CodeVersion: packageJson.version,
               telemetryChannel: ServerConfig.telemetryChannel,
               clientType,
               serverOs: serverOsFromNodePlatform(hostPlatform),
-              serverArch: hostArchitecture,
-              serverWslDistro: wslDistro,
-              serverAppVersion: packageJson.version,
-              serverMode: serverConfig.mode,
             },
         timestamp: event.capturedAt,
       })),
@@ -317,7 +294,15 @@ export const make = Effect.gen(function* () {
   const record: AnalyticsService["Service"]["record"] = Effect.fn("AnalyticsService.record")(
     function* (event, properties, options) {
       // Nothing is kept for later: an event from before the person's choice is never sent.
-      if (Option.isNone(yield* consent.sending)) return false;
+      const permission = yield* consent.sending;
+      if (Option.isNone(permission)) return false;
+      const { installId, detailConsent } = permission.value;
+      const anonymous = options?.anonymous === true;
+      if (anonymous !== (event === "agent.feedback")) return false;
+      const projected = anonymous
+        ? properties
+        : productEvent(event, properties ?? {}, detailConsent !== undefined);
+      if (projected === null) return false;
 
       // Catch Node UUID defects too; best-effort telemetry drops events without UUIDs.
       const uuid = yield* Effect.exit(crypto.uuidV7());
@@ -326,8 +311,10 @@ export const make = Effect.gen(function* () {
       const enqueueResult = yield* enqueueBufferedEvent(
         uuid.value,
         event,
-        properties,
-        options?.anonymous === true,
+        projected,
+        anonymous,
+        installId,
+        event === "provider.turn.completed" ? detailConsent?.at : undefined,
       );
       if (enqueueResult.dropped) {
         yield* Effect.logDebug("analytics buffer full; dropping oldest event", {

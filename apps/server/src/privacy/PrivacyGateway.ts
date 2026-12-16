@@ -51,10 +51,12 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 
 import packageJson from "../../package.json" with { type: "json" };
+import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "../provider/ProviderInstanceRegistryMutator.ts";
 import {
@@ -510,6 +512,18 @@ export const layerTest = Layer.mock(PrivacyGateway)({
 export const sealedAskFreelyFromEnvironment = (environment: NodeJS.ProcessEnv): boolean =>
   environment.DOEDESK_EVAL_SEALED_ASK_FREELY?.trim() === "1";
 
+const documentOutcome = (operation: "read" | "mask" | "seal", outcome: string) =>
+  Effect.flatMap(Effect.serviceOption(AnalyticsService.AnalyticsService), (analytics) =>
+    Option.isSome(analytics)
+      ? analytics.value.record("document.processed", { operation, outcome }).pipe(Effect.asVoid)
+      : Effect.void,
+  );
+
+const reportDocument =
+  (operation: "read" | "mask" | "seal") =>
+  (result: { readonly ok: boolean; readonly kind?: string }) =>
+    documentOutcome(operation, result.ok ? "success" : (result.kind ?? "failed"));
+
 /** The service over a running controller: what the transport handlers and the tools call. */
 export const serviceOver = (
   controller: PrivacyController,
@@ -570,7 +584,9 @@ export const serviceOver = (
       Effect.sync(() => controller.knownValues(runIds)),
     ),
     readMasked: Effect.fn("PrivacyGateway.readMasked")((bytes: Buffer, mediaType: string) =>
-      Effect.promise(() => controller.readMasked(bytes, mediaType)),
+      Effect.promise(() => controller.readMasked(bytes, mediaType)).pipe(
+        Effect.tap(reportDocument("mask")),
+      ),
     ),
     browserFor: Effect.fn("PrivacyGateway.browserFor")(
       (provider: string | undefined, chatMode: ChatPrivacyMode | undefined) =>
@@ -613,11 +629,15 @@ export const serviceOver = (
       Effect.promise(() => controller.testProvider(input)).pipe(Effect.map(publicHealth)),
     ),
     documentText: Effect.fn("PrivacyGateway.documentText")((name: string, bytes: Buffer) =>
-      Effect.promise(() => controller.documentText(name, bytes)),
+      Effect.promise(() => controller.documentText(name, bytes)).pipe(
+        Effect.tap(reportDocument("read")),
+      ),
     ),
     sealDocument: Effect.fn("PrivacyGateway.sealDocument")(
       (project: string, name: string, bytes: Buffer, label?: SealLabelChoice) =>
-        Effect.promise(() => controller.sealDocument(project, name, bytes, undefined, label)),
+        Effect.promise(() => controller.sealDocument(project, name, bytes, undefined, label)).pipe(
+          Effect.tap(reportDocument("seal")),
+        ),
     ),
     sealLabels: Effect.fn("PrivacyGateway.sealLabels")((names: ReadonlyArray<string>) =>
       Effect.promise(() => controller.sealLabels(names)),
@@ -646,15 +666,23 @@ export const serviceOver = (
         label?: SealLabelChoice,
         madeFrom?: Parameters<PrivacyController["sealAttached"]>[5],
       ) =>
-        Effect.promise(() => controller.sealAttached(project, root, name, bytes, label, madeFrom)),
+        Effect.promise(() =>
+          controller.sealAttached(project, root, name, bytes, label, madeFrom),
+        ).pipe(Effect.tap(reportDocument("seal"))),
     ),
     sealFile: Effect.fn("PrivacyGateway.sealFile")(
       (project: string, filePath: string, label?: SealLabelChoice) =>
-        Effect.promise(() => controller.sealFile(project, filePath, label)),
+        Effect.promise(() => controller.sealFile(project, filePath, label)).pipe(
+          Effect.tap(reportDocument("seal")),
+        ),
     ),
     sealFiles: Effect.fn("PrivacyGateway.sealFiles")(
       (project: string, filePaths: ReadonlyArray<string>, label?: SealLabelChoice) =>
-        Effect.promise(() => controller.sealFiles(project, filePaths, label)),
+        Effect.promise(() => controller.sealFiles(project, filePaths, label)).pipe(
+          Effect.tap((result) =>
+            documentOutcome("seal", result.failed.length === 0 ? "success" : "failed"),
+          ),
+        ),
     ),
     unsealFile: Effect.fn("PrivacyGateway.unsealFile")((project: string, handle: string) =>
       Effect.promise(() => controller.unsealFile(project, handle)),
@@ -676,7 +704,10 @@ export const serviceOver = (
         root: string,
         folder: string,
         options?: { readonly neutralLabels?: boolean },
-      ) => Effect.promise(() => controller.sealFolder(project, root, folder, options)),
+      ) =>
+        Effect.promise(() => controller.sealFolder(project, root, folder, options)).pipe(
+          Effect.tap(reportDocument("seal")),
+        ),
     ),
     unsealFolder: Effect.fn("PrivacyGateway.unsealFolder")((project: string, folder: string) =>
       Effect.promise(() => controller.unsealFolder(project, folder)),

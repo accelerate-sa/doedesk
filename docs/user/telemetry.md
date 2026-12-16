@@ -17,25 +17,32 @@ time usage data is on. It is not derived from your DoeDesk account, your AI prov
 your device, and turning usage data off discards it. **Settings > Privacy > Usage data** shows the
 identifier, so you can quote it in a privacy request.
 
-Events include the provider, model, reasoning effort, permission mode, turn and request results,
-duration, release channel, and token counts when available. Model names are sent only when they
-appear in a provider's public model list. Events do not include prompts, responses, file contents,
+Basic events cover app starts, feature and privacy mode use, AI provider connections, request and
+document processing results, duration ranges, app version, client type and operating system.
+DoeDesk Cloud adds the country and keeps these events for 30 days. It can keep daily totals for
+400 days for milestones reached by at least five installations, without identifiers.
+
+**Share detailed diagnostics** in **Settings > Privacy** is a separate choice. It starts off.
+If enabled, individual turn results, precise timings, model family, reasoning settings and token
+counts are kept under that installation ID for 14 days. Switching usage data off resets this choice.
+
+Events do not include prompts, responses, file contents,
 names or other masked values, authentication tokens, conversation IDs, raw provider events,
-child-agent output, your phone number, your email address or your answers to the two questions.
+child-agent output, your phone number, your email address or your optional onboarding answers.
 
 ## Turn usage data off
 
 Turn off **Send usage data** in **Settings > Privacy**. The setting takes effect at once. These
 turn it off as well:
 
-- **Server / CLI**: Set `T3CODE_TELEMETRY_ENABLED=false` or `DO_NOT_TRACK=1` before starting (`DO_NOT_TRACK=1` takes precedence). CI environments (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL`) send nothing unless `T3CODE_TELEMETRY_ENABLED=true`.
+- **Server / CLI**: Set `T3CODE_TELEMETRY_ENABLED=false` or `DO_NOT_TRACK=1` before starting (`DO_NOT_TRACK=1` takes precedence). Development and test runs, including CI, do not send product analytics to DoeDesk Cloud. Create an empty `~/.doedesk/test-machine` file and restart to apply that rule to release builds on a test computer. Remove the file and restart to restore your existing choice.
 - **Desktop app**: Export `T3CODE_TELEMETRY_ENABLED=false` or `DO_NOT_TRACK=1` in your shell profile (macOS/Linux) or user environment variables (Windows) and restart.
 - **Managed policy**: Administrators can set `"telemetry": false` in [managed policy](./managed-policy.md#other-capabilities) for servers and desktop apps.
-- **Mobile app**: Toggle **Send crash reports** and **Send connection traces** separately in **Settings → About → Diagnostics**.
+- **Mobile app**: Crash reports and connection traces are off by default. Manage them separately in **Settings → About → Diagnostics**.
 
 ## Relay connection diagnostics
 
-DoeDesk Connect sends connection timings, request paths, environment/thread IDs, and error types (no addresses, logs, or stack frames) to Axiom. Disabled by the server telemetry opt-outs above or by `T3CODE_OTEL_SDK_DISABLED` / `OTEL_SDK_DISABLED`.
+On a computer, relay diagnostics are off unless you set `DOEDESK_RELAY_DIAGNOSTICS=1` before starting. When enabled, DoeDesk Connect sends connection timings, request paths, environment/thread IDs, and error types (no addresses, logs, or stack frames) to Axiom. Disabled by the server telemetry opt-outs above or by `T3CODE_OTEL_SDK_DISABLED` / `OTEL_SDK_DISABLED`.
 
 ## Agent feedback
 

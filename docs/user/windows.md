@@ -6,24 +6,14 @@ What is different on Windows, in one place. Everything else in this guide applie
 
 Download `DoeDesk-x64.exe` from [doedesk.com/download](https://doedesk.com/download) or the
 [official release](https://github.com/accelerate-sa/doedesk/releases/latest). It installs for
-your account without administrator access. The installer is not yet code-signed.
+your account without administrator access. Starting with 2026.12.15, the installer
+is digitally signed by **ESTABLISHMENT ALTASAROUH AL TIKANI**.
 
 ### Windows 11 installation blocks
 
-Check which warning Windows shows. On a managed PC, ask your IT team before changing any settings.
-
-- **“Windows protected your PC” (SmartScreen):** If you downloaded the installer from an official
-  link above, choose **More info → Run anyway** when available. Leave SmartScreen on.
-- **Microsoft Store apps only:** Open **Settings → Apps → Advanced app settings → Choose where
-  to get apps**. Select **Anywhere**, run the installer, then restore your previous setting.
-  [Microsoft’s app installation settings](https://support.microsoft.com/en-us/windows/apps/change-your-app-recommendation-settings-in-windows)
-- **“Smart App Control blocked an app”:** There is no exception for just DoeDesk. Turning this
-  protection off affects **every app on the PC**. Recent Windows updates let you turn it back on,
-  but older versions may require a reset or reinstall. Read the confirmation before proceeding.
-  If you accept that trade-off, open **Windows Security → App & browser control → Smart App
-  Control settings**, select **Off**, confirm and retry the installer. To restore protection,
-  return to the same settings and select **On** if available.
-  [Microsoft’s Smart App Control FAQ](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)
+Edge may describe a new release as uncommon. Check the source and publisher before installing.
+If the signature is missing or invalid, or Windows blocks the app, stop and contact support or
+your IT team. Leave Smart App Control and SmartScreen on.
 
 ## Which AI tools work on confidential files
 
@@ -54,6 +44,12 @@ close without an administrator:
 - **The AI tool's own sign-in can be read by its commands.** As when you use the tool without
   DoeDesk, the sign-in it runs with sits where its own commands can read it. It is your sign-in
   to the AI company, not a client's detail.
+
+If a client name in a path or a secret in an account setting must stay private, use a Mac or
+Linux computer for the chat. On Windows, a separate standard account can reduce exposure to
+your everyday account's history. Give it neutral file and folder names, keep secrets out of
+its environment variables, and do not open identifying paths in that account. Its own history
+is still readable. Changing the chat folder alone does not separate Windows accounts.
 
 Also different:
 

@@ -100,7 +100,7 @@ type Deletion =
 
 /**
  * Settings, Privacy: what a person can do with their DoeDesk Cloud account without writing to
- * anyone. A copy of the data, the answers to the two questions, and deleting the account.
+ * anyone. A copy of the data, the answers to the optional questions, and deleting the account.
  */
 export function AccountRightsSection({ status }: { readonly status: PrivacyStatus }) {
   const searchableSetting = useSearchableSetting();
@@ -296,7 +296,7 @@ function DeletionExplained() {
         <p className="font-medium">{gt`DoeDesk Cloud deletes, at once`}</p>
         <ul className="list-disc space-y-1 ps-5 text-muted-foreground">
           <li>{gt`Your mobile number or email address, and the account itself.`}</li>
-          <li>{gt`Your answers to the two questions.`}</li>
+          <li>{gt`Your answers to the optional questions.`}</li>
           <li>{gt`Every sign-in to this account, on every device.`}</li>
           <li>{gt`The records of how much this account used DoeDesk Cloud.`}</li>
         </ul>

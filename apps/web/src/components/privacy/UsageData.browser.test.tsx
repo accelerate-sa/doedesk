@@ -81,7 +81,7 @@ describe("usage data at first run", () => {
       expect(client.setUsageData).toHaveBeenCalledWith({
         action: "choose",
         on: true,
-        wordingId: "usage-data-2026-11",
+        wordingId: "usage-data-2026-12",
         locale: "en",
       }),
     );
@@ -102,7 +102,7 @@ describe("usage data at first run", () => {
       expect(client.setUsageData).toHaveBeenCalledWith({
         action: "choose",
         on: false,
-        wordingId: "usage-data-notice-2026-11",
+        wordingId: "usage-data-notice-2026-12",
         locale: "ar",
       }),
     );
@@ -125,8 +125,8 @@ describe("usage data at first run", () => {
     await settleUsageDataFirstRun(null, "en");
 
     expect(client.setUsageData.mock.calls).toEqual([
-      [{ action: "noticeShown", wordingId: "usage-data-notice-2026-11", locale: "en" }],
-      [{ action: "choose", on: false, wordingId: "usage-data-2026-11", locale: "ar" }],
+      [{ action: "noticeShown", wordingId: "usage-data-notice-2026-12", locale: "en" }],
+      [{ action: "choose", on: false, wordingId: "usage-data-2026-12", locale: "ar" }],
     ]);
   });
 
@@ -143,7 +143,7 @@ describe("usage data at first run", () => {
     await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(client.setUsageData).toHaveBeenCalledWith({
       action: "noticeShown",
-      wordingId: "usage-data-notice-2026-11",
+      wordingId: "usage-data-notice-2026-12",
       locale: "en",
     });
   });
@@ -203,6 +203,7 @@ describe("usage data in Settings", () => {
         status={usage({
           state: "on_consented",
           sending: true,
+          detailed: false,
           installId: "1b4e28ba-2fa1-4d3b-9c1e-0a1b2c3d4e5f",
         })}
       />,
@@ -214,12 +215,24 @@ describe("usage data in Settings", () => {
     await expect
       .element(screen.getByRole("button", { name: "Copy the installation identifier" }))
       .toBeVisible();
-    await toggle(screen.getByRole("switch"));
+    const diagnostics = screen.getByRole("switch", { name: "Share detailed diagnostics" });
+    await expect.element(diagnostics).not.toBeChecked();
+    await toggle(diagnostics);
+    await vi.waitFor(() =>
+      expect(client.setUsageData).toHaveBeenCalledWith({
+        action: "details",
+        on: true,
+        wordingId: "diagnostics-2026-12",
+        locale: "en",
+      }),
+    );
+    await expect.element(screen.getByRole("switch", { name: "Send usage data" })).toBeEnabled();
+    await toggle(screen.getByRole("switch", { name: "Send usage data" }));
     await vi.waitFor(() =>
       expect(client.setUsageData).toHaveBeenCalledWith({
         action: "choose",
         on: false,
-        wordingId: "usage-data-settings-2026-11",
+        wordingId: "usage-data-settings-2026-12",
         locale: "en",
       }),
     );

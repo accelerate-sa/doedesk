@@ -13,7 +13,7 @@ import {
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { isCiEnvironment, isDoNotTrackSet } from "@t3tools/shared/otelEnvironment";
+import { isDoNotTrackSet, isTestEnvironment } from "@t3tools/shared/otelEnvironment";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
@@ -63,6 +63,15 @@ const StoredUsageData = Schema.Struct({
   wordingId: Schema.NullOr(Schema.String),
   locale: Schema.NullOr(Locale),
   installId: Schema.NullOr(Schema.String),
+  detailConsent: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        wordingId: Schema.Literal("diagnostics-2026-12"),
+        at: Schema.String,
+        locale: Locale,
+      }),
+    ),
+  ),
   unreported: Schema.Array(ChoiceReport),
 });
 type StoredUsageData = typeof StoredUsageData.Type;
@@ -99,7 +108,15 @@ const NetworkAnswer = Schema.Struct({
 });
 const decodeNetworkAnswer = Schema.decodeUnknownOption(NetworkAnswer);
 
-/** A CI runner is no one's installation, so it sends nothing unless the variable says to. */
+const isLocalCollector = (host: string) => {
+  const url = URL.parse(host);
+  return (
+    url !== null &&
+    (url.protocol === "http:" || url.protocol === "https:") &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+  );
+};
+
 const enabledConfig = (byDefault: boolean) =>
   Config.Boolean("T3CODE_TELEMETRY_ENABLED").pipe(Config.withDefault(byDefault));
 
@@ -114,6 +131,7 @@ export interface UsageDataSending {
   /** The random installation identifier: both `distinct_id` and `installId`. */
   readonly installId: string;
   /** Present when the person agreed: which wording they agreed to, and when. */
+  readonly detailConsent?: NonNullable<StoredUsageData["detailConsent"]>;
   readonly consent: { readonly wordingId: string; readonly at: string } | undefined;
 }
 
@@ -136,6 +154,7 @@ export class UsageDataConsent extends Context.Service<
     /** The person's own choice. Turning it off discards the identifier. */
     readonly choose: (input: {
       readonly on: boolean;
+      readonly detailsOnly?: boolean;
       readonly wordingId: string;
       readonly locale: PrivacyLocale;
     }) => Effect.Effect<UsageDataStatus>;
@@ -158,13 +177,22 @@ const isOn = (state: UsageDataState): boolean =>
 const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const { usageDataPath, anonymousIdPath } = yield* ServerConfig.ServerConfig;
+  const { usageDataPath, anonymousIdPath, devUrl } = yield* ServerConfig.ServerConfig;
   const hostEnvironment = yield* HostProcess.Environment;
   const hostTimeZone = yield* HostTimeZone;
   const ingest = yield* IngestConfig;
   const cloudUrl = (yield* CloudUrlConfig).replace(/\/+$/, "");
-  const enabledByDefault = !isCiEnvironment(hostEnvironment);
-  const enabledAtStart = yield* enabledConfig(enabledByDefault);
+  // A machine used for manual QA can run the exact same binary as customers.
+  const testing =
+    ServerConfig.telemetryChannel !== "stable" ||
+    devUrl !== undefined ||
+    isTestEnvironment(hostEnvironment) ||
+    (yield* fileSystem
+      .exists(path.join(yield* HostProcess.HomeDirectory, ".doedesk", "test-machine"))
+      .pipe(Effect.orElseSucceed(() => true)));
+  const enabledByDefault = !testing;
+  const enabledAtStart =
+    (!testing || isLocalCollector(ingest.host)) && (yield* enabledConfig(enabledByDefault));
   const httpClient = yield* HttpClient.HttpClient;
   const crypto = yield* SecureRandom.SecureRandom;
   const platform = yield* HostProcess.Platform;
@@ -315,6 +343,7 @@ const make = Effect.gen(function* () {
   const turnedOff = (record: StoredUsageData, at: string, wordingId: string): StoredUsageData => ({
     ...record,
     state: "off",
+    detailConsent: null,
     at,
     wordingId,
     installId: null,
@@ -367,6 +396,7 @@ const make = Effect.gen(function* () {
       installId: record.installId,
       sending: blocked === null && isOn(record.state) && record.installId !== null,
       blockedBy: blocked,
+      detailed: blocked === null && isOn(record.state) && record.detailConsent != null,
     } satisfies UsageDataStatus;
   });
 
@@ -378,6 +408,7 @@ const make = Effect.gen(function* () {
     if (!isOn(record.state) || record.installId === null) return Option.none();
     return Option.some({
       installId: record.installId,
+      ...(record.detailConsent ? { detailConsent: record.detailConsent } : {}),
       consent:
         record.state === "on_consented" && record.wordingId !== null && record.at !== null
           ? { wordingId: record.wordingId, at: record.at }
@@ -389,6 +420,7 @@ const make = Effect.gen(function* () {
 
   const decide: UsageDataConsent["Service"]["decide"] = Effect.fn("UsageDataConsent.decide")(
     function* (input) {
+      if (testing && (yield* blockedBy) !== null) return yield* status;
       const network = Option.getOrNull(yield* askNetwork);
       const record = yield* Effect.gen(function* () {
         const current = yield* load;
@@ -434,6 +466,24 @@ const make = Effect.gen(function* () {
   const choose: UsageDataConsent["Service"]["choose"] = Effect.fn("UsageDataConsent.choose")(
     function* (input) {
       if ((yield* blockedBy) !== null) return yield* status;
+      if (input.detailsOnly) {
+        const record = yield* Effect.gen(function* () {
+          const current = yield* load;
+          if (
+            !isOn(current.state) ||
+            current.installId === null ||
+            input.wordingId !== "diagnostics-2026-12"
+          )
+            return current;
+          return yield* changed({
+            ...current,
+            detailConsent: input.on
+              ? { wordingId: "diagnostics-2026-12", at: yield* now, locale: input.locale }
+              : null,
+          });
+        }).pipe(lock.withPermit);
+        return yield* statusOf(record);
+      }
       // The settings file wins over this record, so the two are changed together.
       if (Option.isSome(serverSettings)) {
         yield* serverSettings.value

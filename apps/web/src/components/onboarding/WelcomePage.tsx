@@ -193,7 +193,7 @@ function useOnboardingState() {
 
 /**
  * First-run setup for one computer, one decision per step: the language, how names and numbers
- * are found, the account, two optional questions, usage data, the AI, the phone, and in Developer
+ * are found, the account, optional questions, usage data, the AI, the phone, and in Developer
  * mode the folders to import. Progress is kept in the client settings, so a quit reopens the
  * same step with the answers given so far.
  */

@@ -271,7 +271,7 @@ const Preferences = Schema.Struct({
   navigationTabOrder: Schema.Array(NavigationTabSchema),
   hiddenNavigationTabs: Schema.Array(NavigationTabSchema),
   threadRowLayout: ThreadRowLayoutSchema,
-  connectionTracesEnabled: Schema.Boolean,
+  connectionTracesOptIn: Schema.Boolean,
   threadListWorkingShelfExpanded: Schema.Boolean,
   threadListCollapsedProjectFolders: Schema.Array(Schema.String),
   threadListSnoozedShelfExpanded: Schema.Boolean,
@@ -323,7 +323,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   navigationTabOrder: [],
   hiddenNavigationTabs: [],
   threadRowLayout: {},
-  connectionTracesEnabled: true,
+  connectionTracesOptIn: false,
   threadListWorkingShelfExpanded: false,
   threadListCollapsedProjectFolders: [],
   threadListSnoozedShelfExpanded: false,
@@ -458,10 +458,11 @@ export function decodePreferences(raw: string | undefined): Preferences {
     navigationTabOrder: decodeNavigationTabs(record.navigationTabOrder),
     hiddenNavigationTabs: decodeNavigationTabs(record.hiddenNavigationTabs),
     threadRowLayout: decodeThreadRowLayout(record.threadRowLayout),
-    connectionTracesEnabled: fieldOr(
+    // The old connectionTracesEnabled was saved as true even without a choice.
+    connectionTracesOptIn: fieldOr(
       Schema.Boolean,
-      record.connectionTracesEnabled,
-      DEFAULT_PREFERENCES.connectionTracesEnabled,
+      record.connectionTracesOptIn,
+      DEFAULT_PREFERENCES.connectionTracesOptIn,
     ),
     threadListWorkingShelfExpanded: fieldOr(
       Schema.Boolean,

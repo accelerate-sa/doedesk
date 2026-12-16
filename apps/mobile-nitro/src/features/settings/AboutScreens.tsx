@@ -548,9 +548,9 @@ export function DiagnosticsScreen() {
       >
         <ToggleRow
           title={m(msg("Send connection traces"))}
-          value={preferences.connectionTracesEnabled}
-          onChange={(connectionTracesEnabled) => {
-            void savePreferences({ connectionTracesEnabled });
+          value={preferences.connectionTracesOptIn}
+          onChange={(connectionTracesOptIn) => {
+            void savePreferences({ connectionTracesOptIn });
           }}
         />
       </GroupedSection>

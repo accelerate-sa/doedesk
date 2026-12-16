@@ -135,15 +135,40 @@ function extractReleaseNoteSummary(summary: string): ExtractedReleaseNoteItems {
   };
 }
 
+// GitHub serves Markdown via REST and HTML via Atom. Split before applying the item
+// limit so one language can never crowd out the other.
+function bilingualNotes(text: string): ExtractedReleaseNoteItems | undefined {
+  const sections = { en: [] as string[], ar: [] as string[] };
+  let language: keyof typeof sections | undefined;
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (/^#{1,6}\s/.test(line)) {
+      const title = normalizeReleaseNoteLine(line);
+      language = title === "english" ? "en" : title === "العربية" ? "ar" : undefined;
+    } else if (language && /^[-*]\s+/.test(line)) {
+      sections[language].push(truncateReleaseNoteItem(line.slice(1).trim()));
+    }
+  }
+  if (!sections.en.length || !sections.ar.length) return undefined;
+  const group = (items: string[]) => ({
+    items: items.slice(0, MAX_RELEASE_NOTE_ITEMS_PER_GROUP),
+    totalItems: items.length,
+  });
+  return { ...group(sections.en), arabic: group(sections.ar) };
+}
+
 function extractReleaseNoteItems(note: string | null | undefined): ExtractedReleaseNoteItems {
   if (!note) return { items: [], totalItems: 0 };
 
   // Generated summaries fold GitHub's full list under this exact <details> block.
   const summaryEnd = note.search(/<details>\s*<summary>\s*Full changelog\s*<\/summary>/i);
   if (summaryEnd >= 0) return extractReleaseNoteSummary(note.slice(0, summaryEnd));
+  const text = stripMarkup(note);
+  const localized = bilingualNotes(text);
+  if (localized) return localized;
   const items: string[] = [];
   let totalItems = 0;
-  for (const rawLine of stripMarkup(note).split("\n")) {
+  for (const rawLine of text.split("\n")) {
     const item = rawLine
       .trim()
       .replace(/^[-*]\s+/, "")

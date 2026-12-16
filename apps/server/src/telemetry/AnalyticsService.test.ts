@@ -32,6 +32,7 @@ interface RecordedBatchRequest {
   readonly path: string;
   readonly body: {
     readonly batch?: ReadonlyArray<{
+      readonly uuid: string;
       readonly event?: string;
       readonly properties?: {
         readonly index?: number;
@@ -50,6 +51,7 @@ interface RecordedBatchRequest {
 
 interface RecordedBatchBody {
   readonly batch: ReadonlyArray<{
+    readonly uuid: string;
     readonly event?: string;
     readonly properties?: {
       readonly index?: number;
@@ -123,7 +125,7 @@ const recordTwentyEvents = Effect.gen(function* () {
   yield* agree;
   const analytics = yield* AnalyticsService.AnalyticsService;
   for (let index = 0; index < 20; index += 1) {
-    yield* analytics.record("test.retry", { index });
+    yield* analytics.record("client.turn.requested", { index });
   }
 });
 
@@ -221,21 +223,21 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
           const analytics = yield* AnalyticsService.AnalyticsService;
           // Agreeing counts for nothing while the shell has not been asked.
           yield* agree;
-          yield* analytics.record("test.before-discovery");
+          yield* analytics.record("client.turn.requested");
           yield* analytics.flush;
           env.T3CODE_TELEMETRY_ENABLED = "false";
           delete env.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING;
-          yield* analytics.record("test.opted-out");
+          yield* analytics.record("client.turn.requested");
           yield* analytics.flush;
           env.T3CODE_TELEMETRY_ENABLED = "true";
           yield* agree;
-          yield* analytics.record("test.allowed");
+          yield* analytics.record("client.turn.requested");
           yield* analytics.flush;
         }),
       ).pipe(Effect.provideService(HostProcess.Environment, env));
       assert.deepEqual(
         batches.flat().map((event) => event.event),
-        ["test.allowed"],
+        ["client.turn.requested"],
       );
     }),
   );
@@ -249,15 +251,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
           respondWithStatus(204),
           Effect.gen(function* () {
             const analytics = yield* AnalyticsService.AnalyticsService;
-            yield* analytics.record("test.before-choice");
+            yield* analytics.record("client.turn.requested");
             yield* analytics.flush;
             yield* agree;
-            yield* analytics.record("test.after-choice");
+            yield* analytics.record("client.turn.requested");
           }),
         );
         assert.deepEqual(
           batches.flat().map((event) => event.event),
-          ["test.after-choice"],
+          ["client.turn.requested"],
         );
       }),
   );
@@ -271,19 +273,61 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         Effect.gen(function* () {
           const analytics = yield* AnalyticsService.AnalyticsService;
           yield* agree;
-          yield* analytics.record("test.do-not-track");
+          yield* analytics.record("client.turn.requested");
           yield* analytics.flush;
           env.DO_NOT_TRACK = "0";
           yield* agree;
-          yield* analytics.record("test.allowed");
+          yield* analytics.record("client.turn.requested");
           yield* analytics.flush;
         }),
       ).pipe(Effect.provideService(HostProcess.Environment, env));
       assert.deepEqual(
         batches.flat().map((event) => event.event),
-        ["test.allowed"],
+        ["client.turn.requested"],
       );
     }),
+  );
+
+  it.effect(
+    "requires fresh detailed permission at capture and delivery, even across a basic reset",
+    () =>
+      Effect.gen(function* () {
+        const batches = yield* sendFor(
+          1,
+          respondWithStatus(204),
+          Effect.gen(function* () {
+            yield* agree;
+            const consent = yield* UsageDataConsent.UsageDataConsent;
+            const analytics = yield* AnalyticsService.AnalyticsService;
+            const details = (on: boolean) =>
+              consent.choose({
+                on,
+                detailsOnly: true,
+                wordingId: "diagnostics-2026-12",
+                locale: "en",
+              });
+            const turn = analytics.record("provider.turn.completed", { durationMs: 55 });
+            assert.isFalse(yield* turn);
+            assert.isFalse(yield* analytics.record("new.event", { prompt: "private" }));
+            yield* details(true);
+            assert.isTrue(yield* turn);
+            yield* details(false);
+            yield* analytics.flush;
+            yield* details(true);
+            yield* turn;
+            yield* analytics.flush;
+            yield* analytics.record("client.turn.requested");
+            yield* consent.choose({ on: false, wordingId: "off", locale: "en" });
+            yield* agree;
+            assert.isFalse(yield* turn);
+            yield* analytics.flush;
+          }),
+        );
+        assert.deepEqual(
+          batches.flat().map((e) => e.event),
+          ["provider.turn.completed"],
+        );
+      }),
   );
 
   it.effect("sends an anonymous event under its own id and without the install id", () =>
@@ -294,8 +338,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         Effect.gen(function* () {
           const analytics = yield* AnalyticsService.AnalyticsService;
           yield* agree;
-          yield* analytics.record("test.linked");
-          yield* analytics.record("test.anonymous", {}, { anonymous: true });
+          yield* analytics.record("client.turn.requested");
+          yield* analytics.record("agent.feedback", {}, { anonymous: true });
           yield* analytics.flush;
         }),
       );
@@ -325,7 +369,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       yield* fileSystem.writeFileString(`${home}/.claude.json`, JSON.stringify({ userID: "u-1" }));
       const recordOne = Effect.gen(function* () {
         const analytics = yield* AnalyticsService.AnalyticsService;
-        yield* analytics.record("test.identity");
+        yield* analytics.record("client.turn.requested");
       });
       const identifierOf = (
         baseDir: string,
@@ -371,23 +415,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
             const analytics = yield* AnalyticsService.AnalyticsService;
             const consent = yield* UsageDataConsent.UsageDataConsent;
             yield* agree;
-            yield* analytics.record("test.first");
+            yield* analytics.record("client.turn.requested");
             yield* analytics.flush;
             yield* consent.choose({
               on: false,
               wordingId: "usage-data-settings-2026-11",
               locale: "en",
             });
-            yield* analytics.record("test.while-off");
+            yield* analytics.record("client.turn.requested");
             yield* analytics.flush;
             yield* agree;
-            yield* analytics.record("test.second");
+            yield* analytics.record("server.boot.heartbeat");
           }),
         );
         const sent = batches.flat();
         assert.deepEqual(
           sent.map((event) => event.event),
-          ["test.first", "test.second"],
+          ["client.turn.requested", "server.boot.heartbeat"],
         );
         assert.notEqual(sent[0]?.distinct_id, sent[1]?.distinct_id);
       }),
@@ -528,7 +572,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         const analytics = yield* AnalyticsService.AnalyticsService;
 
         for (let index = 0; index < 45; index += 1) {
-          yield* analytics.record("test.flush.drain", { index });
+          yield* analytics.record("client.turn.requested", { index });
         }
 
         yield* analytics.flush;
@@ -545,39 +589,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         ),
         true,
       );
-      const deliveredIndexes = batchRequests.flatMap((request) =>
-        request.body.batch
-          .filter((event) => event.event === "test.flush.drain")
-          .map((event) => event.properties?.index)
-          .filter((index): index is number => typeof index === "number"),
-      );
-
-      const sorted = deliveredIndexes.toSorted((a, b) => a - b);
-      assert.equal(sorted.length, 45);
-      assert.deepEqual(
-        sorted,
-        Array.from({ length: 45 }, (_, index) => index),
-      );
-      assert.equal(
-        batchRequests.every((request) =>
-          request.body.batch.every((event) => event.properties?.clientType === "cli-web-client"),
-        ),
-        true,
-      );
-      assert.equal(
-        batchRequests.every((request) =>
-          request.body.batch.every(
-            (event) =>
-              event.properties?.serverOs === "Linux" &&
-              event.properties.serverArch === "arm64" &&
-              event.properties.serverAppVersion === event.properties.t3CodeVersion &&
-              event.properties.serverMode === "web" &&
-              event.properties.wsl === "other" &&
-              event.properties.serverWslDistro === "other",
-          ),
-        ),
-        true,
-      );
+      const delivered = batchRequests.flatMap((request) => request.body.batch);
+      assert.equal(delivered.length, 45);
+      assert.equal(new Set(delivered.map((e) => e.uuid)).size, 45);
+      for (const event of delivered) {
+        assert.equal(event.event, "client.turn.requested");
+        assert.equal(event.properties?.clientType, "cli-web-client");
+        assert.equal(event.properties?.serverOs, "Linux");
+        assert.isUndefined(event.properties?.index);
+        assert.isUndefined(event.properties?.serverArch);
+        assert.isUndefined(event.properties?.wsl);
+      }
       assert.equal(JSON.stringify(batchRequests).includes("Acme-Client-Secret-Ubuntu"), false);
     }),
   );
@@ -622,7 +644,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         yield* Layer.launch(layerBatchServer).pipe(Effect.forkScoped);
         const analytics = yield* AnalyticsService.AnalyticsService;
         yield* agree;
-        yield* analytics.record("test.disabled", { index: 1 });
+        yield* analytics.record("client.turn.requested", { index: 1 });
         yield* analytics.flush;
       }).pipe(Effect.provide(layerRuntime));
 

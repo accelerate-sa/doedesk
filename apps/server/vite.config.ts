@@ -25,9 +25,14 @@ const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
 const buildVersion =
   process.env.APP_VERSION?.trim() ||
   resolveTaggedSourceVersion(NodePath.join(import.meta.dirname, "../.."), packageJson.version);
-// Official release workflows set the telemetry channel; local builds and forks use "dev".
+// The Mac packager passes APP_VERSION; the release bundle job passes BUILD_VERSION.
+// A checkout also has a real manifest version, so the manifest alone is not a release.
+const packagedVersion = process.env.APP_VERSION?.trim() || process.env.BUILD_VERSION?.trim();
+const packagedRelease =
+  packagedVersion === buildVersion && /^20\d{2}\.\d{1,2}\.\d+$/.test(buildVersion);
 const TELEMETRY_CHANNELS = ["stable", "nightly", "preview", "dev"];
-const telemetryChannel = process.env.T3CODE_TELEMETRY_CHANNEL?.trim() || "dev";
+const telemetryChannel =
+  process.env.T3CODE_TELEMETRY_CHANNEL?.trim() || (packagedRelease ? "stable" : "dev");
 if (!TELEMETRY_CHANNELS.includes(telemetryChannel)) {
   throw new Error(
     `T3CODE_TELEMETRY_CHANNEL must be one of ${TELEMETRY_CHANNELS.join(", ")}, got "${telemetryChannel}".`,

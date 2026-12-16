@@ -8,7 +8,7 @@ import type {
   PrivacySignInResult,
   PrivacyStatus,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useLocale } from "gt-react";
 import { MailIcon, ShieldCheckIcon, ShieldOffIcon, SmartphoneIcon } from "lucide-react";
 import { type FormEvent, useEffect, useEffectEvent, useId, useState } from "react";
 
@@ -233,6 +233,7 @@ export function CloudSignIn({
   const gt = useGT();
   const m = usePrivacyMessage();
   const checkboxId = useId();
+  const appLocale = useLocale();
   const [locale, setLocale, consentSwitchOffered] = useConsentLocale();
   const inSetup = useInSetup();
   // Setup chose its language on its first step, and the consent words follow that choice.
@@ -361,7 +362,13 @@ export function CloudSignIn({
   const sendLink = async (event: FormEvent) => {
     event.preventDefault();
     if (refuseUnticked()) return;
-    const result = await run({ step: "emailStart", email, locale, purpose, ...acceptance });
+    const result = await run({
+      step: "emailStart",
+      email,
+      locale: appLocale,
+      purpose,
+      ...acceptance,
+    });
     if (result?.requestId) setStage({ kind: "link", requestId: result.requestId, email });
   };
   // The box is empty every time the form is shown again.

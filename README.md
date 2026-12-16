@@ -54,7 +54,7 @@ This release adds [folder protection](./docs/user/privacy.md#folder-protection).
 Download DoeDesk from [doedesk.com/download](https://doedesk.com/download) or the [latest release](https://github.com/accelerate-sa/doedesk/releases/latest):
 
 - **macOS (Apple Silicon):** Open `DoeDesk-arm64.dmg` (signed and Apple notarized) and drag DoeDesk to Applications.
-- **Windows (x64):** Run `DoeDesk-x64.exe`. The installer is unsigned. If SmartScreen offers **More info → Run anyway**, check that you downloaded it from an official link above before continuing.
+- **Windows (x64):** Run `DoeDesk-x64.exe`. Starting with 2026.12.15, verify the publisher is **ESTABLISHMENT ALTASAROUH AL TIKANI**.
 - **Linux (x64 or arm64):** Make `DoeDesk-x86_64.AppImage` or `DoeDesk-arm64.AppImage` executable and run it, or install `DoeDesk-amd64.deb` / `DoeDesk-arm64.deb` with `apt`.
 
 > [!IMPORTANT]

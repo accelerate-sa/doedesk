@@ -10,11 +10,11 @@ export const SIGNUP_WORDING_ID = "signup-2026-11-19";
 /** The sheet shown to a signed-in account that has not accepted the Terms required now. */
 export const TERMS_SHEET_WORDING_ID = "terms-sheet-2026-11";
 /** The unticked choice shown where usage data needs agreement first. */
-export const USAGE_DATA_CHOICE_WORDING_ID = "usage-data-2026-11";
+export const USAGE_DATA_CHOICE_WORDING_ID = "usage-data-2026-12";
 /** The notice shown where usage data is on by default. */
-export const USAGE_DATA_NOTICE_WORDING_ID = "usage-data-notice-2026-11";
+export const USAGE_DATA_NOTICE_WORDING_ID = "usage-data-notice-2026-12";
 /** The row and switch in Settings, under Privacy. */
-export const USAGE_DATA_SETTINGS_WORDING_ID = "usage-data-settings-2026-11";
+export const USAGE_DATA_SETTINGS_WORDING_ID = "usage-data-settings-2026-12";
 
 export type ConsentDocument = "terms" | "privacy";
 
@@ -43,6 +43,8 @@ interface ConsentWords {
   readonly usageNotice: ReadonlyArray<ConsentPart>;
   readonly usageSwitch: string;
   readonly usageSettings: string;
+  readonly diagnosticSwitch: string;
+  readonly diagnosticDescription: string;
   readonly usageDetails: string;
   readonly installationIdentifier: string;
   readonly onboarding: ReadonlyArray<ConsentPart>;
@@ -75,21 +77,24 @@ export const CONSENT_WORDS: Readonly<Record<PrivacyLocale, ConsentWords>> = {
     signOut: "Sign out",
     ownService: "Use my own detection service",
     usageChoice: [
-      "Send usage data to help improve DoeDesk. It covers which features are used, never names, files or conversations, and it is not linked to your account. You can change this at any time in Settings. ",
+      "Send usage data to help improve DoeDesk. We keep feature and privacy mode use, provider and document outcomes, app version, system, country and speed ranges under a random installation ID for 30 days. Never names, files or conversations. Not linked to your account. You can change this at any time in Settings. ",
       { link: "privacy", text: "Privacy Policy" },
     ],
     usageNotice: [
       { strong: "Usage data is on." },
-      " DoeDesk sends which features are used, to help improve it. Never names, files or conversations, and not linked to your account. Turn it off here or later in Settings. ",
+      " To improve DoeDesk, we keep feature and privacy mode use, provider and document outcomes, app version, system, country and speed ranges under a random installation ID for 30 days. Never names, files or conversations. Not linked to your account. Turn it off here or later in Settings. ",
       { link: "privacy", text: "Privacy Policy" },
     ],
     usageSwitch: "Send usage data",
     usageSettings:
-      "Which features are used. Never names, files or conversations. Not linked to your account.",
+      "Feature and privacy mode use, provider and document outcomes, app version, system, country and speed ranges. Kept for 30 days under a random installation ID. Never names, files or conversations. Not linked to your account.",
+    diagnosticSwitch: "Share detailed diagnostics",
+    diagnosticDescription:
+      "Also send per-turn results, precise durations, token counts, model family and reasoning settings to diagnose performance. Optional. Kept for 14 days under the same ID. Turning usage data off resets this choice.",
     usageDetails: "Details",
     installationIdentifier: "Installation identifier, for privacy requests",
     onboarding: [
-      "Optional. Your answers are stored with your account and help us decide what to build. ",
+      "Optional. By submitting answers, you agree to store them with your account to guide product decisions and understand how people find DoeDesk. Skip any question or remove answers in Settings. ",
       { link: "privacy", text: "Privacy Policy" },
     ],
   },
@@ -119,20 +124,24 @@ export const CONSENT_WORDS: Readonly<Record<PrivacyLocale, ConsentWords>> = {
     signOut: "تسجيل الخروج",
     ownService: "استخدام خدمة كشف خاصة بي",
     usageChoice: [
-      "إرسال بيانات الاستخدام للمساعدة في تحسين DoeDesk. تشمل الخصائص المستخدمة، ولا تشمل الأسماء ولا الملفات ولا المحادثات، ولا ترتبط بحسابك. ولك تغيير ذلك متى شئت من الإعدادات. ",
+      "إرسال بيانات الاستخدام للمساعدة في تحسين DoeDesk. نحتفظ ببيانات استخدام الخصائص وأوضاع الخصوصية ونتائج الاتصال بمزوّد الذكاء الاصطناعي ومعالجة الملفات وإصدار التطبيق والنظام والبلد وفئات السرعة لمدة ٣٠ يومًا بمعرّف عشوائي للنسخة. لا تشمل الأسماء أو الملفات أو المحادثات ولا ترتبط بحسابك. ولك تغيير ذلك متى شئت من الإعدادات. ",
       { link: "privacy", text: "سياسة الخصوصية" },
     ],
     usageNotice: [
       { strong: "بيانات الاستخدام مفعّلة." },
-      " يرسل DoeDesk الخصائص المستخدمة ليعين على تحسينه. لا الأسماء ولا الملفات ولا المحادثات، ولا ترتبط بحسابك. ولك إيقافها هنا أو لاحقًا من الإعدادات. ",
+      " لتحسين DoeDesk، نحتفظ ببيانات استخدام الخصائص وأوضاع الخصوصية ونتائج الاتصال بمزوّد الذكاء الاصطناعي ومعالجة الملفات وإصدار التطبيق والنظام والبلد وفئات السرعة لمدة ٣٠ يومًا بمعرّف عشوائي للنسخة. لا تشمل الأسماء أو الملفات أو المحادثات ولا ترتبط بحسابك. ولك إيقافها هنا أو لاحقًا من الإعدادات. ",
       { link: "privacy", text: "سياسة الخصوصية" },
     ],
     usageSwitch: "إرسال بيانات الاستخدام",
-    usageSettings: "الخصائص المستخدمة. لا الأسماء ولا الملفات ولا المحادثات. ولا ترتبط بحسابك.",
+    usageSettings:
+      "استخدام الخصائص وأوضاع الخصوصية ونتائج الاتصال بالمزوّد ومعالجة الملفات وإصدار التطبيق والنظام والبلد وفئات السرعة. نحتفظ بها ٣٠ يومًا بمعرّف عشوائي للنسخة. لا الأسماء ولا الملفات ولا المحادثات. ولا ترتبط بحسابك.",
+    diagnosticSwitch: "مشاركة بيانات تشخيصية مفصّلة",
+    diagnosticDescription:
+      "لتحسين الأداء، يمكنك أيضًا إرسال نتائج كل جولة ومدّتها بدقة وعدد الرموز وعائلة النموذج وإعدادات التفكير. نحتفظ بها ١٤ يومًا بالمعرّف نفسه. إيقاف بيانات الاستخدام يلغي هذا الخيار.",
     usageDetails: "التفاصيل",
     installationIdentifier: "معرّف النسخة، لطلبات الخصوصية",
     onboarding: [
-      "اختياري. تُحفظ إجابتاك مع حسابك وتساعدنا في تحديد ما نبنيه. ",
+      "الإجابة اختيارية. بإرسال إجاباتك توافق على حفظها مع حسابك لنحدّد أولويات التطوير ونعرف كيف وصل الناس إلى DoeDesk. يمكنك تخطّي أي سؤال أو حذف إجاباتك من الإعدادات. ",
       { link: "privacy", text: "سياسة الخصوصية" },
     ],
   },

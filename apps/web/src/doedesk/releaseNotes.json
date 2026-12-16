@@ -1,0 +1,16 @@
+{
+  "version": "2026.12.15",
+  "base": "0.1.15",
+  "en": [
+    "Choose whether to share usage data in Settings → Privacy. DoeDesk Connect diagnostics are off by default.",
+    "The Windows installer and app are now digitally signed. File search and speech work on a fresh Windows installation without a separate runtime download.",
+    "Future updates on Windows and Mac need fewer download requests, especially on high-latency connections.",
+    "Read what changed in Settings → About. Update previews now show release notes in Arabic or English to match your language."
+  ],
+  "ar": [
+    "يمكنك اختيار ما إذا كنت تريد مشاركة بيانات الاستخدام من قسم «الخصوصية» في الإعدادات. وأوقفنا إرسال بيانات تشخيص الاتصال تلقائيًا.",
+    "أصبح تطبيق ويندوز وملف التثبيت موقّعين رقميًا. ويعمل البحث عن الملفات والإملاء الصوتي على الأجهزة الجديدة دون الحاجة إلى تنزيل مكوّنات إضافية.",
+    "ستحتاج التحديثات المقبلة على ويندوز وماك إلى عدد أقل من طلبات التنزيل، ما يسرّع التحديث خصوصًا إذا كان الاتصال بطيء الاستجابة.",
+    "يمكنك الآن معرفة ما تغيّر في هذا الإصدار من قسم «حول» في الإعدادات. وتظهر تفاصيل التحديثات المقبلة بالعربية أو الإنجليزية حسب لغة التطبيق."
+  ]
+}

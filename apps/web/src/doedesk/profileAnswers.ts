@@ -1,7 +1,11 @@
-import type { PrivacyProfileField, PrivacyProfileWorkplace } from "@t3tools/contracts";
+import type {
+  PrivacyDiscovery,
+  PrivacyProfileField,
+  PrivacyProfileWorkplace,
+} from "@t3tools/contracts";
 import { msg } from "gt-react";
 
-/** The two onboarding questions' choices, in the order they are offered. */
+/** The onboarding questions' choices, in the order they are offered. */
 export const PROFILE_FIELDS: ReadonlyArray<{
   readonly value: PrivacyProfileField;
   readonly label: string;
@@ -28,6 +32,21 @@ export const PROFILE_WORKPLACES: ReadonlyArray<{
   { value: "government", label: msg("Government entity") },
 ];
 
+export const DISCOVERY_SOURCES: ReadonlyArray<{
+  readonly value: PrivacyDiscovery;
+  readonly label: string;
+}> = [
+  { value: "x", label: msg("X / Twitter") },
+  { value: "linkedin", label: msg("LinkedIn") },
+  { value: "google", label: msg("Google Search") },
+  { value: "github", label: msg("GitHub") },
+  { value: "ai", label: msg("AI assistant") },
+  { value: "messaging", label: msg("WhatsApp or Telegram") },
+  { value: "referral", label: msg("Friend or colleague") },
+  { value: "youtube", label: msg("YouTube") },
+  { value: "other", label: msg("Other") },
+];
+
 const labelOf = (
   options: ReadonlyArray<{ readonly value: string; readonly label: string }>,
   value: string | null | undefined,
@@ -40,12 +59,20 @@ const labelOf = (
 
 /** The stored answers in the words the questions use. Null when there are none. */
 export const answersSummary = (
-  profile: { readonly field: string | null; readonly workplace: string | null } | null | undefined,
+  profile:
+    | {
+        readonly field: string | null;
+        readonly workplace: string | null;
+        readonly discovery?: string | null;
+      }
+    | null
+    | undefined,
   resolve: (message: string) => string = (message) => message,
 ): string | null => {
   const parts = [
     labelOf(PROFILE_FIELDS, profile?.field, resolve),
     labelOf(PROFILE_WORKPLACES, profile?.workplace, resolve),
+    labelOf(DISCOVERY_SOURCES, profile?.discovery, resolve),
   ].filter((part): part is string => part !== null && part.length > 0);
   return parts.length === 0 ? null : parts.join(" · ");
 };

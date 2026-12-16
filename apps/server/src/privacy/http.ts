@@ -132,6 +132,8 @@ export const layer = HttpApiBuilder.group(
           switch (request.action) {
             case "choose":
               return yield* usageData.choose(request);
+            case "details":
+              return yield* usageData.choose({ ...request, detailsOnly: true });
             case "noticeShown":
               return yield* usageData.noticeShown(request);
             case "decide":

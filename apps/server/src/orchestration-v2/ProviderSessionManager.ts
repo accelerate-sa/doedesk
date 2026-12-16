@@ -91,6 +91,7 @@ import {
   endRunlessRootTurns,
 } from "@t3tools/provider-core/server/subagentProjection";
 import { carryInCopies } from "../privacy/copySessions.ts";
+import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import * as PrivacyGateway from "../privacy/PrivacyGateway.ts";
 import * as WorkingCopies from "../privacy/WorkingCopies.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -502,6 +503,11 @@ export const layerWithOptions = (
     ProviderSessionManagerV2,
     Effect.gen(function* () {
       const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
+      const analytics = yield* Effect.serviceOption(AnalyticsService.AnalyticsService);
+      const sessionResult = (provider: string, outcome: "connected" | "failed") =>
+        Option.isSome(analytics)
+          ? analytics.value.record("provider.session", { provider, outcome }).pipe(Effect.asVoid)
+          : Effect.void;
       const fileSystem = yield* FileSystem.FileSystem;
       const mcpSessionRegistry = yield* McpSessionRegistry.McpSessionRegistry;
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
@@ -3810,6 +3816,8 @@ export const layerWithOptions = (
                         cause,
                       }),
                   ),
+                  Effect.tap(() => sessionResult(adapter.driver, "connected")),
+                  Effect.tapError(() => sessionResult(adapter.driver, "failed")),
                   withMetrics({
                     counter: providerSessionsTotal,
                     attributes: { provider: adapter.driver, operation: "open" },

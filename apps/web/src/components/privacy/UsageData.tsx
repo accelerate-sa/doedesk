@@ -195,62 +195,100 @@ export function UsageDataSettings({ status }: { readonly status: UsageDataStatus
     );
   }
   return (
-    <SettingsRow
-      title={<ConsentBlock locale={locale}>{words.usageSwitch}</ConsentBlock>}
-      description={
-        <ConsentBlock locale={locale}>
-          <ConsentSentence
-            parts={[`${words.usageSettings} `, { link: "privacy", text: words.usageDetails }]}
-            locale={locale}
-            legal={legal}
-          />
-        </ConsentBlock>
-      }
-      control={
-        <Switch
-          checked={status.sending}
-          disabled={busy}
-          aria-label={words.usageSwitch}
-          onCheckedChange={(checked) => {
-            setBusy(true);
-            void setUsageData({
-              action: "choose",
-              on: Boolean(checked),
-              wordingId: USAGE_DATA_SETTINGS_WORDING_ID,
-              locale,
-            })
-              .catch(() => undefined)
-              .then(() => setBusy(false));
-          }}
-        />
-      }
-    >
-      {status.installId === null ? null : (
-        <div className="grid min-w-0 gap-1 px-3 pb-3 sm:px-4">
-          <ConsentBlock locale={locale} className="text-xs text-muted-foreground">
-            {words.installationIdentifier}
+    <>
+      <SettingsRow
+        title={
+          <ConsentBlock inline locale={locale}>
+            {words.usageSwitch}
           </ConsentBlock>
-          <div className="flex min-w-0 items-center gap-1.5">
-            {/* Shown whole, on two lines if need be: it is there to be quoted. */}
-            <code className="min-w-0 text-xs break-all text-foreground">{status.installId}</code>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label={gt`Copy the installation identifier`}
-                    onClick={() => copyToClipboard(status.installId ?? "", undefined)}
-                  />
-                }
-              >
-                {isCopied ? <CheckIcon /> : <CopyIcon />}
-              </TooltipTrigger>
-              <TooltipPopup>{isCopied ? gt`Copied` : gt`Copy`}</TooltipPopup>
-            </Tooltip>
+        }
+        description={
+          <ConsentBlock inline locale={locale}>
+            <ConsentSentence
+              parts={[`${words.usageSettings} `, { link: "privacy", text: words.usageDetails }]}
+              locale={locale}
+              legal={legal}
+            />
+          </ConsentBlock>
+        }
+        control={
+          <Switch
+            checked={status.sending}
+            disabled={busy}
+            aria-label={words.usageSwitch}
+            onCheckedChange={(checked) => {
+              setBusy(true);
+              void setUsageData({
+                action: "choose",
+                on: Boolean(checked),
+                wordingId: USAGE_DATA_SETTINGS_WORDING_ID,
+                locale,
+              })
+                .catch(() => undefined)
+                .then(() => setBusy(false));
+            }}
+          />
+        }
+      >
+        {status.installId === null ? null : (
+          <div className="grid min-w-0 gap-1 px-3 pb-3 sm:px-4">
+            <ConsentBlock locale={locale} className="text-xs text-muted-foreground">
+              {words.installationIdentifier}
+            </ConsentBlock>
+            <div className="flex min-w-0 items-center gap-1.5">
+              {/* Shown whole, on two lines if need be: it is there to be quoted. */}
+              <code className="min-w-0 text-xs break-all text-foreground">{status.installId}</code>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={gt`Copy the installation identifier`}
+                      onClick={() => copyToClipboard(status.installId ?? "", undefined)}
+                    />
+                  }
+                >
+                  {isCopied ? <CheckIcon /> : <CopyIcon />}
+                </TooltipTrigger>
+                <TooltipPopup>{isCopied ? gt`Copied` : gt`Copy`}</TooltipPopup>
+              </Tooltip>
+            </div>
           </div>
-        </div>
-      )}
-    </SettingsRow>
+        )}
+      </SettingsRow>
+      {status.sending && status.detailed !== undefined ? (
+        <SettingsRow
+          title={
+            <ConsentBlock inline locale={locale}>
+              {words.diagnosticSwitch}
+            </ConsentBlock>
+          }
+          description={
+            <ConsentBlock inline locale={locale}>
+              {words.diagnosticDescription}
+            </ConsentBlock>
+          }
+          control={
+            <Switch
+              checked={status.detailed}
+              disabled={busy}
+              aria-label={words.diagnosticSwitch}
+              onCheckedChange={(checked) => {
+                setBusy(true);
+                void setUsageData({
+                  action: "details",
+                  on: Boolean(checked),
+                  wordingId: "diagnostics-2026-12",
+                  locale,
+                })
+                  .catch(() => undefined)
+                  .finally(() => setBusy(false));
+              }}
+            />
+          }
+        />
+      ) : null}
+    </>
   );
 }

@@ -214,12 +214,14 @@ describe("account rights in Settings", () => {
     await press(screen.getByRole("button", { name: "Change" }));
     await expect.element(page.getByRole("radio", { name: "Legal" })).toBeChecked();
     await press(page.getByRole("radio", { name: "Finance" }));
+    await press(page.getByRole("radio", { name: "Friend or colleague" }));
     await press(page.getByRole("button", { name: "Save" }));
     await vi.waitFor(() =>
       expect(client.savePrivacyProfile).toHaveBeenCalledWith({
         field: "finance",
         fieldOther: null,
         workplace: "self",
+        discovery: "referral",
       }),
     );
 
@@ -230,6 +232,7 @@ describe("account rights in Settings", () => {
         field: null,
         fieldOther: null,
         workplace: null,
+        discovery: null,
       }),
     );
   });

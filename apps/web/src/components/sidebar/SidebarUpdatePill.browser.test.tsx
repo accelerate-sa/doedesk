@@ -5,6 +5,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render, stubGlobal } from "../../../test/render";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
+import { SidebarUpdateReleaseNotes } from "./SidebarUpdateReleaseNotes";
 import type { UpdateEverythingRow } from "./updateEverything.logic";
 
 const mocks = vi.hoisted(() => {
@@ -95,6 +96,26 @@ function setup(
   mocks.hasUpdates = hasUpdates;
   mocks.rows = rows;
 }
+
+describe("localized release notes", () => {
+  it.each(["en", "ar"])("shows only the selected language in %s", async (locale) => {
+    const state = nightlyUpdate([
+      {
+        version: "0.0.50-nightly.2",
+        items: ["Signed installer"],
+        totalItems: 1,
+        arabic: { items: ["ملف تثبيت موقّع"], totalItems: 1 },
+      },
+    ]);
+    await using _screen = await render(
+      <SidebarUpdateReleaseNotes shell={undefined} state={state} />,
+      { locale },
+    );
+    await expect
+      .element(page.getByRole("listitem"))
+      .toHaveTextContent(locale === "ar" ? "ملف تثبيت موقّع" : "Signed installer");
+  });
+});
 
 describe("SidebarUpdatePill when the app cannot update itself", () => {
   it("says why and opens the download page instead of downloading", async () => {

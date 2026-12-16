@@ -3,6 +3,21 @@ import { describe, expect, it } from "vite-plus/test";
 import { normalizeDesktopUpdateReleaseNotes } from "./releaseNotes.ts";
 
 describe("normalizeDesktopUpdateReleaseNotes", () => {
+  it.each([
+    "Based on T3 Code v0.1.15.\n## English\n- Signed\n- Faster\n## العربية\n- توقيع\n- سرعة",
+    "<p>Based on T3 Code v0.1.15.</p><h2>English</h2><ul><li>Signed</li><li>Faster</li></ul>" +
+      "<h2>العربية</h2><ul><li>توقيع</li><li>سرعة</li></ul>",
+  ])("keeps both languages in author order for the offered version: %s", (body) => {
+    expect(normalizeDesktopUpdateReleaseNotes(body, "2026.12.15", "latest").releaseNotes).toEqual([
+      {
+        version: "2026.12.15",
+        items: ["Signed", "Faster"],
+        totalItems: 2,
+        arabic: { items: ["توقيع", "سرعة"], totalItems: 2 },
+      },
+    ]);
+  });
+
   it("shows the newest changes and counts all real changes", () => {
     const result = normalizeDesktopUpdateReleaseNotes(
       [

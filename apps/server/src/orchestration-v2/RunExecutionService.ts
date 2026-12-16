@@ -1232,6 +1232,7 @@ export const layer: Layer.Layer<
         // Later root turns in one attempt are provider continuations, such as Codex goal turns.
         let firstRootProviderTurnId: ProviderTurnId | undefined;
         const analyticsContext = {
+          privacyMode: input.appThread.privacyMode ?? "masked",
           runId: input.run.id,
           modelSelection: input.modelSelection,
           runtimeMode: input.runtimePolicy.runtimeMode,

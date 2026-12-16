@@ -238,6 +238,7 @@ export interface PrivacyAcceptanceStatus {
 export interface PrivacyProfileAnswers {
   readonly field: string | null;
   readonly workplace: string | null;
+  readonly discovery?: string | null;
 }
 
 /** What the person agreed to, exactly as the screen showed it. */
@@ -527,6 +528,7 @@ export interface PrivacyProfileInput {
   readonly field: ProfileField | null;
   readonly fieldOther: string | null;
   readonly workplace: ProfileWorkplace | null;
+  readonly discovery?: string | null;
 }
 
 export interface PrivacyController {
@@ -1720,6 +1722,7 @@ export const startPrivacyController = async (
     const legal = readLegal(answer.body.legal);
     const field = asText(answer.body.field);
     const workplace = asText(answer.body.workplace);
+    const discovery = asText(answer.body.discovery);
     const { profile: _profile, hostedWorker: _hostedWorker, ...rest } = config;
     apply({
       ...rest,
@@ -1728,7 +1731,9 @@ export const startPrivacyController = async (
       ...hostedOf(account.region, answer.body.worker),
       ...(acceptance === null ? {} : { acceptance }),
       ...(legal === null ? {} : { legal }),
-      ...(field === null && workplace === null ? {} : { profile: { field, workplace } }),
+      ...(field === null && workplace === null && discovery === null
+        ? {}
+        : { profile: { field, workplace, ...(discovery ? { discovery } : {}) } }),
       profileAnswered: account.profileAnswered || config.profileAnswered === true,
     });
   };
@@ -2691,12 +2696,18 @@ export const startPrivacyController = async (
     account,
     saveProfile: async (input) => {
       const { profile: _profile, ...rest } = config;
-      const answered = input.field !== null || input.workplace !== null;
+      const answered = input.field !== null || input.workplace !== null || input.discovery != null;
       apply({
         ...rest,
         profileAnswered: true,
         ...(signedIn() && answered
-          ? { profile: { field: input.field, workplace: input.workplace } }
+          ? {
+              profile: {
+                field: input.field,
+                workplace: input.workplace,
+                ...(input.discovery ? { discovery: input.discovery } : {}),
+              },
+            }
           : {}),
       });
       if (config.mode === "cloud" && config.token !== undefined) {

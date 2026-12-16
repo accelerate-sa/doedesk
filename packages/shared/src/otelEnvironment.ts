@@ -318,8 +318,14 @@ export const load: Effect.Effect<OtelEnvironment> = Config.all({
   Effect.orDie,
 );
 
-// Variables CI services set on their runners. `CI=false` or `CI=0` means not CI.
-const CI_VARIABLES = [
+// Test runners, desktop development, and CI services. `CI=false` or `CI=0` means not CI.
+const TEST_VARIABLES = [
+  "VITEST",
+  "VITEST_WORKER_ID",
+  "JEST_WORKER_ID",
+  "NODE_TEST_CONTEXT",
+  "PLAYWRIGHT_TEST",
+  "T3CODE_DESKTOP_DEV",
   "CI",
   "GITHUB_ACTIONS",
   "GITLAB_CI",
@@ -335,9 +341,10 @@ const CI_VARIABLES = [
   "APPVEYOR",
 ] as const;
 
-/** CI runs are not installs, so telemetry is off there unless `T3CODE_TELEMETRY_ENABLED` says otherwise. */
-export const isCiEnvironment = (env: Readonly<Record<string, string | undefined>>) =>
-  CI_VARIABLES.some((name) => {
+export const isTestEnvironment = (env: Readonly<Record<string, string | undefined>>) =>
+  env.NODE_ENV === "test" ||
+  env.NODE_ENV === "development" ||
+  TEST_VARIABLES.some((name) => {
     const value = env[name]?.trim().toLowerCase();
     return value !== undefined && value !== "" && value !== "false" && value !== "0";
   });
@@ -353,7 +360,8 @@ export const isRelayTracingEnabled = (env: Readonly<Record<string, string | unde
   }).pipe(
     Effect.map(
       ({ telemetry, t3, spec }) =>
-        (telemetry.value ?? !isCiEnvironment(env)) &&
+        env.DOEDESK_RELAY_DIAGNOSTICS === "1" &&
+        (telemetry.value ?? !isTestEnvironment(env)) &&
         !isDoNotTrackSet(env) &&
         !(t3.value ?? spec.value ?? false),
     ),

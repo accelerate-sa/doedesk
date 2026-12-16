@@ -6,7 +6,7 @@ import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { CheckIcon } from "lucide-react";
-import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
+import { msg, T, useGT, useLocale, useMessages, plural, part, type Msg } from "gt-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import {
@@ -42,6 +42,7 @@ import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
 import { AboutVersionTitle } from "./AboutVersionTitle";
+import releaseNotes from "../../doedesk/releaseNotes.json";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
 import {
@@ -186,6 +187,7 @@ const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("codex");
 function AboutVersionSection() {
   const setting = useSearchableSetting();
   const gt = useGT();
+  const notesLanguage = useLocale().split("-")[0] === "ar" ? "ar" : "en";
   const messages = useMessages();
   const updateState = useDesktopUpdateState();
   const [switchChannel, setSwitchChannel] = useState<DesktopUpdateChannel | null>(null);
@@ -389,6 +391,22 @@ function AboutVersionSection() {
           </Tooltip>
         }
       />
+      {releaseNotes.version === APP_VERSION && (
+        <SettingsRow
+          title={<T>What's changed</T>}
+          status={
+            <ul
+              lang={notesLanguage}
+              dir={notesLanguage === "ar" ? "rtl" : "ltr"}
+              className="list-disc space-y-1.5 ps-4 text-start"
+            >
+              {releaseNotes[notesLanguage].map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          }
+        />
+      )}
       {hasDesktopBridge ? (
         <SettingsRow
           {...setting("update-track")}

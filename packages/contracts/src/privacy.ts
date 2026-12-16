@@ -209,6 +209,7 @@ export const PrivacyStatus = Schema.Struct({
       Schema.Struct({
         field: Schema.NullOr(Schema.String),
         workplace: Schema.NullOr(Schema.String),
+        discovery: Schema.optionalKey(Schema.NullOr(Schema.String)),
       }),
     ),
   ),
@@ -404,6 +405,7 @@ export const UsageDataStatus = Schema.Struct({
   installId: Schema.NullOr(Schema.String),
   /** Events are sent now: the choice allows it and nothing else turns it off. */
   sending: Schema.Boolean,
+  detailed: Schema.optionalKey(Schema.Boolean),
   /** What turns usage data off whatever the person chooses. Null when the choice decides. */
   blockedBy: Schema.NullOr(Schema.Literals(["environment", "policy"])),
 });
@@ -426,6 +428,12 @@ export const UsageDataRequest = Schema.Union([
     action: Schema.Literal("choose"),
     on: Schema.Boolean,
     wordingId: Schema.String.check(Schema.isMaxLength(64)),
+    locale: PrivacyLocale,
+  }),
+  Schema.Struct({
+    action: Schema.Literal("details"),
+    on: Schema.Boolean,
+    wordingId: Schema.Literal("diagnostics-2026-12"),
     locale: PrivacyLocale,
   }),
   /** The person continued past the notice that says usage data is on. */
@@ -459,11 +467,25 @@ export const PrivacyProfileWorkplace = Schema.Literals([
 ]);
 export type PrivacyProfileWorkplace = typeof PrivacyProfileWorkplace.Type;
 
+export const PrivacyDiscovery = Schema.Literals([
+  "x",
+  "linkedin",
+  "google",
+  "github",
+  "ai",
+  "messaging",
+  "referral",
+  "youtube",
+  "other",
+]);
+export type PrivacyDiscovery = typeof PrivacyDiscovery.Type;
+
 /** Answers to the onboarding questions. All null when the user skipped them. */
 export const PrivacyProfileRequest = Schema.Struct({
   field: Schema.NullOr(PrivacyProfileField),
   fieldOther: Schema.NullOr(Schema.String.check(Schema.isMaxLength(80))),
   workplace: Schema.NullOr(PrivacyProfileWorkplace),
+  discovery: Schema.optionalKey(Schema.NullOr(PrivacyDiscovery)),
 });
 export type PrivacyProfileRequest = typeof PrivacyProfileRequest.Type;
 

@@ -96,6 +96,11 @@ and `properties.installId`, shown in Settings with a copy control, and deleted w
 turned off. Nothing else names an installation: no provider account, no DoeDesk account, no
 device. Events from a person who agreed carry `properties.consent = { wordingId, at }`.
 
+**Detailed diagnostics.** A separate Settings switch is available only when basic usage data
+is enabled. A basic choice, even explicit, never authorizes detailed events. The extra stamp is
+stored locally and sent only on detailed turns. Either switch turning off clears it. Detailed
+reporting never changes the basic regional basis.
+
 **The record of the choice.** Each change of state is sent once to `POST /ingest/choice` with the
 identifier, the state, the time, the wording, the rule and signal, and the language. A report that
 cannot be sent waits in `usage-data.json` for the next change or the next start.

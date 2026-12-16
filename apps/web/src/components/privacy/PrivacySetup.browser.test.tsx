@@ -75,6 +75,7 @@ const setup = async (
   initial = status(),
   options: {
     readonly locale?: PrivacyLocale;
+    readonly appLocale?: string;
     readonly signUpAvailable?: boolean;
     readonly reached?: boolean;
   } = {},
@@ -96,6 +97,7 @@ const setup = async (
   const screen = await render(<PrivacySetup status={initial} onStatus={onStatus} />, {
     // The component has no links or navigation.
     router: false,
+    locale: options.appLocale ?? "en",
   });
   return { screen, onStatus };
 };
@@ -179,8 +181,8 @@ describe("PrivacySetup", () => {
     expect(client.signInToCloud).not.toHaveBeenCalled();
   });
 
-  it("shows the consent texts in Arabic and says so in what it sends", async () => {
-    const { screen } = await setup(["email"], status(), { locale: "ar" });
+  it("requests the link in the app language and records the language actually used for consent", async () => {
+    const { screen } = await setup(["email"], status(), { locale: "ar", appLocale: "de" });
     await using _ = screen;
     client.signInToCloud.mockResolvedValue(answer({ requestId: "r2" }));
 
@@ -193,14 +195,14 @@ describe("PrivacySetup", () => {
       .toHaveAttribute("href", "https://doedesk.com/ar/terms");
     await expect.element(screen.getByRole("button", { name: "English" })).toBeVisible();
 
-    await userEvent.type(screen.getByLabelText("Email"), "sara@example.com");
+    await userEvent.type(screen.getByRole("textbox"), "sara@example.com");
     await toggle(box);
     await press(screen.getByRole("button", { name: "موافق، أرسل الرابط" }));
     await vi.waitFor(() =>
       expect(client.signInToCloud).toHaveBeenCalledWith({
         step: "emailStart",
         email: "sara@example.com",
-        locale: "ar",
+        locale: "de",
         purpose: "signIn",
         acceptance: { ...ACCEPTED, locale: "ar" },
       }),

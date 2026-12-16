@@ -1,4 +1,5 @@
 import type {
+  PrivacyDiscovery,
   PrivacyProfileField,
   PrivacyProfileRequest,
   PrivacyProfileWorkplace,
@@ -8,7 +9,7 @@ import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { CONSENT_WORDS } from "~/doedesk/consentWords";
-import { PROFILE_FIELDS, PROFILE_WORKPLACES } from "~/doedesk/profileAnswers";
+import { DISCOVERY_SOURCES, PROFILE_FIELDS, PROFILE_WORKPLACES } from "~/doedesk/profileAnswers";
 import { cn } from "~/lib/utils";
 import { savePrivacyProfile, useConsentLocale, usePrivacyStatus } from "~/privacy/privacyClient";
 import { Button } from "../ui/button";
@@ -21,7 +22,7 @@ const choiceOf = <Value extends string>(
 ): Value | null => options.find((option) => option.value === value)?.value ?? null;
 
 /**
- * The two optional questions, so DoeDesk learns who it is being used by. Asked once at the start;
+ * The optional questions, so DoeDesk learns who it is being used by. Asked once at the start;
  * from Settings the same form corrects the stored answers or removes them. `stored` is given
  * there: the answers DoeDesk Cloud holds now, or null for none. Setup passes `onAnswersChange`
  * and saves with its own Continue, so the form then shows no buttons.
@@ -48,22 +49,28 @@ export function ProfileQuestions({
   const [workplace, setWorkplace] = useState<PrivacyProfileWorkplace | null>(
     choiceOf(PROFILE_WORKPLACES, stored?.workplace),
   );
+  const [discovery, setDiscovery] = useState<PrivacyDiscovery | null>(
+    choiceOf(DISCOVERY_SOURCES, stored?.discovery),
+  );
   const [busy, setBusy] = useState(false);
   const answers = (next: {
     readonly field: PrivacyProfileField | null;
     readonly fieldOther: string;
+    readonly discovery: PrivacyDiscovery | null;
     readonly workplace: PrivacyProfileWorkplace | null;
   }): PrivacyProfileRequest => ({
     field: next.field,
     fieldOther:
       next.field === "other" && next.fieldOther.trim().length > 0 ? next.fieldOther.trim() : null,
     workplace: next.workplace,
+    discovery: next.discovery,
   });
   const change = (next: Partial<Parameters<typeof answers>[0]>) => {
-    const merged = { field, fieldOther, workplace, ...next };
+    const merged = { field, fieldOther, workplace, discovery, ...next };
     if (next.field !== undefined) setField(next.field);
     if (next.fieldOther !== undefined) setFieldOther(next.fieldOther);
     if (next.workplace !== undefined) setWorkplace(next.workplace);
+    if (next.discovery !== undefined) setDiscovery(next.discovery);
     onAnswersChange?.(answers(merged));
   };
 
@@ -115,12 +122,23 @@ export function ProfileQuestions({
           </Chip>
         ))}
       </Question>
+      <Question label={gt`How did you hear about DoeDesk?`}>
+        {DISCOVERY_SOURCES.map((option) => (
+          <Chip
+            key={option.value}
+            selected={discovery === option.value}
+            onSelect={() => change({ discovery: discovery === option.value ? null : option.value })}
+          >
+            {m(option.label)}
+          </Chip>
+        ))}
+      </Question>
       {onAnswersChange !== undefined ? null : (
         <div className="flex items-center gap-3">
           <Button
             size="sm"
-            disabled={busy || (field === null && workplace === null)}
-            onClick={() => void save(answers({ field, fieldOther, workplace }))}
+            disabled={busy || (field === null && workplace === null && discovery === null)}
+            onClick={() => void save(answers({ field, fieldOther, workplace, discovery }))}
           >
             {gt`Save`}
           </Button>
@@ -129,7 +147,9 @@ export function ProfileQuestions({
             variant="ghost-muted"
             // Nothing stored: there is nothing to remove.
             disabled={busy || (correcting && stored === null)}
-            onClick={() => void save({ field: null, fieldOther: null, workplace: null })}
+            onClick={() =>
+              void save({ field: null, fieldOther: null, workplace: null, discovery: null })
+            }
           >
             {correcting ? gt`Remove my answers` : gt`Skip`}
           </Button>

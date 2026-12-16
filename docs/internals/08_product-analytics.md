@@ -27,11 +27,11 @@ sends no account or device identifier. Do not add one; the Privacy Policy says t
 
 ## Collection boundary and delivery
 
-- Payloads stay strictly to product metadata, closed contract enums, and normalized measurements:
-  never attach prompts, file paths, credentials, raw provider payloads, device names, conversation
-  IDs, or user-named provider instance IDs. Models in the bundled manifest or a vendor's own
-  model list report their catalog slug, with aliases and routed IDs mapped to it. Any other model
-  ID can name a user, a deployment, or a local file, so it reports only `custom:<driver>`.
+- [ProductEvent](../../apps/server/src/telemetry/ProductEvent.ts) projects each event **before** it
+  enters the queue. Keep the projection identical in the Cloud server, including for older clients.
+  Unknown events are dropped. Basic requests carry a latency band, not timings, token counts,
+  model names, prompts, paths, IDs or credentials. Only separate diagnostic consent permits
+  per-turn reports. Queued events cannot cross installation or diagnostic grants.
 - The sole exception is opt-in `agent.feedback`, which
   [`FeedbackService`](../../apps/server/src/feedback/FeedbackService.ts) scrubs of paths, private
   values, and secret-shaped strings, and only attaches bounded conversation traces when the user
@@ -41,14 +41,13 @@ sends no account or device identifier. Do not add one; the Privacy Policy says t
   follow. With no install to count, the machine dedupes instead: it sends one such report per
   subject and code a day and keeps repeats local, so a day's reports of a problem count machines.
   Like every event, a report goes to DoeDesk Cloud and only while usage data is on.
-- A declared tool failure reaches the MCP result as its message alone. Its code is only known where
-  the handler fails, so [`ToolFailures.ts`](../../apps/server/src/mcp/ToolFailures.ts) carries it
-  to `mcp.tool.invoked` and to feedback; reading it from the result reports `unknown`.
 - Delivery ([`AnalyticsService.ts`](../../apps/server/src/telemetry/AnalyticsService.ts)) attaches a
   UUID per event, backs off on failure, and drops batches after bounded retries so a stuck batch
   cannot loop forever.
-- Dev-runner servers and servers on CI runners disable telemetry (and relay tracing) by default so
-  they do not inflate install counts. CI detection is `isCiEnvironment` in
-  [`otelEnvironment.ts`](../../packages/shared/src/otelEnvironment.ts). An explicit
-  `T3CODE_TELEMETRY_ENABLED=true` overrides both defaults; `DO_NOT_TRACK`, a managed policy that
-  denies telemetry, and the person's own choice each override that.
+- Source, non-stable, dev-server, test and CI runs, and any host with `~/.doedesk/test-machine`
+  skip product reporting, even with a saved choice. To exercise analytics, use a disposable
+  home and set **both** `T3CODE_TELEMETRY_ENABLED=true` and
+  `T3CODE_TELEMETRY_HOST=http://127.0.0.1:8787/ingest` with a local collector. Never point
+  test runs at production. `DO_NOT_TRACK`, a managed policy that
+  denies telemetry, and the person's own choice each override that. Relay tracing also needs
+  `DOEDESK_RELAY_DIAGNOSTICS=1`. Mobile diagnostics have separate, default-off settings.

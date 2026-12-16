@@ -14,22 +14,25 @@ const DOCUMENT_LINK_CLASS =
  * reading face, with the line height that face needs; the rest of the screen stays as it is.
  */
 export function ConsentBlock({
+  inline = false,
   locale,
   className,
   children,
 }: {
   readonly locale: PrivacyLocale;
   readonly className?: string;
+  readonly inline?: boolean;
   readonly children: ReactNode;
 }) {
+  const Tag = inline ? "span" : "div";
   return (
-    <div
+    <Tag
       lang={locale}
       dir={locale === "ar" ? "rtl" : "ltr"}
       className={cn(className, locale === "ar" && "font-reading text-base leading-7")}
     >
       {children}
-    </div>
+    </Tag>
   );
 }
 

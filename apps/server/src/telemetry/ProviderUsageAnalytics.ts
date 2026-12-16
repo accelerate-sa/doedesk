@@ -5,6 +5,7 @@
  * @module ProviderUsageAnalytics
  */
 import type {
+  ChatPrivacyMode,
   ModelSelection,
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
@@ -51,6 +52,7 @@ export type ProviderTurnSegment =
 
 export interface ProviderTurnAnalyticsContext {
   readonly runId?: RunId;
+  readonly privacyMode?: ChatPrivacyMode;
   readonly modelSelection: ModelSelection;
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: ProviderInteractionMode;
@@ -337,6 +339,7 @@ class RequestUsageLedger {
       reportVersion: REPORT_VERSION,
       provider,
       requestKind: requestKind(entry.context?.origin),
+      privacyMode: entry.context?.privacyMode,
       restartContinuation: entry.context?.restartContinuation === true ? true : undefined,
       terminalStatus: report.status,
       lifecycleObserved,

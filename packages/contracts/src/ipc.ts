@@ -310,6 +310,7 @@ export interface DesktopUpdateReleaseNote {
   version: string;
   items: ReadonlyArray<string>;
   totalItems: number;
+  arabic?: { items: ReadonlyArray<string>; totalItems: number };
   /** ISO time from the update feed for the offered version, else `YYYY-MM-DD` from a prerelease version. */
   releasedAt?: string;
   /** Paragraph-style summaries from older releases keep their fixes in `items`. */
@@ -323,6 +324,9 @@ export const DesktopUpdateReleaseNoteSchema = Schema.Struct({
   version: Schema.String,
   items: Schema.Array(Schema.String),
   totalItems: Schema.Number,
+  arabic: Schema.optionalKey(
+    Schema.Struct({ items: Schema.Array(Schema.String), totalItems: Schema.Number }),
+  ),
   releasedAt: Schema.optionalKey(Schema.String),
   intro: Schema.optionalKey(Schema.String),
   stats: Schema.optionalKey(Schema.String),

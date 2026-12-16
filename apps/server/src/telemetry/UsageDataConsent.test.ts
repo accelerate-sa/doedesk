@@ -42,6 +42,7 @@ const layerFor = (
   on: Installation,
   baseDir: string,
   options: {
+    readonly ingestHost?: string;
     readonly setting?: boolean;
     readonly policy?: ManagedPolicyDocument;
     readonly environment?: NodeJS.ProcessEnv;
@@ -70,7 +71,8 @@ const layerFor = (
     Layer.provide(
       ConfigProvider.layer(
         ConfigProvider.fromUnknown({
-          T3CODE_TELEMETRY_HOST: "http://ingest.test",
+          T3CODE_TELEMETRY_ENABLED: true,
+          T3CODE_TELEMETRY_HOST: options.ingestHost ?? "http://127.0.0.1",
           DOEDESK_CLOUD_URL: "http://cloud.test",
         }),
       ),
@@ -331,6 +333,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("usage data", (it
         { policy },
       );
       assert.deepInclude(byPolicy, { state: "unset", blockedBy: "policy", sending: false });
+      const baseDir = yield* folder;
+      const production = {
+        environment: { NODE_ENV: "test" },
+        ingestHost: "https://api.doedesk.com/ingest",
+      };
+      const blocked = yield* start(
+        here,
+        baseDir,
+        (consent) =>
+          Effect.gen(function* () {
+            yield* consent.decide(SAUDI);
+            return yield* consent.choose({ on: true, ...CHOICE });
+          }),
+        production,
+      );
+      assert.deepInclude(blocked, { state: "unset", blockedBy: "environment", sending: false });
+      assert.deepEqual(here.asked, []);
       assert.deepEqual(here.choices, []);
     }),
   );

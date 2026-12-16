@@ -113,7 +113,12 @@ const signInFromTerminal = Effect.fn("cloud.cli.sign_in_from_terminal")(function
       yield* Console.log("That code did not match. Try again.");
     }
   }
-  const started = yield* Effect.promise(() => client.startEmail({ email: identifier }));
+  const started = yield* Effect.promise(() =>
+    client.startEmail({
+      email: identifier,
+      locale: Intl.DateTimeFormat().resolvedOptions().locale,
+    }),
+  );
   if (!started.ok) return yield* signInRefused(started);
   yield* Console.log(
     `We sent a link to ${identifier}. Open it on any device to finish signing in.\nWaiting. Ctrl+C cancels.`,

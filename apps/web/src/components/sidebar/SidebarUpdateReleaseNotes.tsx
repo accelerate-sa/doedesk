@@ -1,5 +1,5 @@
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
-import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
+import { msg, T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
 import { ExternalLinkIcon } from "lucide-react";
 
 import {
@@ -68,6 +68,7 @@ export function SidebarUpdateReleaseNotes({
   readonly state: DesktopUpdateState;
 }) {
   const gt = useGT();
+  const arabic = useLocale().split("-")[0] === "ar";
   const m = useMessages();
   const manualNotice = getDesktopManualUpdateNotice(state, m);
   const version = getDesktopUpdateDownloadedVersion(state);
@@ -93,7 +94,8 @@ export function SidebarUpdateReleaseNotes({
       <div className="min-h-0 max-h-[min(28rem,calc(100vh-6rem))] overflow-y-auto px-1 pt-3 pb-1">
         {state.releaseNotes.map((releaseNote, index) => {
           const releaseUrl = getDesktopUpdateReleaseUrl(releaseNote.version);
-          const omittedItemCount = Math.max(0, releaseNote.totalItems - releaseNote.items.length);
+          const { items, totalItems } = (arabic && releaseNote.arabic) || releaseNote;
+          const omittedItemCount = Math.max(0, totalItems - items.length);
           const linkLabel =
             releaseNote.stats ??
             (omittedItemCount === 0
@@ -132,12 +134,12 @@ export function SidebarUpdateReleaseNotes({
                 <p className="break-words text-xs leading-5 text-popover-foreground">
                   {releaseNote.intro}
                 </p>
-              ) : releaseNote.items.length > 0 ? (
+              ) : items.length > 0 ? (
                 <ul className="space-y-1.5 ps-4 text-xs leading-5 text-popover-foreground/90">
-                  {keyReleaseNoteItems(releaseNote.items).map(({ item, key }) => {
+                  {keyReleaseNoteItems(items).map(({ item, key }) => {
                     const highlight = /^\*\*([^*]+)\*\* (.+)$/.exec(item);
                     return (
-                      <li className="list-disc break-words" key={key}>
+                      <li dir="auto" className="list-disc break-words" key={key}>
                         {highlight ? (
                           <>
                             <strong>{highlight[1]}</strong> {highlight[2]}

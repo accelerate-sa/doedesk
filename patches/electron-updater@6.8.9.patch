@@ -318,3 +318,47 @@ index e768d24e7a957caf32a4b8ca6c68cb50eb5865ee..708a1fa7d740192944f04259cde6d6bf
      async getLatestTagName(cancellationToken) {
          const options = this.options;
          // do not use API for GitHub to avoid limit, only for custom host or GitHub Enterprise
+diff --git a/out/differentialDownloader/DifferentialDownloader.js b/out/differentialDownloader/DifferentialDownloader.js
+--- a/out/differentialDownloader/DifferentialDownloader.js
++++ b/out/differentialDownloader/DifferentialDownloader.js
+@@ -9,6 +9,30 @@
+ const downloadPlanBuilder_1 = require("./downloadPlanBuilder");
+ const multipleRangeDownloader_1 = require("./multipleRangeDownloader");
+ const ProgressDifferentialDownloadCallbackTransform_1 = require("./ProgressDifferentialDownloadCallbackTransform");
++// Serial range requests cost a round trip each. Trade at most 12.5% extra traffic for
++// fewer requests. Only DOWNLOAD offsets refer to the new file; COPY offsets do not.
++function mergeNearbyDownloads(plan) {
++    const download = downloadPlanBuilder_1.OperationKind.DOWNLOAD;
++    let budget = plan.reduce((bytes, op) => op.kind === download ? bytes + op.end - op.start : bytes, 0) / 8;
++    const result = [];
++    let previous = -1;
++    for (const op of plan) {
++        if (op.kind === download) {
++            if (previous !== -1) {
++                const gap = op.start - result[previous].end;
++                if (gap >= 0 && gap <= Math.min(512 * 1024, budget)) {
++                    result.length = previous + 1;
++                    result[previous] = { kind: download, start: result[previous].start, end: op.end };
++                    budget -= gap;
++                    continue;
++                }
++            }
++            previous = result.length;
++        }
++        result.push(op);
++    }
++    return result;
++}
+ class DifferentialDownloader {
+     // noinspection TypeScriptAbstractClassConstructorCanBeMadeProtected
+     constructor(blockAwareFileInfo, httpExecutor, options) {
+@@ -36,7 +60,8 @@
+             throw new Error(`version is different (${oldBlockMap.version} - ${newBlockMap.version}), full download is required`);
+         }
+         const logger = this.logger;
+-        const operations = (0, downloadPlanBuilder_1.computeOperations)(oldBlockMap, newBlockMap, logger);
++        const plan = (0, downloadPlanBuilder_1.computeOperations)(oldBlockMap, newBlockMap, logger);
++        const operations = this.options.isUseMultipleRangeRequest ? plan : mergeNearbyDownloads(plan);
+         if (logger.debug != null) {
+             logger.debug(JSON.stringify(operations, null, 2));
+         }
