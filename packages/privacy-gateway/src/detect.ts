@@ -1,4 +1,5 @@
 import * as NodeCrypto from "node:crypto";
+import { processingFetch, throwIfCheckStopped } from "./processing.ts";
 
 import { calendarDates } from "./calendar.ts";
 
@@ -64,6 +65,7 @@ export const patternDetector: Detector = {
 export interface RemoteDetectorOptions {
   /** Base URL of a DoeDesk Cloud or self-hosted detection service. */
   readonly endpoint: string;
+  readonly cloudAdmission?: boolean;
   readonly token?: string | undefined;
   readonly fetch?: typeof fetch | undefined;
   readonly timeoutMs?: number | undefined;
@@ -131,16 +133,27 @@ export const makeRemoteDetector = (options: RemoteDetectorOptions): Detector => 
   const attempt = async (chunks: ReadonlyArray<string>): Promise<Response | FailedAttempt> => {
     let response: Response;
     try {
-      response = await fetchImpl(url, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
+      response = await processingFetch(
+        fetchImpl,
+        url,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
+          },
+          body: JSON.stringify({ texts: chunks }),
         },
-        body: JSON.stringify({ texts: chunks }),
-        signal: AbortSignal.timeout(options.timeoutMs ?? 30_000),
-      });
+        options.timeoutMs ?? 30_000,
+        options.cloudAdmission
+          ? {
+              lane: "detection",
+              characters: chunks.reduce((n, text) => n + text.length, 0),
+            }
+          : undefined,
+      );
     } catch (cause) {
+      throwIfCheckStopped();
       // The person's proxy turned the call away: its own words say what to do, and a wait will not.
       if (cause instanceof ProxyError) {
         return {

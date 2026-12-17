@@ -27,7 +27,7 @@ import { changeMaskedWords } from "./privacyClient";
 export interface DeidentifyClient {
   readonly inspect: (
     file: DeidentifyFileRef,
-    options?: { readonly rescan?: boolean },
+    options?: { readonly rescan?: boolean; readonly signal?: AbortSignal },
   ) => Promise<DeidentifyInspectResult>;
   readonly update: (
     file: DeidentifyFileRef,
@@ -45,7 +45,11 @@ export interface DeidentifyClient {
   readonly reveal: (file: DeidentifyFileRef) => Promise<boolean>;
   readonly stage: (file: File) => Promise<DeidentifyStageResult>;
   readonly workspace: (projectId: string) => Promise<DeidentifyWorkspace>;
-  readonly scan: (projectId: string, paths?: ReadonlyArray<string>) => Promise<DeidentifyWorkspace>;
+  readonly scan: (
+    projectId: string,
+    paths?: ReadonlyArray<string>,
+    signal?: AbortSignal,
+  ) => Promise<DeidentifyWorkspace>;
   readonly policy: (request: DeidentifyPolicyRequest) => Promise<DeidentifyPolicy | null>;
   /** The words never hidden in a folder: read, added to, or taken from. */
   readonly rules: (request: DeidentifyRulesRequest) => Promise<DeidentifyRulesResult>;
@@ -75,11 +79,12 @@ const send = async (pathWithQuery: string, init: RequestInit = {}): Promise<Resp
   });
 };
 
-const post = (path: string, body: unknown): Promise<Response> =>
+const post = (path: string, body: unknown, signal?: AbortSignal): Promise<Response> =>
   send(`${DEIDENTIFY_ROUTE_PREFIX}${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
+    ...(signal ? { signal } : {}),
   });
 
 const answerOf = async <Answer>(request: Promise<Response>, fallback: Answer): Promise<Answer> => {
@@ -129,8 +134,10 @@ const saveBlob = (blob: Blob, name: string): void => {
 };
 
 export const liveDeidentifyClient: DeidentifyClient = {
-  inspect: (file, options) =>
-    answerOf<DeidentifyInspectResult>(post("/inspect", { file, ...options }), FAILED),
+  inspect: (file, options) => {
+    const { signal, ...body } = options ?? {};
+    return answerOf<DeidentifyInspectResult>(post("/inspect", { file, ...body }, signal), FAILED);
+  },
   update: (file, changes) =>
     answerOf<DeidentifyUpdateResult>(post("/layer/update", { file, changes }), FAILED),
   layout: (file, want) =>
@@ -174,9 +181,9 @@ export const liveDeidentifyClient: DeidentifyClient = {
       send(`${DEIDENTIFY_ROUTE_PREFIX}/workspace?projectId=${encodeURIComponent(projectId)}`),
       FAILED,
     ),
-  scan: (projectId, paths) =>
+  scan: (projectId, paths, signal) =>
     answerOf<DeidentifyWorkspace>(
-      post("/workspace/scan", { projectId, ...(paths === undefined ? {} : { paths }) }),
+      post("/workspace/scan", { projectId, ...(paths === undefined ? {} : { paths }) }, signal),
       FAILED,
     ),
   policy: (request) => answerOf<DeidentifyPolicy | null>(post("/workspace/policy", request), null),

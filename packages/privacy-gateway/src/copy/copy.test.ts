@@ -251,6 +251,23 @@ describe("a copy that holds only what the person added", () => {
     expect(w.tree()).toEqual(["templates/letter.md", "templates/old/first.md"]);
   });
 
+  it("does not remember a cancelled read as a permanently unreadable file", async () => {
+    using w = world();
+    w.put("plain.txt", `Client: ${NAME}\n`);
+    const stop = new AbortController();
+    const report = await syncCopy({
+      ...w.options,
+      reviewed: () => {
+        stop.abort();
+        return Promise.reject(new Error("Read stopped"));
+      },
+      signal: stop.signal,
+    });
+    expect(report).toMatchObject({ stopped: true, mirrored: 0 });
+    expect(await syncCopy(w.options)).toMatchObject({ stopped: false, mirrored: 1 });
+    expect(w.inCopy("plain.txt")).not.toContain(NAME);
+  });
+
   it("takes the person's reviewed copy of a file in place of its own, and stops when asked", async () => {
     using w = world();
     w.put("reviewed.txt", `Client: ${NAME}\n`);

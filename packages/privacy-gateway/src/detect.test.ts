@@ -11,6 +11,7 @@ import {
   makeRemoteDetector,
   patternDetector,
 } from "./detect.ts";
+import { withProcessingCheck } from "./processing.ts";
 import { ProxyError } from "./upstream.ts";
 
 /** What the local patterns mask in `text`, after the chain's span tidying. */
@@ -433,6 +434,36 @@ describe("what a bank's letter and a ministry's certificate carry", () => {
 });
 
 describe("the detection service", () => {
+  it("reserves with metadata only and releases on Stop without ever sending the text", async () => {
+    const controller = new AbortController();
+    const ticket = "00000000-0000-4000-8000-000000000000";
+    const sent: unknown[] = [];
+    const detector = makeRemoteDetector({
+      endpoint: "https://detect.example",
+      cloudAdmission: true,
+      fetch: async (url, init) => {
+        sent.push([url, JSON.parse(String(init?.body))]);
+        return Response.json({ state: "waiting", ticket });
+      },
+    });
+    await expect(
+      withProcessingCheck(
+        {
+          signal: controller.signal,
+          waiting: (delta) => {
+            if (delta > 0) controller.abort();
+          },
+        },
+        () => detector.detect(["secret"]),
+      ),
+    ).rejects.toThrow();
+    const request = { lane: "detection", characters: 6 };
+    expect(sent).toEqual([
+      ["https://detect.example/v1/processing", { ...request, cancel: false }],
+      ["https://detect.example/v1/processing", { ...request, ticket, cancel: true }],
+    ]);
+  });
+
   type Step = number | "offline" | "timeout" | (() => Response);
   /** A service that answers each call with the next step: a status, or a failure to connect. */
   const service = (steps: ReadonlyArray<Step>) => {

@@ -286,3 +286,5 @@ export const startMaskingEngine = (config: MaskingEngineConfig): MaskingEngine =
   return { vault, pseudonymizer, close: () => vault.flush() };
 };
 export { partialPlaceholderStart } from "./placeholders.ts";
+
+export { throwIfCheckStopped, withProcessingCheck } from "./processing.ts";

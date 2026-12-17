@@ -1340,6 +1340,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(WorkingCopies.WorkingCopies)({
           ofThread: () => undefined,
           display: () => undefined,
+          noteCheck: () => undefined,
           noteConversation: () => undefined,
           noteRedacted: () => undefined,
           conversationMoved: () => false,

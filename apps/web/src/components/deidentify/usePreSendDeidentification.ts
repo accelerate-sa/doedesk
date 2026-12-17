@@ -192,8 +192,10 @@ export function usePreSendDeidentification({
     readonly index: number;
   } | null>(null);
   const started = useRef(new Set<string>());
+  const scans = useRef(new Map<string, AbortController>());
+  const [paused, setPaused] = useState<ReadonlySet<string>>(() => new Set());
   const passing = useRef(false);
-  const listingRun = useRef(0);
+  const listingRun = useRef<AbortController | null>(null);
   // Files the chat holds whose review no longer covers them: they changed since. Read ahead of
   // sending, so a message never waits for the folder to be listed.
   const [changedGiven, setChangedGiven] = useState<ReadonlyArray<string>>([]);
@@ -204,6 +206,7 @@ export function usePreSendDeidentification({
   const check = async (
     attachment: PreSendAttachment,
     known: DeidentifyFileRef | null,
+    signal?: AbortSignal,
   ): Promise<Checked> => {
     let ref = known;
     if (ref === null && attachment.uploadedAttachmentId !== undefined) {
@@ -224,7 +227,10 @@ export function usePreSendDeidentification({
           name: attachment.name,
         };
     }
-    const result = ref === null ? null : await client.inspect(ref);
+    const result =
+      ref === null || signal?.aborted
+        ? null
+        : await client.inspect(ref, signal ? { signal } : undefined);
     return result === null || !result.ok
       ? { ref, status: "failed", itemCount: 0, listKept: 0 }
       : {
@@ -254,17 +260,27 @@ export function usePreSendDeidentification({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the server's check of a file the moment it is attached
   useEffect(() => {
+    for (const [id, scan] of scans.current) {
+      if (supported.some((file) => file.id === id)) continue;
+      scan.abort();
+      scans.current.delete(id);
+      started.current.delete(id);
+    }
     for (const attachment of supported) {
-      if (started.current.has(attachment.id)) continue;
+      if (started.current.has(attachment.id) || paused.has(attachment.id)) continue;
       // Wait for an in-flight upload so inspection targets the pending attachmentId claimed on Send.
       if (attachment.uploading === true && attachment.uploadedAttachmentId === undefined) continue;
       started.current.add(attachment.id);
-      void check(attachment, null).then((next) =>
-        setChecked((current) => ({ ...current, [attachment.id]: next })),
-      );
+      const scan = new AbortController();
+      scans.current.set(attachment.id, scan);
+      void check(attachment, null, scan.signal).then((next) => {
+        if (scan.signal.aborted) return;
+        scans.current.delete(attachment.id);
+        setChecked((current) => ({ ...current, [attachment.id]: next }));
+      });
     }
     // Runs again whenever the attachments do: a file already started is passed over.
-  }, [supported, check]);
+  }, [supported, check, paused]);
 
   const stopKind = reviewStopOf(policy);
   const watchesGiven = enabled && stopKind !== "off" && givenBefore.length > 0;
@@ -297,9 +313,11 @@ export function usePreSendDeidentification({
    */
   const loadListing = async (items: ReadonlyArray<NewlyGiven>, scan: boolean) => {
     if (!enabled || projectId === null || projectId === undefined) return;
-    const run = ++listingRun.current;
+    listingRun.current?.abort();
+    const run = new AbortController();
+    listingRun.current = run;
     const first = await client.workspace(projectId);
-    if (run !== listingRun.current) return;
+    if (run.signal.aborted) return;
     if (!first.ok) {
       setListed(true);
       return;
@@ -310,8 +328,8 @@ export function usePreSendDeidentification({
       return status === "notScanned" || status === "stale";
     });
     if (scan && unchecked.length > 0) {
-      const next = await client.scan(projectId, unchecked);
-      if (run !== listingRun.current) return;
+      const next = await client.scan(projectId, unchecked, run.signal);
+      if (run.signal.aborted) return;
       if (next.ok) setListing(next);
     }
     setListed(true);
@@ -373,6 +391,7 @@ export function usePreSendDeidentification({
     const items = [...fresh, ...changed.map((path): NewlyGiven => ({ path, kind: "file" }))];
     if (unreviewed.length === 0 && items.length === 0) return true;
     if (changed.length > 0) setShownChanged([...shownChanged, ...changed]);
+    if (paused.size) setPaused(new Set());
     setHeld({ send, kind: stopKind, items, elsewhere: false });
     setListing(null);
     setListed(false);
@@ -463,7 +482,8 @@ export function usePreSendDeidentification({
         };
 
   const release = () => {
-    listingRun.current += 1;
+    listingRun.current?.abort();
+    listingRun.current = null;
     setHeld(null);
     setListing(null);
     setListed(false);
@@ -475,7 +495,7 @@ export function usePreSendDeidentification({
   return {
     deidentify: client,
     entries,
-    entryOf: (id) => entryById.get(id),
+    entryOf: (id) => (paused.has(id) ? undefined : entryById.get(id)),
     guardSend,
     stop,
     sendHeld: () => {
@@ -486,7 +506,15 @@ export function usePreSendDeidentification({
       passing.current = true;
       held.send();
     },
-    releaseHeld: release,
+    releaseHeld: () => {
+      setPaused(new Set(scans.current.keys()));
+      for (const [id, scan] of scans.current) {
+        started.current.delete(id);
+        scan.abort();
+      }
+      scans.current.clear();
+      release();
+    },
     reviewWaiting: () => {
       const [first] = reviewable;
       if (first !== undefined) {

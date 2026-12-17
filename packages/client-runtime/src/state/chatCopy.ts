@@ -29,6 +29,20 @@ import type { M, Msg } from "gt-i18n";
 
 export type { WorkingCopyAttachedFile };
 
+export const checkSentence = (
+  { phase, busy }: Pick<NonNullable<WorkingCopyStatus["check"]>, "phase" | "busy">,
+  resolve: M = mFallback,
+): string => {
+  if (phase === "checking") return resolve(msg`Checking for private information…`);
+  if (phase === "longer") return resolve(msg`This check is taking a little longer than usual.`);
+  return busy
+    ? resolve(msg`DoeDesk Cloud is busy. We’ll keep trying automatically.`)
+    : resolve(msg`Still checking. You can keep writing while you wait.`);
+};
+
+export const KEEP_WAITING = msg`Keep waiting`;
+export const TRY_LATER = msg`Try later`;
+
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null;
 

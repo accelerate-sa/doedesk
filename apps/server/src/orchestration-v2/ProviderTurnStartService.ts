@@ -3099,7 +3099,7 @@ export const layer: Layer.Layer<
         carriesPendingContext || carriesSealedFiles
           ? makeDeliverySession(session, startWithHandoffs)
           : session;
-      return runExecution.startRootRun({
+      const execution = runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,
         providerSessionId,
@@ -3161,6 +3161,15 @@ export const layer: Layer.Layer<
         modelSelection: run.modelSelection,
         runtimePolicy: resolvedRuntimePolicy,
       });
+      return execution.pipe(
+        Effect.provideService(
+          WorkingCopies.CheckCurrent,
+          Effect.gen(function* () {
+            if (!(yield* isCurrentAttemptInStatus("running"))) return false;
+            return !(yield* runControls.hasUnpairedRunInterruptRequest());
+          }).pipe(Effect.orElseSucceed(() => null)),
+        ),
+      );
     });
 
     const startWithWorkspaceLease: ProviderTurnStartServiceV2Shape["start"] = Effect.fn(

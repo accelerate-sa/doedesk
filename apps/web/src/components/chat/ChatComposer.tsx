@@ -4027,6 +4027,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     prompt,
     attachments: [...composerImages, ...composerFiles],
     canOperate: canOperateThread,
+    checkingRun: activeThread?.runtime?.activeRunId ?? null,
+    stopCheck: canInterrupt ? handleInterruptPrimaryActionStable : undefined,
     onSendAnyway: () => submitComposerRef.current(),
     onSendUnmasked: chatPrivacy.sendUnmasked,
     onLeaveUnmasked: chatPrivacy.leaveUnmasked,

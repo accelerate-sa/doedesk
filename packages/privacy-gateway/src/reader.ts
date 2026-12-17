@@ -1,4 +1,10 @@
 import * as NodeCrypto from "node:crypto";
+import {
+  finishAcceptedRead,
+  processingFetch,
+  throwIfCheckStopped,
+  waitForRead,
+} from "./processing.ts";
 
 import { hostOf, kindOfStatus } from "./providers/http.ts";
 import { ProviderError } from "./providers/types.ts";
@@ -30,6 +36,7 @@ export interface ReaderLayoutAnswer {
 export interface RemoteReaderOptions {
   /** Base URL of a DoeDesk Cloud or self-hosted service. */
   readonly endpoint: string;
+  readonly cloudAdmission?: boolean;
   readonly token?: string | undefined;
   readonly fetch?: typeof fetch | undefined;
   readonly sleep?: ((milliseconds: number) => Promise<void>) | undefined;
@@ -84,11 +91,18 @@ export const makeRemoteReader = (options: RemoteReaderOptions): Reader => {
     for (let attempt = 1; ; attempt += 1) {
       let response: Response;
       try {
-        response = await fetchImpl(targetUrl, {
-          ...init(),
-          signal: AbortSignal.timeout(timeoutMs),
-        });
+        const request = init();
+        response = await processingFetch(
+          fetchImpl,
+          targetUrl,
+          request,
+          timeoutMs,
+          options.cloudAdmission && request.method === "POST"
+            ? { lane: "ocr", characters: 0 }
+            : undefined,
+        );
       } catch (cause) {
+        throwIfCheckStopped();
         const isTimeout = cause instanceof Error && cause.name === "TimeoutError";
         const delay = RETRY_WAITS_MS[attempt - 1];
         const canRetry = retryEnabled && delay !== undefined && (!isTimeout || attempt < 2);
@@ -109,6 +123,7 @@ export const makeRemoteReader = (options: RemoteReaderOptions): Reader => {
         continue;
       }
       if (!TRANSIENT_STATUSES.has(response.status)) return response;
+      throwIfCheckStopped();
       const delay = RETRY_WAITS_MS[attempt - 1];
       if (!retryEnabled || delay === undefined) return response;
       // Do not waste 6s retrying a monthly allowance exhaustion (HTTP 429 quota_exceeded).
@@ -128,7 +143,7 @@ export const makeRemoteReader = (options: RemoteReaderOptions): Reader => {
 
   const parseAnswer = async (
     response: Response,
-    bytes: Buffer,
+    byteCount: number,
     mediaType: string,
   ): Promise<ReaderLayoutAnswer> => {
     const body = (await response.json().catch(() => ({}))) as {
@@ -153,14 +168,14 @@ export const makeRemoteReader = (options: RemoteReaderOptions): Reader => {
           });
     }
     const pages = typeof body.pages === "number" ? body.pages : undefined;
-    options.onRead?.({ mediaType, bytes: bytes.length, characters: body.text.length, pages });
+    options.onRead?.({ mediaType, bytes: byteCount, characters: body.text.length, pages });
     return { text: body.text, pages: pages ?? 1, layout: body.layout };
   };
 
   const pollOperation = async (
     operationUrl: string,
     initialRetryMs: number,
-    bytes: Buffer,
+    byteCount: number,
     mediaType: string,
   ): Promise<ReaderLayoutAnswer> => {
     const deadline = Date.now() + MAX_ASYNC_POLL_MS;
@@ -177,7 +192,7 @@ export const makeRemoteReader = (options: RemoteReaderOptions): Reader => {
         waitMs = retryDelayMs(response, 1000);
         continue;
       }
-      return parseAnswer(response, bytes, mediaType);
+      return parseAnswer(response, byteCount, mediaType);
     }
     throw new ProviderError(
       "The reading service was still reading the document after ten minutes.",
@@ -215,16 +230,18 @@ export const makeRemoteReader = (options: RemoteReaderOptions): Reader => {
           host: endpointHost,
         });
       }
-      return pollOperation(location, retryDelayMs(response, 1000), bytes, mediaType);
+      const byteCount = bytes.length;
+      const retryMs = retryDelayMs(response, 1000);
+      return finishAcceptedRead(() => pollOperation(location, retryMs, byteCount, mediaType));
     }
-    return parseAnswer(response, bytes, mediaType);
+    return parseAnswer(response, bytes.length, mediaType);
   };
   return {
     supportsPdfLayout: true,
     // Only plain reading is cleaned: a layout's word positions are offsets into its text as sent.
     read: async (bytes, mediaType) =>
-      sanitizeIngestedText((await call(bytes, mediaType, false)).text),
-    readLayout: (bytes, mediaType) => call(bytes, mediaType, true),
+      sanitizeIngestedText((await waitForRead(call(bytes, mediaType, false))).text),
+    readLayout: (bytes, mediaType) => waitForRead(call(bytes, mediaType, true)),
   };
 };
 

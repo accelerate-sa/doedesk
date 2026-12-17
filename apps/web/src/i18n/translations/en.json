@@ -3086,6 +3086,12 @@
     ]
   ],
   "5906e2d9c2a37c35": ["'", ["name"], "' exceeds the ", ["size"], " attachment limit."],
+  "572bb1378b4feba2": "Checking for private information…",
+  "0c7886e2a2b88655": "This check is taking a little longer than usual.",
+  "e3ed66bd3c099f7f": "DoeDesk Cloud is busy. We’ll keep trying automatically.",
+  "89d58836b2778df5": "Still checking. You can keep writing while you wait.",
+  "2a0f3a6da283f667": "Keep waiting",
+  "35c9ae95528479b0": "Try later",
   "bb61cc4853d39274": "this kind of file cannot be de-identified",
   "8be84897bddb59f2": "too large to de-identify",
   "abda9481766c6947": "it is protected with a password",

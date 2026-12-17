@@ -1,5 +1,8 @@
 import {
   appliableChanges,
+  checkSentence,
+  KEEP_WAITING,
+  TRY_LATER,
   chatFilesOf,
   copyRefusalSentence,
   filesGivenCount,
@@ -98,6 +101,8 @@ export function useChatCopyComposer(input: {
   readonly attachments: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   /** False where this connection may only read the chat. */
   readonly canOperate: boolean;
+  readonly checkingRun?: string | null;
+  readonly stopCheck?: (() => void) | undefined;
   /** Sends the message as it stands, past the check. */
   readonly onSendAnyway: () => void;
   readonly onSendUnmasked: () => void;
@@ -250,6 +255,29 @@ export function useChatCopyComposer(input: {
   };
 
   const bannerItems: Array<ComposerBannerStackItem> = [];
+  const [continued, setContinued] = useState<string | null>(null);
+  const check = copyStatus?.check;
+  if (check && check.runId === input.checkingRun) {
+    const offer = check.phase === "choice" && continued !== check.runId;
+    bannerItems.push({
+      id: "privacy-check",
+      variant: "info",
+      wrap: true,
+      icon: <FileClockIcon />,
+      title: <span role="status">{checkSentence(check, resolve)}</span>,
+      actions:
+        offer && input.canOperate && input.stopCheck ? (
+          <>
+            <Button size="xs" variant="ghost" onClick={() => setContinued(check.runId)}>
+              {resolve(KEEP_WAITING)}
+            </Button>
+            <Button size="xs" variant="ghost" onClick={input.stopCheck}>
+              {resolve(TRY_LATER)}
+            </Button>
+          </>
+        ) : undefined,
+    });
+  }
   const leave = input.canOperate ? input.onLeaveUnmasked : undefined;
   if (heldBySealing) {
     bannerItems.push({

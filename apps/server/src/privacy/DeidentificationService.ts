@@ -69,6 +69,8 @@ import {
   UnsupportedFormatError,
   valueKey,
   valueOfItem,
+  withProcessingCheck,
+  throwIfCheckStopped,
 } from "@t3tools/privacy-gateway";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -677,6 +679,7 @@ const make = Effect.gen(function* () {
       settled.protectionProject !== context.protectionProject
         ? { ...settled, protectionProject: context.protectionProject }
         : settled;
+    throwIfCheckStopped();
     if (scoped !== stored) store.write(scoped);
     return scoped;
   };
@@ -1030,7 +1033,7 @@ const make = Effect.gen(function* () {
   };
 
   const attempt = <Result>(work: () => Promise<Result>) =>
-    Effect.tryPromise({ try: work, catch: failureOf });
+    Effect.tryPromise({ try: (signal) => withProcessingCheck({ signal }, work), catch: failureOf });
 
   const located = Effect.fnUntraced(function* (file: DeidentifyFileRef) {
     const root = file.kind === "workspace" ? yield* sources.projectRoot(file.projectId) : undefined;

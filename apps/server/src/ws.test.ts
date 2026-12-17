@@ -1648,6 +1648,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(WorkingCopies.WorkingCopies)({
     ofThread: () => undefined,
     display: () => undefined,
+    noteCheck: () => undefined,
     noteConversation: () => undefined,
     noteRedacted: () => undefined,
     conversationMoved: () => false,

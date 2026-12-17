@@ -134,6 +134,13 @@ export const WorkingCopyAttachedFile = Schema.Struct({
 export type WorkingCopyAttachedFile = typeof WorkingCopyAttachedFile.Type;
 
 export const WorkingCopyStatus = Schema.Struct({
+  check: Schema.optional(
+    Schema.Struct({
+      runId: Schema.String,
+      phase: Schema.Literals(["checking", "longer", "waiting", "choice"]),
+      busy: Schema.Boolean,
+    }),
+  ),
   threadId: ThreadId,
   /** False while the chat works in the person's own folder: unmasked, or not on this engine. */
   active: Schema.Boolean,

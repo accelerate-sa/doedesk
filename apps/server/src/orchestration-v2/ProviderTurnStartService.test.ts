@@ -2449,6 +2449,28 @@ effectIt.effect.each([
     }),
 );
 
+effectIt.effect(
+  "an ordinary turn without handoffs carries the Stop check to the privacy adapter",
+  () =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "Summarise the contracts",
+        manualContinuation: true,
+        steeringRestart: true,
+        sideChat: { contextRun: "delivered" },
+      });
+      let checked = false;
+      harness.startTurn.mockImplementationOnce(() =>
+        Effect.gen(function* () {
+          const current = yield* WorkingCopies.CheckCurrent;
+          checked = current !== null;
+        }),
+      );
+      yield* harness.start;
+      expect(checked).toBe(true);
+    }),
+);
+
 effectIt.effect("an unmasked turn of a tool that cannot be confined starts as it always did", () =>
   Effect.gen(function* () {
     const harness = makeLocalCommandHarness({

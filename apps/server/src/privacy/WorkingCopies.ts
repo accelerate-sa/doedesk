@@ -60,6 +60,7 @@ import {
   trackedCarriedConfig,
   untrackCarriedConfig,
   writeBack,
+  withProcessingCheck,
 } from "@t3tools/privacy-gateway";
 import type { WorkingCopy } from "@t3tools/provider-core/server/workingCopy";
 import { setWorkingCopyLookup } from "@t3tools/provider-core/server/workingCopy";
@@ -157,6 +158,25 @@ export interface CopyTurn {
   readonly held: number;
 }
 
+export const CheckCurrent = Context.Reference<Effect.Effect<boolean | null> | null>(
+  "doedesk/privacy/CheckCurrent",
+  { defaultValue: () => null },
+);
+
+export const TurnCheck = Context.Reference<Parameters<typeof withProcessingCheck>[0] | null>(
+  "doedesk/privacy/TurnCheck",
+  { defaultValue: () => null },
+);
+
+const checking = Effect.gen(function* () {
+  const check = yield* TurnCheck;
+  return <T>(signal: AbortSignal, work: (signal: AbortSignal) => Promise<T>) => {
+    if (check === null) return withProcessingCheck({ signal }, () => work(signal));
+    const combined = AbortSignal.any([signal, check.signal]);
+    return withProcessingCheck({ ...check, signal: combined }, () => work(combined));
+  };
+});
+
 export class WorkingCopies extends Context.Service<
   WorkingCopies,
   {
@@ -187,6 +207,11 @@ export class WorkingCopies extends Context.Service<
     }) => Effect.Effect<WorkingCopy | undefined, WorkingCopyError>;
     /** The copy a chat works in now, without making one. */
     readonly ofThread: (threadId: string) => WorkingCopy | undefined;
+    readonly noteCheck: (
+      threadId: ThreadId,
+      runId: string,
+      check?: WorkingCopyStatus["check"],
+    ) => void;
     /**
      * Before a message is handed to the agent: puts what it attaches and mentions into the copy,
      * brings the copy up to the person's folder, and returns the message as the agent is given
@@ -466,6 +491,7 @@ const make = Effect.gen(function* () {
       return made;
     }
   })();
+  const checks = new Map<string, NonNullable<WorkingCopyStatus["check"]>>();
   const progress = new Map<string, { readonly done: number; readonly total: number }>();
   const finished = new Map<string, CopyTurn | undefined>();
   const turnFiles = new Map<string, number>();
@@ -968,6 +994,7 @@ const make = Effect.gen(function* () {
             state.attached.map((file) => file.id),
           );
     const { vault } = context.pseudonymizer;
+    const runCheck = yield* checking;
     const once = (signal: AbortSignal) => {
       const redaction = redactionOf(state.threadId, vault);
       const learned: Array<string> = [];
@@ -986,6 +1013,7 @@ const make = Effect.gen(function* () {
             // to hide, by stand-in or by label, is a label here.
             alsoRedact: (value) => copy.mode === "redacted" || redaction?.has(value) === true,
           }),
+          { signal },
         ).then((reviewed) => {
           learned.push(...(reviewed?.redacted ?? []));
           return reviewed?.bytes;
@@ -1012,13 +1040,14 @@ const make = Effect.gen(function* () {
       }).then((made) => ({ made, learned }));
     };
     const report = yield* Effect.tryPromise({
-      try: async (signal) => {
-        const first = await once(signal);
-        // A file's review redacts a value another file of the chat was given with a stand-in:
-        // the copy is made again, so that value is redacted wherever it stands.
-        if (!addRedacted(state.threadId, first.learned)) return first.made;
-        return (await once(signal)).made;
-      },
+      try: (outer) =>
+        runCheck(outer, async (signal) => {
+          const first = await once(signal);
+          // A file's review redacts a value another file of the chat was given with a stand-in:
+          // the copy is made again, so that value is redacted wherever it stands.
+          if (!addRedacted(state.threadId, first.learned)) return first.made;
+          return (await once(signal)).made;
+        }),
       catch: (cause) =>
         fail(
           state.threadId,
@@ -1080,6 +1109,7 @@ const make = Effect.gen(function* () {
         });
         const synced = yield* sync(state);
         if (synced === undefined) return { text: input.text, inCopy: false };
+        if (synced.report.stopped) return yield* fail(input.threadId, "unavailable");
         const { context, copy, report } = synced;
         // From here the agent may change the copy: until its work is carried or held, a stop
         // leaves work nobody has looked at.
@@ -1122,8 +1152,12 @@ const make = Effect.gen(function* () {
           if (named === undefined) continue;
           text = `${text.slice(0, token.start)}\`${named}\`${text.slice(token.end)}`;
         }
+        const runCheck = yield* checking;
         const masked = yield* Effect.tryPromise({
-          try: () => maskForCopy(context.pseudonymizer, copy.mode, text, context.neverMask),
+          try: (signal) =>
+            runCheck(signal, () =>
+              maskForCopy(context.pseudonymizer, copy.mode, text, context.neverMask),
+            ),
           catch: (cause) =>
             fail(
               state.threadId,
@@ -1183,8 +1217,12 @@ const make = Effect.gen(function* () {
       const copy = copyOf(state);
       if (copy === undefined || text === "") return text;
       const context = yield* contextFor(state, threadId);
+      const runCheck = yield* checking;
       const masked = yield* Effect.tryPromise({
-        try: () => maskForCopy(context.pseudonymizer, copy.mode, text, context.neverMask),
+        try: (signal) =>
+          runCheck(signal, () =>
+            maskForCopy(context.pseudonymizer, copy.mode, text, context.neverMask),
+          ),
         catch: (cause) => fail(threadId, "unavailable", cause),
       });
       yield* sources.noteTurn(threadId, { replaced: masked.standIns });
@@ -1402,6 +1440,7 @@ const make = Effect.gen(function* () {
         ...(copy === undefined ? [] : heldConfig(threadId)),
       ],
       approval: copy !== undefined && state?.approval === true,
+      ...(checks.has(threadId) ? { check: checks.get(threadId) } : {}),
       progress: progress.get(threadId) ?? null,
       settled: state === undefined ? [] : settledOf(threadId),
       draft: state?.draftAt !== undefined && copy === undefined,
@@ -1627,6 +1666,12 @@ const make = Effect.gen(function* () {
   return WorkingCopies.of({
     placeFor,
     ofThread: (threadId) => copyOf(states.get(threadId)),
+    noteCheck: (threadId, runId, check) => {
+      if (check) checks.set(threadId, check);
+      else if (checks.get(threadId)?.runId === runId) checks.delete(threadId);
+      else return;
+      changed(threadId);
+    },
     prepareTurn: Effect.fn("WorkingCopies.prepareTurnWithContext")(function* (input) {
       yield* rememberContext;
       return yield* prepareTurn(input);

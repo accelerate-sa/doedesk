@@ -3138,6 +3138,12 @@
     ]
   ],
   "5906e2d9c2a37c35": ["'", ["name"], "' excede o limite de anexo de ", ["size"], "."],
+  "572bb1378b4feba2": "Verificando se há informações privadas…",
+  "0c7886e2a2b88655": "A verificação está demorando um pouco mais do que o normal.",
+  "e3ed66bd3c099f7f": "O DoeDesk Cloud está ocupado. Continuaremos tentando automaticamente.",
+  "89d58836b2778df5": "A verificação continua. Você pode continuar escrevendo enquanto espera.",
+  "2a0f3a6da283f667": "Continuar aguardando",
+  "35c9ae95528479b0": "Tentar mais tarde",
   "bb61cc4853d39274": "this kind of file cannot be de-identified",
   "8be84897bddb59f2": "too large to de-identify",
   "abda9481766c6947": "it is protected with a password",

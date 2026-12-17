@@ -26,6 +26,8 @@ import {
   Vault,
 } from "@t3tools/privacy-gateway";
 import { workingCopyAt } from "@t3tools/provider-core/server/workingCopy";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -90,6 +92,7 @@ const withService = <A, E>(
   use: (fixture: Fixture) => Effect.Effect<A, E, Scope.Scope>,
   options: {
     readonly ready?: boolean;
+    readonly beforeReview?: () => Effect.Effect<void>;
     /** The detection service cannot be reached. */
     readonly detectionDown?: boolean;
     /** Where copies are made, when not a folder of the test's own. */
@@ -156,7 +159,10 @@ const withService = <A, E>(
           }
         : {}),
       reviewed: (file) => {
-        if (options.reviewed === undefined) return WorkingCopies.reviewedBy(studio)(file);
+        if (options.reviewed === undefined) {
+          const review = WorkingCopies.reviewedBy(studio)(file);
+          return options.beforeReview ? Effect.andThen(options.beforeReview(), review) : review;
+        }
         const copy = options.reviewed[file.path];
         return Effect.succeed(
           copy === undefined
@@ -1617,6 +1623,109 @@ describe("a provider session that carries chats in copies", () => {
       ...(inlineContextLength === undefined ? {} : { inlineContextLength }),
       runtimePolicy: { cwd: null },
     }) as unknown as TurnInput;
+
+  it.effect("Stop interrupts a saved review and the next message checks the same file again", () =>
+    Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>();
+      let block = true;
+      yield* withService(
+        Effect.fn(function* ({ copies, place, put, studio }) {
+          const file = { kind: "workspace", projectId: PROJECT, path: "memo.txt" } as const;
+          put(file.path, `Client: ${NAME}`);
+          yield* studio.inspect({ file });
+          yield* studio.updateLayer({
+            file,
+            changes: [{ type: "setReviewState", state: "reviewed" }],
+          });
+          put(file.path, `Updated client: ${NAME}`);
+          const copy = yield* place("masked");
+          const { runtime, started } = fakeRuntime([]);
+          const carried = carryInCopies(runtime, copies);
+          const send = carried.startTurn(turn("Read @memo.txt")).pipe(
+            Effect.provideService(
+              WorkingCopies.CheckCurrent,
+              Effect.sync(() => block),
+            ),
+          );
+          const first = yield* send.pipe(Effect.flip, Effect.forkChild);
+          yield* Deferred.await(entered);
+          block = false;
+          yield* TestClock.adjust(1000);
+          yield* Fiber.join(first);
+          assert.lengthOf(started, 0);
+          yield* carried
+            .startTurn(turn("Read @memo.txt"))
+            .pipe(Effect.provideService(WorkingCopies.CheckCurrent, Effect.succeed(true)));
+          assert.lengthOf(started, 1);
+          const text = NodeFS.readFileSync(NodePath.join(copy!.work, file.path), "utf8");
+          assert.include(text, "Updated client:");
+          assert.notInclude(text, NAME);
+        }),
+        {
+          beforeReview: () =>
+            block
+              ? Effect.andThen(Deferred.succeed(entered, undefined), Effect.never)
+              : Effect.void,
+        },
+      );
+    }),
+  );
+
+  it.effect("a delayed check follows the run and never hands off a stopped message", () =>
+    withService(
+      Effect.fn(function* ({ copies, place }) {
+        yield* place("masked");
+        const { runtime, started } = fakeRuntime([]);
+        const entered = yield* Deferred.make<AbortSignal>();
+        const release = yield* Deferred.make<void>();
+        const carried = carryInCopies(runtime, {
+          ...copies,
+          prepareTurn: Effect.fn(function* () {
+            const check = yield* WorkingCopies.TurnCheck;
+            assert.isNotNull(check);
+            check!.waiting?.(1);
+            yield* Deferred.succeed(entered, check!.signal);
+            yield* Deferred.await(release);
+            return { text: "checked", inCopy: true };
+          }),
+        });
+        let current = true;
+        const task = yield* carried.startTurn(turn("Do not send this.")).pipe(
+          Effect.provideService(
+            WorkingCopies.CheckCurrent,
+            Effect.sync(() => current),
+          ),
+          Effect.flip,
+          Effect.forkChild,
+        );
+        const signal = yield* Deferred.await(entered);
+        assert.isUndefined((yield* copies.status(THREAD)).check);
+        for (const [ms, phase] of [
+          [3000, "checking"],
+          [7000, "longer"],
+          [20000, "waiting"],
+          [60000, "choice"],
+        ] as const) {
+          yield* TestClock.adjust(ms);
+          assert.deepStrictEqual((yield* copies.status(THREAD)).check, {
+            phase,
+            busy: true,
+            runId: "run-1",
+          });
+        }
+        current = false;
+        yield* TestClock.adjust(1000);
+        assert.isTrue(signal.aborted);
+        yield* Deferred.succeed(release, undefined);
+        const refusal = yield* Fiber.join(task);
+        assert.isTrue(
+          refusal._tag === "ProviderAdapterTurnStartError" && refusal.refusedBeforePrompt === true,
+        );
+        assert.isUndefined((yield* copies.status(THREAD)).check);
+        assert.lengthOf(started, 0);
+      }),
+    ),
+  );
 
   it.effect("masks what goes to the agent and restores what comes back, for a chat in a copy", () =>
     withService(

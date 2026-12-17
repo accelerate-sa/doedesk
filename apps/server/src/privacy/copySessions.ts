@@ -1,10 +1,10 @@
-import { type ThreadId } from "@t3tools/contracts";
+import { type ThreadId, type WorkingCopyStatus } from "@t3tools/contracts";
 import { type CopyDisplay, partialPlaceholderStart } from "@t3tools/privacy-gateway";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
-import type * as WorkingCopies from "./WorkingCopies.ts";
+import * as WorkingCopies from "./WorkingCopies.ts";
 
 type Runtime = ProviderAdapter.ProviderAdapterV2SessionRuntime;
 type Event = ProviderAdapter.ProviderAdapterV2Event;
@@ -189,6 +189,74 @@ export const carryInCopies = (
     };
   });
 
+  const checked = Effect.fn("copySessions.checked")(function* (
+    input: ProviderAdapter.ProviderAdapterV2TurnInput,
+  ) {
+    const current = yield* WorkingCopies.CheckCurrent;
+    if (current === null || copies.ofThread(input.threadId) === undefined) {
+      return yield* handedOver(input).pipe(Effect.mapError((cause) => refusedTurn(input, cause)));
+    }
+    const { threadId, runId } = input;
+    // @effect-diagnostics-next-line abortControllerInEffect:off - Stop aborts I/O before the copy writer can release its lock and close the scope.
+    const controller = new AbortController();
+    let phase: NonNullable<WorkingCopyStatus["check"]>["phase"] | undefined;
+    let waiting = 0;
+    const show = () => {
+      if (phase && !controller.signal.aborted) {
+        copies.noteCheck(threadId, runId, { runId, phase, busy: waiting > 0 });
+      }
+    };
+    const report = Effect.gen(function* () {
+      for (const [wait, next] of [
+        [3000, "checking"],
+        [7000, "longer"],
+        [20000, "waiting"],
+        [60000, "choice"],
+      ] as const) {
+        yield* Effect.sleep(wait);
+        phase = next;
+        show();
+      }
+    });
+    // Stop can land before a provider turn even exists. Let the copy writer unwind under
+    // its lock, and verify the attempt once more before handing anything to the adapter.
+    const watch = Effect.gen(function* () {
+      while (!controller.signal.aborted) {
+        yield* Effect.sleep(1000);
+        if ((yield* current) === false) controller.abort();
+      }
+    });
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* Effect.forkScoped(report);
+        yield* Effect.forkScoped(watch);
+        const result = yield* handedOver(input).pipe(
+          Effect.provideService(WorkingCopies.TurnCheck, {
+            signal: controller.signal,
+            waiting: (delta) => {
+              const wasWaiting = waiting > 0;
+              waiting += delta;
+              const isWaiting = waiting > 0;
+              if (wasWaiting !== isWaiting && (phase === "waiting" || phase === "choice")) show();
+            },
+          }),
+          Effect.mapError((cause) => refusedTurn(input, cause)),
+        );
+        if (controller.signal.aborted || !(yield* current)) {
+          return yield* refusedTurn(input, new Error("Stopped before sending."));
+        }
+        return result;
+      }),
+    ).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          controller.abort();
+          if (phase) copies.noteCheck(threadId, runId);
+        }),
+      ),
+    );
+  });
+
   const { compactThread, injectHistory, subscribeEvents } = runtime;
   return {
     ...runtime,
@@ -213,19 +281,12 @@ export const carryInCopies = (
           }),
         ),
       ),
-    startTurn: (input) =>
-      handedOver(input).pipe(
-        Effect.mapError((cause) => refusedTurn(input, cause)),
-        Effect.flatMap(runtime.startTurn),
-      ),
+    startTurn: (input) => checked(input).pipe(Effect.flatMap(runtime.startTurn)),
     ...(compactThread === undefined
       ? {}
       : {
           compactThread: (input: ProviderAdapter.ProviderAdapterV2TurnInput) =>
-            handedOver(input).pipe(
-              Effect.mapError((cause) => refusedTurn(input, cause)),
-              Effect.flatMap(compactThread),
-            ),
+            checked(input).pipe(Effect.flatMap(compactThread)),
         }),
     steerTurn: (input) =>
       copies.ofThread(input.threadId) === undefined

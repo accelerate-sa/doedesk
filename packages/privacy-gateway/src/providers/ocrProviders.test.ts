@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { withProcessingCheck } from "../processing.ts";
 import { parseLayout } from "../redaction/layout.ts";
 import { decodeImage } from "../redaction/raster.ts";
 import { makeOcrProvider } from "./ocrProviders.ts";
@@ -80,6 +81,51 @@ describe("DoeDesk Cloud and a service of one's own", () => {
     expect(cloud.calls[2]?.headers.get("authorization")).toBe("Bearer cloud-token");
     expect(cloud.calls[3]?.url).toBe(opUrl);
   });
+
+  it.each(["submission", "poll"])(
+    "stops during PDF %s and settles the granted read exactly once",
+    async (stage) => {
+      const controller = new AbortController();
+      const pending = Promise.withResolvers<void>();
+      const finish = Promise.withResolvers<void>();
+      const settled = Promise.withResolvers<void>();
+      const opUrl = "https://api.doedesk.com/v1/ocr/operations/test";
+      const cloud = recorded(
+        json({ state: "ready", ticket: "00000000-0000-4000-8000-000000000000" }),
+        new Response(null, { status: 202, headers: { "operation-location": opUrl } }),
+        json({ text: "Completed", pages: 1 }),
+      );
+      const provider = makeOcrProvider(
+        { provider: "doedeskCloud", settings: {}, secrets: { token: "cloud-token" } },
+        {
+          ...cloud.runtime,
+          fetch: async (url, init) => {
+            const reply = await cloud.runtime.fetch!(url, init);
+            if (
+              (stage === "submission" && reply.status === 202) ||
+              (stage === "poll" && init?.method === "GET")
+            ) {
+              pending.resolve();
+              await finish.promise;
+              init?.signal?.throwIfAborted();
+            }
+            return reply;
+          },
+          onRead: () => settled.resolve(),
+        },
+      );
+      const read = withProcessingCheck({ signal: controller.signal }, () =>
+        provider.read(PDF, "application/pdf"),
+      );
+      await pending.promise;
+      controller.abort();
+      await expect(read).rejects.toThrow();
+      finish.resolve();
+      await settled.promise;
+      expect(cloud.calls.map((call) => call.method)).toEqual(["POST", "POST", "GET"]);
+      expect(cloud.calls[2]?.url).toBe(opUrl);
+    },
+  );
 
   it("refuses cross-host Operation-Location headers and keeps supportsPdfLayout per provider", async () => {
     const evil = recorded(

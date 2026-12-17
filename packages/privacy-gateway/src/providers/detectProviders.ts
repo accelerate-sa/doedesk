@@ -254,6 +254,7 @@ const doedeskService = (
         timeoutMs: current.timeoutMs,
         sleep: current.sleep,
         retry: current.retry,
+        cloudAdmission: id === "doedeskCloud" && current.retry !== false,
         ownService: id === "custom",
       }).detect;
     },

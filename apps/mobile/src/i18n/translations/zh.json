@@ -7059,6 +7059,12 @@
     ]
   ],
   "5906e2d9c2a37c35": ["“", ["name"], "”超出了 ", ["size"], " 的附件大小限制。"],
+  "572bb1378b4feba2": "正在检查是否包含隐私信息…",
+  "0c7886e2a2b88655": "本次检查比平时稍久一些。",
+  "e3ed66bd3c099f7f": "DoeDesk Cloud 繁忙。我们会继续自动重试。",
+  "89d58836b2778df5": "仍在检查中。等待时可以继续输入。",
+  "2a0f3a6da283f667": "继续等待",
+  "35c9ae95528479b0": "稍后重试",
   "bb61cc4853d39274": "this kind of file cannot be de-identified",
   "8be84897bddb59f2": "too large to de-identify",
   "abda9481766c6947": "it is protected with a password",

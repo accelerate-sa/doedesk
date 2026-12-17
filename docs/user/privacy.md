@@ -556,9 +556,14 @@ detection service on the welcome page or in **Settings → Privacy**:
 - **Without masking.** Nothing is checked or replaced: messages and files reach the AI as
   written. You can turn masking on later in **Settings → Privacy**.
 
-With DoeDesk Cloud, the text of your messages and of each file you give a chat is sent to it
-when you send the message, before you review anything. It is checked in memory in Saudi Arabia
-and not stored.
+DoeDesk Cloud checks text in memory in Saudi Arabia and does not store it. Checking can start
+when you attach a file, before you press **Send** or review the copy.
+
+**If DoeDesk Cloud is busy**, DoeDesk waits for a place before uploading the text or document
+for that check. The queue holds no document or message content. You can keep writing while
+your message waits. Choose **Keep waiting** to continue automatically or **Try later** to stop
+and send again yourself. Cancelling a review leaves the draft and attachments in the message
+box. Stopping cannot undo a check that has already started.
 
 **The monthly allowance.** Changing a file or its protection can require another check.
 During the beta a DoeDesk Cloud account can check 3,000,000 characters and read 200

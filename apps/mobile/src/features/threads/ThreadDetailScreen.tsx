@@ -1954,6 +1954,7 @@ function ThreadDetailBody(
                     />
                     {props.draftMode ? null : (
                       <ChatCopyNotices
+                        stopCheck={props.canStopThread ? props.onStopThread : undefined}
                         threadRef={props.selectedThreadDetailRef}
                         mode={props.selectedThread.privacyMode}
                         provider={props.serverConfig?.providers.find(

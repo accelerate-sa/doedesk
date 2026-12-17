@@ -1,4 +1,10 @@
-import { reviewedOfSentence } from "@t3tools/client-runtime/state/chat-copy";
+import { useEffect, useState } from "react";
+import {
+  checkSentence,
+  KEEP_WAITING,
+  TRY_LATER,
+  reviewedOfSentence,
+} from "@t3tools/client-runtime/state/chat-copy";
 import type { DeidentifyMode } from "@t3tools/contracts";
 import { T, useGT, useMessages, plural, part } from "gt-react";
 import { CheckIcon, FolderIcon, TriangleAlertIcon } from "lucide-react";
@@ -85,6 +91,20 @@ export function PreSendDeidentificationHost({
 }) {
   const gt = useGT();
   const stop = controller.stop;
+  const resolve = useMessages();
+  const [phase, setPhase] = useState<"checking" | "longer" | "choice" | null>(null);
+  const checking = stop?.checking === true;
+  if (!checking && phase !== null) setPhase(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only announce the thresholds while the review is waiting on a file
+  useEffect(() => {
+    if (!checking) return;
+    const timers = [
+      setTimeout(() => setPhase("checking"), 3000),
+      setTimeout(() => setPhase("longer"), 10000),
+      setTimeout(() => setPhase("choice"), 90000),
+    ];
+    return () => timers.forEach(clearTimeout);
+  }, [checking]);
   const allReviewed = stop !== null && stop.allReviewed;
   const listed = stop !== null && stop.files.length + stop.folders.length > 0;
   return (
@@ -112,6 +132,14 @@ export function PreSendDeidentificationHost({
                     <FolderRow counted={!stop.elsewhere} folder={folder} key={folder.id} />
                   ))}
                 </ul>
+                {checking && phase ? (
+                  <p role="status" className="text-muted-foreground text-xs">
+                    {checkSentence(
+                      { phase: phase === "choice" ? "longer" : phase, busy: false },
+                      resolve,
+                    )}
+                  </p>
+                ) : null}
                 {allReviewed ? null : (
                   <p className="text-muted-foreground text-xs" data-review-stop-note>
                     {stop.elsewhere
@@ -126,9 +154,13 @@ export function PreSendDeidentificationHost({
           )}
           <DialogFooter>
             <DialogAction onClick={controller.releaseHeld} variant="ghost">
-              <T>Cancel</T>
+              {checking && phase === "choice" ? resolve(TRY_LATER) : <T>Cancel</T>}
             </DialogAction>
-            {stop === null || allReviewed ? (
+            {checking && phase === "choice" ? (
+              <DialogAction onClick={() => setPhase("longer")}>
+                {resolve(KEEP_WAITING)}
+              </DialogAction>
+            ) : stop === null || allReviewed ? (
               <DialogAction onClick={controller.sendHeld}>
                 <T>Send</T>
               </DialogAction>

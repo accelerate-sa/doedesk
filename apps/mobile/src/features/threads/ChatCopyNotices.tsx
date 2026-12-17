@@ -1,5 +1,8 @@
 import {
   chatFilesOf,
+  checkSentence,
+  KEEP_WAITING,
+  TRY_LATER,
   confinementInChat,
   filesGivenCount,
   notConfinableSentence,
@@ -47,12 +50,14 @@ export function ChatCopyNotices(props: {
   /** The AI tool the chat uses, as its computer reports it. */
   readonly provider: ServerProvider | undefined;
   readonly canOperateThread: boolean;
+  readonly stopCheck?: (() => void) | undefined;
   readonly onOpenPrivacy: () => void;
   readonly onChooseTool: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const status = useChatCopyStatus(props.threadRef);
+  const [continued, setContinued] = useState<string | null>(null);
   const refusal = useThreadConfinementRefusal(props.threadRef);
   // Its computer refused it as Unmasked beside sealed files: only Masked or Redacted is sent there.
   const refusedTurn = useThreadSealedRefusal(props.threadRef);
@@ -77,6 +82,8 @@ export function ChatCopyNotices(props: {
     return () => clearInterval(timer);
   }, [awaitsSealedFolder, refreshPrivacy]);
   const sealingHold = turnStarting ? sealingHoldOf(privacy.status, shell?.projectId ?? null) : null;
+  const check = status?.check;
+  const checking = check && check.runId === shell?.runtime?.activeRunId ? check : null;
   if (threadRef === null) return null;
 
   const confinement = confinementInChat(
@@ -122,6 +129,7 @@ export function ChatCopyNotices(props: {
   if (
     !sealedRefusal &&
     !cannotConfine &&
+    checking === null &&
     sealingHold === null &&
     waiting === 0 &&
     (files === null || !files.active)
@@ -130,6 +138,22 @@ export function ChatCopyNotices(props: {
   }
   return (
     <View className="gap-2 px-4 pb-3">
+      {checking === null ? null : (
+        <View className="gap-2 rounded-2xl border border-border bg-card-alt p-3.5">
+          <AppText textRole="footnote" accessibilityLiveRegion="polite" className="text-foreground">
+            {checkSentence(checking, m)}
+          </AppText>
+          {props.canOperateThread &&
+          props.stopCheck &&
+          checking.phase === "choice" &&
+          continued !== checking.runId ? (
+            <View className="flex-row flex-wrap gap-2">
+              <Button label={m(KEEP_WAITING)} onPress={() => setContinued(checking.runId)} />
+              <Button tone="text" label={m(TRY_LATER)} onPress={props.stopCheck} />
+            </View>
+          ) : null}
+        </View>
+      )}
       {sealingHold === null ? null : (
         <View className="flex-row items-center gap-2.5 rounded-2xl border border-border bg-card-alt p-3.5">
           <SymbolView name={LOCK_SYMBOL} size={14} tintColorClassName="accent-icon-muted" />

@@ -1058,7 +1058,8 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
       done += 1;
       options.onProgress?.({ total, done });
     };
-    if (options.signal?.aborted === true) {
+    const cancelled = () => options.signal?.aborted === true;
+    if (cancelled()) {
       // Stopped: what the copy had stays as it was, and a file not yet made is made next time.
       stopped = true;
       if (was !== undefined) entries.set(entry.real, was);
@@ -1112,6 +1113,12 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
       options,
       limits,
     );
+    // A cancelled read can look like a decoder failure. Never cache it as a permanent refusal.
+    if (made.bytes === undefined && cancelled()) {
+      stopped = true;
+      if (was !== undefined) entries.set(entry.real, was);
+      return;
+    }
     // Read after the file was made: making it can bring the person's decisions up to the file.
     const decidedNow = decidedOf(entry);
     const decidedMark = decidedNow === "" ? {} : { decided: decidedNow };

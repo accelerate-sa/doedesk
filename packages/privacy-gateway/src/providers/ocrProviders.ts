@@ -231,6 +231,7 @@ const doedeskService = (
   runtime: OcrRuntime,
 ): OcrProvider => {
   const reader = makeRemoteReader({
+    cloudAdmission: id === "doedeskCloud" && runtime.retry !== false,
     endpoint,
     token,
     fetch: runtime.fetch,

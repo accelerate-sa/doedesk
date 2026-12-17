@@ -288,6 +288,41 @@ describe("the stop before a message gives the AI new files", () => {
     expect(onSent).toHaveBeenCalledOnce();
   });
 
+  it("cancels a pending review and checks the same attachment on the next Send", async () => {
+    here.offered = true;
+    const strict = { ...DEFAULT, requireReviewBeforeAi: true };
+    const { client } = fakeServer({}, strict);
+    const inspect = vi.fn(client.inspect).mockImplementationOnce(
+      (_file, options) =>
+        new Promise((resolve) => {
+          options?.signal?.addEventListener("abort", () =>
+            resolve({ ok: false, reason: "unavailable" }),
+          );
+        }),
+    );
+    await policyKnown("project-cancel", strict);
+    const onSent = vi.fn();
+    await using _screen = await render(
+      <Chat
+        client={{ ...client, inspect }}
+        projectId="project-cancel"
+        attachments={[attachment("Settlement.docx")]}
+        onSent={onSent}
+      />,
+    );
+    sendMessage();
+    await expect.element(page.getByRole("button", { name: "Review" })).toBeDisabled();
+    await press(page.getByRole("button", { name: "Cancel" }));
+    await expect
+      .element(page.getByRole("heading", { name: "Review before sending" }))
+      .not.toBeInTheDocument();
+    expect(inspect.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    sendMessage();
+    await expect.element(page.getByRole("button", { name: "Review" })).toBeEnabled();
+    expect(inspect).toHaveBeenCalledTimes(2);
+    expect(onSent).not.toHaveBeenCalled();
+  });
+
   it("has no sending without the review where the folder requires it", async () => {
     here.offered = true;
     const strict = { ...DEFAULT, requireReviewBeforeAi: true };
