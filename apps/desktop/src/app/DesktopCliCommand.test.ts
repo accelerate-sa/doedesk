@@ -26,6 +26,7 @@ const environmentFor = (
     stateDir: path.join(input.baseDir, "userdata"),
     desktopSettingsPath: path.join(input.baseDir, "userdata", "desktop-settings.json"),
     serverRoot: "/opt/DoeDesk/resources/app.asar",
+    backendExecutable: "/opt/DoeDesk/doedesk",
     appImagePath: Option.none(),
   } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]);
 

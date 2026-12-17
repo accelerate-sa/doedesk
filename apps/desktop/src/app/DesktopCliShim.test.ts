@@ -99,9 +99,10 @@ describe("renderCliShim", () => {
     const root = tempRoot();
     const image = NodePath.join(root, "image");
     // The CLI empties the mount, as the server's files leave it once the image is unmounted.
+    const runtimeDir = "resources/app.asar.unpacked/apps/server/runtime";
     writeExecutable(
-      NodePath.join(image, "resources/app.asar.unpacked/apps/server/runtime/node"),
-      '#!/bin/sh\nrm -f "$0"\nexit 3\n',
+      NodePath.join(image, runtimeDir, "node"),
+      `#!/bin/sh\nset -e\ncd '${image}'\nrm -f "$0"\nrmdir -p '${runtimeDir}'\nexit 3\n`,
     );
     const runtime = NodePath.join(root, "runtime");
     writeExecutable(
