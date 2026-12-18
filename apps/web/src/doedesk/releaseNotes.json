@@ -1,12 +1,12 @@
 {
-  "version": "2026.12.16",
+  "version": "2026.12.17",
   "base": "0.1.15",
   "en": [
-    "When DoeDesk Cloud is busy, your check waits for a free slot before uploading your message or file. The queue holds no message or file content.",
-    "Keep writing while you wait. If the check takes a while, choose Keep waiting to continue automatically or Try later to stop and send again yourself."
+    "Fixed a problem that could reverse groups of digits in phone numbers and IBANs when restoring them from Arabic scans.",
+    "A masked value split across two lines, such as an email address or IBAN, now appears once in the restored text. Separate mentions still appear separately."
   ],
   "ar": [
-    "إذا زاد الطلب على DoeDesk Cloud، ينتظر التطبيق حتى يحين دورك قبل رفع رسالتك أو ملفك للفحص. ولا تحتوي قائمة الانتظار على نصوص الرسائل أو محتويات الملفات.",
-    "يمكنك مواصلة الكتابة أثناء الانتظار. وإذا طال الفحص، يمكنك الانتظار ليتابع التطبيق تلقائيًا، أو إيقاف الفحص وإعادة الإرسال لاحقًا."
+    "أصلحنا مشكلة كانت تغيّر ترتيب مجموعات الأرقام عند استعادة أرقام الهواتف والآيبان من المستندات العربية الممسوحة ضوئيًا.",
+    "إذا امتدّ عنوان بريد إلكتروني أو رقم آيبان مخفي على سطرين، يظهر مرة واحدة عند استعادة النص. وإذا ورد في أكثر من موضع، يبقى في كل موضع."
   ]
 }

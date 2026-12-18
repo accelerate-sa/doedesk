@@ -52,6 +52,7 @@ import {
   tableRows,
   type Word,
   wordsIn,
+  wrappedIbans,
 } from "./words.ts";
 
 /** Reads an image and says where each word is. See `layout.ts` for the contract. */
@@ -452,8 +453,10 @@ const markSerials = (
     for (const [value, mark] of entries) {
       let from = compact.text.indexOf(value);
       while (from !== -1) {
+        // The token is shared, but only the words in this occurrence share a mark.
+        let occurrence: Mark | undefined;
         for (const word of wordsIn(compact, from, from + value.length)) {
-          if (!marks.has(word)) marks.set(word, mark());
+          if (!marks.has(word)) marks.set(word, (occurrence ??= { ...mark() }));
         }
         from = compact.text.indexOf(value, from + 1);
       }
@@ -642,16 +645,22 @@ class Redaction {
         : await pseudonymizer.locate(read, this.#neverMask, { ignore });
     // The same words are often found more than once: whole in a rewritten line and in pieces in
     // the page as read, or the other way round. A word shows the stand-in of the value written
-    // in a known format (a whole IBAN, a phone number in order), then of the longest, then of
-    // the rewritten line, which exists because the page as read has that line wrong.
+    // across the wrap as one IBAN, then in a known format, then of the longest, then of
+    // the rewritten line. A leading plus can already anchor a correctly ordered phone.
     const candidates: Array<{
       words: ReadonlyArray<number>;
       kind: EntityKind;
       token: string | undefined;
       surface: string;
       rewritten: boolean;
+      wrappedIban: boolean;
     }> = [];
-    const consider = (mapped: MappedText, spans: (typeof located)[number], rewritten: boolean) => {
+    const consider = (
+      mapped: MappedText,
+      spans: (typeof located)[number],
+      rewritten: boolean,
+      wrappedIban = false,
+    ) => {
       for (const span of spans) {
         if (span.contained) {
           for (const value of mentionsIn(mapped.text, span.contained)) this.contained.push(value);
@@ -662,10 +671,29 @@ class Redaction {
           token: span.token,
           surface: mapped.text.slice(span.start, span.end),
           rewritten,
+          wrappedIban:
+            wrappedIban &&
+            span.kind === "IBAN" &&
+            span.start === 0 &&
+            span.end === mapped.text.length,
         });
       }
     };
     texts.forEach((mapped, index) => consider(mapped, located[index] ?? [], index > 1));
+    if (!painted) {
+      const accounts = wrappedIbans(seen);
+      if (accounts.length > 0) {
+        const found = await pseudonymizer.find(
+          accounts.map((value) => value.text),
+          this.#neverMask,
+          {
+            detect: async (texts) =>
+              texts.map((text) => [{ start: 0, end: text.length, kind: "IBAN" }]),
+          },
+        );
+        accounts.forEach((value, index) => consider(value, found[index] ?? [], true, true));
+      }
+    }
     // The page as rows of a form, for the local rules alone: a label names the value in the
     // cell beside it. Found without a stand-in; one is made only for a value that is covered.
     const rows = painted ? undefined : tableRows(seen, textOf);
@@ -691,12 +719,29 @@ class Redaction {
         (found) => found.start === 0 && found.end === candidate.surface.length,
       ),
     );
+    // A detached plus stays in front even when the digits are backwards. Only trust
+    // that reading if the number after the plus matches a phone format on its own.
+    const anchored = candidates.map(
+      ({ kind, surface, rewritten }, index) =>
+        !rewritten &&
+        kind === "PHONE" &&
+        surface.startsWith("+") &&
+        (wellFormed[index] ||
+          (formats[index] ?? []).some(
+            (span) =>
+              span.kind === "PHONE" &&
+              span.end === surface.length &&
+              surface.slice(0, span.start).trim() === "+",
+          )),
+    );
     const order = candidates
       .map((_, index) => index)
       .toSorted(
         (left, right) =>
+          Number(candidates[right]?.wrappedIban) - Number(candidates[left]?.wrappedIban) ||
           Number(wellFormed[right]) - Number(wellFormed[left]) ||
           (candidates[right]?.words.length ?? 0) - (candidates[left]?.words.length ?? 0) ||
+          Number(anchored[right]) - Number(anchored[left]) ||
           Number(candidates[right]?.rewritten) - Number(candidates[left]?.rewritten) ||
           left - right,
       );
@@ -1524,6 +1569,7 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
       }
 
       if (found.size === 0) {
+        const emitted = new Set<Mark>();
         const maskedText = options.pseudonymizer.vault.maskKnown(
           pageLines(page, (line) => {
             const parts: Array<string> = [];
@@ -1531,7 +1577,12 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
             for (const word of line) {
               const mark = marks.get(word.index);
               if (mark === undefined) parts.push(word.text);
-              else if (!sameMark(previous, mark)) parts.push(shownAs(mark));
+              // One span may cross lines or straddle an IBAN label. Separate mentions
+              // can have the same token, but each has its own mark.
+              else if (!sameMark(previous, mark) && !emitted.has(mark)) {
+                parts.push(shownAs(mark));
+                if ("token" in mark) emitted.add(mark);
+              }
               previous = mark;
             }
             return parts.join(" ");

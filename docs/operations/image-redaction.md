@@ -44,10 +44,14 @@ Code: `packages/privacy-gateway/src/redaction/`. Each number is in `DEFAULT_REDA
    hides a value are given once more, rewritten: left-to-right runs on an Arabic page put back
    in order (the reader returns a spaced IBAN last group first), letter-spaced writing joined
    up, letters written one under another joined up, a word hyphenated across a line joined up.
-   A word found in any version is covered.
+   A word found in any version is covered. Reversing the groups is a second reading, not
+   always a correction: a phone may already start with its plus, and the two lines of a
+   wrapped IBAN may run in different directions. The checksum helps choose a reading,
+   never whether a number deserves protection.
 5. **Stand-ins are the vault's.** A value gets the stand-in it has in text. Every part of a value
-   that wraps or is split across cells carries the same one. Identifiers the vault already knows
-   are found whatever the spacing.
+   that wraps or is split across cells carries the same one on the picture. The accompanying
+   text uses one stand-in for a wrapped mention, so it restores once. Separate mentions still
+   repeat. Identifiers the vault already knows are found whatever the spacing.
 6. **What cannot be read is covered.** A word the reader gives less than 0.6 confidence and a
    word less than 14 pixels high in the picture the reader saw are covered and marked `?` or
    `[UNREADABLE]`. A letter-spaced run with any covered piece is covered whole. Four

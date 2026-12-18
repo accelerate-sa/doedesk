@@ -126,6 +126,17 @@ const ibanInForm = (runs: ReadonlyArray<IbanRun>): IbanRun | undefined => {
   );
 };
 
+/** Never extend a complete account with a number from the next line, even if that
+ * would fix its checksum. Wrong check digits still require coverage. */
+export const wrappedIbanForm = (head: string, compact: string) => {
+  const length = IBAN_LENGTHS.get(head.slice(0, 2));
+  if (length === undefined || head.length >= length || !/^[A-Z]{2}[0-9]+$/u.test(compact)) {
+    return undefined;
+  }
+  if (!ibanInForm([{ compact, end: compact.length }])) return undefined;
+  return ibanChecks(compact) ? "checked" : "plausible";
+};
+
 /**
  * IBANs in the form of their country, and others whose check digits are right. Any other shape
  * (a country not listed, a wrong length, letters in the account) needs right check digits and

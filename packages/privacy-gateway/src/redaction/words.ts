@@ -1,3 +1,4 @@
+import { wrappedIbanForm } from "../fixedFormats.ts";
 import { frameOf, type Point, pointsOf, type QuadFrame } from "./geometry.ts";
 import type { LayoutPage, LayoutRead, OcrLayout } from "./layout.ts";
 import { LayoutUnusableError } from "./layout.ts";
@@ -412,6 +413,46 @@ const reversedRunLines = (
   return variants;
 };
 
+// The first line can be reversed but the continuation already in order. Keep the
+// continuation as read unless its group sizes or the checksum disambiguate it.
+export const wrappedIbans = (page: PageWords) => {
+  const readings: Array<MappedText> = [];
+  if (!page.words.some((word) => ARABIC_LETTER.test(word.text))) return readings;
+  const text = (index: number) => (page.words[index] as Word).text;
+  for (let i = 1; i < page.lines.length; i++) {
+    const head = page.lines[i - 1] as ReadonlyArray<number>;
+    const anchor = head.at(-1);
+    if (anchor === undefined || !/^[A-Za-z]{2}\p{Nd}{2}$/u.test(text(anchor))) continue;
+    const groups = [anchor];
+    for (let j = head.length - 2; j >= 0 && groups.length < 8; j--) {
+      const index = head[j] as number;
+      if (j === head.length - 2 && /^IBAN[:：]?$/iu.test(text(index))) continue;
+      if (!/^\p{Nd}{4}$/u.test(text(index))) break;
+      groups.push(index);
+    }
+    if (groups.length < 2) continue;
+    const tail: Array<number> = [];
+    for (const index of page.lines[i] ?? []) {
+      if (!/^\p{Nd}{1,4}[.,،؛]?$/u.test(text(index))) break;
+      tail.push(index);
+      if (tail.length > 8 || /[.,،؛]$/u.test(text(index))) break;
+    }
+    if (!tail.length || tail.length > 8) continue;
+    const prefix = compactOf(groups.map(text).join(""));
+    let chosen: MappedText | undefined;
+    for (const continuation of [tail, tail.toReversed()]) {
+      if (continuation.slice(0, -1).some((j) => !/^\p{Nd}{4}$/u.test(text(j)))) continue;
+      const reading = lineText(page, [...groups, ...continuation], (word) => word.text).done();
+      const form = wrappedIbanForm(prefix, compactOf(reading.text));
+      if (form === undefined) continue;
+      if (!chosen || form === "checked") chosen = reading;
+      if (form === "checked") break;
+    }
+    if (chosen) readings.push(chosen);
+  }
+  return readings;
+};
+
 const median = (values: ReadonlyArray<number>): number => {
   const sorted = values.toSorted((left, right) => left - right);
   return sorted[Math.floor(sorted.length / 2)] ?? 0;
@@ -612,4 +653,7 @@ export const compactText = (mapped: MappedText): MappedText => {
 
 /** The page as lines of text, for a person or a model to read. */
 export const pageLines = (page: PageWords, render: (line: ReadonlyArray<Word>) => string): string =>
-  page.lines.map((line) => render(line.map((index) => page.words[index] as Word))).join("\n");
+  page.lines
+    .map((line) => render(line.map((index) => page.words[index] as Word)))
+    .filter(Boolean)
+    .join("\n");

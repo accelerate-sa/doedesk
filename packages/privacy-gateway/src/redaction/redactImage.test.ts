@@ -100,7 +100,7 @@ describe("what is covered", () => {
     );
     expect(pseudonymizer.vault.entries().map((entry) => entry.value)).toEqual(["Khalid Al-Otaibi"]);
     const token = pseudonymizer.vault.entries()[0]?.token ?? "";
-    expect(result.maskedText).toBe(`Pay to ${token}\n${token} this week`);
+    expect(result.maskedText).toBe(`Pay to ${token}\nthis week`);
     expect(result.stats.valueBoxes).toBe(2);
     expect(result.stats.tokens).toBe(1);
   });
@@ -161,14 +161,109 @@ describe("what is covered", () => {
     expect([...new Set(tokensIn(result.maskedText))]).toEqual(tokensIn(inText.texts[0] ?? ""));
   });
 
+  it.each([
+    {
+      phone: ["966", "50", "772", "1946"],
+      head: ["1447", "0991", "0002", "4500", "SA84"],
+      tail: ["7300", "15"],
+      expected: "SA84 4500 0002 0991 1447 7300 15",
+    },
+    {
+      phone: ["1946", "772", "50", "966"],
+      head: ["0991", "0002", "4500", "SA08"],
+      tail: ["7300", "1447"],
+      expected: "SA08 4500 0002 0991 1447 7300",
+    },
+  ])(
+    "restores a wrapped IBAN once ($expected) and restores phone groups in order",
+    async ({ head, tail, phone, expected }) => {
+      const words = [
+        ...line(80, ["حساب", ...head]),
+        ...line(120, tail),
+        ...line(160, ["هاتف", "+", ...phone]),
+      ];
+      const pseudonymizer = new Pseudonymizer(
+        new Vault(),
+        combineDetectors([
+          patternDetector,
+          listDetector(["+ 966 50 772 1946", "+ 1946 772 50 966"], "PHONE"),
+        ]),
+      );
+      const result = redacted(
+        await makeImageRedactor({ reader: plantedReader(WIDTH, words), pseudonymizer }).redact(
+          await pngOf(paintPage(WIDTH, HEIGHT, words)),
+        ),
+      );
+      expect(pseudonymizer.vault.unmask(result.maskedText)).toBe(
+        `حساب ${expected}\nهاتف + 966 50 772 1946`,
+      );
+      for (const word of words.filter((word) => /[0-9]/.test(word.text))) {
+        expect(await shows(result.image.bytes, WIDTH, word)).toBe("hidden");
+      }
+    },
+  );
+
+  it.each([
+    { head: ["1447", "0991", "0002", "4500", "SA85"], tail: ["7300", "15"] },
+    { head: ["0991", "0002", "4500", "SA09"], tail: ["1447", "7300"] },
+    { head: ["1447", "0991", "0002", "4500", "IBAN:", "SA84"], tail: ["7300", "15."] },
+  ])("hides a wrapped account even with a typo or label: $head", async ({ head, tail }) => {
+    const words = [...line(80, ["حساب", ...head]), ...line(120, [...tail, "لدى", "البنك"])];
+    const pseudonymizer = makePseudonymizer();
+    const result = redacted(
+      await makeImageRedactor({ reader: plantedReader(WIDTH, words), pseudonymizer }).redact(
+        await pngOf(paintPage(WIDTH, HEIGHT, words)),
+      ),
+    );
+    expect(tokensIn(result.maskedText)).toHaveLength(1);
+    expect(result.maskedText).toContain("لدى البنك");
+    const account = [...head]
+      .reverse()
+      .filter((word) => word !== "IBAN:")
+      .concat(tail);
+    expect(pseudonymizer.vault.unmask(result.maskedText)).toContain(account.join(" "));
+    for (const word of words.filter((word) => /[0-9]/.test(word.text))) {
+      expect(result.maskedText.replace(placeholderPattern(), "")).not.toContain(word.text);
+      expect(await shows(result.image.bytes, WIDTH, word)).toBe("hidden");
+    }
+  });
+
+  it("does not extend a complete mistyped IBAN even if the next number makes the checksum pass", async () => {
+    const separate = { text: "86", x: 60, y: 180, width: 24, height: 22 };
+    const words = [...line(80, ["حساب", "7300", "1447", "0991", "0002", "4500", "SA10"]), separate];
+    const pseudonymizer = makePseudonymizer();
+    const result = redacted(
+      await makeImageRedactor({ reader: plantedReader(WIDTH, words), pseudonymizer }).redact(
+        await pngOf(paintPage(WIDTH, HEIGHT, words)),
+      ),
+    );
+    expect(pseudonymizer.vault.unmask(result.maskedText)).toBe(
+      "حساب SA10 4500 0002 0991 1447 7300\n86",
+    );
+    expect(await shows(result.image.bytes, WIDTH, separate)).toBe("shown");
+  });
+
+  it("retains separate occurrences of the same number on consecutive lines", async () => {
+    const words = [80, 120].flatMap((y) => line(y, ["0551234567"]));
+    const pseudonymizer = makePseudonymizer();
+    const result = redacted(
+      await makeImageRedactor({ reader: plantedReader(WIDTH, words), pseudonymizer }).redact(
+        await pngOf(paintPage(WIDTH, HEIGHT, words)),
+      ),
+    );
+    expect(pseudonymizer.vault.unmask(result.maskedText)).toBe("0551234567\n0551234567");
+  });
+
   it("covers a phone number whose plus the reader left behind it", async () => {
     const words = line(80, ["للتواصل", "6543", "987", "55", "966+", "اليوم"]);
+    const pseudonymizer = makePseudonymizer();
     const result = redacted(
       await makeImageRedactor({
         reader: plantedReader(WIDTH, words),
-        pseudonymizer: makePseudonymizer(),
+        pseudonymizer,
       }).redact(await pngOf(paintPage(WIDTH, HEIGHT, words))),
     );
+    expect(pseudonymizer.vault.unmask(result.maskedText)).toBe("للتواصل +966 55 987 6543 اليوم");
     for (const word of words) {
       const part = /[0-9]/.test(word.text);
       expect(await shows(result.image.bytes, WIDTH, word), word.text).toBe(
@@ -244,7 +339,10 @@ describe("what is covered", () => {
   });
 
   it("covers a value the vault already knows, however the picture spaces it", async () => {
-    const words = line(80, ["Ref", "0551", "234", "567", "and", "Sara", "Nasser", "agreed"]);
+    const words = [
+      ...line(80, ["Ref", "0551", "234", "567"]),
+      ...line(120, ["0551", "234", "567", "and", "Sara", "Nasser", "agreed"]),
+    ];
     const pseudonymizer = new Pseudonymizer(new Vault(), {
       detect: (texts) => Promise.resolve(texts.map(() => [])),
     });
@@ -255,7 +353,7 @@ describe("what is covered", () => {
         await pngOf(paintPage(WIDTH, HEIGHT, words)),
       ),
     );
-    expect(result.maskedText).toBe(`Ref ${phone} and ${person} agreed`);
+    expect(result.maskedText).toBe(`Ref ${phone}\n${phone} and ${person} agreed`);
   });
 
   it("does not grow a complete identifier across a column boundary into the date and total", async () => {
