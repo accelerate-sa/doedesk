@@ -15,6 +15,7 @@ import type {
   ServerSelfUpdateCapability,
 } from "@t3tools/contracts";
 import {
+  desktopTrackMismatchText,
   serverUpdateFailureText,
   type ServerUpdateStage,
   type ServerUpdateState,
@@ -85,10 +86,9 @@ function refusedCrossing(
 }
 
 function CrossTrackNote() {
+  const messages = useMessages();
   return (
-    <span className="text-muted-foreground text-xs">
-      <T>Switch tracks in About → Update track</T>
-    </span>
+    <span className="text-muted-foreground text-xs">{messages(desktopTrackMismatchText)}</span>
   );
 }
 

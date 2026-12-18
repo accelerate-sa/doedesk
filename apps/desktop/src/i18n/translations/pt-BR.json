@@ -113,8 +113,6 @@
   "5fc83e63e028cfed": "Pré-visualização do navegador",
   "9a977b37cce7d9ea": "Chave de acesso sem nome",
   "8cfcc2b2943aae3e": "Escolha uma chave de acesso",
-  "936b24e87270b744": "Nightly",
-  "e0b83984bb26f730": "Estável",
   "401d077e95c45668": "Você está atualizado!",
   "daf081fde3f839e7": ["DoeDesk ", ["version"], " is currently the newest version available."],
   "bc180ba81f137d59": "Atualização disponível",
@@ -134,17 +132,6 @@
   "2a756fa33474e953": "Reiniciar",
   "ff98238d55935e08": "Falha ao verificar atualizações",
   "fd5639b545281ae6": "Não foi possível verificar atualizações.",
-  "e370358afa225f8f": [
-    "Esta build ",
-    ["build"],
-    " não consegue se atualizar sozinha pelo canal ",
-    ["saved"],
-    ". Volte o canal de atualização para ",
-    ["build"],
-    " ou use Revisar ao lado de Canal de atualização para tentar de novo a mudança para ",
-    ["saved"],
-    "."
-  ],
   "1f5f812f6dfbddce": "Ocorreu um erro desconhecido. Tente novamente mais tarde.",
   "21f3082feec7a4a3": "Atualizações indisponíveis",
   "f50c240922fc42a6": "As atualizações automáticas não estão disponíveis no momento.",
@@ -191,5 +178,6 @@
   "699e785bd8e7ccee": "Copiar endereço de e-mail",
   "7b82ecc522028dbb": "Copiar imagem",
   "a99041bf11de0677": "Configuração do desktop",
-  "4188ef53a7b02ef1": "Imagens"
+  "4188ef53a7b02ef1": "Imagens",
+  "9aff987d7d1f2410": "Para voltar a receber atualizações, abra Configurações → Sobre no aplicativo para computador e escolha “Mudar para a versão estável”."
 }

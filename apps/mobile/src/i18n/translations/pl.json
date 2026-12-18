@@ -9066,45 +9066,6 @@
   "2a8dd3afd77cc43f": ["The doedesk@", ["version"], " update rolled-back."],
   "217df3eaf284d623": ["The doedesk@", ["version"], " update failed."],
   "271334d88b8554f9": "Aktualizacja serwera nie powiodła się.",
-  "65a0c52354e19a48": [
-    "Ten build ",
-    [
-      "build",
-      "select",
-      {
-        "nightly": "Nightly",
-        "other": "Stable"
-      }
-    ],
-    " nie może samodzielnie zaktualizować się z toru ",
-    [
-      "saved",
-      "select",
-      {
-        "nightly": "Nightly",
-        "other": "Stable"
-      }
-    ],
-    ". Przełącz tor aktualizacji z powrotem na ",
-    [
-      "build",
-      "select",
-      {
-        "nightly": "Nightly",
-        "other": "Stable"
-      }
-    ],
-    ", albo użyj opcji Recenzja obok opcji Tor aktualizacji, aby ponowić przełączenie na ",
-    [
-      "saved",
-      "select",
-      {
-        "nightly": "Nightly",
-        "other": "Stable"
-      }
-    ],
-    "."
-  ],
   "bea831d808c58a30": "Aktualizacja serwera nie powiodła się:",
   "7d58eea9b7b3617b": "Nie udało się zsynchronizować danych środowiska.",
   "1f18ce565b54190e": [
@@ -16514,5 +16475,6 @@
   "1ab119761e56e578": "Ustawia zarówno jasny, jak i ciemny wygląd",
   "24acaf6376f08666": ["Motyw ", ["theme"]],
   "fc81bc22e1922b68": ["Wygląd ", ["mode"]],
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
+  "9aff987d7d1f2410": "Aby wznowić aktualizacje, otwórz Ustawienia → Informacje w aplikacji komputerowej i wybierz „Przełącz na wersję stabilną”."
 }

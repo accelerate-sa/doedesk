@@ -3606,45 +3606,6 @@
   "2a8dd3afd77cc43f": ["The doedesk@", ["version"], " update rolled-back."],
   "217df3eaf284d623": ["The doedesk@", ["version"], " update failed."],
   "271334d88b8554f9": "Server update failed.",
-  "65a0c52354e19a48": [
-    "This ",
-    [
-      "build",
-      "select",
-      {
-        "nightly": "Nightly",
-        "other": "Stable"
-      }
-    ],
-    " build can't update from the ",
-    [
-      "saved",
-      "select",
-      {
-        "nightly": "Nightly",
-        "other": "Stable"
-      }
-    ],
-    " track on its own. Switch the update track back to ",
-    [
-      "build",
-      "select",
-      {
-        "nightly": "Nightly",
-        "other": "Stable"
-      }
-    ],
-    ", or use Review beside Update track to retry the switch to ",
-    [
-      "saved",
-      "select",
-      {
-        "nightly": "Nightly",
-        "other": "Stable"
-      }
-    ],
-    "."
-  ],
   "bea831d808c58a30": "Server update failed:",
   "7d58eea9b7b3617b": "Could not synchronize environment data.",
   "1f18ce565b54190e": [
@@ -8054,7 +8015,6 @@
   "e57d9acafee56822": "Copy relaunch command",
   "bbcecf4812943489": "Update",
   "0f653542ff9c0cae": [["action"], " for ", ["serverLabel"]],
-  "f8725d62bc72896d": "Switch tracks in About → Update track",
   "048a22fa4de22f96": "Update the desktop app on that machine to update this server.",
   "8df5e79b235d946a": ["Regenerating… (", ["count"], ")"],
   "d5c00487eb087c4c": ["Regenerate titles (", ["count"], ")"],
@@ -8723,13 +8683,6 @@
   "4028a06ca7011326": "Update ready downloaded. Click to restart and install.",
   "37c66d57c4c2cc2d": ["Update ", ["version"], " downloaded. Click to restart and install."],
   "048f1619c9b7a71d": "Update failed",
-  "b80079f025b79057": [
-    "This ",
-    ["build"],
-    " build ignores ",
-    ["track"],
-    " releases. Review the update track in Settings to finish the switch."
-  ],
   "da7dbb06eb0521bc": "Up to date",
   "1d45e88138b4a837": "Update ready to download",
   "f44a122983fb1952": "Update ready to install",
@@ -21143,24 +21096,7 @@
   "93a0de7f3ff8287b": "Check for Updates",
   "68898ceffcc969e0": "Update available.",
   "074d225fd9ccdd66": "Current version of the application.",
-  "57c78e9c8d07f649": [
-    ["policy"],
-    " Nightly builds are not available; switch to Stable to keep getting updates."
-  ],
-  "ca076b96fd7c5815": [["policy"], " Nightly builds are not available."],
-  "26ce9e63ab01b36f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " machine still runs ", ["track"], "."],
-        "other": [["count"], " machines still run ", ["track"], "."]
-      }
-    ]
-  ],
-  "f6e315143348a1ff": "Switches this app and every connected machine whose database the target release supports.",
   "22ebda96e6e5d30b": "Update track",
-  "8e331bd08e2e005e": "Switches the hosted app release channel.",
   "36c7621ada1896ee": "Navigation entries",
   "660d62a2c17be79f": "Theme",
   "0acdabe0cc54abe7": "Follow system",
@@ -21345,9 +21281,6 @@
   "839480a750be0623": ["How we handle your data. ", ["telemetryOff"]],
   "e2f44e163ab58fb7": "DoeDesk is free software under the GNU Affero General Public License, version 3 or later. This link opens the source of the version you are using.",
   "87d0e93cee112072": "Notices for dependencies, assets, and optional tools used by DoeDesk.",
-  "7c0512387c3a42ea": "Stable",
-  "3476687eaa175b32": "Nightly",
-  "0dde92a0e2d0258a": "Latest",
   "66997a9d3300ae7d": "Show a toast when another chat finishes, fails, or needs input or approval while this app has focus.",
   "ee3d472b1ee45ba3": "Combine matching repositories across computers.",
   "ab70d204efa8335d": "Order of folders in the sidebar folder picker and command palette.",
@@ -23235,7 +23168,6 @@
   "5dc80c661855808c": "generated chat titles source control content default provider",
   "e524f5f8ce79530f": "generated chat titles prompt custom style naming rename regenerate",
   "4a586e2689f2d497": "about check for updates download install upgrade release",
-  "44d8a71d6a8af6ff": "release channel stable latest nightly prerelease",
   "501ae2798f775dad": "doedesk command",
   "53950e7deed2d40e": "cli terminal shell path install command line",
   "91b2507cf21becbe": "Mobile app",
@@ -24889,5 +24821,7 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "9aff987d7d1f2410": "To resume updates, open Settings → About in the desktop app and choose Switch to Stable.",
+  "e2df128c745e08bc": "Switch to Stable"
 }

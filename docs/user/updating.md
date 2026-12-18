@@ -10,12 +10,14 @@ Click the **Update** button at the bottom of the sidebar (web or desktop) to upd
 - Confirmation dialogs show which machines are skipped (offline or manual-only) and how many active threads will pause/resume.
 - Choose **Later** on the desktop restart countdown to restart when ready.
 
-## Switch between Stable and Nightly
+## Stable updates
 
-In the desktop app, change **Settings → About → Update track** to switch connected machines together.
+DoeDesk publishes one public desktop release, Stable. Regular updates come on Sundays when there are changes to share. Fixes for security problems, privacy issues and serious bugs can arrive sooner.
 
-- Moving a background service to an older Stable release requires running `doedesk update --channel stable --allow-downgrade` on that host.
-- A switch is blocked if the machine's database has schema changes the target track doesn't support yet. macOS desktop apps must switch on that Mac.
+If an earlier installation still points to Nightly, choose **Settings → About → Switch to Stable**.
+On a Stable installation this corrects the saved preference. If a different build needs to be
+installed, review the affected computers first. A computer cannot switch to a release that doesn't
+support its database yet. Switch a Mac desktop app on that Mac.
 
 ## Continue threads after restarts
 

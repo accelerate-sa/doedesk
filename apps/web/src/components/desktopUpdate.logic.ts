@@ -8,7 +8,6 @@ import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
-import { channelSwitchLabel } from "./sidebar/updateEverything.logic";
 
 /** `open-download-page` is an install that cannot replace itself (`manualInstallOnly`). */
 export type DesktopUpdateButtonAction = "download" | "install" | "open-download-page" | "none";
@@ -188,21 +187,14 @@ export function getDesktopUpdateButtonTooltip(
       );
     }
     if (state.trackMismatch !== undefined) {
-      return resolve(
-        desktopTrackMismatchText({
-          buildChannel: state.trackMismatch.buildChannel,
-          savedChannel: state.channel,
-        }),
-      );
+      return resolve(desktopTrackMismatchText);
     }
     return state.message ?? resolve(msg("Update failed"));
   }
   // The updater discards every release of the other track, so "up to date" would be false here.
   const buildChannel = desktopUpdateChannelOf(state.currentVersion);
   if (state.status === "up-to-date" && buildChannel !== state.channel) {
-    return resolve(
-      msg`This ${{ build: channelSwitchLabel(buildChannel, resolve) }} build ignores ${{ track: channelSwitchLabel(state.channel, resolve) }} releases. Review the update track in Settings to finish the switch.`,
-    );
+    return resolve(desktopTrackMismatchText);
   }
   return resolve(msg("Up to date"));
 }

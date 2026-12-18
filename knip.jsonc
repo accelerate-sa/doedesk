@@ -37,6 +37,7 @@
         "fixtures/*/*.js",
         "knip-schemas.ts",
         "doedesk-check-release.ts",
+        "doedesk-weekly-release.ts",
         "linux-after-pack.ts",
         "mobile-behavior/fake-fx.ts",
         // DoeDesk: release-smoke.ts runs it by path (T3 Code's release.yml did too).

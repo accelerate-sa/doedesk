@@ -3682,45 +3682,6 @@
   "2a8dd3afd77cc43f": ["The doedesk@", ["version"], " update rolled-back."],
   "217df3eaf284d623": ["The doedesk@", ["version"], " update failed."],
   "271334d88b8554f9": "Falha ao atualizar o servidor.",
-  "65a0c52354e19a48": [
-    "Esta build ",
-    [
-      "build",
-      "select",
-      {
-        "nightly": "Nightly",
-        "other": "Estável"
-      }
-    ],
-    " não consegue se atualizar sozinha pelo canal ",
-    [
-      "saved",
-      "select",
-      {
-        "nightly": "Nightly",
-        "other": "Estável"
-      }
-    ],
-    ". Volte o canal de atualização para ",
-    [
-      "build",
-      "select",
-      {
-        "nightly": "Nightly",
-        "other": "Estável"
-      }
-    ],
-    " ou use Revisar ao lado de Canal de atualização para tentar de novo a mudança para ",
-    [
-      "saved",
-      "select",
-      {
-        "nightly": "Nightly",
-        "other": "Estável"
-      }
-    ],
-    "."
-  ],
   "bea831d808c58a30": "Falha ao atualizar o servidor:",
   "7d58eea9b7b3617b": "Não foi possível sincronizar os dados do ambiente.",
   "1f18ce565b54190e": [
@@ -8172,7 +8133,6 @@
   "e57d9acafee56822": "Copiar comando de reinício",
   "bbcecf4812943489": "Atualizar",
   "0f653542ff9c0cae": [["action"], " para ", ["serverLabel"]],
-  "f8725d62bc72896d": "Troque de canal em Sobre → Canal de atualização",
   "048a22fa4de22f96": "Atualize o app para desktop nessa máquina para atualizar este servidor.",
   "8df5e79b235d946a": ["Gerando novamente… (", ["count"], ")"],
   "d5c00487eb087c4c": ["Gerar títulos novamente (", ["count"], ")"],
@@ -8880,13 +8840,6 @@
   "4028a06ca7011326": "Atualização baixada. Clique para reiniciar e instalar.",
   "37c66d57c4c2cc2d": ["Atualização ", ["version"], " baixada. Clique para reiniciar e instalar."],
   "048f1619c9b7a71d": "Falha na atualização",
-  "b80079f025b79057": [
-    "Esta build ",
-    ["build"],
-    " ignora as versões ",
-    ["track"],
-    ". Revise o canal de atualização em Configurações para concluir a troca."
-  ],
   "da7dbb06eb0521bc": "Atualizado",
   "1d45e88138b4a837": "Atualização pronta para baixar",
   "f44a122983fb1952": "Atualização pronta para instalar",
@@ -21350,24 +21303,7 @@
   "93a0de7f3ff8287b": "Verificar atualizações",
   "68898ceffcc969e0": "Atualização disponível.",
   "074d225fd9ccdd66": "Versão atual do aplicativo.",
-  "57c78e9c8d07f649": [
-    ["policy"],
-    " As builds Nightly não estão disponíveis; mude para Estável para continuar recebendo atualizações."
-  ],
-  "ca076b96fd7c5815": [["policy"], " As builds Nightly não estão disponíveis."],
-  "26ce9e63ab01b36f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " máquina ainda roda ", ["track"], "."],
-        "other": [["count"], " máquinas ainda rodam ", ["track"], "."]
-      }
-    ]
-  ],
-  "f6e315143348a1ff": "Muda este app e todas as máquinas conectadas cujo banco de dados a versão de destino suporta.",
   "22ebda96e6e5d30b": "Canal de atualização",
-  "8e331bd08e2e005e": "Muda o canal de versão do app hospedado.",
   "36c7621ada1896ee": "Itens de navegação",
   "660d62a2c17be79f": "Tema",
   "0acdabe0cc54abe7": "Seguir o sistema",
@@ -21552,9 +21488,6 @@
   "839480a750be0623": ["Como tratamos seus dados. ", ["telemetryOff"]],
   "e2f44e163ab58fb7": "DoeDesk is free software under the GNU Affero General Public License, version 3 or later. This link opens the source of the version you are using.",
   "87d0e93cee112072": "Notices for dependencies, assets, and optional tools used by DoeDesk.",
-  "7c0512387c3a42ea": "Estável",
-  "3476687eaa175b32": "Nightly",
-  "0dde92a0e2d0258a": "Mais recente",
   "66997a9d3300ae7d": "Show a toast when another chat finishes, fails, or needs input or approval while this app has focus.",
   "ee3d472b1ee45ba3": "Combine matching repositories across computers.",
   "ab70d204efa8335d": "Order of folders in the sidebar folder picker and command palette.",
@@ -23476,7 +23409,6 @@
   "5dc80c661855808c": "generated chat titles source control content default provider",
   "e524f5f8ce79530f": "generated chat titles prompt custom style naming rename regenerate",
   "4a586e2689f2d497": "sobre verificar atualizações baixar instalar atualizar versão",
-  "44d8a71d6a8af6ff": "canal de versões estável latest nightly pré-lançamento",
   "501ae2798f775dad": "doedesk command",
   "53950e7deed2d40e": "cli terminal shell path instalar linha de comando",
   "91b2507cf21becbe": "App móvel",
@@ -25150,5 +25082,7 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
+  "9aff987d7d1f2410": "Para voltar a receber atualizações, abra Configurações → Sobre no aplicativo para computador e escolha “Mudar para a versão estável”.",
+  "e2df128c745e08bc": "Mudar para a versão estável"
 }

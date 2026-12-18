@@ -7,7 +7,6 @@ import {
   withI18nMessage,
 } from "../errors/translatable.ts";
 import {
-  type DesktopUpdateChannel,
   type EnvironmentId,
   type ProviderInstanceId,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
@@ -92,7 +91,7 @@ import {
   type ServerConfigProjection,
   withoutEnvironmentThemes,
 } from "./serverConfigProjection.ts";
-import { mFallback, msg, select, type Msg } from "gt-i18n";
+import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 import { bumpMcpGatewayRevision, mcpGatewayRevision } from "./mcpGatewayRevision.ts";
 
@@ -555,47 +554,16 @@ export function serverUpdateFailure(error: unknown): {
 }
 
 /** Marked text for a desktop app whose build track differs from its saved update track. */
-export function desktopTrackMismatchText(mismatch: {
-  readonly buildChannel: DesktopUpdateChannel;
-  readonly savedChannel: DesktopUpdateChannel;
-}): string | Msg {
-  return msg`This ${select(
-    { build: mismatch.buildChannel },
-    {
-      nightly: "Nightly",
-      other: "Stable",
-    },
-  )} build can't update from the ${select(
-    { saved: mismatch.savedChannel },
-    {
-      nightly: "Nightly",
-      other: "Stable",
-    },
-  )} track on its own. Switch the update track back to ${select(
-    { build: mismatch.buildChannel },
-    {
-      nightly: "Nightly",
-      other: "Stable",
-    },
-  )}, or use Review beside Update track to retry the switch to ${select(
-    { saved: mismatch.savedChannel },
-    {
-      nightly: "Nightly",
-      other: "Stable",
-    },
-  )}.`;
-}
+export const desktopTrackMismatchText = msg(
+  "To resume updates, open Settings → About in the desktop app and choose Switch to Stable.",
+);
 
 const isServerSelfUpdateError = Schema.is(ServerSelfUpdateError);
 
 /** Gives a host's track mismatch marked text; older hosts send only the English `reason`. */
 export function localizeServerSelfUpdateError<E>(error: E): E {
   if (!isServerSelfUpdateError(error) || error.trackMismatch === undefined) return error;
-  return withI18nMessage(
-    error,
-    msg("Server update failed:"),
-    desktopTrackMismatchText(error.trackMismatch),
-  );
+  return withI18nMessage(error, msg("Server update failed:"), desktopTrackMismatchText);
 }
 
 export function serverUpdateFailureText(

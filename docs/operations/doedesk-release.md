@@ -2,8 +2,7 @@
 
 The owner's Mac builds the packages. The Windows PC signs the Windows release. The Mac and iPhone
 apps use Xcode, the repository's dependencies (`vp i`), and the signing identities in the login
-keychain. The Windows and Linux apps are built there in Linux containers. The release is then put
-together and uploaded by hand. The local PC checks the latest `doedesk` tip. No push or tag starts a release.
+keychain. The Windows and Linux apps are built there in Linux containers. The local PC checks the exact release commit.
 
 A release, top to bottom:
 
@@ -17,6 +16,62 @@ A release, top to bottom:
    ([The GitHub release](#the-github-release)).
 6. Build and deploy the [website](#website) so it shows the new version.
 
+## Weekly Stable release
+
+There is one public desktop channel: **Stable** (GitHub Latest). The maintainer's scheduled
+task starts at **22:00 Asia/Riyadh every Sunday**. This is a review window, not a deadline
+to ship. No push, tag or pull request launches a release. A missed window waits a week;
+a run that started on time can finish after 23:00.
+
+1. Use the maintainer's Mac. Hold an exclusive release lock across planning, signing, publishing
+   and site verification, including for manual releases. Create the directory named by
+   `git rev-parse --path-format=absolute --git-common-dir` plus `/doedesk-release.lock` with
+   a single `mkdir` (no `-p`). Record the owner and candidate. Stop on contention, never
+   steal a lock, and remove only your own lock once all work has stopped.
+2. Verify the fetch and push URLs for `origin`. Fetch the trusted `doedesk` branch and tags.
+   Review the changes **before** running checkout code on a trusted machine. Never use a
+   pull request, working-tree edits, or a local branch ahead of the remote as release input.
+   In a clean, disposable sibling checkout of the reviewed tip with dependencies installed,
+   run this read-only preflight (`$work` is a fresh private temporary directory):
+
+   ```sh
+   gh api repos/accelerate-sa/doedesk/releases/latest \
+     --jq '{tag_name,published_at,draft,prerelease}' > "$work/latest.json"
+   node scripts/doedesk-weekly-release.ts --latest "$work/latest.json"
+   ```
+
+   Stop on any error or `skip`. A `review` result gives the base, candidate and proposed
+   calendar version; it is **not** permission to sign. Verify both SHAs against the remote.
+   Stop on a pending release, a reserved version, or a previously attempted signing run
+   that needs reconciliation. Don't repeat a charge after a timeout.
+
+3. Review the whole delta, not just commit subjects. Batch ready features, improvements and
+   ordinary fixes. Skip documentation, tests, refactoring and infrastructure alone. If the
+   tip mixes ready and unfinished work, defer rather than silently including unfinished work.
+   Write the English and Arabic notes for this version and correct upstream base. Run
+   `vp run check:changed` against the release base. Push only the notes commit on top of the
+   reviewed candidate, without force. Recheck the remote tip. The **final** SHA is the input
+   to every build, test, signature and tag.
+4. Require green full CI on that SHA, all platform checks below and a valid signing approval.
+   The weekly job has standing maintainer approval for routine signing and publication only
+   after the applicable checks. Keep signing separate from builds. Never give the build or
+   repository tests the signing session. If a machine, approval or credential is unavailable,
+   report the blocker instead of weakening a check.
+5. Recheck the SHA, previous Latest release and proposed version before tagging and again
+   before making the verified draft Latest. Do not supersede a concurrent release. Never
+   replace published files or move an existing tag. Report the release, a skip reason, or
+   the failed step and any partial publication. A website failure after publication needs
+   a website retry, not a new signed build.
+
+### Emergency patches
+
+For a security or privacy issue, data loss, or a bug that blocks core work, the maintainer
+can request a release immediately. Start from the latest published tag, include only the fix
+and its tests and notes, use the next calendar version and run the same release checks. Use
+a dedicated hotfix branch if `doedesk` has unrelated changes; verify its remote tip instead.
+Merge the released patch back into `doedesk` so the next weekly comparison includes its
+history. Do not use the weekly time gate for emergency work.
+
 ## Versions and when to release
 
 DoeDesk is a fork of T3 Code (`upstream` = pingdotgg/t3code, `origin` = accelerate-sa/doedesk, work
@@ -28,7 +83,7 @@ on the `doedesk` branch; `main` on the fork follows upstream).
 - Releases are not tied to T3 Code's: release when the owner decides. Every release's notes still
   start by naming the base: `Based on T3 Code v0.1.10.`
 - The updater downloads from `releases/download/v<version>/`, so the tag is `v<version>`
-  (`v2026.11.0`), which never collides with T3 Code's `v0.x` tags. Tag a commit on `doedesk` and
+  (`v2026.11.0`), which never collides with T3 Code's `v0.x` tags. Tag the checked release commit and
   push the tag to `origin` only, never to `upstream`. The tag is pushed when the files are ready
   (see [The GitHub release](#the-github-release)); pushing it starts no build.
 
@@ -198,7 +253,7 @@ directory, check the unsigned installer against the intended build and run:
 python3 windows-signing/release.py <full-commit-sha> <reviewed-unsigned-installer-sha256>
 ```
 
-This is a separate, manual release step, never a job for a push or pull request. It needs the
+This is a separate maintainer signing step, never a job for a push or pull request. It needs the
 Mac's unlocked Bitwarden CLI and the signing worker on `ssh pc`. The private packaging step
 adds Microsoft's x64 VC runtime (`msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`) beside
 `DoeDesk.exe` from the pinned Visual Studio Redist directory, not from System32. Don't skip this
@@ -300,7 +355,8 @@ node scripts/doedesk-check-release.ts payload \
   --relay-url https://relay.doedesk.com
 ```
 
-Stapling changes the disk image, so update its `sha512` and `size` in `release/latest-mac.yml`:
+Stapling changes the disk image. Regenerate its blockmap from the stapled image and update
+its `sha512` and `size` in `release/latest-mac.yml`:
 
 ```sh
 openssl dgst -sha512 -binary release/DoeDesk-2026.11.0-arm64.dmg | base64   # sha512
@@ -356,7 +412,10 @@ keep the two headings and generate the GitHub body from the same file at the rel
 bun -e 'import n from "./apps/web/src/doedesk/releaseNotes.json"; console.log("Based on T3 Code v"+n.base+".\n\n## English\n\n- "+n.en.join("\n- ")+"\n\n## العربية\n\n- "+n.ar.join("\n- "))' > <notes-file>
 ```
 
-Then push the tag, create the release as a draft, upload, look it over, and publish:
+Push the tag, create a draft and upload. Before publishing, verify the remote tag SHA, notes,
+and all 18 uploaded names, sizes and SHA-256 digests against the final folder. Check that the
+four fixed-name copies are byte-identical to their versioned installers. Repeat the verification
+against Latest after publishing and download all four public feeds to compare byte for byte:
 
 ```sh
 git tag v2026.11.0 <commit> && git push origin v2026.11.0
@@ -372,7 +431,10 @@ only once it is published as the latest.
 ## Website
 
 `doedesk.com` takes the version from GitHub's latest release when the site is built. The site
-lives in a separate private repository: after publishing, build and deploy it there.
+lives in a separate private repository: after publishing, build and deploy it there. Verify
+the generated release data and both localized pages against GitHub before deploying. The site
+build can silently use old metadata when GitHub is unreachable. Deploy only the website, then
+check both live download pages and all six download routes against the new tag.
 
 ## iPhone app
 

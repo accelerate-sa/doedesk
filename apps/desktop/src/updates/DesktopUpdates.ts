@@ -378,12 +378,9 @@ function getAutoUpdateDisabledReason(args: {
   return null;
 }
 
-const trackLabel = (channel: DesktopUpdateChannel) =>
-  channel === "nightly" ? "Nightly" : "Stable";
-
-// Clients localize `trackMismatch`; this English text serves older renderers and remote reports.
-const trackMismatchMessage = (build: DesktopUpdateChannel, saved: DesktopUpdateChannel) =>
-  `This ${trackLabel(build)} build can't update from the ${trackLabel(saved)} track on its own. Switch the update track back to ${trackLabel(build)}, or use Review beside Update track to retry the switch to ${trackLabel(saved)}.`;
+// Fallback for older renderers and remote reports.
+const trackMismatchMessage =
+  "To resume updates, open Settings → About in the desktop app and choose Switch to Stable.";
 
 function isArm64HostRunningIntelBuild(runtimeInfo: DesktopRuntimeInfo): boolean {
   return runtimeInfo.hostArch === "arm64" && runtimeInfo.appArch === "x64";
@@ -546,12 +543,9 @@ export const make = Effect.gen(function* () {
       if (Option.isSome(blocked)) {
         return reduceDesktopUpdateStateOnCheckFailure(state, blocked.value, checkedAt);
       }
-      return reduceDesktopUpdateStateOnCheckFailure(
-        state,
-        trackMismatchMessage(buildChannel, state.channel),
-        checkedAt,
-        { buildChannel },
-      );
+      return reduceDesktopUpdateStateOnCheckFailure(state, trackMismatchMessage, checkedAt, {
+        buildChannel,
+      });
     });
 
   const resolveStateDisabledReason = (channel: DesktopUpdateChannel) =>

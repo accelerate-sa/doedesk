@@ -3205,45 +3205,6 @@
   "2a8dd3afd77cc43f": ["The doedesk@", ["version"], " update rolled-back."],
   "217df3eaf284d623": ["The doedesk@", ["version"], " update failed."],
   "271334d88b8554f9": "服务器更新失败。",
-  "65a0c52354e19a48": [
-    "此 ",
-    [
-      "build",
-      "select",
-      {
-        "nightly": "Nightly 版",
-        "other": "稳定版"
-      }
-    ],
-    " 构建无法自行从 ",
-    [
-      "saved",
-      "select",
-      {
-        "nightly": "Nightly 版",
-        "other": "稳定版"
-      }
-    ],
-    " 通道更新。请将更新通道切回 ",
-    [
-      "build",
-      "select",
-      {
-        "nightly": "Nightly 版",
-        "other": "稳定版"
-      }
-    ],
-    "，或使用“更新通道”旁的“查看”重新尝试切换到 ",
-    [
-      "saved",
-      "select",
-      {
-        "nightly": "Nightly 版",
-        "other": "稳定版"
-      }
-    ],
-    "。"
-  ],
   "bea831d808c58a30": "服务器更新失败：",
   "7d58eea9b7b3617b": "无法同步环境数据。",
   "1f18ce565b54190e": [
@@ -7568,7 +7529,6 @@
   "e57d9acafee56822": "复制重启命令",
   "bbcecf4812943489": "更新",
   "0f653542ff9c0cae": ["为 ", ["serverLabel"], " ", ["action"]],
-  "f8725d62bc72896d": "在“关于 → 更新通道”中切换通道",
   "048a22fa4de22f96": "请在那台机器上更新桌面应用以更新此服务器。",
   "8df5e79b235d946a": ["正在重新生成…（", ["count"], "）"],
   "d5c00487eb087c4c": ["重新生成标题（", ["count"], "）"],
@@ -8160,13 +8120,6 @@
   "4028a06ca7011326": "更新已下载。点击重启并安装。",
   "37c66d57c4c2cc2d": ["更新 ", ["version"], " 已下载。点击重启并安装。"],
   "048f1619c9b7a71d": "更新失败",
-  "b80079f025b79057": [
-    "此 ",
-    ["build"],
-    " 版本会忽略 ",
-    ["track"],
-    " 版本。请在设置中检查更新通道以完成切换。"
-  ],
   "da7dbb06eb0521bc": "已是最新版本",
   "1d45e88138b4a837": "更新已可下载",
   "f44a122983fb1952": "更新已可安装",
@@ -20134,20 +20087,7 @@
   "93a0de7f3ff8287b": "检查更新",
   "68898ceffcc969e0": "有可用更新。",
   "074d225fd9ccdd66": "应用的当前版本。",
-  "57c78e9c8d07f649": [["policy"], " 无法使用 Nightly 版本；切换到 Stable 以继续获取更新。"],
-  "ca076b96fd7c5815": [["policy"], " 无法使用 Nightly 版本。"],
-  "26ce9e63ab01b36f": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " 台机器仍在运行 ", ["track"], "。"]
-      }
-    ]
-  ],
-  "f6e315143348a1ff": "切换此应用，以及所有数据库受目标版本支持的已连接机器。",
   "22ebda96e6e5d30b": "更新通道",
-  "8e331bd08e2e005e": "切换托管版应用的发布通道。",
   "36c7621ada1896ee": "导航项",
   "660d62a2c17be79f": "主题",
   "0acdabe0cc54abe7": "跟随系统",
@@ -20332,9 +20272,6 @@
   "839480a750be0623": ["我们如何处理你的数据。", ["telemetryOff"]],
   "e2f44e163ab58fb7": "DoeDesk is free software under the GNU Affero General Public License, version 3 or later. This link opens the source of the version you are using.",
   "87d0e93cee112072": "Notices for dependencies, assets, and optional tools used by DoeDesk.",
-  "7c0512387c3a42ea": "稳定版",
-  "3476687eaa175b32": "Nightly 版",
-  "0dde92a0e2d0258a": "最新版",
   "66997a9d3300ae7d": "Show a toast when another chat finishes, fails, or needs input or approval while this app has focus.",
   "ee3d472b1ee45ba3": "Combine matching repositories across computers.",
   "ab70d204efa8335d": "Order of folders in the sidebar folder picker and command palette.",
@@ -22196,7 +22133,6 @@
   "5dc80c661855808c": "generated chat titles source control content default provider",
   "e524f5f8ce79530f": "generated chat titles prompt custom style naming rename regenerate",
   "4a586e2689f2d497": "关于 检查更新 下载 安装 升级 发布",
-  "44d8a71d6a8af6ff": "发布渠道 稳定版 latest nightly 预发布",
   "501ae2798f775dad": "doedesk command",
   "53950e7deed2d40e": "cli 终端 shell 路径 安装 命令行",
   "91b2507cf21becbe": "移动应用",
@@ -23734,5 +23670,7 @@
   "8a7fde7c3ead39fc": "审查导览已就绪",
   "6d7f7e9d1c304fbf": "审查导览生成失败",
   "3c0251c48f1b09b1": "打开导览",
-  "f105ebba00bd4f07": "无法开始生成审查导览"
+  "f105ebba00bd4f07": "无法开始生成审查导览",
+  "9aff987d7d1f2410": "要恢复更新，请在桌面应用中打开“设置”→“关于”，然后选择“切换到稳定版”。",
+  "e2df128c745e08bc": "切换到稳定版"
 }

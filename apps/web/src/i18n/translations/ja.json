@@ -3398,45 +3398,6 @@
   "2a8dd3afd77cc43f": ["The doedesk@", ["version"], " update rolled-back."],
   "217df3eaf284d623": ["The doedesk@", ["version"], " update failed."],
   "271334d88b8554f9": "サーバーの更新に失敗しました。",
-  "65a0c52354e19a48": [
-    "この ",
-    [
-      "build",
-      "select",
-      {
-        "nightly": "Nightly",
-        "other": "安定版"
-      }
-    ],
-    " ビルドは ",
-    [
-      "saved",
-      "select",
-      {
-        "nightly": "Nightly",
-        "other": "安定版"
-      }
-    ],
-    " トラックから単独では更新できません。更新トラックを ",
-    [
-      "build",
-      "select",
-      {
-        "nightly": "Nightly",
-        "other": "安定版"
-      }
-    ],
-    " に戻すか、更新トラックの横にある「レビュー」を使って ",
-    [
-      "saved",
-      "select",
-      {
-        "nightly": "Nightly",
-        "other": "安定版"
-      }
-    ],
-    " への切り替えを再試行してください。"
-  ],
   "bea831d808c58a30": "サーバーの更新に失敗しました：",
   "7d58eea9b7b3617b": "環境のデータを同期できませんでした。",
   "1f18ce565b54190e": [
@@ -7811,7 +7772,6 @@
   "e57d9acafee56822": "再起動コマンドをコピー",
   "bbcecf4812943489": "更新",
   "0f653542ff9c0cae": [["serverLabel"], " の", ["action"]],
-  "f8725d62bc72896d": "[情報] → [更新トラック] でトラックを切り替えます",
   "048a22fa4de22f96": "このサーバーを更新するには、そのマシンのデスクトップアプリを更新してください。",
   "8df5e79b235d946a": ["再生成しています… (", ["count"], ")"],
   "d5c00487eb087c4c": ["タイトルを再生成 (", ["count"], ")"],
@@ -8401,13 +8361,6 @@
     " をダウンロードしました。クリックすると再起動してインストールします。"
   ],
   "048f1619c9b7a71d": "更新に失敗しました",
-  "b80079f025b79057": [
-    "この ",
-    ["build"],
-    " ビルドは ",
-    ["track"],
-    " のリリースを無視します。切り替えを完了するには、設定で更新トラックを確認してください。"
-  ],
   "da7dbb06eb0521bc": "最新の状態です",
   "1d45e88138b4a837": "更新をダウンロードできます",
   "f44a122983fb1952": "更新をインストールできます",
@@ -20488,23 +20441,7 @@
   "93a0de7f3ff8287b": "更新を確認",
   "68898ceffcc969e0": "更新があります。",
   "074d225fd9ccdd66": "アプリケーションの現在のバージョン。",
-  "57c78e9c8d07f649": [
-    ["policy"],
-    " Nightly ビルドは利用できません。更新を受け取り続けるには安定版に切り替えてください。"
-  ],
-  "ca076b96fd7c5815": [["policy"], " Nightly ビルドは利用できません。"],
-  "26ce9e63ab01b36f": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " 台のマシンがまだ ", ["track"], " を実行しています。"]
-      }
-    ]
-  ],
-  "f6e315143348a1ff": "このアプリと、対象リリースがデータベースに対応している接続済みのすべてのマシンを切り替えます。",
   "22ebda96e6e5d30b": "更新トラック",
-  "8e331bd08e2e005e": "ホストされたアプリのリリースチャネルを切り替えます。",
   "36c7621ada1896ee": "ナビゲーション項目",
   "660d62a2c17be79f": "テーマ",
   "0acdabe0cc54abe7": "システムに従う",
@@ -20689,9 +20626,6 @@
   "839480a750be0623": ["データの取り扱いについて。", ["telemetryOff"]],
   "e2f44e163ab58fb7": "DoeDesk is free software under the GNU Affero General Public License, version 3 or later. This link opens the source of the version you are using.",
   "87d0e93cee112072": "Notices for dependencies, assets, and optional tools used by DoeDesk.",
-  "7c0512387c3a42ea": "安定版",
-  "3476687eaa175b32": "Nightly",
-  "0dde92a0e2d0258a": "最新",
   "66997a9d3300ae7d": "Show a toast when another chat finishes, fails, or needs input or approval while this app has focus.",
   "ee3d472b1ee45ba3": "Combine matching repositories across computers.",
   "ab70d204efa8335d": "Order of folders in the sidebar folder picker and command palette.",
@@ -22603,7 +22537,6 @@
   "5dc80c661855808c": "generated chat titles source control content default provider",
   "e524f5f8ce79530f": "generated chat titles prompt custom style naming rename regenerate",
   "4a586e2689f2d497": "情報 更新を確認 アップデート ダウンロード インストール アップグレード リリース update",
-  "44d8a71d6a8af6ff": "リリース チャンネル stable latest nightly プレリリース channel",
   "501ae2798f775dad": "doedesk command",
   "53950e7deed2d40e": "CLI ターミナル シェル パス インストール コマンドライン cli",
   "91b2507cf21becbe": "モバイルアプリ",
@@ -24191,5 +24124,7 @@
   "8a7fde7c3ead39fc": "レビューガイドの準備ができました",
   "6d7f7e9d1c304fbf": "レビューガイドの作成に失敗しました",
   "3c0251c48f1b09b1": "ガイドを開く",
-  "f105ebba00bd4f07": "レビューガイドを開始できませんでした"
+  "f105ebba00bd4f07": "レビューガイドを開始できませんでした",
+  "9aff987d7d1f2410": "更新を再開するには、デスクトップアプリの「設定」→「このアプリについて」を開き、「安定版に切り替える」を選択してください。",
+  "e2df128c745e08bc": "安定版に切り替える"
 }
