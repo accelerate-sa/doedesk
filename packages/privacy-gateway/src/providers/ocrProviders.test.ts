@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { withProcessingCheck } from "../processing.ts";
+import { cacheReader } from "../reader.ts";
 import { parseLayout } from "../redaction/layout.ts";
 import { decodeImage } from "../redaction/raster.ts";
 import { makeOcrProvider } from "./ocrProviders.ts";
@@ -15,6 +16,37 @@ const checkedWords = (answer: { readonly text: string; readonly layout: unknown 
   parseLayout(answer.text, answer.layout).pages.flatMap((page) =>
     page.words.map((word) => [word.text, word.polygon]),
   );
+
+describe("reusing OCR", () => {
+  it("shares a concurrent read but not an error, media type or cancelled check", async () => {
+    let calls = 0;
+    const reader = cacheReader({
+      read: async () => "plain",
+      readLayout: async () => {
+        calls += 1;
+        if (calls === 1) throw new Error("offline");
+        return { text: String(calls), pages: 1, layout: {} };
+      },
+    });
+    const read = (type = "application/pdf") => reader.readLayout!(Buffer.from(PDF), type);
+    await expect(Promise.all([read(), read()])).rejects.toThrow("offline");
+    expect(calls).toBe(1);
+    const stopped = new AbortController();
+    const first = withProcessingCheck({ signal: stopped.signal }, () =>
+      Promise.all([read(), read()]),
+    );
+    const second = withProcessingCheck({ signal: new AbortController().signal }, () =>
+      Promise.all([read(), read()]),
+    );
+    stopped.abort(new Error("stopped"));
+    await expect(first).rejects.toThrow("stopped");
+    expect((await second).map((r) => r.text)).toEqual(["3", "3"]);
+    expect((await read()).text).toBe("3");
+    expect((await read("image/png")).text).toBe("4");
+    expect(await reader.read(PDF, "application/pdf")).toBe("plain");
+    expect(calls).toBe(4);
+  });
+});
 
 describe("DoeDesk Cloud and a service of one's own", () => {
   it("speak DoeDesk's /v1/ocr contract", async () => {

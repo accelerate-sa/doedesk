@@ -77,14 +77,13 @@ export const reconcilePictures = (values: ReadonlyArray<KnownValue>) => {
   };
 };
 
-/**
- * A copy for a person to review is as large as the file it came from, and the reader is asked
- * once: what the person sees on the page is the check a second reading would have been.
- */
+// Studio and automatic copies share the same full-resolution findings. Extra margin
+// belongs in the layer, not just on export, so the preview and the copy agree.
 const EXPORT_POLICY: Partial<RedactionPolicy> = {
   maxOutputEdge: 1_000_000,
   maxOutputPixels: 1_000_000_000,
   verify: false,
+  wordMargin: 3,
   renderOutput: false,
 };
 

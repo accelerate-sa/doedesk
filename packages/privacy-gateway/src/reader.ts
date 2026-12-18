@@ -2,6 +2,7 @@ import * as NodeCrypto from "node:crypto";
 import {
   finishAcceptedRead,
   processingFetch,
+  processingScope,
   throwIfCheckStopped,
   waitForRead,
 } from "./processing.ts";
@@ -249,18 +250,36 @@ export const makeRemoteReader = (options: RemoteReaderOptions): Reader => {
 export const cacheReader = (inner: Reader, maxEntries = 200): Reader => {
   const remember = <T>(read: (bytes: Buffer, mediaType: string) => Promise<T>) => {
     const cache = new Map<string, T>();
+    // A stopped check cancels its own requests, never a different chat waiting on the same file.
+    const pending = new WeakMap<object, Map<string, Promise<T>>>();
     return async (bytes: Buffer, mediaType: string): Promise<T> => {
-      const key = NodeCrypto.createHash("sha256").update(bytes).digest("base64");
+      throwIfCheckStopped();
+      const key = mediaType + ":" + NodeCrypto.createHash("sha256").update(bytes).digest("base64");
       const cached = cache.get(key);
       if (cached !== undefined) return cached;
-      const answer = await read(bytes, mediaType);
-      cache.set(key, answer);
-      while (cache.size > maxEntries) {
-        const oldest = cache.keys().next().value;
-        if (oldest === undefined) break;
-        cache.delete(oldest);
+      const scope = processingScope() ?? cache;
+      let active = pending.get(scope);
+      if (!active) {
+        active = new Map();
+        pending.set(scope, active);
       }
-      return answer;
+      const running = active.get(key);
+      if (running) return running;
+      const result = read(bytes, mediaType).then((answer) => {
+        throwIfCheckStopped();
+        cache.set(key, answer);
+        if (cache.size > maxEntries) {
+          const oldest = cache.keys().next().value;
+          if (oldest !== undefined) cache.delete(oldest);
+        }
+        return answer;
+      });
+      active.set(key, result);
+      try {
+        return await result;
+      } finally {
+        active.delete(key);
+      }
     };
   };
   const readLayout = inner.readLayout;

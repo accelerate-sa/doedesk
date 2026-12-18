@@ -1,12 +1,12 @@
 {
-  "version": "2026.12.17",
+  "version": "2026.12.18",
   "base": "0.1.15",
   "en": [
-    "Fixed a problem that could reverse groups of digits in phone numbers and IBANs when restoring them from Arabic scans.",
-    "A masked value split across two lines, such as an email address or IBAN, now appears once in the restored text. Separate mentions still appear separately."
+    "Masked and Redacted chats now reuse the same scan when checking duplicate files together, including repeated sections of large PDFs.",
+    "DoeDesk covers a little more around private details in images and scanned pages. This helps hide letter edges and dots that fall outside the scanned word."
   ],
   "ar": [
-    "أصلحنا مشكلة كانت تغيّر ترتيب مجموعات الأرقام عند استعادة أرقام الهواتف والآيبان من المستندات العربية الممسوحة ضوئيًا.",
-    "إذا امتدّ عنوان بريد إلكتروني أو رقم آيبان مخفي على سطرين، يظهر مرة واحدة عند استعادة النص. وإذا ورد في أكثر من موضع، يبقى في كل موضع."
+    "إذا أضفت الملف نفسه أكثر من مرة، يكتفي DoeDesk بقراءته مرة واحدة عند فحص النسخ معًا. وينطبق ذلك أيضًا على الأجزاء المتطابقة من ملفات PDF الكبيرة.",
+    "وسّعنا قليلًا مساحة التغطية حول البيانات الخاصة في الصور والصفحات الممسوحة ضوئيًا. يساعد ذلك على إخفاء أطراف الحروف والنقاط التي تقع خارج حدود الكلمة."
   ]
 }

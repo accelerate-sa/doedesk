@@ -593,25 +593,30 @@ describe("what cannot be read is covered", () => {
     expect(result.stats.unreadableBoxes).toBe(1);
   });
 
-  it("keeps redaction box padding and gap growth from bleeding into adjacent unmarked words", async () => {
-    const words = [
-      word("Name", 60, { width: 55, height: 18 }),
-      word("Khalid", 118, { width: 62, height: 18 }),
-      word("signed", 183, { width: 62, height: 18 }),
-    ];
-    const result = redacted(
-      await makeImageRedactor({
-        reader: plantedReader(WIDTH, words),
-        pseudonymizer: makePseudonymizer(["Khalid"]),
-        policy: { verify: false },
-      }).redact(await pngOf(paintPage(WIDTH, HEIGHT, words))),
-    );
-    const region = result.regions.find((item) => item.source === "value");
-    expect(region).toBeDefined();
-    const xs = (region?.polygon ?? []).map((point) => point.x);
-    expect(Math.min(...xs)).toBeGreaterThanOrEqual(115);
-    expect(Math.max(...xs)).toBeLessThanOrEqual(183);
-  });
+  it.each([0, 3])(
+    "protects adjacent words with %i extra pixels on the finished box",
+    async (wordMargin) => {
+      const words = [
+        word("Name", 60, { width: 55, height: 18 }),
+        word("Khalid", 118, { width: 62, height: 18 }),
+        word("signed", 183, { width: 62, height: 18 }),
+      ];
+      const result = redacted(
+        await makeImageRedactor({
+          reader: plantedReader(WIDTH, words),
+          pseudonymizer: makePseudonymizer(["Khalid"]),
+          policy: { verify: false, wordMargin },
+        }).redact(await pngOf(paintPage(WIDTH, HEIGHT, words))),
+      );
+      const region = result.regions.find((item) => item.source === "value");
+      expect(region).toBeDefined();
+      const xs = (region?.polygon ?? []).map((point) => point.x);
+      expect(Math.min(...xs)).toBeGreaterThanOrEqual(115);
+      expect(Math.max(...xs)).toBeLessThanOrEqual(183);
+      const ys = (region?.polygon ?? []).map((point) => point.y);
+      expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(18 + 2 * (0.25 * 18 + 2 + wordMargin));
+    },
+  );
 
   it("covers an unsure number that is no date, and a date the reader is far from sure of", async () => {
     const covered: ReadonlyArray<readonly [string, number]> = [

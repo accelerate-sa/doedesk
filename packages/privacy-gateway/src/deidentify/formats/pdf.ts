@@ -138,7 +138,7 @@ const readPdfChunk = async (
 export const pdfHandler: FormatHandler = {
   family: "pdf",
   extensions: [".pdf"],
-  revision: 3,
+  revision: 4,
   detect: async (file, context, mode) => {
     const imageOnly = context.reader?.supportsPdfLayout === false;
     const renderOptions =

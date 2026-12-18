@@ -618,7 +618,10 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
           if (merged.unchanged) {
             // The same file written another way: there is nothing to carry.
             if (dry === undefined)
-              entries.set(real, stamp(options, real, entry.copy, now.bytes, bytes));
+              entries.set(real, {
+                ...stamp(options, real, entry.copy, now.bytes, bytes),
+                scan: entry.scan,
+              });
             continue;
           }
           content = merged.bytes;
@@ -684,7 +687,7 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
         writeReal(options, { kind: "edited", real, copy: file.copy, copyHash }, written, mode),
       );
       if (!carried) continue;
-      entries.set(real, stamp(options, real, entry.copy, written, bytes));
+      entries.set(real, { ...stamp(options, real, entry.copy, written, bytes), scan: entry.scan });
       conflicts.delete(real);
       applied.push({ kind: "edited", real });
       continue;
@@ -750,7 +753,10 @@ const carry = async (options: WriteBackOptions, pass: Pass): Promise<WriteBackRe
       });
       if (!carried) continue;
       entries.delete(moved.real);
-      entries.set(real, stamp(options, real, file.copy, from.bytes, bytes));
+      entries.set(real, {
+        ...stamp(options, real, file.copy, from.bytes, bytes),
+        scan: moved.scan,
+      });
       noteFolders(file.copy, real);
       applied.push({ kind: "renamed", ...detail });
       continue;

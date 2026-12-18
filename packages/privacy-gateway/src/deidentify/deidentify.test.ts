@@ -2,6 +2,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { PDFDocument } from "pdf-lib";
 import sharp from "sharp";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -1345,6 +1346,10 @@ describe("PDFs read in one request", () => {
     // Identify each chunk's pages by its ink so concurrent chunk completion order never matters.
     const pageMatcher = plantedReader(WIDTH, pageSpecs.flat());
     const reader = documentReader(async (chunkBytes) => {
+      // Timestamps defeat byte-keyed reuse when another file contains the same pages.
+      const chunk = await PDFDocument.load(chunkBytes, { updateMetadata: false });
+      expect(chunk.getCreationDate()).toBeUndefined();
+      expect(chunk.getModificationDate()).toBeUndefined();
       const opened = await openPdf(chunkBytes, { scale: 1 });
       try {
         chunkPageCounts.push(opened.pageCount);

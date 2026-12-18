@@ -1076,16 +1076,19 @@ describe("DeidentificationService", () => {
           write("marks.png", yield* Effect.promise(markedPng));
           yield* service.inspect({ file: file("marks.png") });
           const fresh = (yield* service.decisions(PROJECT))("marks.png");
-          assert.include(fresh, ":s2");
 
           // As an earlier version left it: read the first way, marks covered as they then were.
           const layers = NodePath.join(stateDir, "privacy", "layers");
           const [stored] = NodeFS.readdirSync(layers);
           const path = NodePath.join(layers, stored ?? "");
-          const { scan: _scan, ...before } = JSON.parse(NodeFS.readFileSync(path, "utf8")) as {
+          const { scan: currentScan, ...before } = JSON.parse(
+            NodeFS.readFileSync(path, "utf8"),
+          ) as {
             scan?: number;
             items: ReadonlyArray<unknown>;
           };
+          assert.isAtLeast(currentScan ?? 0, 3);
+          assert.include(fresh, `:s${currentScan}`);
           const inkItem = {
             id: "auto-ink-old",
             source: "auto",
@@ -1117,10 +1120,10 @@ describe("DeidentificationService", () => {
             [],
           );
           const upgraded = (yield* service.decisions(PROJECT))("marks.png");
-          assert.include(upgraded, ":s2");
+          assert.include(upgraded, `:s${currentScan}`);
           assert.notStrictEqual(upgraded, old);
           const { scan } = JSON.parse(NodeFS.readFileSync(path, "utf8")) as { scan?: number };
-          assert.strictEqual(scan, 2);
+          assert.strictEqual(scan, currentScan);
         }),
       { reader: wordlessReader },
     ),

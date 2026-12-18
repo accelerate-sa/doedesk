@@ -10,7 +10,7 @@ import { PagePdfBuilder } from "../deidentify/pdfPages.ts";
 import { contextWith, docxOf, paragraph } from "../deidentify/testkit.ts";
 import { type Detector, DetectorUnavailableError } from "../detect.ts";
 import { Pseudonymizer } from "../pseudonymizer.ts";
-import { paintPage, plantedReader } from "../redaction/testkit.ts";
+import { paintPage, plantedReader, pngOf, shows } from "../redaction/testkit.ts";
 import { Vault } from "../vault.ts";
 import { makeMaskingCore } from "../core.ts";
 import {
@@ -22,7 +22,7 @@ import {
   maskForCopy,
 } from "./confinement.ts";
 import { makeCopyDisplay } from "./display.ts";
-import { newCopyPlace, NOTICE_FILE, readManifest, syncCopy } from "./copy.ts";
+import { newCopyPlace, NOTICE_FILE, readManifest, syncCopy, writeManifest } from "./copy.ts";
 import { applySegments, restoreEdit, segmentsBetween } from "./merge.ts";
 import { NAME, PHONE, STAND_IN, world } from "./testkit.ts";
 import {
@@ -141,6 +141,24 @@ describe("the de-identified copy", () => {
     const copied = NodeFS.readFileSync(NodePath.join(w.copy, "offer.docx"));
     expect(copied.subarray(0, 2).toString()).toBe("PK");
     expect(copied.includes(Buffer.from("Kowalczyk"))).toBe(false);
+  });
+
+  it("replaces an older automatic copy even when the source hash has not changed", async () => {
+    const phone = { text: "0551234567", x: 80, y: 80, width: 108, height: 22 };
+    const reader = plantedReader(600, [phone]);
+    using w = world("masked", [], { reader });
+    w.put("page.png", await pngOf(paintPage(600, 300, [phone])));
+    await w.sync();
+    expect(reader.calls()).toBe(1);
+    const manifest = readManifest(w.options.stateDir);
+    if (!manifest) throw new Error("Expected a copy manifest.");
+    writeManifest(w.options.stateDir, {
+      ...manifest,
+      entries: manifest.entries.map((entry) => ({ ...entry, scan: undefined })),
+    });
+    expect((await w.sync()).deidentified).toBe(1);
+    expect((await w.sync()).deidentified).toBe(0);
+    expect(await shows(w.bytesInCopy("page.png"), 600, phone)).toBe("hidden");
   });
 
   it("leaves sealed files out without naming them, and bounds what it looks at", async () => {

@@ -129,6 +129,8 @@ export interface RedactionPolicy {
   readonly padAcrossPixels: number;
   /** How far a box may grow along its text to reach clear paper, as a share of the line's height. */
   readonly maxGrowth: number;
+  /** Extra margin around a file's word boxes, after growing to gaps. */
+  readonly wordMargin?: number | undefined;
   /** The smallest and largest label size, in output pixels per dot of the 5 by 7 face. */
   readonly minLabelScale: number;
   readonly maxLabelScale: number;
@@ -153,9 +155,8 @@ export interface RedactionPolicy {
    */
   readonly codes: "identifying" | "all" | "off";
   /**
-   * Reads the redacted picture again and covers what is still legible. Always on for a picture
-   * that is sent without a person seeing it. Off, the reader is asked once a picture: for a
-   * caller whose result a person reviews before it goes anywhere.
+   * Reads the painted picture again and covers what is still legible. On for protected
+   * browser screenshots. File detection produces a layer, not the final painted bytes.
    */
   readonly verify: boolean;
 }
@@ -1027,12 +1028,35 @@ class Redaction {
         const backwardLimit =
           widen <= 1 ? Math.min(maxGrow, Math.max(0, hullSpan.low - negNeighbour - 1)) : maxGrow;
         const mark = marks.get(first.index) as Mark;
+        const grown =
+          ink === undefined
+            ? hull
+            : convexHull(growToGaps(hull, along, ink, forwardLimit, backwardLimit));
+        // Grow the finished box, not the seed: a larger seed can skip an ink edge and
+        // shrink a box. Leave adjacent words intact, even on rotated lines.
+        const margin = policy.wordMargin ?? 0;
+        const extend = ({ x, y }: Point, dx: number, dy: number): Point => {
+          const start = x * along.x + y * along.y;
+          const move = dx * along.x + dy * along.y;
+          const allowed = Math.max(
+            Math.min(0, negNeighbour - start),
+            Math.min(move, Math.max(0, posNeighbour - start)),
+          );
+          return { x: x + dx + (allowed - move) * along.x, y: y + dy + (allowed - move) * along.y };
+        };
         boxes.push({
           mark,
-          hull:
-            ink === undefined
-              ? hull
-              : convexHull(growToGaps(hull, along, ink, forwardLimit, backwardLimit)),
+          hull: !margin
+            ? grown
+            : convexHull(
+                grown.flatMap((p) => [
+                  p,
+                  extend(p, -margin, -margin),
+                  extend(p, -margin, margin),
+                  extend(p, margin, -margin),
+                  extend(p, margin, margin),
+                ]),
+              ),
           along,
           source: isValue(mark) ? "value" : "unreadable",
         });
@@ -1461,7 +1485,14 @@ export const makeImageRedactor = (options: ImageRedactorOptions): ImageRedactor 
       const everyWord = new Map(
         page.words.map((word) => [word.index, { unreadable: true } as Mark]),
       );
-      for (const box of Redaction.boxes(policy, page, everyWord, scaleX, scaleY, 1)) {
+      for (const box of Redaction.boxes(
+        { ...policy, wordMargin: 0 },
+        page,
+        everyWord,
+        scaleX,
+        scaleY,
+        1,
+      )) {
         fillConvex(accounted, box.hull);
       }
       // A code that decoded is accounted for: covered by its own box, or known to be harmless.

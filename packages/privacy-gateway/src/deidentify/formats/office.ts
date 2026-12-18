@@ -179,7 +179,8 @@ const writableFormat = (bytes: Buffer): Writable | undefined => {
 export const makeOfficeHandler = (format: OfficeFormat): FormatHandler => ({
   family: format.family,
   extensions: [format.extension],
-  revision: OFFICE_SCAN_REVISION,
+  // Word and PowerPoint scan embedded pictures. Excel reports them as unscanned.
+  revision: OFFICE_SCAN_REVISION + 1,
   detect: async (file, context, mode) => {
     const zip = await openPackage(file.bytes, format.name);
     const warnings = new Set<string>();

@@ -11,6 +11,7 @@ interface Check {
 const checks = new NodeAsyncHooks.AsyncLocalStorage<Check>();
 export const withProcessingCheck = <T>(check: Check, work: () => Promise<T>) =>
   checks.run(check, work);
+export const processingScope = () => checks.getStore();
 export const throwIfCheckStopped = () => checks.getStore()?.signal.throwIfAborted();
 
 // Stop releases the chat immediately. A PDF already submitted can still return a 202:

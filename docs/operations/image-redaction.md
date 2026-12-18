@@ -22,20 +22,21 @@ exists for that reason, and none of them removes the risk: see "What still leaks
 
 ## The rules
 
-Code: `packages/privacy-gateway/src/redaction/`. Each number is in `DEFAULT_REDACTION_POLICY`.
+Code: `packages/privacy-gateway/src/redaction/`. Files use the policy in `deidentify/formats/pictures.ts`. The measurements below describe the historical screenshot pipeline.
 
 1. **Only pixels.** The file is opened as what its first bytes say it is, never as what the
    request calls it. EXIF orientation is applied, transparency is flattened onto white, only the
    first frame or page is taken, and the result is written again from the pixels. EXIF, GPS,
    thumbnails, XMP, colour profiles and PNG text chunks do not survive, and nothing can be read
-   back through an alpha channel. SVG, PDF, text, BMP and damaged files are refused.
+   back through an alpha channel. The image decoder refuses SVG, PDF, text, BMP and damaged files. PDFs have a separate path below.
 2. **Two sizes, one set of positions.** The reader sees the picture at up to 4000 pixels on its
-   long side; the model gets it at up to 1568 pixels and 1.15 megapixels. Positions found in the
-   first are scaled into the second.
+   long side. Protected browser screenshots are capped at 1568 pixels and 1.15 megapixels.
+   File copies keep their original resolution. Positions are scaled onto the output.
 3. **Boxes follow the reader's own outline of each word**: four corners, so a box is turned and
    skewed as the text is. Each is padded (6% of the line's height along the text, 25% across,
    plus 1 and 2 pixels), made at least as tall as its line, joined with its neighbours of the
-   same value, and grown along the text to the nearest clear gap.
+   same value, and grown along the text to the nearest clear gap. File copies add up to three pixels
+   around the resulting word boxes for ink that falls just outside the reported word.
 4. **Detection runs on text, and is mapped back to words.** The page is given to the same
    detector and vault as any text, twice: line by line, as any document is, and as one line, so
    that a value that wraps is one value. A line that stops short of the lines set like it was
@@ -79,14 +80,13 @@ Code: `packages/privacy-gateway/src/redaction/`. Each number is in `DEFAULT_REDA
    flat tone meets another, which is the outline of a logo's shapes. Marks that are many,
    small, black on white or blurred are covered.
 
-7. **The picture is read again before it is sent.** The bytes that would be sent are read by the
-   reader a second time, and the detector is run on what is visible. Two things can follow.
-   Something shows that the first reading did not account for (a value outside every word read
-   before, or beside a box): it is covered where it was found, every box is widened by 60%, and
-   the result is read a third time; if something still shows, the image is not sent. Or the
-   detector, seeing the page without the values already found, now flags a word it passed
-   before: that word is covered too, and the image is sent without another reading, because it
-   is the picture just read with black added.
+7. **When to read again.** File detection produces a full-resolution layer from one reading.
+   Studio and automatic copies use that same layer; a person need not review it before a chat
+   uses it. The extra margin helps with tight word outlines, not writing the reader missed.
+   Protected browser screenshots instead get a second reading of the painted bytes.
+   A newly detected value within already known writing is covered without another read. If
+   new writing appears outside it, DoeDesk widens the boxes, repairs the miss and checks once
+   more. If that check still finds new exposed writing, the screenshot is withheld.
 8. **Labels.** The stand-in is written on the box when it fits at 14 pixels high or more. A
    smaller box gets a number, and the numbers are explained in a text block after the image,
    which also lists every stand-in written on a box. A box too small for a number is listed
@@ -151,19 +151,16 @@ mentions, none legible. With none in 182, the rate could still be as high as abo
 ## PDFs
 
 File de-identification never trusts a PDF's own text layer (reversed Arabic glyph streams,
-missing form values, stamps and signatures that are only pictures). The reader is sent the PDF
-file itself in one request (`deidentify/formats/pdf.ts`), and each page is still drawn locally
-(`pdfPages.ts`, `pdfjs-dist` + `@napi-rs/canvas`, 300 dots an inch: at 200 the digits of 7 pt
-print fall under rule 6's 14 pixels) for the QR and barcode scan, the Studio, and the copy, which
-is a new multi-page PDF of the painted pages and nothing else.
+missing form values, stamps and signatures that are only pictures). Readers with PDF support
+receive native PDFs in page ranges sized for their request limits. The same page is not read
+three times just because three chunks are in flight. Rebuilding a range adds no timestamps;
+identical bytes and media types can reuse a successful layout. Simultaneous requests share
+work within one check, not across independently cancellable checks.
 
-The reader's positions (pixels, inches or points) are scaled onto each drawn page. They are used
-only when the reader returned every page and each page has the drawn page's shape to within 5%.
-Otherwise, and for files over 20 MB, a reader that refuses PDFs, or one that answers without
-word positions (remembered until the reader changes or the app restarts, so it is not sent the next PDF whole), each page is
-sent as a picture as before. A reader that is down, late, or refuses the key fails the whole
-file closed on that one request: every page is hidden until a person looks, with no request per
-page.
+A native layout is matched to the corresponding pages rendered locally for detection and
+code scanning. Failed chunks do not silently fall back to a second round of image requests.
+Only image-only readers start with a picture per page. The export is rebuilt from the painted
+pages, not from the original text, objects or embedded files.
 
 ## The reading tool
 

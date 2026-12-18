@@ -38,7 +38,8 @@ const extractRange = async (
   startPage: number,
   endPage: number,
 ): Promise<Buffer> => {
-  const chunkDoc = await PDFDocument.create();
+  // Creation and modification timestamps would turn identical page ranges into cache misses.
+  const chunkDoc = await PDFDocument.create({ updateMetadata: false });
   const indices = Array.from({ length: endPage - startPage }, (_, offset) => startPage + offset);
   const copied = await chunkDoc.copyPages(source, indices);
   for (const page of copied) chunkDoc.addPage(page);

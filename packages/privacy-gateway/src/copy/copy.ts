@@ -118,6 +118,7 @@ export interface CopyEntry {
   readonly redaction?: string;
   /** The stamp of the person's decisions the file was made, or withheld, with. */
   readonly decided?: string;
+  readonly scan?: number | undefined;
 }
 
 /** A file the person attached to a message, kept by the app outside any project folder. */
@@ -1009,8 +1010,11 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
   const sourceOf = (entry: Found): string => entry.source ?? onDisk(realRoot, entry.real);
   const redaction = options.redacted?.key ?? "";
   const decidedOf = (entry: Found): string => options.decided?.(entry.real) ?? "";
+  // An unopened file has no review layer to invalidate when its scanner changes.
+  const currentScan = (entry: Found, was: CopyEntry) => was.scan === formatOf(entry.name)?.revision;
   const unchangedSince = (entry: Found, was: CopyEntry | undefined): boolean =>
     was !== undefined &&
+    currentScan(entry, was) &&
     was.realSize === entry.size &&
     was.realMtimeMs === entry.mtimeMs &&
     (was.decided ?? "") === decidedOf(entry) &&
@@ -1093,9 +1097,15 @@ export const syncCopy = async (options: CopyOptions): Promise<SyncReport> => {
       return;
     }
     const realHash = hashOfFile(bytes);
-    const stamp = { realHash, realSize: entry.size, realMtimeMs: entry.mtimeMs };
+    const stamp = {
+      realHash,
+      scan: formatOf(entry.name)?.revision,
+      realSize: entry.size,
+      realMtimeMs: entry.mtimeMs,
+    };
     if (
       was?.realHash === realHash &&
+      currentScan(entry, was) &&
       was.withheld === undefined &&
       (was.redaction ?? "") === redaction &&
       (was.decided ?? "") === decidedOf(entry) &&
