@@ -81,11 +81,6 @@ if (stdinMustNotContain && stdinContent.includes(stdinMustNotContain)) {
   fail("stdin contained forbidden content", 13);
 }
 
-const unsetVariable = process.env.T3_FAKE_CLAUDE_ENV_MUST_NOT_HAVE;
-if (unsetVariable && process.env[unsetVariable] !== undefined) {
-  fail(unsetVariable + " was set", 14);
-}
-
 const imageRejection = process.env.T3_FAKE_CLAUDE_IMAGE_REJECTION;
 if (imageRejection && stdinContent.includes('"type":"image"')) {
   if (process.env.T3_FAKE_CLAUDE_IMAGE_ATTEMPT_LOG) {

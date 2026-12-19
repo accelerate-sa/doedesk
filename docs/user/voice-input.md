@@ -2,7 +2,9 @@
 
 Use the microphone to dictate a message or comment. Press **Stop** to review the text before sending it.
 
-**For confidential work**, use local transcription and leave transcript cleanup off. If you choose a cloud transcription service, it receives your speech before DoeDesk checks the message, even in a Masked or Redacted chat.
+**Masked and Redacted chats allow only local dictation.** The chat message box skips transcript cleanup and won't send recordings to another computer or a cloud service. The same restrictions apply until DoeDesk knows the chat's privacy mode.
+
+Other editors, such as issue comments, use your chosen transcription destination. If you select a cloud service, it receives your speech before you submit the text.
 
 ## Send a recording
 
@@ -10,7 +12,7 @@ Use the microphone to dictate a message or comment. Press **Stop** to review the
 
 Turn on **Settings → Voice → Raw audio** on this device to record a message for a model that accepts audio. Press **Send** while recording to stop and send in one step. To review the recording first, press **Stop**. You can remove it or keep typing. When you send, your text and recording go together in one message. The recording skips transcription and transcript cleanup. Once sent, it stays in the thread for playback.
 
-Dictation is the default. It still applies to other editors and models that don’t advertise audio support. In an Unmasked chat you can also attach an existing `.wav` file.
+Dictation is the default. It still applies to other editors and models that don’t advertise audio support. In an Unmasked chat you can also attach an existing `.wav` file. On mobile, each recording counts as one attachment and must fit within the file size limit for that chat.
 
 - Codex sends audio to models that advertise audio input.
 - [Antigravity](./providers-antigravity.md#skills-and-attachments) supports WAV and other audio formats up to 20 MiB per file.
@@ -23,7 +25,7 @@ These destinations apply to dictation. With **Raw audio**, the WAV can upload to
   - **On this Mac (Apple Speech)** (macOS 26+ desktop): Transcribes locally on your Mac (silence filtering and filler removal unavailable; dictionary applies only with cleanup enabled).
   - **A connected environment**: Sends audio over your authenticated connection to transcribe locally on that host and discards the audio. Never silently fails over to another host.
   - **Cloud providers (OpenAI, Grok Voice Transcribe, OpenRouter, ElevenLabs)**: Configure an API key (or [secret reference](./secrets.md)) on an environment to forward recordings to that provider. For OpenRouter you can choose **Sign in with OpenRouter** instead of pasting a key. Dictation starts on a default OpenRouter model; each user can pick another from its live STT catalog in **Settings → Voice**, and DoeDesk requests zero data retention.
-- **Mobile (iOS and Android)**: Transcribes on-device by default (iOS 26+ or Android 12+ with compatible Google speech services; first use may download a speech model, then works offline). To transcribe on a paired environment or cloud provider instead, configure **Settings → Voice → Transcribe on**. Keep DoeDesk open while dictating on Android.
+- **Mobile (iOS and Android)**: Transcribes on-device by default (iOS 26+ or Android 12+ with compatible Google speech services; first use may download a speech model, then works offline). Keep DoeDesk open while dictating on Android. If the microphone is missing in a Masked or Redacted chat, turn on **Enable dictation** and choose **Settings → Voice → Transcribe on → This device**. A paired computer or cloud service can transcribe for Unmasked chats, but DoeDesk won't fall back to either if your phone can't transcribe locally.
 
 ## Where settings live
 
@@ -41,7 +43,7 @@ The **Model** line downloads the selected model. To pick another, open **Advance
 ## Dictate and shortcuts
 
 - You can keep typing, paste text, or mention files in the chat composer while you dictate. Cancelling dictation keeps your edits.
-- Press the microphone button or `mod+shift+d` to start (`Esc` discards; max recording length: **5 minutes**). While you record, the microphone becomes **Stop**: press it or the shortcut again to put the transcript in your draft without sending.
+- Press the microphone button or `mod+shift+d` to start (`Esc` discards). While you record, the microphone becomes **Stop**: press it or the shortcut again to put the transcript in your draft without sending.
 - Configure tap vs. hold behavior in **Settings → Voice → Advanced → Dictation shortcut** (**Auto**, **Hold**, or **Toggle**), or remap the chord in [Keybindings](./keybindings.md).
 - Pressing **Send** (or Save/Comment/Submit) while recording finishes transcription and submits automatically.
 
@@ -50,7 +52,7 @@ The **Model** line downloads the selected model. To pick another, open **Advance
 - **Language & translation**: Pick a language or **Auto** (plus **Translate to English** where supported).
 - **Personal & project dictionaries**: Add custom terms and common misspelling aliases in **Settings → Voice** (device-level) or scoped to a project/environment under **Advanced → Dictionary** (up to 100 combined entries; project entries take priority).
 - **Silence filtering & filler removal**: Skip silence (on by default) and strip hesitation words.
-- **Transcript cleanup** (off by default; sent [as written](./limits.md#what-is-sent-as-written), also from a Masked chat): Sends the finished transcript and surrounding draft text (never audio) to your [text generation model](./text-generation.md) (or a dedicated **Cleanup model**) to fix punctuation, numbers, and spoken self-corrections (optionally using a custom **Correction cue** like "scratch that"). Press **Skip** during cleanup to insert raw text.
+- **Transcript cleanup** (web and desktop, off by default): In Unmasked chats and other supported editors, cleanup sends the finished transcript and surrounding draft text [as written](./limits.md#what-is-sent-as-written) (never audio) to your [text generation model](./text-generation.md) (or a dedicated **Cleanup model**) to fix punctuation, numbers, and spoken self-corrections (optionally using a custom **Correction cue** like "scratch that"). Press **Skip** during cleanup to insert raw text.
 
 ## Microphones and testing
 

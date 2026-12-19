@@ -12,7 +12,7 @@ chown 65534:65534 .
 cat >/check <<'CHECK'
 set -eu
 tar -xzf /source.tgz --strip-components=1
-bun /parse.ts
+bun /parse.mjs
 cd packages/shared/src
 for name in String cliArgs changedFileKind; do
   sed -i 's|"vite-plus/test"|"bun:test"|' "$name.test.ts"

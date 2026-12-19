@@ -1711,6 +1711,7 @@ function ScheduledTaskEditorForm({
     environment?.serverConfig?.environment.capabilities.scheduledTaskThreadModes === true;
   const developerMode = useDeveloperMode();
   const offersGateScripts =
+    developerMode &&
     environment?.serverConfig?.environment.capabilities.scheduledTaskGateScripts === true;
   const connected =
     environment?.connection.phase === "connected" && environment.serverConfig !== null;
@@ -2613,9 +2614,7 @@ function ScheduledTaskEditorForm({
             )}
           </div>
 
-          {offersGateScripts &&
-          (developerMode || Boolean(task?.gateScript)) &&
-          draft.scheduleMode !== "webhook" ? (
+          {offersGateScripts && draft.scheduleMode !== "webhook" ? (
             <div className="space-y-2">
               <Field label={gt`Gate script`} hint={gt`optional`} htmlFor="scheduled-task-gate">
                 <Input
@@ -2632,6 +2631,10 @@ function ScheduledTaskEditorForm({
                 <T>Runs before each scheduled run. The agent starts only if it exits 0.</T>
               </p>
             </div>
+          ) : !developerMode && task?.gateScript && draft.scheduleMode !== "webhook" ? (
+            <p className="text-xs text-muted-foreground">
+              <T>This task checks a condition before it runs. You can edit it in Developer mode.</T>
+            </p>
           ) : null}
 
           <div className="flex items-center justify-between gap-4">

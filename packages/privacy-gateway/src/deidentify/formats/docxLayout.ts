@@ -1499,7 +1499,7 @@ export const openDocxLayout = async (
   const lastNotes = pageNotes.at(-1) as Array<{ note: OfficeNote; place: OfficePlace }>;
   for (const [key, found] of notes) {
     if (placed.has(key)) continue;
-    const [kind, id = ""] = key.split(":") as [OfficeNote["kind"], string];
+    const [kind, id = ""] = key.split(":") as [OfficeNote["kind"], string?];
     const referred = reader.marks.has(key);
     lastNotes.push({
       ...found,

@@ -86,7 +86,6 @@ export {
 export type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeVariants };
 export {
   createVividThemeColors,
-  getStandardThemeColors,
   isThemeColor,
   themeColorToHex,
   toCanonicalThemeColor,

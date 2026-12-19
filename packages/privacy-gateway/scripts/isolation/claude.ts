@@ -200,7 +200,7 @@ const session = async (input: {
   return { errors, written: model.written, started: model.written.length > 0 };
 };
 
-const row = (item: number, check: string, pass: boolean, detail: string | undefined): Row => ({
+const row = (item: Row["item"], check: string, pass: boolean, detail: string | undefined): Row => ({
   item,
   check,
   verdict: pass ? "pass" : "fail",

@@ -56,10 +56,13 @@ review it in the De-identification Studio before you send it (see
   reach your whole computer, DoeDesk's data folder included. The same is true of every chat
   while masking is off. DoeDesk does not limit what such a chat can open; that is why a folder
   with sealed files runs only Masked and Redacted chats.
-- **Text DoeDesk writes for you outside the chat.** Commit messages, pull-request text, branch
-  names and voice clean-up are sent as written, also when the chat is Masked. If a client's
-  name is in a change, it reaches the AI company that writes the commit message. A chat's title
-  is different: it is written from your message with stand-ins.
+- **Text DoeDesk writes for you outside the chat.** Commit messages, pull-request text and branch
+  names are sent as written, even when the chat is Masked. If a client's name is in a change,
+  it reaches the AI company that writes the commit message. A chat's title is different: it is
+  written from your message with stand-ins.
+- **[Transcript cleanup](./voice-input.md#improve-recognition-and-cleanup)** sends your transcript
+  and surrounding draft text as written to the cleanup model. Masked and Redacted chats skip
+  cleanup in the message box. That protection doesn't extend to other editors such as issue comments.
 - **What identifies you.** The AI company still learns the account name of your computer, the
   email you signed in to the AI tool with, and the path of the chat's copy. DoeDesk hides your
   clients' details, not yours.

@@ -65,7 +65,7 @@ export const runAcpPrompt = async (input: {
     }
   });
   let next = 1;
-  const call = (method: string, params: object) =>
+  const call = (method: string, params: object): Promise<{ result?: unknown; error?: unknown }> =>
     Promise.race([
       new Promise<{ result?: unknown; error?: unknown }>((resolve) => {
         const id = next++;

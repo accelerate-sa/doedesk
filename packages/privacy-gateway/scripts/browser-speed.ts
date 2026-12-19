@@ -34,7 +34,7 @@ if (args.snapshots === undefined || args.presidio === undefined) {
 
 const files = NodeFS.readdirSync(args.snapshots)
   .filter((name) => name.endsWith(".json"))
-  .toSorted();
+  .sort();
 const snapshots = files.map(
   (name) =>
     JSON.parse(NodeFS.readFileSync(NodePath.join(args.snapshots ?? "", name), "utf8")) as unknown,
@@ -104,7 +104,7 @@ for (const [index, snapshot] of snapshots.entries()) {
 }
 console.table(rows);
 const median = (values: ReadonlyArray<number>) =>
-  values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
+  [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
 console.log(
   JSON.stringify({
     steps: rows.length,

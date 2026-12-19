@@ -684,7 +684,14 @@ export function VoiceScreen() {
           onChange={(value) => void saveToggle("dictationEnabled", value)}
         />
       </GroupedSection>
-      <GroupedSection title={m(msg("Transcribe on"))}>
+      <GroupedSection
+        title={m(msg("Transcribe on"))}
+        footer={m(
+          msg(
+            "Choose This device to dictate in Masked or Redacted chats. These chats cannot send audio to another computer or a cloud service.",
+          ),
+        )}
+      >
         <ChoiceRow
           title={m(msg("This device"))}
           description={m(msg("Audio stays on this device and is transcribed here."))}

@@ -833,10 +833,8 @@ export const Composer = memo(function Composer(props: {
           queuedEdit.modelSelection,
         )
       : picks.current;
-  const unmasked = useAtomValue(
-    environmentThreadShells.threadShellAtom(props.threadRef),
-    (thread) => thread?.privacyMode === "unmasked",
-  );
+  const voiceShell = environmentThreadShells.threadShellAtom(props.threadRef);
+  const unmasked = useAtomValue(voiceShell, (thread) => thread?.privacyMode === "unmasked");
   const acceptsAudio =
     props.run !== undefined &&
     unmasked &&
@@ -846,6 +844,13 @@ export const Composer = memo(function Composer(props: {
   const canEdit = !uploading && !savingEdit && !handingOff;
   const dictation = useDictation({
     disabled: !canEdit,
+    unmasked,
+    allowExternalAudio: () =>
+      unmasked && appAtomRegistry.get(voiceShell)?.privacyMode === "unmasked",
+    watchExternalAudio: (revoke) =>
+      appAtomRegistry.subscribe(voiceShell, (thread) => {
+        if (thread?.privacyMode !== "unmasked") revoke();
+      }),
     ownerKey: composerKey,
     recordingHandler:
       acceptsAudio && rawAudioEnabled

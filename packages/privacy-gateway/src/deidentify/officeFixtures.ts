@@ -685,7 +685,7 @@ export const boardReportDocx = async (): Promise<Buffer> => {
       `<w:r><w:drawing><wp:inline><wp:extent cx="${180 * EMU_PER_POINT}" cy="${60 * EMU_PER_POINT}"/><wp:docPr id="8" name="Picture 8" descr="Signature of ${people.signer}"/>` +
         '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="8" name="signature.png"/><pic:cNvPicPr/></pic:nvPicPr>' +
         '<pic:blipFill><a:blip r:embed="rId8"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>',
-      `${section("rId1")}`,
+      section("rId1"),
     ) +
     para(run("Annex: contacts"), '<w:pStyle w:val="Heading1"/>') +
     para(run(`${people.contractor}, national ID ${people.nationalId}, IBAN ${people.iban}.`));

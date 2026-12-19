@@ -586,6 +586,7 @@ function SettingsScheduledTaskEditorScreen({ title }: { readonly title: string }
         : current,
     );
   const voiceInput = useVoiceInputController({
+    chatAudio: null,
     ownerKey,
     label: editor?.draft.title.trim() || title,
     selection,
@@ -815,7 +816,8 @@ function TaskForm({
     config?.environment.capabilities.oneTimeSchedules === true ||
     draft.task?.schedule.type === "once";
   const offersThreadModes = config?.environment.capabilities.scheduledTaskThreadModes === true;
-  const offersGateScripts = config?.environment.capabilities.scheduledTaskGateScripts === true;
+  const offersGateScripts =
+    developerMode && config?.environment.capabilities.scheduledTaskGateScripts === true;
   const save = async () => {
     const current = readEditor();
     if (!current || current.environmentId !== environmentId) return;
@@ -1495,7 +1497,7 @@ function TaskForm({
               ) : null}
             </>
           )}
-          {developerMode && offersGateScripts && draft.schedule.mode !== "webhook" ? (
+          {offersGateScripts && draft.schedule.mode !== "webhook" ? (
             <>
               <FormField
                 label={gt`Gate script (optional)`}

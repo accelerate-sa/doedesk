@@ -10,21 +10,17 @@ import { isWebUrl } from "./browser/webUrl";
 import { requestConfirmDialog } from "./confirmDialog";
 import { dismissContextMenu, showContextMenuFallback } from "./contextMenuFallback";
 import { readBrowserClientSettings, writeBrowserClientSettings } from "./clientPersistenceStorage";
-import { isMacPlatform } from "./lib/utils";
 
 let cachedApi: LocalApi | undefined;
 
-/**
- * Whether a right-click opens the desktop shell's native menu. On Windows and Linux Chromium lays
- * native menus out by the process's start-up locale, not the app's language, so in Arabic they
- * opened rightward with their labels left to right; the in-page menu follows the app's direction.
- */
+// macOS uses the dismissible in-app menu. Native Windows and Linux menus follow the process
+// locale rather than the page, so Arabic needs that same in-app layout.
 export function usesNativeContextMenu(input: {
   readonly hasDesktopBridge: boolean;
   readonly platform: string;
   readonly direction: string;
 }): boolean {
-  return input.hasDesktopBridge && (isMacPlatform(input.platform) || input.direction !== "rtl");
+  return input.hasDesktopBridge && input.platform !== "darwin" && input.direction !== "rtl";
 }
 
 export function createLocalApi(): LocalApi {
@@ -84,7 +80,7 @@ export function createLocalApi(): LocalApi {
           window.desktopBridge &&
           usesNativeContextMenu({
             hasDesktopBridge: true,
-            platform: navigator.platform,
+            platform: window.desktopBridge.getClientPlatform(),
             direction: document.documentElement.dir,
           })
         ) {

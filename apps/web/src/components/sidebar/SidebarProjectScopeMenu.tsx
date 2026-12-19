@@ -109,23 +109,23 @@ export function SidebarProjectScopeMenu({
   const filtered = selected.length < environments.length;
   const showEnvironmentFilter = environments.length > 1 || filtered;
   const environmentLabel = !filtered
-    ? gt`All environments`
+    ? gt`All computers`
     : selected.length === 0
-      ? gt`No environments`
+      ? gt`No computers`
       : selected.length === 1
         ? selected[0]!.label
         : gt`${plural(
             { count: selected.length },
             {
-              one: part`${{ count: selected.length }} environments`,
-              other: part`${{ count: selected.length }} environments`,
+              one: part`${{ count: selected.length }} computer`,
+              other: part`${{ count: selected.length }} computers`,
             },
           )}`;
 
   const projectLabel =
     scopedProjectGroups.length > 0
-      ? gt`Projects: ${{ projects: scopedProjectGroups.map((project) => project.displayName).join(", ") }}`
-      : gt`Projects`;
+      ? gt`Folders: ${{ projects: scopedProjectGroups.map((project) => project.displayName).join(", ") }}`
+      : gt`Folders`;
   const [menuState, dispatchMenu] = useReducer(reduceSidebarProjectScopeMenuState, {
     open: false,
     query: "",
@@ -181,8 +181,8 @@ export function SidebarProjectScopeMenu({
         });
 
   const labelForKey = (key: string) => {
-    if (key === ADD_PROJECT_SCOPE_ITEM_VALUE) return gt`Add project`;
-    if (key === ALL_PROJECTS_SCOPE_VALUE) return gt`All projects`;
+    if (key === ADD_PROJECT_SCOPE_ITEM_VALUE) return gt`Add folder`;
+    if (key === ALL_PROJECTS_SCOPE_VALUE) return gt`All folders`;
     return projectGroupByScopeKey.get(key)?.displayName ?? key;
   };
 
@@ -320,7 +320,7 @@ export function SidebarProjectScopeMenu({
       {/* Refocusing the trigger after a pointer close shows its focus ring and opens its tooltip. */}
       <ComboboxPopup
         maxHeight={showEnvironmentFilter ? "available" : "default"}
-        aria-label={gt`Projects`}
+        aria-label={gt`Folders`}
         align="start"
         collisionAvoidance={{ side: "flip", align: "shift" }}
         className="w-[min(18rem,var(--available-width))] overflow-hidden"
@@ -328,8 +328,8 @@ export function SidebarProjectScopeMenu({
         render={<TooltipScrollDismissArea holdPositionOnExit />}
       >
         <ComboboxSearchInput
-          aria-label={gt`Search projects`}
-          placeholder={gt`Search projects...`}
+          aria-label={gt`Search folders`}
+          placeholder={gt`Search folders...`}
           value={menuState.query}
           onKeyDown={(event) => {
             if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) {
@@ -368,7 +368,7 @@ export function SidebarProjectScopeMenu({
           }}
         />
         <ComboboxEmpty>
-          <T>No matching projects.</T>
+          <T>No matching folders.</T>
         </ComboboxEmpty>
         <VirtualizedComboboxList
           items={filteredKeys}
@@ -377,7 +377,7 @@ export function SidebarProjectScopeMenu({
           initialSelectedIndex={initialSelectedIndex}
           searchQuery={menuState.query}
           aria-multiselectable
-          aria-label={gt`Projects`}
+          aria-label={gt`Folders`}
           renderItem={(key, index) => {
             const label = labelForKey(key);
             if (key === ADD_PROJECT_SCOPE_ITEM_VALUE) {
@@ -392,7 +392,7 @@ export function SidebarProjectScopeMenu({
                 >
                   <FolderPlusIcon className="size-4 shrink-0" />
                   <span className="min-w-0 truncate text-sm">{label}</span>
-                  {/* Keeps "Add project" as tall as the project rows. */}
+                  {/* Keeps "Add folder" as tall as the project rows. */}
                   <span className="ml-auto size-7 shrink-0 sm:size-6" />
                 </ComboboxItem>
               );
@@ -459,7 +459,7 @@ export function SidebarProjectScopeMenu({
                         variant="ghost-muted"
                         tabIndex={-1}
                         aria-hidden="true"
-                        title={gt`Project settings for ${{ project: project.displayName }}`}
+                        title={gt`Folder settings for ${{ project: project.displayName }}`}
                         onPointerDown={(event) => event.stopPropagation()}
                         onClick={(event) => {
                           handleProjectSettings(event, project);
@@ -470,7 +470,7 @@ export function SidebarProjectScopeMenu({
                     }
                   />
                 ) : (
-                  // Keeps "All projects" as tall as the project rows.
+                  // Keeps "All folders" as tall as the project rows.
                   <span className="ml-auto size-7 shrink-0 sm:size-6" />
                 )}
               </ComboboxItem>

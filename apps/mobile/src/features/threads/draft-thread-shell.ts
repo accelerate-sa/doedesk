@@ -1,5 +1,6 @@
 import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type {
+  ChatPrivacyMode,
   EnvironmentId,
   ThreadId,
   ProjectId,
@@ -17,6 +18,7 @@ export function draftThreadShell(
     readonly environmentId: EnvironmentId;
     readonly threadId: ThreadId;
     readonly projectId: ProjectId;
+    readonly privacyMode: ChatPrivacyMode | undefined;
     readonly modelSelection: ModelSelection;
     readonly runtimeMode: RuntimeMode;
     readonly interactionMode: ProviderInteractionMode;
@@ -29,6 +31,7 @@ export function draftThreadShell(
   const timestamp = DateTime.makeUnsafe(input.createdAt);
   return presentThreadShell(input.environmentId, {
     id: input.threadId,
+    ...(input.privacyMode ? { privacyMode: input.privacyMode } : {}),
     projectId: input.projectId,
     title: resolve(msg("New chat")),
     providerInstanceId: input.modelSelection.instanceId,

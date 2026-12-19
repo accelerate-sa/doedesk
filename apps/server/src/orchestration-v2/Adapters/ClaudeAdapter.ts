@@ -227,7 +227,12 @@ import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryCl
 import * as PortScanner from "../../preview/PortScanner.ts";
 import { workingCopyNoteFor } from "../../privacy/copyNotes.ts";
 import * as PrivacyGateway from "../../privacy/PrivacyGateway.ts";
-import { confineClaudeQuery, withCopyConfinement } from "./claudeCopyQuery.ts";
+import {
+  claudeCopyEnvironment,
+  claudeCopyExtraArgs,
+  confineClaudeQuery,
+  withCopyConfinement,
+} from "./claudeCopyQuery.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -1971,11 +1976,11 @@ export const makeClaudeQueryRunner = (
                     ...spawnOptions,
                     cwd: container.cwd,
                     // The sandbox's own environment: the app's holds keys and names the person.
-                    env: {
+                    env: claudeCopyEnvironment({
                       ...container.inherited?.(spawnOptions.env),
                       ...container.env,
                       ...(unit === undefined ? { [CLAUDE_CLI_MARKER_ENV]: cliId } : {}),
-                    },
+                    }),
                   },
               () => {
                 stopScope?.();
@@ -2016,7 +2021,10 @@ export const makeClaudeQueryRunner = (
                   [...container.args, ...spawnOptions.args],
                   {
                     cwd: container.cwd,
-                    env: { ...container.inherited?.(spawnOptions.env), ...container.env },
+                    env: claudeCopyEnvironment({
+                      ...container.inherited?.(spawnOptions.env),
+                      ...container.env,
+                    }),
                     signal: spawnOptions.signal,
                     windowsHide: true,
                   },
@@ -2984,8 +2992,10 @@ export function makeClaudeQueryOptions(input: {
   const browserInstructions =
     input.mcpServers !== undefined && input.browserToolsAvailable === true;
   const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
-  const environment =
-    input.claudeInChrome === true && browserInstructions && input.environment !== undefined
+  const inCopy = workingCopyAt(input.cwd) !== undefined;
+  const environment = inCopy
+    ? claudeCopyEnvironment(input.environment ?? {})
+    : input.claudeInChrome === true && browserInstructions && input.environment !== undefined
       ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "1" }
       : input.environment;
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
@@ -3089,7 +3099,11 @@ export function makeClaudeQueryOptions(input: {
     ...(pluginDirectories.length === 0
       ? {}
       : { plugins: pluginDirectories.map((path) => ({ type: "local" as const, path })) }),
-    ...(Object.keys(extraArgs).length === 0 ? {} : { extraArgs }),
+    ...(inCopy
+      ? { extraArgs: claudeCopyExtraArgs(extraArgs) }
+      : Object.keys(extraArgs).length === 0
+        ? {}
+        : { extraArgs }),
   };
   const additionalDirectories = [
     ...(input.cwd === null ? [] : [input.cwd]),

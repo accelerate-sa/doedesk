@@ -7766,7 +7766,19 @@
   "e8a92d32a91b77de": "Failed to unpin chat",
   "ae6220100ae41e2c": "Failed to reorder active chats",
   "37b3b8f79f64dd96": "Failed to reorder pinned chats",
+  "069d98ba9ecc7f87": "Failed to update the chat group",
   "e5438325d7d20fa3": "Failed to snooze chat",
+  "e7a370a8c732c022": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Failed to snooze ", ["count"], " chat"],
+        "other": ["Failed to snooze ", ["count"], " chats"]
+      }
+    ]
+  ],
+  "de44fbe6ad334106": "Failed to snooze chats",
   "4155b76a259950e4": ["対応済みにする (", ["count"], ")"],
   "09c559484f1464e3": ["スヌーズ (", ["count"], ")"],
   "bc5ec5a92e253965": "カスタム…",
@@ -7797,6 +7809,7 @@
   "1eea5b4967296240": "This permanently clears conversation history for this chat.",
   "a7c783438aca0afd": "Failed to delete chat",
   "ccd56e7e68ef9aac": "Search folders",
+  "90a281ebed30fa10": "Search folders...",
   "68d8b1bec216fe5d": "Chat search results",
   "0a97d29c0dd39473": "Couldn't search chat messages",
   "583e90aa5d166e04": "No chats found",
@@ -8692,6 +8705,7 @@
   "3a4c225aaed3fca1": "This computer does not support linking this pull request.",
   "9133f5853fb54758": "リンクの更新が中断されました。",
   "a2aa9ead8070e476": "フォルダーを削除できませんでした",
+  "347d633c4d0f5f91": "Could not start without a folder",
   "21db41cd2ce37666": "モデルの設定は保存されませんでした",
   "66e62841a76eeb10": "保存されたモデルの設定を読み込めませんでした。もう一度お試しください。",
   "de8fbb2569e34724": "お気に入りは保存されませんでした",
@@ -9629,6 +9643,7 @@
     " して開始"
   ],
   "ddd5321c276497b3": "Add a folder to start",
+  "97049f2ae858e2ea": "No matching folders.",
   "14d075f0554b44f9": ["What should we work on in ", ["project"], "?"],
   "a74eb96e6aa6c0f0": "What should we work on?",
   "2c283e575bd29741": "メディア",
@@ -11286,6 +11301,7 @@
   "8c71758430c45dfe": "クリップボードの内容を減らすか、短い抜粋をファイルとして保存してください。",
   "61f63d3502263578": [["name"], " をこのメッセージに取り込めませんでした"],
   "57a1ed5a183f619f": [["reason"], " チップを削除するか、ファイルをもう一度添付してください。"],
+  "039df9e164b8d20c": "Switch response model for this chat",
   "23716f4f25ef786d": "The computer it came from is not connected.",
   "3b535f8a96e91861": "The computer it came from is not reachable right now.",
   "d74c7426ed29a425": "元の添付ファイルは利用できなくなりました。",
@@ -14920,6 +14936,7 @@
   "ec4bf0bce12d6b9c": "リンクしています...",
   "3e42814d5a07cf27": "リンク",
   "2fa87a620c5db1e0": "プルリクエストをリンク",
+  "23f2b45061b632a2": "Attach a pull request to this chat by its URL, or by its number for this chat's repository.",
   "0c29d9cc83d6b7a4": "メンテナーのアクセス設定を保存できませんでした",
   "0132728080519974": [
     [
@@ -19038,6 +19055,8 @@
   "bb6cd3da051f9de8": "プレビュー · デスクトップのみ",
   "ad1f1aefc728e522": "チェックアウトごとにアクションが異なります",
   "05cca2c86b13b183": "一覧を編集するには、上の選択を 1 つのチェックアウトに絞り込んでください。ここでアクションを追加すると、選択したすべてのチェックアウトに追加されます。",
+  "72f111d7795f4668": "Runs in each folder's checkout or worktree, with an optional shortcut.",
+  "918bf4041aa79924": "Runs in this folder's checkout or worktree, with an optional shortcut.",
   "90e03ca401b2b7cc": "t3.json が無効です",
   "29095c755b4a1320": "このチェックアウトには t3.json がありますが解析に失敗したため、宣言されたアクションとアイコンはすべて無視されます。JSON の構文とアイコンの値を確認してください。",
   "df4cf566c6d08a4b": "スクリプトをインポート",
@@ -19215,6 +19234,7 @@
   "f1e5c1be1ac92361": "承認",
   "fcb5f3c4d4753326": "この接続ではコマンドを承認できません。ターミナルを使用できるクライアントを使ってください。",
   "a39cc6fcc0f5d5b7": "Choose a folder to manage its name, icon, checkouts and actions.",
+  "4b2c703664b64e7c": "Your folders",
   "4a4a078b4857e2f6": "Show all computers",
   "eb576a5feda7b535": "開く",
   "e134599f9e75ef5e": "アクセントカラーの色相",
@@ -22149,6 +22169,7 @@
     ["choiceId"],
     "\" が 2 回使われています。"
   ],
+  "c407a37a035c8612": "Multiple hosts match this SSH destination. Select the computer to edit its hosts.",
   "95718a00df63ac3d": "Expo Simulators",
   "7d2a93d7aab29b08": [
     "同時に最大 ",
@@ -22557,6 +22578,7 @@
   ],
   "edb38fdc9f7c97fa": "未送信の下書き",
   "90a349d827d1dcf5": "下書きを破棄",
+  "f3176c47ca5aa9c4": "Filter computers",
   "849be05c37ee95a4": "フォルダーのドロップにはデスクトップアプリが必要です",
   "ceb1cf4fd98f9eea": "Browsers do not share folder paths. Use Add folder to choose a folder.",
   "559c03ba240f117f": "このコンピューターのサーバーはまだ接続されていません",
@@ -22643,6 +22665,18 @@
     ]
   ],
   "5d951bbad16901a1": "ピン留め済み",
+  "bca706349f0be877": "No computers",
+  "8c0c7b4f2067b784": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " computer"],
+        "other": [["count"], " computers"]
+      }
+    ]
+  ],
+  "6b504027210e3bb2": ["Folders: ", ["projects"]],
   "c44f94c59e5d5430": [
     [
       "count",
@@ -24019,28 +24053,13 @@
   "a348c948219c6dbf": "同梱のフロントエンドに戻す",
   "7ce4baaec52762dd": "サイドチャットを開始するには、メインウィンドウに戻ってください。",
   "646a8bc95b317f8c": "スレッドをコピー",
-  "a98430e73239726f": "プロジェクトを追加",
   "7bb1f03cc97c271a": "プロジェクトを追加できませんでした",
   "49bebc42afdc9546": "このフォルダー名の末尾に空白文字があります。プロジェクトパスでは末尾の空白を保持できません。フォルダー名を変更してから、もう一度選択してください。",
-  "01059eb93804de5a": "プロジェクトを追加",
   "b7d923328bbaa631": ["パネルにサーフェスを追加 (", ["shortcut"], ")"],
-  "0deb66c028bd202e": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " 件のスレッドをスヌーズできませんでした"]
-      }
-    ]
-  ],
-  "a775ec2c21165f4b": "スレッドをスヌーズできませんでした",
   "f6781685f0d26730": "グループに追加…",
   "78b96e6088c4cb45": "グループから削除",
-  "2a75a0477e58f02c": ["プロジェクト: ", ["projects"]],
   "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
-  "c5411f9b4e5753a8": "プロジェクトを検索...",
-  "a39800db88f2d5c6": [["project"], " のプロジェクト設定"],
-  "44ef83b3044fe629": "スレッドのグループを更新できませんでした",
+  "65046fec0ef1fff0": ["Folder settings for ", ["project"]],
   "69b4919df47f81df": "接続を確認してもう一度お試しください。",
   "3f6d72fd4277b411": "グループに追加",
   "1d712cbfb1c36bc6": "グループ名",
@@ -24087,7 +24106,6 @@
   "c15e52da0ef2e91b": "グループに移動…",
   "acddde18cffaf642": "グループに移動",
   "f5abe37d221769d7": "新しいグループ…",
-  "d485924edc843cf7": "プロジェクトなしで開始できませんでした",
   "44b60fcd0e8fdf12": "この接続には選択した環境の設定を変更する権限がありません。",
   "54604e3f4e62f601": ["グループ「", ["name"], "」のピン留めを解除しますか？"],
   "a7c968e6e1d16e87": "グループのスレッドがピン留めセクションから移動します。",
@@ -24145,7 +24163,6 @@
   "d7cb45af5c78b157": "ローカルのチェックアウトまたはワークツリー",
   "0f8f5455c3cd666f": [["label"], " を作成しました"],
   "e33b2780c2056117": [["label"], " を編集しました"],
-  "9b9e4718603d7ee4": "このスレッドの応答モデルを切り替え",
   "18617c48ad63b6fb": "最後の応答からフォーク",
   "3a642798c6a63f6d": "退避したスレッドのメンションは別の環境のものです",
   "766a05f89d701f65": "これらのスレッドを読める環境でこのプロンプトを復元してください。",
@@ -24157,7 +24174,6 @@
   "742ebcf8df19d4d8": "コメント",
   "04251538afa1eaf4": "所有者",
   "ee4d104c54e60bd3": "エージェント",
-  "c58ba8b3cb30b7ea": "プロジェクトとそのスレッドをインポート",
   "f77d000c0710f066": "オンにする",
   "d623762e04508b76": [
     {
@@ -24281,11 +24297,8 @@
   "bfe8496c33b2169d": "バックグラウンド圧縮",
   "ef9d2fa913e924e7": "この MCP サーバーは存在しません。",
   "53504c3ce6a2d7d3": "デフォルトのアクション",
-  "863dde9b86f04626": "上書きしない限り、この環境のすべてのプロジェクトに引き継がれます。",
-  "eafd7a8385a152ce": "各プロジェクトのチェックアウトまたはワークツリーで実行します。ショートカットも設定できます。",
-  "fc15ae821dce55c3": "このチェックアウトまたはそのワークツリーで実行します。ショートカットも設定できます。",
+  "bfb36203e72063f8": "Inherited by every folder on this computer unless overridden.",
   "35d8256c1b3e02ba": "追加",
-  "1fc8349c3ff7e61a": "あなたのプロジェクト",
   "6a1b4100eb1d93cb": "Atlassian アカウントがアクセスできるすべてのリポジトリに到達できます。",
   "f747f15315fb3022": "API トークンを作成",
   "077259073ec2e2e7": "まだスケジュールタスクはありません",
@@ -24316,7 +24329,6 @@
   "b2c855fe7aff25cf": "実行日時",
   "43ce31475247915b": "プロバイダー CLI を自動更新",
   "f1dda22dd1fee9bf": "エージェントが作業していないときに新しいプロバイダー CLI をインストールします。プロバイダーのアップデート確認が必要です。固定または手動インストールされた CLI は変更されません。",
-  "51bac5d7ec223674": "すべての環境",
   "4982cc81f15d2b83": [
     [
       "count",
@@ -24358,7 +24370,6 @@
     " を使うため、音声はこのコンピューターから出ません。"
   ],
   "d72471303c3d1414": "認識",
-  "5f56e603cfa1d39e": "この SSH 接続先に一致するホストが複数あります。ホストを編集する環境を選択してください。",
   "ee3a7b625ec7399d": "この接続にはプライマリ環境の設定を変更する権限がありません。",
   "68449937bfdab97c": "この設定を変更するには、選択した環境に再接続してください。",
   "2e31de228d8d4aa6": "環境全体の設定です。変更するには環境を選択してください。",
@@ -24404,16 +24415,6 @@
     ],
     "を更新"
   ],
-  "5758f87ffa26c1a3": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " 個の環境"]
-      }
-    ]
-  ],
-  "6595ad358d877e28": "環境を絞り込む",
   "df402692553d8fd4": "その他の出力",
   "4b3c32488aeb6888": ["このデバイスの ", ["host"], " でのセッションが期限切れになりました"],
   "4f999b756625e3c9": ["このデバイスの ", ["host"], " へのアクセスが取り消されました"],
@@ -24608,6 +24609,7 @@
   "fd57ce952a2aa416": "任意",
   "22061727f95c9104": "ゲートスクリプト",
   "b751a2090c6d9411": "スケジュールされた各実行の前に実行されます。終了コードが 0 の場合のみエージェントが開始します。",
+  "252703ca9b93fdbb": "This task checks a condition before it runs. You can edit it in Developer mode.",
   "f80e32a081fb3147": "対応済みを解除",
   "afa99739f00a3690": "ゲストと共有…",
   "7e902de2e09b5afc": "スヌーズを解除",

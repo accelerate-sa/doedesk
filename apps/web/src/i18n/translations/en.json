@@ -6857,7 +6857,6 @@
   "f458109dbb8e1e48": "Review masking",
   "8253bf01dd74b3f5": "Go to file",
   "8b5bbdb65a618ede": "Add folder",
-  "a98430e73239726f": "Add project",
   "5e80a98bcdfca4b7": "Open WSL folder",
   "62b66356b58cb841": "Open pull requests",
   "6e63446be265174c": "Open issues",
@@ -7570,7 +7569,6 @@
   "16ff95556960c8f0": "Add a folder to start your first chat.",
   "420bcb22b7f023da": "Add a folder, or start without one.",
   "c5b11890aa7f406f": "What should we work on?",
-  "01059eb93804de5a": "Add project",
   "b811b5f23bd8c714": ["Permissions have changed for ", ["label"]],
   "84e3d9146dd3e79f": "This connection still uses the old permissions, so some actions may no longer be available. Pair again using a new link with the permissions you need.",
   "0456cc6a5159b7f9": "Open Sharing & access",
@@ -7995,6 +7993,7 @@
   "e8a92d32a91b77de": "Failed to unpin chat",
   "ae6220100ae41e2c": "Failed to reorder active chats",
   "37b3b8f79f64dd96": "Failed to reorder pinned chats",
+  "069d98ba9ecc7f87": "Failed to update the chat group",
   "4155b76a259950e4": ["Settle (", ["count"], ")"],
   "09c559484f1464e3": ["Snooze (", ["count"], ")"],
   "bc5ec5a92e253965": "Custom…",
@@ -8014,17 +8013,6 @@
   "347b348e24866b0c": "Failed to delete chats",
   "f5db47a9a0dd2526": "Folder created",
   "b8b3f8d4e091162f": "Could not turn chat into a folder",
-  "0deb66c028bd202e": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Failed to snooze ", ["count"], " thread"],
-        "other": ["Failed to snooze ", ["count"], " threads"]
-      }
-    ]
-  ],
-  "a775ec2c21165f4b": "Failed to snooze threads",
   "f6781685f0d26730": "Add to group…",
   "78b96e6088c4cb45": "Remove from group",
   "ca1f581a6e02a4ab": "Chat ID",
@@ -8039,12 +8027,10 @@
   "bc906546ffe6698a": ["Delete chat \"", ["title"], "\"?"],
   "1eea5b4967296240": "This permanently clears conversation history for this chat.",
   "a7c783438aca0afd": "Failed to delete chat",
-  "2a75a0477e58f02c": ["Projects: ", ["projects"]],
   "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
+  "65046fec0ef1fff0": ["Folder settings for ", ["project"]],
   "985e9f1dac7c604e": "Search projects",
-  "c5411f9b4e5753a8": "Search projects...",
   "d79faf53fba6a33c": "or start without a folder",
-  "a39800db88f2d5c6": ["Project settings for ", ["project"]],
   "9d9449dceadb1b2c": [
     [
       "count",
@@ -8098,8 +8084,18 @@
   "edc49e42e6e68c6f": "Current chat",
   "8ecc43f4d8c3f9cc": ["Chat, ", ["title"]],
   "1f39205a950be18d": "Some chats could not be updated",
-  "44ef83b3044fe629": "Failed to update the thread group",
   "e5438325d7d20fa3": "Failed to snooze chat",
+  "e7a370a8c732c022": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Failed to snooze ", ["count"], " chat"],
+        "other": ["Failed to snooze ", ["count"], " chats"]
+      }
+    ]
+  ],
+  "de44fbe6ad334106": "Failed to snooze chats",
   "69b4919df47f81df": "Check the connection and try again.",
   "3f6d72fd4277b411": "Add to group",
   "1d712cbfb1c36bc6": "Group name",
@@ -8946,7 +8942,6 @@
   "9fc7bae13961b246": "The pull request is not available in this computer.",
   "3a4c225aaed3fca1": "This computer does not support linking this pull request.",
   "9133f5853fb54758": "Link update interrupted.",
-  "d485924edc843cf7": "Could not start without a project",
   "21db41cd2ce37666": "Model preferences not saved",
   "66e62841a76eeb10": "Could not load saved model preferences. Try again.",
   "de8fbb2569e34724": "Favorites not saved",
@@ -9916,6 +9911,7 @@
     " to start"
   ],
   "ddd5321c276497b3": "Add a folder to start",
+  "97049f2ae858e2ea": "No matching folders.",
   "2c283e575bd29741": "Media",
   "b03fcaabf3fbb5a4": "Show screenshot",
   "f25f86888fdd2484": "Show accessibility JSON",
@@ -11583,11 +11579,11 @@
   "3b535f8a96e91861": "The computer it came from is not reachable right now.",
   "61f63d3502263578": ["Couldn't bring ", ["name"], " into this message"],
   "57a1ed5a183f619f": [["reason"], " Remove the chip or attach the file again."],
+  "039df9e164b8d20c": "Switch response model for this chat",
   "d74c7426ed29a425": "The original attachment is no longer available.",
   "da42facd035a4101": "Downloading it from the source failed.",
   "0eb20c05c6f7254f": "The attachment limit has been reached.",
   "ee0fa654072fd5eb": "The draft rejected this attachment (duplicate or attachment limit reached).",
-  "9b9e4718603d7ee4": "Switch response model for this thread",
   "7622fc5f36567f48": "Ask a side question in a new side chat",
   "fc03ea4f0b8998b7": "Same as /side",
   "18617c48ad63b6fb": "Fork from the last response",
@@ -13621,7 +13617,6 @@
   ],
   "5e4c245f1c23552f": "Import folders and their chats",
   "fee3994e1b335f40": ["From your ", ["sources"], " history"],
-  "c58ba8b3cb30b7ea": "Import projects and their threads",
   "4a4a078b4857e2f6": "Show all computers",
   "acb2dde56f6e0bf1": "Hide",
   "cd12ee95288b3b73": [
@@ -14048,6 +14043,7 @@
   "ec4bf0bce12d6b9c": "Linking...",
   "3e42814d5a07cf27": "Link",
   "2fa87a620c5db1e0": "Link pull request",
+  "23f2b45061b632a2": "Attach a pull request to this chat by its URL, or by its number for this chat's repository.",
   "d623762e04508b76": [
     {
       "i": 1,
@@ -18602,12 +18598,12 @@
   "b6153d9339da71e2": "on settle",
   "bb6cd3da051f9de8": "preview · desktop only",
   "53504c3ce6a2d7d3": "Default actions",
-  "863dde9b86f04626": "Inherited by every project on this environment unless overridden.",
-  "eafd7a8385a152ce": "Runs in each project's checkout or worktree, with an optional shortcut.",
-  "fc15ae821dce55c3": "Runs in this checkout or its worktree, with an optional shortcut.",
+  "bfb36203e72063f8": "Inherited by every folder on this computer unless overridden.",
   "35d8256c1b3e02ba": "Add",
   "ad1f1aefc728e522": "Different actions across checkouts",
   "05cca2c86b13b183": "Narrow the selection above to one checkout to edit its list. Adding an action here adds it to every selected checkout.",
+  "72f111d7795f4668": "Runs in each folder's checkout or worktree, with an optional shortcut.",
+  "918bf4041aa79924": "Runs in this folder's checkout or worktree, with an optional shortcut.",
   "90e03ca401b2b7cc": "t3.json is invalid",
   "29095c755b4a1320": "A t3.json exists in this checkout but fails to parse, so every action and icon it declares is ignored. Check the JSON syntax and icon values.",
   "df4cf566c6d08a4b": "Import scripts",
@@ -18697,6 +18693,7 @@
   "880416cf8c4578ec": "Failed to add folder",
   "4e75e24839ff0af8": ["Remove ", ["name"], " from the project"],
   "a2aa9ead8070e476": "Failed to remove folder",
+  "347d633c4d0f5f91": "Could not start without a folder",
   "ef0e6fc93fbefb08": ["Add ", ["name"], " to the project"],
   "6d08f0285e2bbf34": "Add folder",
   "039c53bd2c626759": "Start without a folder",
@@ -18791,7 +18788,7 @@
   "f1e5c1be1ac92361": "Approve",
   "fcb5f3c4d4753326": "This connection cannot approve commands. Use a client that can use the terminal.",
   "a39cc6fcc0f5d5b7": "Choose a folder to manage its name, icon, checkouts and actions.",
-  "1fc8349c3ff7e61a": "Your projects",
+  "4b2c703664b64e7c": "Your folders",
   "eb576a5feda7b535": "Open",
   "e134599f9e75ef5e": "Accent color hue",
   "340fc68974240080": "Custom hex accent color",
@@ -20573,7 +20570,6 @@
   "6cecf6b05caea42f": "No environments",
   "b41c331e472bbc3b": "All computers",
   "2513ed13ba27bb87": "Search computers",
-  "51bac5d7ec223674": "All environments",
   "70443e30b2fc80c8": "Checkout scope",
   "123cfce37039602e": "Unavailable checkout",
   "b5fcf7e670a2760b": "All checkouts",
@@ -20581,6 +20577,7 @@
   "c74e1560b30014be": "Folder scope",
   "e604c6ed910b4297": "Unavailable folder",
   "ccd56e7e68ef9aac": "Search folders",
+  "90a281ebed30fa10": "Search folders...",
   "4621c679ba854397": [
     {
       "t": "span",
@@ -22709,7 +22706,7 @@
   "d2093947a3362732": ["Option ", ["position"], " needs at least one choice."],
   "34a4998e4c2bc901": ["Option ", ["position"], " has a choice without a value."],
   "57566b470456f551": ["Option ", ["position"], ": choice \"", ["choiceId"], "\" is used twice."],
-  "5f56e603cfa1d39e": "Multiple hosts match this SSH destination. Select the environment to edit its hosts.",
+  "c407a37a035c8612": "Multiple hosts match this SSH destination. Select the computer to edit its hosts.",
   "95718a00df63ac3d": "Expo Simulators",
   "7d2a93d7aab29b08": [
     "Up to ",
@@ -23121,6 +23118,7 @@
   ],
   "edb38fdc9f7c97fa": "Unsent draft",
   "90a349d827d1dcf5": "Discard draft",
+  "f3176c47ca5aa9c4": "Filter computers",
   "849be05c37ee95a4": "Dropping folders needs the desktop app",
   "ceb1cf4fd98f9eea": "Browsers do not share folder paths. Use Add folder to choose a folder.",
   "559c03ba240f117f": "This computer's server is not connected yet",
@@ -23242,6 +23240,18 @@
     ]
   ],
   "5d951bbad16901a1": "Pinned",
+  "bca706349f0be877": "No computers",
+  "8c0c7b4f2067b784": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " computer"],
+        "other": [["count"], " computers"]
+      }
+    ]
+  ],
+  "6b504027210e3bb2": ["Folders: ", ["projects"]],
   "c44f94c59e5d5430": [
     [
       "count",
@@ -24012,17 +24022,6 @@
     ]
   ],
   "dec57d79426acadf": "Some computers could not report usage",
-  "5758f87ffa26c1a3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " environments"],
-        "other": [["count"], " environments"]
-      }
-    ]
-  ],
-  "6595ad358d877e28": "Filter environments",
   "d66fb5526257009b": "Scanning…",
   "9e0cde6ba449c59f": "Ready",
   "cd31d4062208981f": "All providers",
@@ -25296,6 +25295,7 @@
   "fd57ce952a2aa416": "optional",
   "22061727f95c9104": "Gate script",
   "b751a2090c6d9411": "Runs before each scheduled run. The agent starts only if it exits 0.",
+  "252703ca9b93fdbb": "This task checks a condition before it runs. You can edit it in Developer mode.",
   "f80e32a081fb3147": "Un-settle",
   "afa99739f00a3690": "Share with guest…",
   "7e902de2e09b5afc": "Wake",

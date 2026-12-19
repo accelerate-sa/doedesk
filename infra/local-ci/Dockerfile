@@ -7,7 +7,7 @@ COPY --from=bun /lib/ld-musl-x86_64.so.1 /rootfs/lib/
 COPY --from=bun /usr/lib/libstdc++.so.6.* /rootfs/lib/libstdc++.so.6
 COPY --from=bun /usr/lib/libgcc_s.so.1 /rootfs/lib/
 COPY --from=bun /usr/local/bin/bun /rootfs/bin/bun
-COPY --chmod=644 parse.ts /rootfs/parse.ts
+COPY --chmod=644 parse.mjs /rootfs/parse.mjs
 COPY init /rootfs/init
 RUN cd /rootfs && chmod 755 init && find . | cpio -o -H newc > /base
 

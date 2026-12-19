@@ -1247,8 +1247,9 @@ function ThreadSettingsModelsScreen() {
   return (
     <>
       <AppBar
-        title=""
-        onBack={() => navigation.goBack()}
+        title={gt`Chat settings`}
+        closeAccessibilityLabel={gt`Cancel chat settings`}
+        onClose={() => navigation.goBack()}
         search={search}
         hideBarWithBottomSearch
         hideBottomBorder
@@ -1264,6 +1265,7 @@ function ThreadSettingsModelsScreen() {
 }
 
 export function ThreadSettingsPickerScreen(props: ThreadSettingsSessionProps) {
+  const gt = useGT();
   const screenOptions = useSheetStackOptions();
   return (
     <ThreadSettingsSessionProvider {...props}>
@@ -1274,7 +1276,7 @@ export function ThreadSettingsPickerScreen(props: ThreadSettingsSessionProps) {
         <ThreadSettingsPickerStack.Screen
           name="ThreadSettingsModels"
           component={ThreadSettingsModelsScreen}
-          options={{ headerBackVisible: false, title: "" }}
+          options={{ headerBackVisible: false, title: gt`Chat settings` }}
         />
       </ThreadSettingsPickerStack.Navigator>
     </ThreadSettingsSessionProvider>

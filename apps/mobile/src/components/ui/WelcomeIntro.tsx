@@ -27,6 +27,8 @@ import {
 } from "@t3tools/client-runtime/welcome-motion";
 
 import { useLaunchSplashHidden } from "../../lib/launch-splash";
+import { LAUNCH_MARK_SIZE } from "../../lib/mobileBranding";
+import { WELCOME_MARK_SOURCE } from "../brandAssets";
 import { useControlTheme } from "./useControlTheme";
 
 type Scheme = "light" | "dark";
@@ -35,7 +37,7 @@ const sources = {
   dark: {
     horizon: require("../../../assets/welcome-motion/horizon.jpg"),
     orbits: require("../../../assets/welcome-motion/orbits.png"),
-    mark: require("../../../assets/welcome-motion/mark.png"),
+    mark: WELCOME_MARK_SOURCE,
     light: require("../../../assets/welcome-motion/light.png"),
     trail: require("../../../assets/welcome-motion/trail.png"),
     spark: require("../../../assets/welcome-motion/spark.png"),
@@ -43,7 +45,7 @@ const sources = {
   light: {
     horizon: require("../../../assets/welcome-motion/light/horizon.jpg"),
     orbits: require("../../../assets/welcome-motion/light/orbits.png"),
-    mark: require("../../../assets/welcome-motion/light/mark.png"),
+    mark: WELCOME_MARK_SOURCE,
     light: require("../../../assets/welcome-motion/light/light.png"),
     trail: require("../../../assets/welcome-motion/light/trail.png"),
     spark: require("../../../assets/welcome-motion/light/spark.png"),
@@ -98,7 +100,7 @@ function LayerImage({
     <AnimatedImage
       accessible={false}
       source={decoded[scheme]?.[layer.name] ?? sources[scheme][layer.name]}
-      contentFit="fill"
+      contentFit={layer.name === "mark" ? "contain" : "fill"}
       // Frame 0 scales the art up to the splash; a source decoded at slot size would blur.
       allowDownscaling={false}
       transition={null}
@@ -116,6 +118,11 @@ function LayerImage({
     />
   );
 }
+
+// Match the square native splash icon to the contained mark in the first animation frame.
+const mark = layers.find((layer) => layer.name === "mark")!;
+const launchUnit = LAUNCH_MARK_SIZE / mark.height;
+const markOffsetY = (motion(mark, 0).y + mark.height / 2 - 380 / 2) * launchUnit;
 
 type Placement = { y: number; scale: number };
 
@@ -156,7 +163,6 @@ export function WelcomeIntro({ children }: { children: ReactNode }) {
   const waiting = useRef(layers.length);
   const [ready, setReady] = useState(() => decoded[colorScheme] !== undefined);
   const art = useRef<ComponentRef<typeof View>>(null);
-  // Where the iOS launch splash drew frame 0: full window width, centred in the window.
   const [fromSplash, setFromSplash] = useState<Placement | null>(null);
   const contentStyle = useAnimatedStyle(() => ({ opacity: contentOpacity(clock.get()) }));
   const splashHidden = useLaunchSplashHidden();
@@ -169,11 +175,11 @@ export function WelcomeIntro({ children }: { children: ReactNode }) {
     art.current?.measureInWindow((_, y, w, h) => {
       if (w <= 0) return;
       setFromSplash({
-        y: window.height / 2 - (y + h / 2),
-        scale: window.width / w,
+        y: window.height / 2 - (y + h / 2 + markOffsetY),
+        scale: (launchUnit * 640) / w,
       });
     });
-  }, [clock, reduced, width, window.height, window.width]);
+  }, [clock, reduced, width, window.height]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Start the native clock once frame 0 is drawn and the splash is gone; the timer keeps missing artwork from holding sign-in.
   useEffect(() => {

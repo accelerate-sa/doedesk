@@ -1006,7 +1006,7 @@ describe("CodexAdapter protected sessions", () => {
           ),
         ),
       );
-      const open = (name: string, cwd: string) =>
+      const open = (name: string, cwd: string | null) =>
         Effect.gen(function* () {
           const factory = yield* CodexAppServerClientFactory;
           yield* factory.open({
@@ -1066,6 +1066,22 @@ describe("CodexAdapter protected sessions", () => {
           spawned.map((entry) => entry.command),
           ["C:\\Codex\\codex.exe", "C:\\DoeDesk\\doedesk-confine.exe"],
         );
+        spawned.length = 0;
+        yield* Effect.scoped(open("first", null));
+        assert.deepStrictEqual(spawned, [
+          { command: "C:\\DoeDesk\\doedesk-confine.exe", cwd: first.work },
+        ]);
+
+        spawned.length = 0;
+        for (const cwd of [first.real, second.work]) {
+          const error = yield* Effect.scoped(open("first", cwd)).pipe(Effect.flip);
+          assert.deepInclude(error.cause, { _tag: "ConfinementRefusedError" });
+        }
+        // The thread still names a copy, but the folder registry no longer authorizes a spawn.
+        setWorkingCopyLookup({ byFolder: () => undefined, byThread: () => first });
+        const missing = yield* Effect.scoped(open("first", null)).pipe(Effect.flip);
+        assert.deepInclude(missing.cause, { _tag: "ConfinementRefusedError" });
+        assert.isEmpty(spawned);
       }).pipe(
         Effect.ensuring(
           Effect.sync(() => {

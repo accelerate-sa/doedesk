@@ -1486,6 +1486,7 @@ export const ServerLifecycleWelcomePayload = Schema.Struct({
   bootstrapProjectId: Schema.optional(ProjectId),
   bootstrapProjectCreated: Schema.optional(Schema.Boolean),
   bootstrapThreadId: Schema.optional(ThreadId),
+  bootstrapThreadCreated: Schema.optional(Schema.Boolean),
 });
 export type ServerLifecycleWelcomePayload = typeof ServerLifecycleWelcomePayload.Type;
 

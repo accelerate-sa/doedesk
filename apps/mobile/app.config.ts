@@ -6,6 +6,7 @@ import type { ExpoConfig } from "expo/config";
 
 import { BRAND_ASSET_PATHS } from "../../scripts/lib/brand-assets.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
+import { LAUNCH_MARK_SIZE } from "./src/lib/mobileBranding.ts";
 
 type AppVariant = "development" | "preview" | "production";
 
@@ -500,21 +501,14 @@ const config: ExpoConfig = {
         image: variant.assets.splashIcon,
         resizeMode: "contain",
         backgroundColor: "#f5f3ee",
-        imageWidth: 120,
+        imageWidth: LAUNCH_MARK_SIZE,
         dark: {
           image: variant.assets.splashIcon,
           backgroundColor: "#121311",
         },
-        // The welcome animation starts from this exact frame (WelcomeIntro). The legacy
-        // full-screen mode is the only way to fit it to the screen width.
         ios: {
-          image: "./assets/splash/welcome-light.png",
-          resizeMode: "contain",
-          enableFullScreenImage_legacy: true,
-          dark: {
-            image: "./assets/splash/welcome-dark.png",
-            backgroundColor: "#000000",
-          },
+          backgroundColor: "#ffffff",
+          dark: { backgroundColor: "#000000" },
         },
       },
     ],

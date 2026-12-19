@@ -292,7 +292,10 @@ export function SettingsVoiceRouteScreen() {
             onValueChange={(dictationEnabled) => void savePreferences({ dictationEnabled })}
           />
         </SettingsSection>
-        <SettingsSection title={gt`Transcribe on`}>
+        <SettingsSection
+          title={gt`Transcribe on`}
+          footer={gt`Choose This device to dictate in Masked or Redacted chats. These chats cannot send audio to another computer or a cloud service.`}
+        >
           <ListChoiceRow
             label={gt`This device`}
             description={gt`Audio stays on this device and is transcribed here.`}

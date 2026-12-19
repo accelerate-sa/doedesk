@@ -23,7 +23,7 @@ const folder = NodePath.join(HERE, "cells");
 const names = NodeFS.readdirSync(folder)
   .filter((name) => name.endsWith(".ts"))
   .map((name) => name.slice(0, -3))
-  .toSorted();
+  .sort();
 if (asked === undefined || (asked !== "all" && !names.includes(asked))) {
   console.error(`usage: run.ts <${names.join("|")}|all>`);
   process.exit(2);

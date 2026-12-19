@@ -116,7 +116,12 @@ function environment() {
     entry: { target: { _tag: "PrimaryConnectionTarget" } },
     connection: { phase: state.connected ? "connected" : "disconnected" },
     serverConfig: state.connected
-      ? { environment: { platform: "linux", capabilities: { oneTimeSchedules: true } } }
+      ? {
+          environment: {
+            platform: "linux",
+            capabilities: { oneTimeSchedules: true, scheduledTaskGateScripts: true },
+          },
+        }
       : null,
   };
 }
@@ -294,6 +299,30 @@ describe("ScheduledTasksSettings", () => {
       }),
     );
   });
+
+  it.each([false, true])(
+    "only shows and saves a task's gate script in Developer mode (enabled: %s)",
+    async (developer) => {
+      using _developer = developer ? developerMode() : null;
+      setupEffortTask();
+      state.tasks = state.tasks.map((item) => ({ ...item, gateScript: "test -f ready" }));
+      await using _screen = await render(<ScheduledTasksSettings taskId={task.id} />);
+      await fillTitleAndPrompt();
+      const gate = page.getByRole("textbox", { name: /Gate script/ });
+      if (developer) {
+        await expect.element(gate).toHaveValue("test -f ready");
+        await gate.fill("test -f updated");
+      } else {
+        await expect.element(gate).not.toBeInTheDocument();
+        await expect.element(page.getByText(/checks a condition/)).toBeVisible();
+      }
+      await page.getByRole("button", { name: "Save task" }).click();
+      await vi.waitFor(() => expect(state.upsert).toHaveBeenCalledOnce());
+      const input = state.upsert.mock.calls[0]![1].input;
+      if (developer) expect(input).toHaveProperty("gateScript", "test -f updated");
+      else expect(input).not.toHaveProperty("gateScript");
+    },
+  );
 
   it.each([false])(
     "keeps model options when the same model is reselected (existing task: %s)",

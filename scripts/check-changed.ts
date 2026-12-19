@@ -374,6 +374,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   const listChangedFiles = Effect.gen(function* () {
     return [...new Set([...(yield* changedFiles), ...(yield* untrackedFiles)])].sort();
   });
+  // Vendored reference trees are read-only. Their ignored paths alone exceed ARG_MAX on a stable merge.
+  const workspaceFile = (file: string) =>
+    file.startsWith(".repos/") ? Effect.succeed(false) : fs.exists(inRoot(file));
   let files = yield* listChangedFiles;
 
   if (files.length === 0) {
@@ -489,7 +492,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     readonly time: string;
   }> = [];
   if (input.format) {
-    const initialPresent = yield* Effect.filter(files, (file) => fs.exists(inRoot(file)));
+    const initialPresent = yield* Effect.filter(files, workspaceFile);
     if (initialPresent.length > 0) {
       const formatted = yield* runSteps(
         [command("format", ["fmt", "--no-error-on-unmatched-pattern", ...initialPresent])],
@@ -508,7 +511,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     }
   }
 
-  const present = yield* Effect.filter(files, (file) => fs.exists(inRoot(file)));
+  const present = yield* Effect.filter(files, workspaceFile);
   const code = present.filter((file) => CODE.test(file));
   const packages = readWorkspace();
   const { affected, outputs } = decide(files, packages, false);

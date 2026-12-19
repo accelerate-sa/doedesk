@@ -208,13 +208,13 @@ it("hides and restores an environment's threads and drafts from the project pick
   const remoteThread = screen.getByText("Thread 1").first();
   await expect.element(draft).toBeInTheDocument();
   await expect.element(remoteThread).toBeInTheDocument();
-  await screen.getByRole("combobox", { name: "Projects", exact: true }).click();
-  await page.getByRole("button", { name: "All environments" }).click();
+  await screen.getByRole("combobox", { name: "Folders", exact: true }).click();
+  await page.getByRole("button", { name: "All computers" }).click();
   await page.getByRole("checkbox", { name: "Studio" }).click();
   await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
   await expect.element(remoteThread).not.toBeInTheDocument();
   await expect.element(draft).not.toBeInTheDocument();
-  await page.getByRole("checkbox", { name: "All environments" }).click();
+  await page.getByRole("checkbox", { name: "All computers" }).click();
   await expect.element(remoteThread).toBeInTheDocument();
   await expect.element(draft).toBeInTheDocument();
 });
@@ -436,8 +436,8 @@ describe("sidebar render isolation", () => {
 
     const rowRenders = () => vi.mocked(SortableThreadRow).mock.calls.length;
     const beforeOpen = rowRenders();
-    await userEvent.click(screen.getByRole("combobox", { name: "Projects", exact: true }));
-    const searchInput = page.getByPlaceholder("Search projects...");
+    await userEvent.click(screen.getByRole("combobox", { name: "Folders", exact: true }));
+    const searchInput = page.getByPlaceholder("Search folders...");
     await expect.element(searchInput).toBeVisible();
 
     await vi.waitFor(() => {
@@ -446,7 +446,7 @@ describe("sidebar render isolation", () => {
       expect(items.length).toBeLessThan(35);
       expect(requestedMenuProjectCwds().size).toBeGreaterThan(0);
     });
-    expect(rowRenders() - beforeOpen, "opening Projects menu re-rendered thread rows").toBe(0);
+    expect(rowRenders() - beforeOpen, "opening Folders menu re-rendered thread rows").toBe(0);
 
     const mountedOnOpen = document.querySelectorAll('[data-slot="combobox-item"]');
     expect(mountedOnOpen[0]?.getAttribute("aria-setsize")).toBe("122");
@@ -500,7 +500,7 @@ describe("sidebar render isolation", () => {
     const beforeSearch = rowRenders();
     await userEvent.type(searchInput, "project-095");
     await expect.element(page.getByText("project-095")).toBeVisible();
-    expect(rowRenders() - beforeSearch, "searching projects re-rendered thread rows").toBe(0);
+    expect(rowRenders() - beforeSearch, "searching folders re-rendered thread rows").toBe(0);
     await userEvent.keyboard("{Enter}");
     await expect.element(searchInput).not.toBeInTheDocument();
     expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([
@@ -508,8 +508,8 @@ describe("sidebar render isolation", () => {
     ]);
 
     vi.mocked(projectFaviconUrlAtom).mockClear();
-    await userEvent.click(screen.getByRole("combobox", { name: "Projects: project-095" }));
-    const reopenedSearch = page.getByPlaceholder("Search projects...");
+    await userEvent.click(screen.getByRole("combobox", { name: "Folders: project-095" }));
+    const reopenedSearch = page.getByPlaceholder("Search folders...");
     await expect.element(page.getByText("project-095")).toBeVisible();
     await vi.waitFor(() => expect(requestedMenuProjectCwds().size).toBeGreaterThan(0));
     expect(requestedMenuProjectCwds().has("/projects/project-002")).toBe(false);

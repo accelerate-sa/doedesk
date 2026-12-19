@@ -214,7 +214,7 @@ const drive = async (
   });
   const exited = new Promise<number | null>((resolve) => child.on("close", resolve));
   let next = 1;
-  const call = (method: string, params: object) =>
+  const call = (method: string, params: object): Promise<{ result?: unknown; error?: unknown }> =>
     Promise.race([
       new Promise<{ result?: unknown; error?: unknown }>((resolve) => {
         const id = next++;

@@ -568,6 +568,18 @@ export default defineConfig({
         rules: { "effecttsgo/global-json-in-effect": "off" },
       },
       {
+        // The privacy gateway also runs standalone in Node workers without an Effect runtime.
+        files: ["packages/privacy-gateway/**"],
+        rules: {
+          "effecttsgo/node-builtin-import": "off",
+          "effecttsgo/global-date": "off",
+          "effecttsgo/global-timers": "off",
+          "effecttsgo/global-console": "off",
+          "effecttsgo/global-fetch": "off",
+          "effecttsgo/extends-native-error": "off",
+        },
+      },
+      {
         // Plain JavaScript and the two Astro/docs apps are outside the Effect tsconfig.
         files: ["**/*.{js,cjs,mjs,jsx}", "apps/marketing/**", "apps/docs/**"],
         rules: Object.fromEntries(Object.keys(EFFECT_RULES).map((rule) => [rule, "off" as const])),

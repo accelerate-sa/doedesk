@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off - the JWKS fetch feeds a per-isolate cache shared by every request, outside any one request's services.
+// oxlint-disable effecttsgo/global-fetch -- the JWKS fetch feeds a per-isolate cache shared by every request, outside any one request's services.
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

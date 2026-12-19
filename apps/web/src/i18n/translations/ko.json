@@ -7678,7 +7678,19 @@
   "e8a92d32a91b77de": "Failed to unpin chat",
   "ae6220100ae41e2c": "Failed to reorder active chats",
   "37b3b8f79f64dd96": "Failed to reorder pinned chats",
+  "069d98ba9ecc7f87": "Failed to update the chat group",
   "e5438325d7d20fa3": "Failed to snooze chat",
+  "e7a370a8c732c022": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Failed to snooze ", ["count"], " chat"],
+        "other": ["Failed to snooze ", ["count"], " chats"]
+      }
+    ]
+  ],
+  "de44fbe6ad334106": "Failed to snooze chats",
   "4155b76a259950e4": ["정리(", ["count"], ")"],
   "09c559484f1464e3": ["다시 알림(", ["count"], ")"],
   "bc5ec5a92e253965": "사용자 지정…",
@@ -7709,6 +7721,7 @@
   "1eea5b4967296240": "This permanently clears conversation history for this chat.",
   "a7c783438aca0afd": "Failed to delete chat",
   "ccd56e7e68ef9aac": "Search folders",
+  "90a281ebed30fa10": "Search folders...",
   "68d8b1bec216fe5d": "Chat search results",
   "0a97d29c0dd39473": "Couldn't search chat messages",
   "583e90aa5d166e04": "No chats found",
@@ -8610,6 +8623,7 @@
   "3a4c225aaed3fca1": "This computer does not support linking this pull request.",
   "9133f5853fb54758": "연결 업데이트가 중단되었습니다.",
   "a2aa9ead8070e476": "폴더를 제거하지 못했습니다",
+  "347d633c4d0f5f91": "Could not start without a folder",
   "21db41cd2ce37666": "모델 환경설정이 저장되지 않음",
   "66e62841a76eeb10": "저장된 모델 환경설정을 불러올 수 없습니다. 다시 시도하세요.",
   "de8fbb2569e34724": "즐겨찾기가 저장되지 않음",
@@ -9544,6 +9558,7 @@
     " 후 시작하세요"
   ],
   "ddd5321c276497b3": "Add a folder to start",
+  "97049f2ae858e2ea": "No matching folders.",
   "14d075f0554b44f9": ["What should we work on in ", ["project"], "?"],
   "a74eb96e6aa6c0f0": "What should we work on?",
   "2c283e575bd29741": "미디어",
@@ -11165,6 +11180,7 @@
   "8c71758430c45dfe": "클립보드 내용을 줄이거나 더 작은 발췌를 파일로 저장하세요.",
   "61f63d3502263578": [["name"], "을(를) 이 메시지로 가져올 수 없습니다"],
   "57a1ed5a183f619f": [["reason"], " 칩을 제거하거나 파일을 다시 첨부하세요."],
+  "039df9e164b8d20c": "Switch response model for this chat",
   "23716f4f25ef786d": "The computer it came from is not connected.",
   "3b535f8a96e91861": "The computer it came from is not reachable right now.",
   "d74c7426ed29a425": "원본 첨부 파일을 더 이상 사용할 수 없습니다.",
@@ -14781,6 +14797,7 @@
   "ec4bf0bce12d6b9c": "연결하는 중...",
   "3e42814d5a07cf27": "연결",
   "2fa87a620c5db1e0": "풀 리퀘스트 연결",
+  "23f2b45061b632a2": "Attach a pull request to this chat by its URL, or by its number for this chat's repository.",
   "0c29d9cc83d6b7a4": "관리자 액세스를 저장할 수 없습니다",
   "0132728080519974": [
     [
@@ -18960,6 +18977,8 @@
   "bb6cd3da051f9de8": "미리 보기 · 데스크톱 전용",
   "ad1f1aefc728e522": "체크아웃마다 작업이 다릅니다",
   "05cca2c86b13b183": "목록을 편집하려면 위에서 체크아웃을 하나만 선택하세요. 여기에서 작업을 추가하면 선택한 모든 체크아웃에 추가됩니다.",
+  "72f111d7795f4668": "Runs in each folder's checkout or worktree, with an optional shortcut.",
+  "918bf4041aa79924": "Runs in this folder's checkout or worktree, with an optional shortcut.",
   "90e03ca401b2b7cc": "t3.json이 잘못되었습니다",
   "29095c755b4a1320": "이 체크아웃에 t3.json이 있지만 구문 분석에 실패하여 선언된 모든 작업과 아이콘이 무시됩니다. JSON 구문과 아이콘 값을 확인하세요.",
   "df4cf566c6d08a4b": "스크립트 가져오기",
@@ -19136,6 +19155,7 @@
   "f1e5c1be1ac92361": "승인",
   "fcb5f3c4d4753326": "이 연결에서는 명령을 승인할 수 없습니다. 터미널을 사용할 수 있는 클라이언트를 사용하세요.",
   "a39cc6fcc0f5d5b7": "Choose a folder to manage its name, icon, checkouts and actions.",
+  "4b2c703664b64e7c": "Your folders",
   "4a4a078b4857e2f6": "Show all computers",
   "eb576a5feda7b535": "열기",
   "e134599f9e75ef5e": "강조 색상 색조",
@@ -22037,6 +22057,7 @@
     ["choiceId"],
     "\"가 두 번 사용되었습니다."
   ],
+  "c407a37a035c8612": "Multiple hosts match this SSH destination. Select the computer to edit its hosts.",
   "95718a00df63ac3d": "Expo Simulators",
   "7d2a93d7aab29b08": [
     "동시에 최대 ",
@@ -22431,6 +22452,7 @@
   ],
   "edb38fdc9f7c97fa": "보내지 않은 초안",
   "90a349d827d1dcf5": "초안 삭제",
+  "f3176c47ca5aa9c4": "Filter computers",
   "849be05c37ee95a4": "폴더를 끌어다 놓으려면 데스크톱 앱이 필요합니다",
   "ceb1cf4fd98f9eea": "Browsers do not share folder paths. Use Add folder to choose a folder.",
   "559c03ba240f117f": "이 컴퓨터의 서버가 아직 연결되지 않았습니다",
@@ -22517,6 +22539,18 @@
     ]
   ],
   "5d951bbad16901a1": "고정됨",
+  "bca706349f0be877": "No computers",
+  "8c0c7b4f2067b784": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " computer"],
+        "other": [["count"], " computers"]
+      }
+    ]
+  ],
+  "6b504027210e3bb2": ["Folders: ", ["projects"]],
   "c44f94c59e5d5430": [
     [
       "count",
@@ -23893,28 +23927,13 @@
   "a348c948219c6dbf": "기본 제공 프런트엔드로 복원",
   "7ce4baaec52762dd": "사이드 채팅을 시작하려면 메인 창으로 돌아가세요.",
   "646a8bc95b317f8c": "스레드 복사",
-  "a98430e73239726f": "프로젝트 추가",
   "7bb1f03cc97c271a": "프로젝트를 추가하지 못했습니다",
   "49bebc42afdc9546": "이 폴더 이름 끝에 공백 문자가 있습니다. 프로젝트 경로에는 끝의 공백을 유지할 수 없습니다. 폴더 이름을 바꾼 후 다시 선택하세요.",
-  "01059eb93804de5a": "프로젝트 추가",
   "b7d923328bbaa631": ["패널 화면 추가 (", ["shortcut"], ")"],
-  "0deb66c028bd202e": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["스레드 ", ["count"], "개에 다시 알림을 설정하지 못했습니다"]
-      }
-    ]
-  ],
-  "a775ec2c21165f4b": "스레드에 다시 알림을 설정하지 못했습니다",
   "f6781685f0d26730": "그룹에 추가…",
   "78b96e6088c4cb45": "그룹에서 제거",
-  "2a75a0477e58f02c": ["프로젝트: ", ["projects"]],
   "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
-  "c5411f9b4e5753a8": "프로젝트 검색...",
-  "a39800db88f2d5c6": [["project"], " 프로젝트 설정"],
-  "44ef83b3044fe629": "스레드 그룹을 업데이트하지 못했습니다",
+  "65046fec0ef1fff0": ["Folder settings for ", ["project"]],
   "69b4919df47f81df": "연결을 확인한 후 다시 시도하세요.",
   "3f6d72fd4277b411": "그룹에 추가",
   "1d712cbfb1c36bc6": "그룹 이름",
@@ -23964,7 +23983,6 @@
   "c15e52da0ef2e91b": "그룹으로 이동…",
   "acddde18cffaf642": "그룹으로 이동",
   "f5abe37d221769d7": "새 그룹…",
-  "d485924edc843cf7": "프로젝트 없이 시작할 수 없습니다",
   "44b60fcd0e8fdf12": "이 연결에는 선택한 환경의 설정을 변경할 권한이 없습니다.",
   "54604e3f4e62f601": ["\"", ["name"], "\" 그룹의 고정을 해제할까요?"],
   "a7c968e6e1d16e87": "그룹의 스레드가 고정 섹션에서 빠집니다.",
@@ -24022,7 +24040,6 @@
   "d7cb45af5c78b157": "로컬 체크아웃 또는 워크트리",
   "0f8f5455c3cd666f": [["label"], " 생성 완료"],
   "e33b2780c2056117": [["label"], " 편집 완료"],
-  "9b9e4718603d7ee4": "이 스레드의 응답 모델 전환",
   "18617c48ad63b6fb": "마지막 응답에서 포크",
   "3a642798c6a63f6d": "임시 저장한 스레드 언급이 다른 환경에 속해 있습니다",
   "766a05f89d701f65": "이 스레드를 읽을 수 있는 환경에서 이 프롬프트를 복원하세요.",
@@ -24034,7 +24051,6 @@
   "742ebcf8df19d4d8": "댓글",
   "04251538afa1eaf4": "소유자",
   "ee4d104c54e60bd3": "에이전트",
-  "c58ba8b3cb30b7ea": "프로젝트와 해당 스레드 가져오기",
   "f77d000c0710f066": "켜기",
   "d623762e04508b76": [
     {
@@ -24158,11 +24174,8 @@
   "bfe8496c33b2169d": "백그라운드 압축",
   "ef9d2fa913e924e7": "이 MCP 서버는 더 이상 존재하지 않습니다.",
   "53504c3ce6a2d7d3": "기본 작업",
-  "863dde9b86f04626": "재정의하지 않으면 이 환경의 모든 프로젝트가 물려받습니다.",
-  "eafd7a8385a152ce": "각 프로젝트의 체크아웃이나 워크트리에서 실행되며, 단축키를 지정할 수 있습니다.",
-  "fc15ae821dce55c3": "이 체크아웃이나 워크트리에서 실행되며, 단축키를 지정할 수 있습니다.",
+  "bfb36203e72063f8": "Inherited by every folder on this computer unless overridden.",
   "35d8256c1b3e02ba": "추가",
-  "1fc8349c3ff7e61a": "내 프로젝트",
   "6a1b4100eb1d93cb": "Atlassian 계정이 접근할 수 있는 모든 저장소에 접근합니다.",
   "f747f15315fb3022": "API 토큰 만들기",
   "077259073ec2e2e7": "아직 예약된 작업 없음",
@@ -24193,7 +24206,6 @@
   "b2c855fe7aff25cf": "실행 일시",
   "43ce31475247915b": "제공업체 CLI 자동 업데이트",
   "f1dda22dd1fee9bf": "작업 중인 에이전트가 없을 때 최신 제공업체 CLI를 설치합니다. 제공업체 업데이트 확인이 필요하며, 고정되었거나 수동으로 설치된 CLI는 유지됩니다.",
-  "51bac5d7ec223674": "모든 환경",
   "4982cc81f15d2b83": [
     [
       "count",
@@ -24235,7 +24247,6 @@
     "을(를) 사용하므로 오디오가 이 컴퓨터에 남습니다."
   ],
   "d72471303c3d1414": "인식",
-  "5f56e603cfa1d39e": "이 SSH 대상과 일치하는 호스트가 여러 개입니다. 호스트를 편집할 환경을 선택하세요.",
   "ee3a7b625ec7399d": "이 연결에는 기본 환경의 설정을 변경할 권한이 없습니다.",
   "68449937bfdab97c": "이 설정을 변경하려면 선택한 환경을 다시 연결하세요.",
   "2e31de228d8d4aa6": "환경 전체 설정입니다. 변경하려면 환경을 선택하세요.",
@@ -24281,16 +24292,6 @@
     ],
     " 업데이트"
   ],
-  "5758f87ffa26c1a3": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["환경 ", ["count"], "개"]
-      }
-    ]
-  ],
-  "6595ad358d877e28": "환경 필터링",
   "df402692553d8fd4": "기타 출력",
   "4b3c32488aeb6888": ["이 기기의 ", ["host"], " 세션이 만료되었습니다"],
   "4f999b756625e3c9": ["이 기기의 ", ["host"], " 액세스 권한이 취소되었습니다"],
@@ -24485,6 +24486,7 @@
   "fd57ce952a2aa416": "선택 사항",
   "22061727f95c9104": "게이트 스크립트",
   "b751a2090c6d9411": "예약된 각 실행 전에 실행됩니다. 종료 코드가 0일 때만 에이전트가 시작됩니다.",
+  "252703ca9b93fdbb": "This task checks a condition before it runs. You can edit it in Developer mode.",
   "f80e32a081fb3147": "정리 취소",
   "afa99739f00a3690": "게스트와 공유…",
   "7e902de2e09b5afc": "깨우기",

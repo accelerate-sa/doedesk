@@ -572,14 +572,19 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
   // re-parented, in the dead shell's group, before a poll records it.
   it.effect("stops a job the CLI detached before a poll saw it when the session closes", () =>
     Effect.gen(function* () {
+      // macOS hides the launch environment of /bin/sleep from ps -E. Use the test
+      // runner's Node for a detached process whose inherited marker remains visible.
+      const darwin = HostProcess.Platform.defaultValue() === "darwin";
+      const job = darwin ? '"$1/node" -e "setTimeout(() => {}, 600000)"' : "sleep 600";
       const cli = fakeClaudeCli(
         [
           'dir=$(dirname "$0")',
-          `perl -e 'setpgrp(0, 0); exec @ARGV' sh -c 'sleep 600 > "$1/alive" & echo $! > "$1/leftover.pid"' sh "$dir"`,
+          `perl -e 'setpgrp(0, 0); exec @ARGV' sh -c '${job} > "$1/alive" & echo $! > "$1/leftover.pid"' sh "$dir"`,
           "cat > /dev/null",
         ].join("\n"),
       );
       const dir = NodePath.dirname(cli);
+      if (darwin) NodeFS.symlinkSync(process.execPath, NodePath.join(dir, "node"));
       NodeChildProcess.execFileSync("mkfifo", [NodePath.join(dir, "alive")]);
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {

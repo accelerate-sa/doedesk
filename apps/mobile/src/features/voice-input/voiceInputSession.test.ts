@@ -30,7 +30,11 @@ function createSession(
   overrides?: Partial<
     Pick<
       VoiceInputSessionDependencies,
-      "canStart" | "configureRecording" | "releaseRecording" | "sampleRecording"
+      | "remoteDestination"
+      | "canStart"
+      | "configureRecording"
+      | "releaseRecording"
+      | "sampleRecording"
     >
   >,
 ) {
@@ -49,6 +53,7 @@ function createSession(
   }));
   const session = new VoiceInputSession({
     recorder,
+    remoteDestination: () => false,
     canStart: () => true,
     getTranscriber: () => ({ prepare }),
     requestPermission: async () => ({ granted: true, canAskAgain: true }),
@@ -144,6 +149,64 @@ describe("global voice input", () => {
       );
     },
   );
+
+  it.each(["transcription", "recording"])(
+    "blocks external %s without Unmasked and cancels it when that permission changes",
+    async (kind) => {
+      const { session, recorder, prepare } = createSession({
+        remoteDestination: () => kind === "transcription",
+      });
+      let allowed = false;
+      let revoke!: () => void;
+      const unsubscribe = vi.fn();
+      const attach = vi.fn(async () => {});
+      const transcribe = vi.fn(async () => "never upload this");
+      prepare.mockResolvedValueOnce({ locale: "en-US", transcribe });
+      const target: VoiceInputTarget = {
+        ...createVoiceInputTarget("chat", () => "", vi.fn(), { start: 0, end: 0 }),
+        recordingHandler: kind === "recording" ? attach : null,
+        externalAudio: {
+          allowed: () => allowed,
+          watch: (cancel) => {
+            revoke = cancel;
+            return unsubscribe;
+          },
+        },
+      };
+      await session.start(target);
+      expect(recorder.record).not.toHaveBeenCalled();
+      expect(prepare).not.toHaveBeenCalled();
+      allowed = true;
+      await session.start(target);
+      expect(recorder.record).toHaveBeenCalledOnce();
+      const send = vi.fn();
+      const stopping = Promise.withResolvers<void>();
+      recorder.stop.mockImplementationOnce(() => stopping.promise);
+      const finished = session.controller.stop();
+      expect(session.queueSend("chat", send)).toBe(true);
+      allowed = false;
+      revoke();
+      stopping.resolve();
+      await finished;
+      expect(session.getSnapshot().state.phase).toBe("idle");
+      expect(session.getSnapshot().pendingSendOwnerKey).toBeNull();
+      expect(unsubscribe).toHaveBeenCalledOnce();
+      expect(attach).not.toHaveBeenCalled();
+      expect(transcribe).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps on-device dictation available in a protected chat", async () => {
+    const { session } = createSession();
+    const commit = vi.fn();
+    await session.start({
+      ...createVoiceInputTarget("chat", () => "", commit, { start: 0, end: 0 }),
+      externalAudio: { allowed: () => false, watch: () => () => {} },
+    });
+    await session.controller.stop();
+    expect(commit).toHaveBeenCalledWith("spoken text", expect.any(Object), expect.any(Function));
+  });
 
   it("appends to the starting draft after its screen leaves and another draft opens", async () => {
     const { session, recorder } = createSession();

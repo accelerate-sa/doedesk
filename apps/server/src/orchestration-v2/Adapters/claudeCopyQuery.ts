@@ -5,6 +5,7 @@ import type { WorkingCopy } from "@t3tools/provider-core/server/workingCopy";
 interface ConfinableQuery {
   readonly cwd?: string | undefined;
   readonly settings?: unknown;
+  readonly extraArgs?: Readonly<Record<string, string | null>> | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly hooks?: Readonly<Record<string, ReadonlyArray<unknown> | undefined>> | undefined;
   readonly disallowedTools?: ReadonlyArray<string> | undefined;
@@ -18,6 +19,17 @@ type Settings = Readonly<Record<string, unknown>>;
 const settingsObject = (settings: unknown): Settings =>
   typeof settings === "object" && settings !== null ? (settings as Settings) : {};
 
+// A browser extension runs outside the sandbox. Windows environment names ignore case.
+export const claudeCopyEnvironment = <Value>(env: Readonly<Record<string, Value>>) =>
+  Object.fromEntries(
+    Object.entries(env).filter(([name]) => name.toUpperCase() !== "CLAUDE_CODE_ENABLE_CFC"),
+  );
+
+export const claudeCopyExtraArgs = (args: ConfinableQuery["extraArgs"]) => {
+  const { chrome: _chrome, ...rest } = args ?? {};
+  return { ...rest, "no-chrome": null };
+};
+
 /**
  * The keys that keep a session in its copy, laid over any settings, so a change of settings
  * while the session runs cannot take them off.
@@ -25,15 +37,18 @@ const settingsObject = (settings: unknown): Settings =>
 export const withCopyConfinement = <Flags extends object>(
   settings: Flags | undefined,
   confinement: Settings,
-): Flags =>
-  ({
+): Flags => {
+  const env = settingsObject(settings).env;
+  return {
     ...settings,
     ...confinement,
+    ...(env === undefined ? {} : { env: claudeCopyEnvironment(settingsObject(env)) }),
     permissions: {
       ...settingsObject(settingsObject(settings).permissions),
       ...settingsObject(confinement.permissions),
     },
-  }) as Flags;
+  } as Flags;
+};
 
 /**
  * A Claude Code query as it is started in a chat's de-identified copy, whole in the app's
@@ -82,7 +97,8 @@ export const confineClaudeQuery = <Query extends ConfinableQuery, Servers extend
       disallowedTools: [
         ...new Set([...(options.disallowedTools ?? []), ...session.disallowedTools]),
       ],
-      env: { ...options.env, ...session.environment },
+      extraArgs: claudeCopyExtraArgs(options.extraArgs),
+      env: { ...claudeCopyEnvironment(options.env ?? {}), ...session.environment },
       hooks: {
         ...hooks,
         // The copy's check runs first: a tool that reaches outside is refused before any other.

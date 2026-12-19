@@ -1,3 +1,5 @@
+export const LAUNCH_MARK_SIZE = 120;
+
 export type MobileStageLabel = "Dev" | "Nightly";
 
 export function resolveMobileStageLabel(appVariant: unknown): MobileStageLabel | null {

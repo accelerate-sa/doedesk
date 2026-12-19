@@ -7528,7 +7528,19 @@
   "e8a92d32a91b77de": "Failed to unpin chat",
   "ae6220100ae41e2c": "Failed to reorder active chats",
   "37b3b8f79f64dd96": "Failed to reorder pinned chats",
+  "069d98ba9ecc7f87": "Failed to update the chat group",
   "e5438325d7d20fa3": "Failed to snooze chat",
+  "e7a370a8c732c022": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Failed to snooze ", ["count"], " chat"],
+        "other": ["Failed to snooze ", ["count"], " chats"]
+      }
+    ]
+  ],
+  "de44fbe6ad334106": "Failed to snooze chats",
   "4155b76a259950e4": ["搞定（", ["count"], "）"],
   "09c559484f1464e3": ["稍后处理（", ["count"], "）"],
   "bc5ec5a92e253965": "自定义…",
@@ -7559,6 +7571,7 @@
   "1eea5b4967296240": "This permanently clears conversation history for this chat.",
   "a7c783438aca0afd": "Failed to delete chat",
   "ccd56e7e68ef9aac": "Search folders",
+  "90a281ebed30fa10": "Search folders...",
   "68d8b1bec216fe5d": "Chat search results",
   "0a97d29c0dd39473": "Couldn't search chat messages",
   "583e90aa5d166e04": "No chats found",
@@ -8449,6 +8462,7 @@
   "3a4c225aaed3fca1": "This computer does not support linking this pull request.",
   "9133f5853fb54758": "关联更新被中断。",
   "a2aa9ead8070e476": "无法移除文件夹",
+  "347d633c4d0f5f91": "Could not start without a folder",
   "21db41cd2ce37666": "模型偏好未保存",
   "66e62841a76eeb10": "无法加载已保存的模型偏好，请重试。",
   "de8fbb2569e34724": "收藏未保存",
@@ -9359,6 +9373,7 @@
     " 以开始"
   ],
   "ddd5321c276497b3": "Add a folder to start",
+  "97049f2ae858e2ea": "No matching folders.",
   "14d075f0554b44f9": ["What should we work on in ", ["project"], "?"],
   "a74eb96e6aa6c0f0": "What should we work on?",
   "2c283e575bd29741": "媒体",
@@ -10970,6 +10985,7 @@
   "8c71758430c45dfe": "请减少剪贴板内容，或把较短的摘录另存为文件。",
   "61f63d3502263578": ["无法把 ", ["name"], " 放入这条消息"],
   "57a1ed5a183f619f": [["reason"], " 请移除这个标签，或重新添加文件。"],
+  "039df9e164b8d20c": "Switch response model for this chat",
   "23716f4f25ef786d": "The computer it came from is not connected.",
   "3b535f8a96e91861": "The computer it came from is not reachable right now.",
   "d74c7426ed29a425": "原始附件已不可用。",
@@ -14552,6 +14568,7 @@
   "ec4bf0bce12d6b9c": "正在关联…",
   "3e42814d5a07cf27": "关联",
   "2fa87a620c5db1e0": "关联 PR",
+  "23f2b45061b632a2": "Attach a pull request to this chat by its URL, or by its number for this chat's repository.",
   "0c29d9cc83d6b7a4": "无法保存维护者权限",
   "0132728080519974": [
     "复制 ",
@@ -18705,6 +18722,8 @@
   "bb6cd3da051f9de8": "预览 · 仅限桌面端",
   "ad1f1aefc728e522": "各工作副本的操作不同",
   "05cca2c86b13b183": "请在上方选定一个工作副本后编辑其操作列表。在此添加操作会将其加入所有选中的工作副本。",
+  "72f111d7795f4668": "Runs in each folder's checkout or worktree, with an optional shortcut.",
+  "918bf4041aa79924": "Runs in this folder's checkout or worktree, with an optional shortcut.",
   "90e03ca401b2b7cc": "t3.json 无效",
   "29095c755b4a1320": "此工作副本的 t3.json 无法解析，其中声明的所有操作和图标都会忽略。请检查 JSON 语法和图标值。",
   "df4cf566c6d08a4b": "导入脚本",
@@ -18882,6 +18901,7 @@
   "f1e5c1be1ac92361": "批准",
   "fcb5f3c4d4753326": "此连接无法批准命令。请使用可以使用终端的客户端。",
   "a39cc6fcc0f5d5b7": "Choose a folder to manage its name, icon, checkouts and actions.",
+  "4b2c703664b64e7c": "Your folders",
   "4a4a078b4857e2f6": "Show all computers",
   "eb576a5feda7b535": "打开",
   "e134599f9e75ef5e": "强调色色相",
@@ -21749,6 +21769,7 @@
   "d2093947a3362732": ["选项 ", ["position"], " 至少需要一个可选值。"],
   "34a4998e4c2bc901": ["选项 ", ["position"], " 有一个可选值没有值。"],
   "57566b470456f551": ["选项 ", ["position"], "：可选值“", ["choiceId"], "”被重复使用。"],
+  "c407a37a035c8612": "Multiple hosts match this SSH destination. Select the computer to edit its hosts.",
   "95718a00df63ac3d": "Expo 模拟器",
   "7d2a93d7aab29b08": [
     "最多同时 ",
@@ -22133,6 +22154,7 @@
   ],
   "edb38fdc9f7c97fa": "未发送的草稿",
   "90a349d827d1dcf5": "丢弃草稿",
+  "f3176c47ca5aa9c4": "Filter computers",
   "849be05c37ee95a4": "拖入文件夹需要使用桌面应用",
   "ceb1cf4fd98f9eea": "Browsers do not share folder paths. Use Add folder to choose a folder.",
   "559c03ba240f117f": "尚未连接本机的服务器",
@@ -22215,6 +22237,18 @@
     ]
   ],
   "5d951bbad16901a1": "已置顶",
+  "bca706349f0be877": "No computers",
+  "8c0c7b4f2067b784": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " computer"],
+        "other": [["count"], " computers"]
+      }
+    ]
+  ],
+  "6b504027210e3bb2": ["Folders: ", ["projects"]],
   "c44f94c59e5d5430": [
     [
       "count",
@@ -23569,28 +23603,13 @@
   "a348c948219c6dbf": "恢复内置前端",
   "7ce4baaec52762dd": "返回主窗口以开始侧聊。",
   "646a8bc95b317f8c": "复制会话",
-  "a98430e73239726f": "添加项目",
   "7bb1f03cc97c271a": "添加项目失败",
   "49bebc42afdc9546": "文件夹名称末尾有空白字符，项目路径无法保留这些字符。请重命名文件夹后重新选择。",
-  "01059eb93804de5a": "添加项目",
   "b7d923328bbaa631": ["添加面板 (", ["shortcut"], ")"],
-  "0deb66c028bd202e": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["稍后处理 ", ["count"], " 个会话失败"]
-      }
-    ]
-  ],
-  "a775ec2c21165f4b": "无法将会话设为稍后处理",
   "f6781685f0d26730": "添加到分组…",
   "78b96e6088c4cb45": "从分组中移除",
-  "2a75a0477e58f02c": ["项目：", ["projects"]],
   "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
-  "c5411f9b4e5753a8": "搜索项目…",
-  "a39800db88f2d5c6": [["project"], " 的项目设置"],
-  "44ef83b3044fe629": "未能更新会话分组",
+  "65046fec0ef1fff0": ["Folder settings for ", ["project"]],
   "69b4919df47f81df": "请检查连接并重试。",
   "3f6d72fd4277b411": "添加到分组",
   "1d712cbfb1c36bc6": "分组名称",
@@ -23639,7 +23658,6 @@
   "c15e52da0ef2e91b": "移至分组…",
   "acddde18cffaf642": "移至分组",
   "f5abe37d221769d7": "新建分组…",
-  "d485924edc843cf7": "无法在没有项目的情况下开始",
   "44b60fcd0e8fdf12": "此连接无权更改所选环境上的设置。",
   "54604e3f4e62f601": ["取消置顶分组“", ["name"], "”？"],
   "a7c968e6e1d16e87": "这会将分组中的会话移出置顶区域。",
@@ -23697,7 +23715,6 @@
   "d7cb45af5c78b157": "本地检出或工作树",
   "0f8f5455c3cd666f": ["已创建 ", ["label"]],
   "e33b2780c2056117": ["已编辑 ", ["label"]],
-  "9b9e4718603d7ee4": "切换这个会话使用的回复模型",
   "18617c48ad63b6fb": "从最后一条回复分叉",
   "3a642798c6a63f6d": "暂存的线程提及属于另一个环境",
   "766a05f89d701f65": "请在能读取这些线程的环境中恢复这条提示词。",
@@ -23709,7 +23726,6 @@
   "742ebcf8df19d4d8": "评论",
   "04251538afa1eaf4": "所有者",
   "ee4d104c54e60bd3": "智能体",
-  "c58ba8b3cb30b7ea": "导入项目及其会话",
   "f77d000c0710f066": "启用",
   "d623762e04508b76": [
     {
@@ -23832,11 +23848,8 @@
   "bfe8496c33b2169d": "后台压缩",
   "ef9d2fa913e924e7": "此 MCP 服务器已不存在。",
   "53504c3ce6a2d7d3": "默认操作",
-  "863dde9b86f04626": "此环境中的每个项目都会继承，除非另行覆盖。",
-  "eafd7a8385a152ce": "在每个项目的工作副本或工作树中运行，可设置快捷键。",
-  "fc15ae821dce55c3": "在此工作副本或其工作树中运行，可设置快捷键。",
+  "bfb36203e72063f8": "Inherited by every folder on this computer unless overridden.",
   "35d8256c1b3e02ba": "添加",
-  "1fc8349c3ff7e61a": "你的项目",
   "6a1b4100eb1d93cb": "可访问你的 Atlassian 账户能访问的所有仓库。",
   "f747f15315fb3022": "创建 API 令牌",
   "077259073ec2e2e7": "暂无定时任务",
@@ -23867,7 +23880,6 @@
   "b2c855fe7aff25cf": "运行于",
   "43ce31475247915b": "自动更新提供商 CLI",
   "f1dda22dd1fee9bf": "在没有智能体工作时安装较新的提供商 CLI。需要启用提供商更新检查；固定版本或手动安装的 CLI 将保持不变。",
-  "51bac5d7ec223674": "所有环境",
   "4982cc81f15d2b83": [
     [
       "count",
@@ -23905,7 +23917,6 @@
   "5d91deb6e6c5cb88": "就绪",
   "d659486fcc3a2f0b": ["首次听写将使用 ", ["label"], "，音频会留在这台电脑上。"],
   "d72471303c3d1414": "识别",
-  "5f56e603cfa1d39e": "多个主机匹配这个 SSH 目标。请选择要编辑其主机的环境。",
   "ee3a7b625ec7399d": "此连接无权更改主环境上的设置。",
   "68449937bfdab97c": "请重新连接所选环境以修改此设置。",
   "2e31de228d8d4aa6": "这是环境级设置，请先选择一个环境再修改。",
@@ -23952,16 +23963,6 @@
       }
     ]
   ],
-  "5758f87ffa26c1a3": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " 个环境"]
-      }
-    ]
-  ],
-  "6595ad358d877e28": "筛选环境",
   "df402692553d8fd4": "其他输出",
   "4b3c32488aeb6888": ["此设备在 ", ["host"], " 上的登录状态已过期"],
   "4f999b756625e3c9": ["此设备对 ", ["host"], " 的访问权限已被撤销"],
@@ -24160,6 +24161,7 @@
   "fd57ce952a2aa416": "可选",
   "22061727f95c9104": "门控脚本",
   "b751a2090c6d9411": "在每次计划运行前执行。仅当它以 0 退出时才启动代理。",
+  "252703ca9b93fdbb": "This task checks a condition before it runs. You can edit it in Developer mode.",
   "f80e32a081fb3147": "恢复会话",
   "afa99739f00a3690": "与访客共享…",
   "7e902de2e09b5afc": "唤醒",

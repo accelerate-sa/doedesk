@@ -62,7 +62,7 @@ export function ProjectsSettings() {
           <div className="flex flex-1 flex-col justify-center gap-4">
             <PageEmptyState
               icon={<FolderOpenIcon />}
-              title={gt`Choose a project`}
+              title={gt`Choose a folder`}
               description={gt`Choose a folder to manage its name, icon, checkouts and actions.`}
             >
               <Button
@@ -71,12 +71,12 @@ export function ProjectsSettings() {
                 onClick={() => openCommandPalette({ open: "add-project" })}
               >
                 <FolderPlusIcon />
-                <T>Add project</T>
+                <T>Add folder</T>
               </Button>
             </PageEmptyState>
             <ImportProjectsSection />
             {projectScopeMenuGroups(groups, value).length > 0 ? (
-              <SettingsSection title={gt`Your projects`} variant="plain">
+              <SettingsSection title={gt`Your folders`} variant="plain">
                 <SettingsScopeNotice inline target="project" />
               </SettingsSection>
             ) : null}
@@ -93,7 +93,7 @@ function ImportProjectsSection() {
   const gt = useGT();
   const { environment } = useSettingsScope();
   if (!environment) return null;
-  const title = gt`Import projects and their threads`;
+  const title = gt`Import folders and their chats`;
   return (
     <SettingsSection title={title} hideTitle>
       <SettingsRow

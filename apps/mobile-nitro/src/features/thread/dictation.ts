@@ -40,7 +40,7 @@ export type Dictation = {
  * the floating edge pill).
  */
 export function useDictation(draft: VoiceInputTarget & { readonly disabled: boolean }): Dictation {
-  const global = useGlobalVoiceInput();
+  const global = useGlobalVoiceInput(!draft.unmasked);
   const isFocused = useIsFocused();
   const draftRef = useRef(draft);
   useLayoutEffect(() => {

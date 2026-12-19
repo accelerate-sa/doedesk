@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- The rules are exercised against real files in a temporary folder.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

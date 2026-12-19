@@ -3,6 +3,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { assert, describe, it } from "@effect/vitest";
+import { ClaudeSettings } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import {
   codexCopyConfig,
   CopyPlaceError,
@@ -14,8 +16,16 @@ import {
 import { setWorkingCopyLookup, type WorkingCopy } from "@t3tools/provider-core/server/workingCopy";
 import * as Effect from "effect/Effect";
 
-import { confineClaudeQuery, withCopyConfinement } from "./claudeCopyQuery.ts";
-import { claudeRuntimeQueryPolicyForRuntimePolicy } from "./ClaudeAdapter.ts";
+import {
+  claudeCopyEnvironment,
+  confineClaudeQuery,
+  withCopyConfinement,
+} from "./claudeCopyQuery.ts";
+import {
+  claudeRuntimeQueryPolicyForRuntimePolicy,
+  makeClaudeQueryOptions,
+  CLAUDE_DEFAULT_INSTANCE_ID,
+} from "./ClaudeAdapter.ts";
 import { buildCodexTurnStartParams, codexMcpServerNames } from "./CodexAdapter.ts";
 import {
   codexContainedThreadConfig,
@@ -23,6 +33,7 @@ import {
   codexWindowsProgram,
 } from "./codexCopyThread.ts";
 
+const claudeWithChrome = Schema.decodeSync(ClaudeSettings)({ launchArgs: "--chrome --verbose" });
 const copy: WorkingCopy = {
   work: "/Users/Shared/DoeDesk/1a2b3c4d/work",
   temp: "/Users/Shared/DoeDesk/1a2b3c4d/t",
@@ -74,6 +85,56 @@ describe("a Claude Code query in a de-identified copy", () => {
     assert.deepInclude(options.env, { PATH: "/usr/bin", CLAUDE_CODE_TMPDIR: copy.temp });
     // The person's folder is in no setting: both programs send their rules with every request.
     assert.notInclude(JSON.stringify([options.settings, options.env]), "Marta");
+  });
+
+  it("keeps explicit Chrome access out of the copy, including settings and the final process environment", () => {
+    const environment: NodeJS.ProcessEnv = {
+      CLAUDE_CODE_ENABLE_CFC: "1",
+      Claude_Code_Enable_Cfc: "1",
+      KEEP: "yes",
+    };
+    const query = () =>
+      makeClaudeQueryOptions({
+        cwd: copy.work,
+        nativeThreadId: "test-copy",
+        resume: false,
+        modelSelection: { instanceId: CLAUDE_DEFAULT_INSTANCE_ID, model: "claude-sonnet-4-6" },
+        environment,
+        settings: claudeWithChrome,
+      });
+    const plain = query();
+    assert.property(plain.extraArgs, "chrome");
+    assert.notProperty(plain.extraArgs, "no-chrome");
+    assert.deepStrictEqual(plain.env, environment);
+    setWorkingCopyLookup({
+      byFolder: (cwd) => (cwd === copy.work ? copy : undefined),
+      byThread: () => undefined,
+    });
+    try {
+      const protectedQuery = query();
+      assert.notProperty(protectedQuery.extraArgs, "chrome");
+      assert.property(protectedQuery.extraArgs, "no-chrome");
+      assert.property(protectedQuery.extraArgs, "verbose");
+      assert.deepStrictEqual(protectedQuery.env, { KEEP: "yes" });
+      const { options, confinement } = confineClaudeQuery({
+        options: { ...plain, settings: { env: environment } },
+        copy,
+        core,
+        mcpServers: undefined,
+        platform: "win32",
+        ownMcpServer: "t3-code",
+        contained: { home: "C:\\copy\\.claude" },
+      });
+      assert.notProperty(options.extraArgs, "chrome");
+      assert.property(options.extraArgs, "no-chrome");
+      assert.notProperty(options.env, "CLAUDE_CODE_ENABLE_CFC");
+      assert.notProperty(options.env, "Claude_Code_Enable_Cfc");
+      assert.deepInclude(options.settings, { env: { KEEP: "yes" } });
+      assert.deepEqual(withCopyConfinement({ env: environment }, confinement).env, { KEEP: "yes" });
+      assert.deepEqual(options.env, claudeCopyEnvironment({ ...options.env, ...environment }));
+    } finally {
+      setWorkingCopyLookup({ byFolder: () => undefined, byThread: () => undefined });
+    }
   });
 
   it("keeps the confinement when the session's settings change while it runs", () => {

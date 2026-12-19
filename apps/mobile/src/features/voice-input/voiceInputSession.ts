@@ -27,6 +27,11 @@ export type VoiceInputTarget = {
   readonly readResetGeneration?: (() => number) | undefined;
   readonly commitDraft: VoiceInputControllerDependencies["commitDraft"];
   readonly recordingHandler?: VoiceRecordingHandler | null;
+  /** An external recording stays bound to this draft's privacy choice even after navigation. */
+  readonly externalAudio?: {
+    readonly allowed: () => boolean;
+    readonly watch: (revoke: () => void) => () => void;
+  };
 };
 
 export type VoiceInputSnapshot = {
@@ -58,6 +63,7 @@ export type VoiceInputSessionDependencies = Omit<
   | "canStart"
 > & {
   readonly canStart: (rawAudio: boolean) => boolean;
+  readonly remoteDestination: () => boolean;
   /** Reads the live recorder, or null when it is not capturing. */
   readonly sampleRecording: () => VoiceRecordingSample | null;
   /** Levels change every metering tick, so they bypass React state. */
@@ -95,6 +101,7 @@ export class VoiceInputSession {
   readonly controller: VoiceInputController;
   private readonly dependencies: VoiceInputSessionDependencies;
   private target: VoiceInputTarget | null = null;
+  private stopWatchingAudio: (() => void) | undefined;
   private nextTranscriptId = 0;
   private transcript: {
     id: number;
@@ -127,7 +134,9 @@ export class VoiceInputSession {
     this.dependencies = dependencies;
     this.controller = new VoiceInputController({
       ...dependencies,
-      canStart: () => dependencies.canStart(this.snapshot.rawAudio),
+      canStart: () => this.target !== null && this.canStart(this.target),
+      getTranscriber: () =>
+        this.target && this.canStart(this.target) ? dependencies.getTranscriber() : null,
       getRecordingHandler: () => this.target?.recordingHandler ?? null,
       onStateChange: (state) => this.handleStateChange(state),
       waitForDraft: (signal) => this.target?.waitForDraft?.(signal),
@@ -259,13 +268,28 @@ export class VoiceInputSession {
     return true;
   }
 
+  private canStart(target: VoiceInputTarget) {
+    const rawAudio = Boolean(target.recordingHandler);
+    if (
+      (rawAudio || this.dependencies.remoteDestination()) &&
+      target.externalAudio?.allowed() === false
+    )
+      return false;
+    return this.dependencies.canStart(rawAudio);
+  }
+
   start(target: VoiceInputTarget): Promise<void> {
     const rawAudio = Boolean(target.recordingHandler);
-    if (!this.dependencies.canStart(rawAudio)) return Promise.resolve();
+    if (!this.canStart(target)) return Promise.resolve();
     if (voiceInputBlocksSubmission(this.controller.currentState)) return Promise.resolve();
     this.pendingSend = null;
     this.transcript = null;
     this.target = target;
+    this.stopWatchingAudio?.();
+    this.stopWatchingAudio =
+      rawAudio || this.dependencies.remoteDestination()
+        ? target.externalAudio?.watch(() => this.cancel(target.ownerKey))
+        : undefined;
     const draft = target.readDraft();
     this.startRevision = target.readResetGeneration?.() ?? draft?.text ?? null;
     this.publish({
@@ -277,6 +301,7 @@ export class VoiceInputSession {
   }
 
   dispose(): void {
+    this.stopWatchingAudio?.();
     clearTimeout(this.silenceTimer);
     this.pendingSend = null;
     this.controller.dispose();
@@ -285,6 +310,10 @@ export class VoiceInputSession {
   }
 
   private handleStateChange(state: VoiceInputState): void {
+    if (state.phase === "idle" || state.phase === "error") {
+      this.stopWatchingAudio?.();
+      this.stopWatchingAudio = undefined;
+    }
     if (this.silenceTimer !== undefined && this.snapshot.state !== state) {
       clearTimeout(this.silenceTimer);
       this.silenceTimer = undefined;

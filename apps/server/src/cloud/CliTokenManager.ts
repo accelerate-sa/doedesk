@@ -226,8 +226,9 @@ export const make = Effect.fn("CloudCliTokenManager.make")(function* (options?: 
     Effect.mapError((cause) => new CloudCliCredentialReadError({ cause })),
   );
 
-  const mint = Effect.fn("cloud.account.mint_relay_token")(function* () {
-    const available = yield* candidates();
+  const mint = Effect.fn("cloud.account.mint_relay_token")(function* (
+    available: ReadonlyArray<Candidate>,
+  ) {
     if (available.length === 0) {
       cached = null;
       return Option.none<CloudAccountToken>();
@@ -271,13 +272,16 @@ export const make = Effect.fn("CloudCliTokenManager.make")(function* (options?: 
       : Option.none<CloudAccountToken>();
   });
 
-  const getExisting = semaphore.withPermits(1)(mint());
+  // A mint that began before sign-out must finish before the credential and its cache are cleared.
+  const serialized = semaphore.withPermits(1);
+  const getExisting = serialized(candidates().pipe(Effect.flatMap(mint)));
 
   const access = Effect.gen(function* () {
-    const account = Option.fromNullishOr((yield* candidates())[0]);
+    const available = yield* candidates();
+    const account = Option.fromNullishOr(available[0]);
     if (Option.isNone(account)) return { signedIn: false, accountLabel: null, token: null };
     const accountLabel = account.value.session.label;
-    return yield* getExisting.pipe(
+    return yield* mint(available).pipe(
       Effect.map((token) => ({
         signedIn: Option.isSome(token),
         accountLabel,
@@ -292,6 +296,7 @@ export const make = Effect.fn("CloudCliTokenManager.make")(function* (options?: 
     Effect.mapError((cause) =>
       isCloudCliCredentialReadError(cause) ? cause : new CloudCliCredentialReadError({ cause }),
     ),
+    serialized,
     Effect.withSpan("cloud.account.access"),
   );
 
@@ -299,8 +304,12 @@ export const make = Effect.fn("CloudCliTokenManager.make")(function* (options?: 
     signInClient: Effect.succeed(client),
     access,
     getExisting,
-    hasCredential: candidates().pipe(Effect.map((available) => available.length > 0)),
+    hasCredential: candidates().pipe(
+      Effect.map((available) => available.length > 0),
+      serialized,
+    ),
     account: candidates().pipe(
+      serialized,
       Effect.map((available) =>
         Option.map(Option.fromNullishOr(available[0]), (candidate) => ({
           label: candidate.session.label,
@@ -315,20 +324,23 @@ export const make = Effect.fn("CloudCliTokenManager.make")(function* (options?: 
         ),
         Effect.mapError((cause) => new CloudCliAuthorizationError({ cause })),
       );
-    }),
-    clear: Effect.gen(function* () {
-      const session = yield* readCliSession().pipe(
-        Effect.orElseSucceed(() => Option.none<CloudAccountSession>()),
-      );
       cached = null;
-      yield* secrets
-        .remove(CLOUD_ACCOUNT_SESSION_SECRET)
-        .pipe(Effect.mapError((cause) => new CloudCliCredentialRemovalError({ cause })));
-      // Best effort: the session is forgotten here whether or not DoeDesk Cloud hears of it.
-      if (Option.isSome(session)) {
-        yield* Effect.promise(() => client.signOut(session.value.token));
-      }
-    }),
+    }, serialized),
+    clear: serialized(
+      Effect.gen(function* () {
+        const session = yield* readCliSession().pipe(
+          Effect.orElseSucceed(() => Option.none<CloudAccountSession>()),
+        );
+        cached = null;
+        yield* secrets
+          .remove(CLOUD_ACCOUNT_SESSION_SECRET)
+          .pipe(Effect.mapError((cause) => new CloudCliCredentialRemovalError({ cause })));
+        // Best effort: the session is forgotten here whether or not DoeDesk Cloud hears of it.
+        if (Option.isSome(session)) {
+          yield* Effect.promise(() => client.signOut(session.value.token));
+        }
+      }),
+    ),
   });
 });
 

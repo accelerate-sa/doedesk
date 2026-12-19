@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- The sandbox profile builder requires synchronous native path resolution.
 import * as NodePath from "node:path";
 
 import {

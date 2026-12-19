@@ -311,8 +311,8 @@ function DraftHeroProjectPicker({
 }) {
   const gt = useGT();
   const triggerLabel = isScratchDraft
-    ? gt`No project`
-    : (resolvedProjectTitle ?? gt`Choose a project`);
+    ? gt({ context: "a chat that is not in any folder" })`No folder`
+    : (resolvedProjectTitle ?? gt`Choose a folder`);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [popupMounted, setPopupMounted] = useState(false);
   const hasPopupContent = pickerOpen || popupMounted;
@@ -361,7 +361,7 @@ function DraftHeroProjectPicker({
         });
   const labelForKey = (key: string) =>
     key === ADD_PROJECT_VALUE
-      ? gt`Add project`
+      ? gt`Add folder`
       : (projectEntryByKey.get(key)?.group.displayName ?? key);
   const selectedKey =
     activeProjectKey.length > 0 && orderedKeys.includes(activeProjectKey) ? activeProjectKey : null;
@@ -446,8 +446,8 @@ function DraftHeroProjectPicker({
         render={<TooltipScrollDismissArea holdPositionOnExit />}
       >
         <ComboboxSearchInput
-          aria-label={gt`Search projects`}
-          placeholder={gt`Search projects...`}
+          aria-label={gt`Search folders`}
+          placeholder={gt`Search folders...`}
           value={pickerQuery}
           onChange={(event) => setPickerQuery(event.target.value)}
           onKeyDown={(event) => {
@@ -462,7 +462,7 @@ function DraftHeroProjectPicker({
           }}
         />
         <ComboboxEmpty>
-          <T>No matching projects.</T>
+          <T>No matching folders.</T>
         </ComboboxEmpty>
         <VirtualizedComboboxList
           items={filteredKeys}

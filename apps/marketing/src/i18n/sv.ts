@@ -16,9 +16,6 @@ export const sv: Messages = {
     mitLicensed: "MIT-licensierad",
     iosApp: "App för iOS",
     androidApp: "App för Android",
-    terms: "Villkor",
-    privacy: "Integritet",
-    security: "Säkerhet",
   },
   home: {
     title: "T3 Code | Kontrollpanelen med öppen källkod för kodagenter",

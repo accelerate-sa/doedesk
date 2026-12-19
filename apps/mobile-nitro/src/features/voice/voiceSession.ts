@@ -130,6 +130,9 @@ export type VoiceInputTarget = {
   readonly readDraft: () => VoiceDraftSnapshot | null;
   readonly commitDraft: (text: string, selection: VoiceDraftSnapshot["selection"]) => void;
   readonly recordingHandler: VoiceRecordingHandler | null;
+  readonly unmasked: boolean;
+  readonly allowExternalAudio: () => boolean;
+  readonly watchExternalAudio: (revoke: () => void) => () => void;
 };
 
 export type VoiceInputSnapshot = {
@@ -164,7 +167,10 @@ const rawAudioEnabledAtom = Atom.make((get) => {
   return preferences.dictationEnabled && preferences.rawAudioEnabled === true;
 });
 
-function canStartVoice(rawAudio: boolean): boolean {
+function canStartVoice(target: VoiceInputTarget): boolean {
+  const rawAudio = target.recordingHandler !== null;
+  if ((rawAudio || appAtomRegistry.get(voiceRouteAtom) !== null) && !target.allowExternalAudio())
+    return false;
   return appAtomRegistry.get(rawAudio ? rawAudioEnabledAtom : dictationEnabledAtom);
 }
 
@@ -179,6 +185,7 @@ class GlobalVoiceSession {
   private readonly listeners = new Set<() => void>();
   private meteringTimer: ReturnType<typeof setInterval> | null = null;
   private silenceTimer: ReturnType<typeof setTimeout> | null = null;
+  private stopWatchingAudio: (() => void) | undefined;
   private unsubscribeRoute: (() => void) | null = null;
   private unsubscribeRawAudio: (() => void) | null = null;
   private unsubscribeDictation: (() => void) | null = null;
@@ -216,10 +223,15 @@ class GlobalVoiceSession {
 
   start(target: VoiceInputTarget): Promise<void> {
     const rawAudio = target.recordingHandler !== null;
-    if (!canStartVoice(rawAudio)) return Promise.resolve();
+    if (!canStartVoice(target)) return Promise.resolve();
     const controller = this.ensureController();
     if (voiceInputBlocksSubmission(controller.currentState)) return Promise.resolve();
     this.target = target;
+    this.stopWatchingAudio?.();
+    this.stopWatchingAudio =
+      rawAudio || appAtomRegistry.get(voiceRouteAtom) !== null
+        ? target.watchExternalAudio(() => this.cancel(target.ownerKey))
+        : undefined;
     this.setPendingSend(null);
     this.publish({ ...this.snapshot, rawAudio });
     return controller.start();
@@ -305,11 +317,11 @@ class GlobalVoiceSession {
     });
     this.controller = new VoiceInputController({
       recorder: this.recorder,
-      canStart: () => canStartVoice(this.snapshot.rawAudio),
+      canStart: () => this.target !== null && canStartVoice(this.target),
       getRecordingHandler: () => this.target?.recordingHandler ?? null,
       getTranscriber: () => {
         const route = appAtomRegistry.get(voiceRouteAtom);
-        if (route !== null) return route.transcriber;
+        if (route !== null) return this.target?.allowExternalAudio() ? route.transcriber : null;
         return isLocalAppleSpeechAvailable() ? appleTranscriber : null;
       },
       requestPermission: async () => {
@@ -348,6 +360,10 @@ class GlobalVoiceSession {
   }
 
   private handleStateChange(state: VoiceInputState): void {
+    if (state.phase === "idle" || state.phase === "error") {
+      this.stopWatchingAudio?.();
+      this.stopWatchingAudio = undefined;
+    }
     if (state.phase === "idle" && this.target?.recordingHandler) this.target = null;
     const previousPhase = this.snapshot.state.phase;
     let elapsedSeconds = this.snapshot.elapsedSeconds;
@@ -432,6 +448,7 @@ class GlobalVoiceSession {
   }
 
   dispose(): void {
+    this.stopWatchingAudio?.();
     if (this.silenceTimer !== null) clearTimeout(this.silenceTimer);
     this.silenceTimer = null;
     this.unsubscribeRoute?.();
@@ -527,7 +544,7 @@ export function useLocalSpeechAvailable(): boolean {
   );
 }
 
-export function useGlobalVoiceInput() {
+export function useGlobalVoiceInput(localOnly = false) {
   const enabled = useAtomValue(dictationEnabledAtom);
   const route = useAtomValue(voiceRouteAtom);
   const snapshot = useSyncExternalStore(
@@ -537,7 +554,8 @@ export function useGlobalVoiceInput() {
   );
   const m = useMessages();
   const localSpeech = useLocalSpeechAvailable();
-  const isAvailable = enabled && (route !== null ? route.transcriber !== null : localSpeech);
+  const isAvailable =
+    enabled && (route !== null ? !localOnly && route.transcriber !== null : localSpeech);
   return {
     ...snapshot,
     state: resolveVoiceInputState(snapshot.state, m),

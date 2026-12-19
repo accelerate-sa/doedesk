@@ -8127,7 +8127,19 @@
   "e8a92d32a91b77de": "Failed to unpin chat",
   "ae6220100ae41e2c": "Failed to reorder active chats",
   "37b3b8f79f64dd96": "Failed to reorder pinned chats",
+  "069d98ba9ecc7f87": "Failed to update the chat group",
   "e5438325d7d20fa3": "Failed to snooze chat",
+  "e7a370a8c732c022": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Failed to snooze ", ["count"], " chat"],
+        "other": ["Failed to snooze ", ["count"], " chats"]
+      }
+    ]
+  ],
+  "de44fbe6ad334106": "Failed to snooze chats",
   "4155b76a259950e4": ["Resolver (", ["count"], ")"],
   "09c559484f1464e3": ["Posponer (", ["count"], ")"],
   "bc5ec5a92e253965": "Personalizado…",
@@ -8158,6 +8170,7 @@
   "1eea5b4967296240": "This permanently clears conversation history for this chat.",
   "a7c783438aca0afd": "Failed to delete chat",
   "ccd56e7e68ef9aac": "Search folders",
+  "90a281ebed30fa10": "Search folders...",
   "68d8b1bec216fe5d": "Chat search results",
   "0a97d29c0dd39473": "Couldn't search chat messages",
   "583e90aa5d166e04": "No chats found",
@@ -9145,6 +9158,7 @@
   "3a4c225aaed3fca1": "This computer does not support linking this pull request.",
   "9133f5853fb54758": "Se interrumpió la actualización del vínculo.",
   "a2aa9ead8070e476": "No se pudo quitar la carpeta",
+  "347d633c4d0f5f91": "Could not start without a folder",
   "21db41cd2ce37666": "Preferencias de modelos no guardadas",
   "66e62841a76eeb10": "No se pudieron cargar las preferencias de modelos guardadas. Vuelve a intentarlo.",
   "de8fbb2569e34724": "Favoritos no guardados",
@@ -10104,6 +10118,7 @@
     " para empezar"
   ],
   "ddd5321c276497b3": "Add a folder to start",
+  "97049f2ae858e2ea": "No matching folders.",
   "14d075f0554b44f9": ["What should we work on in ", ["project"], "?"],
   "a74eb96e6aa6c0f0": "What should we work on?",
   "2c283e575bd29741": "Multimedia",
@@ -11790,6 +11805,7 @@
   "8c71758430c45dfe": "Reduce el contenido del portapapeles o guarda un fragmento más pequeño como archivo.",
   "61f63d3502263578": ["No se pudo incorporar ", ["name"], " a este mensaje"],
   "57a1ed5a183f619f": [["reason"], " Quita el chip o vuelve a adjuntar el archivo."],
+  "039df9e164b8d20c": "Switch response model for this chat",
   "23716f4f25ef786d": "The computer it came from is not connected.",
   "3b535f8a96e91861": "The computer it came from is not reachable right now.",
   "d74c7426ed29a425": "El adjunto original ya no está disponible.",
@@ -15456,6 +15472,7 @@
   "ec4bf0bce12d6b9c": "Vinculando...",
   "3e42814d5a07cf27": "Vincular",
   "2fa87a620c5db1e0": "Vincular pull request",
+  "23f2b45061b632a2": "Attach a pull request to this chat by its URL, or by its number for this chat's repository.",
   "0c29d9cc83d6b7a4": "No se pudo guardar el acceso de los mantenedores",
   "0132728080519974": [
     "No se pudo copiar el enlace de la ",
@@ -19849,6 +19866,8 @@
   "bb6cd3da051f9de8": "vista previa · solo escritorio",
   "ad1f1aefc728e522": "Acciones distintas entre checkouts",
   "05cca2c86b13b183": "Limita la selección de arriba a un checkout para editar su lista. Añadir una acción aquí la añade a todos los checkouts seleccionados.",
+  "72f111d7795f4668": "Runs in each folder's checkout or worktree, with an optional shortcut.",
+  "918bf4041aa79924": "Runs in this folder's checkout or worktree, with an optional shortcut.",
   "90e03ca401b2b7cc": "t3.json no es válido",
   "29095c755b4a1320": "Existe un t3.json en este checkout, pero no se puede analizar, así que se ignoran todas las acciones e iconos que declara. Revisa la sintaxis JSON y los valores de los iconos.",
   "df4cf566c6d08a4b": "Importar scripts",
@@ -20025,6 +20044,7 @@
   "f1e5c1be1ac92361": "Aprobar",
   "fcb5f3c4d4753326": "Esta conexión no puede aprobar comandos. Usa un cliente que pueda usar el terminal.",
   "a39cc6fcc0f5d5b7": "Choose a folder to manage its name, icon, checkouts and actions.",
+  "4b2c703664b64e7c": "Your folders",
   "4a4a078b4857e2f6": "Show all computers",
   "eb576a5feda7b535": "Abrir",
   "e134599f9e75ef5e": "Tono del color de acento",
@@ -22998,6 +23018,7 @@
     ["choiceId"],
     "\" se usa dos veces."
   ],
+  "c407a37a035c8612": "Multiple hosts match this SSH destination. Select the computer to edit its hosts.",
   "95718a00df63ac3d": "Simuladores de Expo",
   "7d2a93d7aab29b08": [
     "Hasta ",
@@ -23415,6 +23436,7 @@
   ],
   "edb38fdc9f7c97fa": "Borrador sin enviar",
   "90a349d827d1dcf5": "Descartar borrador",
+  "f3176c47ca5aa9c4": "Filter computers",
   "849be05c37ee95a4": "Para soltar carpetas se necesita la app de escritorio",
   "ceb1cf4fd98f9eea": "Browsers do not share folder paths. Use Add folder to choose a folder.",
   "559c03ba240f117f": "El servidor de este equipo aún no está conectado",
@@ -23512,6 +23534,18 @@
     ]
   ],
   "5d951bbad16901a1": "Fijados",
+  "bca706349f0be877": "No computers",
+  "8c0c7b4f2067b784": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " computer"],
+        "other": [["count"], " computers"]
+      }
+    ]
+  ],
+  "6b504027210e3bb2": ["Folders: ", ["projects"]],
   "c44f94c59e5d5430": [
     [
       "count",
@@ -24980,29 +25014,13 @@
   "a348c948219c6dbf": "Restaurar el frontend incluido",
   "7ce4baaec52762dd": "Vuelve a la ventana principal para iniciar un chat lateral.",
   "646a8bc95b317f8c": "Copiar hilo",
-  "a98430e73239726f": "Añadir proyecto",
   "7bb1f03cc97c271a": "No se pudo añadir el proyecto",
   "49bebc42afdc9546": "El nombre de esta carpeta termina con un espacio en blanco, que las rutas de proyecto no pueden conservar. Cambia el nombre de la carpeta y vuelve a seleccionarla.",
-  "01059eb93804de5a": "Añadir proyecto",
   "b7d923328bbaa631": ["Añadir vista al panel (", ["shortcut"], ")"],
-  "0deb66c028bd202e": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["No se pudo posponer ", ["count"], " hilo"],
-        "other": ["No se pudieron posponer ", ["count"], " hilos"]
-      }
-    ]
-  ],
-  "a775ec2c21165f4b": "No se pudieron posponer los hilos",
   "f6781685f0d26730": "Añadir a un grupo…",
   "78b96e6088c4cb45": "Quitar del grupo",
-  "2a75a0477e58f02c": ["Proyectos: ", ["projects"]],
   "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
-  "c5411f9b4e5753a8": "Buscar proyectos...",
-  "a39800db88f2d5c6": ["Ajustes del proyecto ", ["project"]],
-  "44ef83b3044fe629": "No se pudo actualizar el grupo del hilo",
+  "65046fec0ef1fff0": ["Folder settings for ", ["project"]],
   "69b4919df47f81df": "Comprueba la conexión e inténtalo de nuevo.",
   "3f6d72fd4277b411": "Añadir a un grupo",
   "1d712cbfb1c36bc6": "Nombre del grupo",
@@ -25064,7 +25082,6 @@
   "c15e52da0ef2e91b": "Mover a un grupo…",
   "acddde18cffaf642": "Mover a un grupo",
   "f5abe37d221769d7": "Nuevo grupo…",
-  "d485924edc843cf7": "No se pudo empezar sin proyecto",
   "44b60fcd0e8fdf12": "Esta conexión no tiene permiso para cambiar los ajustes del entorno seleccionado.",
   "54604e3f4e62f601": ["¿Desfijar el grupo \"", ["name"], "\"?"],
   "a7c968e6e1d16e87": "Esto sacará los hilos del grupo de tu sección de fijados.",
@@ -25123,7 +25140,6 @@
   "d7cb45af5c78b157": "Checkout local o worktree",
   "0f8f5455c3cd666f": ["Se creó ", ["label"]],
   "e33b2780c2056117": ["Se editó ", ["label"]],
-  "9b9e4718603d7ee4": "Cambiar el modelo de respuesta de este hilo",
   "18617c48ad63b6fb": "Bifurcar desde la última respuesta",
   "3a642798c6a63f6d": "Las menciones de hilos del stash pertenecen a otro entorno",
   "766a05f89d701f65": "Restaura este prompt en un entorno que pueda leer esos hilos.",
@@ -25135,7 +25151,6 @@
   "742ebcf8df19d4d8": "Comentar",
   "04251538afa1eaf4": "Propietario",
   "ee4d104c54e60bd3": "Agentes",
-  "c58ba8b3cb30b7ea": "Importar proyectos y sus hilos",
   "f77d000c0710f066": "Activar",
   "d623762e04508b76": [
     {
@@ -25261,11 +25276,8 @@
   "bfe8496c33b2169d": "Compactación en segundo plano",
   "ef9d2fa913e924e7": "Este servidor MCP ya no existe.",
   "53504c3ce6a2d7d3": "Acciones predeterminadas",
-  "863dde9b86f04626": "Las heredan todos los proyectos de este entorno, salvo que las sobrescriban.",
-  "eafd7a8385a152ce": "Se ejecuta en el checkout o el worktree de cada proyecto, con un atajo opcional.",
-  "fc15ae821dce55c3": "Se ejecuta en este checkout o en su worktree, con un atajo opcional.",
+  "bfb36203e72063f8": "Inherited by every folder on this computer unless overridden.",
   "35d8256c1b3e02ba": "Añadir",
-  "1fc8349c3ff7e61a": "Tus proyectos",
   "6a1b4100eb1d93cb": "Llega a todos los repositorios a los que llega tu cuenta de Atlassian.",
   "f747f15315fb3022": "Crear un token de API",
   "077259073ec2e2e7": "Aún no hay tareas programadas",
@@ -25296,7 +25308,6 @@
   "b2c855fe7aff25cf": "Ejecutar el",
   "43ce31475247915b": "Actualizar automáticamente las CLI de proveedores",
   "f1dda22dd1fee9bf": "Instala las CLI de proveedores más recientes cuando ningún agente esté trabajando. Requiere comprobaciones de actualización de proveedores; las CLI fijadas o instaladas manualmente no se modifican.",
-  "51bac5d7ec223674": "Todos los entornos",
   "4982cc81f15d2b83": [
     [
       "count",
@@ -25339,7 +25350,6 @@
     ", así que el audio se queda en este ordenador."
   ],
   "d72471303c3d1414": "Reconocimiento",
-  "5f56e603cfa1d39e": "Varios hosts coinciden con este destino SSH. Selecciona el entorno para editar sus hosts.",
   "ee3a7b625ec7399d": "Esta conexión no tiene permiso para cambiar los ajustes del entorno principal.",
   "68449937bfdab97c": "Vuelve a conectar el entorno seleccionado para cambiar este ajuste.",
   "2e31de228d8d4aa6": "Ajuste de todo el entorno. Selecciona un entorno para cambiarlo.",
@@ -25387,17 +25397,6 @@
       }
     ]
   ],
-  "5758f87ffa26c1a3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " entorno"],
-        "other": [["count"], " entornos"]
-      }
-    ]
-  ],
-  "6595ad358d877e28": "Filtrar entornos",
   "df402692553d8fd4": "Otra salida",
   "4b3c32488aeb6888": ["La sesión de este dispositivo en ", ["host"], " caducó"],
   "4f999b756625e3c9": ["El acceso de este dispositivo a ", ["host"], " fue revocado"],
@@ -25602,6 +25601,7 @@
   "fd57ce952a2aa416": "opcional",
   "22061727f95c9104": "Script de control",
   "b751a2090c6d9411": "Se ejecuta antes de cada ejecución programada. El agente solo empieza si termina con 0.",
+  "252703ca9b93fdbb": "This task checks a condition before it runs. You can edit it in Developer mode.",
   "f80e32a081fb3147": "Quitar de resueltos",
   "afa99739f00a3690": "Compartir con un invitado…",
   "7e902de2e09b5afc": "Reactivar",

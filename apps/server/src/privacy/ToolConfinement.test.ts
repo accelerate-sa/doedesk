@@ -4,7 +4,7 @@ import { CONFINEMENT_START_FAILURE } from "@t3tools/provider-core/server/failure
 import { setWorkingCopyLookup } from "@t3tools/provider-core/server/workingCopy";
 import * as Effect from "effect/Effect";
 import { serverSentence } from "@t3tools/shared/serverSentencesCopy";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- linuxSandbox reads a real executable named bwrap.
+// oxlint-disable effecttsgo/node-builtin-import -- linuxSandbox reads a real executable named bwrap.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import { it as effectIt } from "@effect/vitest";

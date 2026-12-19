@@ -219,7 +219,12 @@ function LinkPullRequestDialog({ open, threadRef, onOpenChange }: LinkPullReques
           <DialogTitle>
             <T>Link pull request</T>
           </DialogTitle>
-          <DialogDescription>{gt`Paste a pull request URL or enter 123 / #123.`}</DialogDescription>
+          <DialogDescription>
+            <T>
+              Attach a pull request to this chat by its URL, or by its number for this chat's
+              repository.
+            </T>
+          </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <InputGroup>

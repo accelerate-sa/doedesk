@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- These fixtures use native paths and files read by the document worker.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -103,7 +103,7 @@ const whitePng = (): Promise<Buffer> =>
 /** A reader that finds no words: whatever is on the picture is marks it could not read. */
 const wordlessReader = {
   readLayout: async (bytes: Buffer) => {
-    const { width = 0, height = 0 } = await sharp(bytes).metadata();
+    const { width, height } = await sharp(bytes).metadata();
     return {
       text: "",
       pages: 1,

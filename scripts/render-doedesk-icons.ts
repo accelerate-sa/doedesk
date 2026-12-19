@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - a plain Node script that writes image files.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- a plain Node script that writes image files.
 // Renders every tracked DoeDesk app icon from the mark's geometry.
 // The upstream exporter needs Icon Composer 2; this draws the same flat icons with sharp, so the
 // icons can be rebuilt on any machine: `node scripts/render-doedesk-icons.ts`.

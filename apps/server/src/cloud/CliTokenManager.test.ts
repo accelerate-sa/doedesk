@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -20,6 +21,7 @@ interface Cloud {
   readonly minted: Array<string>;
   readonly signedOut: Array<string>;
   offline: boolean;
+  beforeMint?: () => Promise<void>;
 }
 
 const makeCloud = (standing: ReadonlyArray<string>): Cloud => ({
@@ -42,6 +44,7 @@ const cloudFetch =
     if (!cloud.standing.has(session)) {
       return Response.json({ error: { code: "unauthenticated" } }, { status: 401 });
     }
+    await cloud.beforeMint?.();
     cloud.minted.push(session);
     return Response.json({
       token: `relay-for-${session}-${cloud.minted.length}`,
@@ -191,3 +194,30 @@ it.effect("signing out forgets the command-line session and tells DoeDesk Cloud"
     }),
   );
 });
+
+it.effect(
+  "finishes a pending mint before sign-out, then offers no token to the next reader",
+  () => {
+    const cloud = makeCloud(["cli-session"]);
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    cloud.beforeMint = () => {
+      started.resolve();
+      return release.promise;
+    };
+    return run(cloud, { cliSession: CLI_SESSION }, (tokens) =>
+      Effect.gen(function* () {
+        const mint = yield* Effect.forkChild(tokens.getExisting);
+        yield* Effect.promise(() => started.promise);
+        const clear = yield* Effect.forkChild(tokens.clear, { startImmediately: true });
+        const read = yield* Effect.forkChild(tokens.getExisting, { startImmediately: true });
+        release.resolve();
+        assert.isTrue(Option.isSome(yield* Fiber.join(mint)));
+        yield* Fiber.join(clear);
+        assert.isTrue(Option.isNone(yield* Fiber.join(read)));
+        assert.deepEqual(cloud.minted, ["cli-session"]);
+        assert.deepEqual(cloud.signedOut, ["cli-session"]);
+      }),
+    );
+  },
+);

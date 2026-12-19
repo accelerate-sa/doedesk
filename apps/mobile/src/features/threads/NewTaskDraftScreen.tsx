@@ -1085,6 +1085,7 @@ export function NewTaskDraftScreen(props: {
       environmentId: selectedProject.environmentId,
       projectId: selectedProject.id,
       threadId: ThreadId.make(creationMetadata.threadId),
+      privacyMode: chatMode.newChatMode,
       modelSelection: flow.selectedModel,
       runtimeMode: flow.runtimeMode,
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,

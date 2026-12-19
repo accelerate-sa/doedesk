@@ -75,6 +75,8 @@ import {
 } from "../../state/use-composer-drafts";
 import { holdForReview, useReviewStopCheck } from "../../state/review-stop";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { draftChatModeAtom } from "../../state/privacy";
+import { environmentThreadShells } from "../../state/threads";
 import {
   getQueuedRunEdit,
   keptQueuedEditAttachments,
@@ -503,14 +505,36 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const maxAudioBytes =
     props.serverConfig?.environment.capabilities.fileAttachments?.maxUploadBytes;
+  const unmasked = props.selectedThread.privacyMode === "unmasked";
   const acceptsAudio =
-    props.selectedThread.privacyMode === "unmasked" &&
+    unmasked &&
     hasEnvironmentVoiceCapture &&
     maxAudioBytes !== undefined &&
     findSelectedModel(selectedProviderStatus ?? undefined, currentModelSelection.model)
       ?.supportsAudioInput === true;
   const composerLocked = props.interactionLocked === true || queuedEdit?.saving === true;
+  const voiceShell = environmentThreadShells.threadShellAtom(
+    scopeThreadRef(props.environmentId, props.selectedThread.id),
+  );
+  const draftMode = draftChatModeAtom(composerDraftKey);
+  const allowsExternalAudio = () =>
+    unmasked &&
+    (props.isDraft
+      ? (appAtomRegistry.get(draftMode) ?? props.selectedThread.privacyMode) === "unmasked"
+      : appAtomRegistry.get(voiceShell)?.privacyMode === "unmasked");
   const voiceInput = useVoiceInputController({
+    chatAudio: {
+      unmasked,
+      allowed: allowsExternalAudio,
+      watch: (revoke) => {
+        const check = () => {
+          if (!allowsExternalAudio()) revoke();
+        };
+        return props.isDraft
+          ? appAtomRegistry.subscribe(draftMode, check)
+          : appAtomRegistry.subscribe(voiceShell, check);
+      },
+    },
     disabled: composerLocked,
     ownerKey: composerDraftKey,
     recordingHandler:

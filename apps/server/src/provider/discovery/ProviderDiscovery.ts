@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - discovery needs entry kinds and the execute bit, which Effect's FileSystem does not report.
+// oxlint-disable effecttsgo/node-builtin-import -- discovery needs entry kinds and the execute bit, which Effect's FileSystem does not report.
 import * as NodeFSP from "node:fs/promises";
 
 import {

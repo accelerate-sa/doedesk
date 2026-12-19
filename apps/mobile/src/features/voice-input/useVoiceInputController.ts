@@ -1,6 +1,6 @@
 import { StackActions, useFocusEffect, useRoute } from "@react-navigation/native";
 import { useAtomValue } from "@effect/atom-react";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import {
   voiceInputBlocksSubmission,
   type VoiceInputState,
@@ -12,7 +12,11 @@ import { isNewTaskDraftKey } from "../../state/new-task-draft-key";
 import { selectedIssueKeyOf } from "../issues/issueParams";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useGlobalVoiceInput, voiceInputAvailableAtom } from "./VoiceInputProvider";
-import { prewarmVoiceDestination, voicePrewarmConnectionAtom } from "./voiceDestination";
+import {
+  prewarmVoiceDestination,
+  voicePrewarmConnectionAtom,
+  voiceRouteAtom,
+} from "./voiceDestination";
 import { createVoiceInputTarget, type VoiceInputTarget } from "./voiceInputSession";
 
 const IDLE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
@@ -28,6 +32,9 @@ export function useVoiceInputController(input: {
   readonly disabled?: boolean;
   readonly hidden?: boolean;
   readonly recordingHandler?: VoiceInputTarget["recordingHandler"];
+  readonly chatAudio:
+    | (NonNullable<VoiceInputTarget["externalAudio"]> & { readonly unmasked: boolean })
+    | null;
   readonly onChangeDraftMessage: (value: string, selection: ComposerEditorSelection) => void;
   readonly onChangeSelection: (selection: ComposerEditorSelection) => void;
 }) {
@@ -54,6 +61,14 @@ export function useVoiceInputController(input: {
       return () => session.setOwnerFocused(ownerKey, false);
     }, [input.hidden, input.ownerKey, session]),
   );
+
+  const localOnly = input.chatAudio?.unmasked === false;
+  const remoteDestination = useAtomValue(voiceRouteAtom, (route) => route !== null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a draft can lose Unmasked access when its folder changes
+  useLayoutEffect(() => {
+    if (localOnly && (remoteDestination || session.getSnapshot().rawAudio))
+      session.cancel(input.ownerKey);
+  }, [input.ownerKey, localOnly, remoteDestination, session]);
 
   const start = useCallback(() => {
     const captured = latestInput.current;
@@ -85,6 +100,7 @@ export function useVoiceInputController(input: {
       waitForDraft: captured.waitForDraft,
       label: captured.label,
       recordingHandler: captured.recordingHandler ?? null,
+      ...(captured.chatAudio ? { externalAudio: captured.chatAudio } : {}),
       open: () => {
         // The inspector's private stack can still report its thread after the pane closes.
         const root = rootNavigationRef.getRootState();
@@ -129,7 +145,9 @@ export function useVoiceInputController(input: {
   const sendPending =
     global.pendingSendOwnerKey !== null && global.pendingSendOwnerKey === input.ownerKey;
   const isAvailable =
-    isBusy || ((global.isAvailable || !!input.recordingHandler) && !global.isBusy);
+    isBusy ||
+    (((global.isAvailable && (!localOnly || !remoteDestination)) || !!input.recordingHandler) &&
+      !global.isBusy);
   const micVisible =
     isAvailable && !isBusy && input.ownerKey !== null && !input.hidden && !input.recordingHandler;
   const prewarmConnection = useAtomValue(voicePrewarmConnectionAtom);

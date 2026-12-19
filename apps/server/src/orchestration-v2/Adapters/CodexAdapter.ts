@@ -178,7 +178,7 @@ import {
   mergeProviderInstanceEnvironment,
   withVendorCliInstallPath,
 } from "@t3tools/provider-core/server/instanceEnvironment";
-import { confinedSpawn } from "@t3tools/provider-core/server/confinement";
+import { confinedSpawn, ConfinementRefusedError } from "@t3tools/provider-core/server/confinement";
 import {
   type WorkingCopy,
   workingCopyAt,
@@ -210,6 +210,7 @@ import {
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { backgroundWorkNotification } from "@t3tools/provider-core/server/notification";
 import {
+  CONFINEMENT_START_FAILURE,
   makeProviderFailure,
   makeProviderFailureTurnItem,
   makeProviderRetryTurnItem,
@@ -2391,18 +2392,36 @@ export const openCodexAppServerClient: (
   for (const folder of codexProgramFolders(binaryPath, environment)) {
     startedCodexProgramFolders.add(folder);
   }
+  // On Windows the whole app-server is confined per chat. A resumed session may lack
+  // a cwd, but a stale cwd must never select another chat's container or a plain process.
+  const windows = (yield* HostProcess.Platform) === "win32";
+  const cwd = input.runtimePolicy.cwd;
+  const byThread = windows ? workingCopyOfThread(input.threadId) : undefined;
+  const copy = windows ? (workingCopyAt(cwd) ?? byThread) : undefined;
+  const refuse = () =>
+    new ProviderAdapter.ProviderAdapterOpenSessionError({
+      driver: CODEX_PROVIDER,
+      providerSessionId: input.providerSessionId,
+      cause: new ConfinementRefusedError({
+        driver: CODEX_PROVIDER,
+        detail: CONFINEMENT_START_FAILURE,
+      }),
+    });
+  if (
+    copy !== undefined &&
+    ((input.threadId != null && copy.threadId !== input.threadId) ||
+      (cwd != null && copy.work !== cwd) ||
+      (byThread !== undefined && byThread.work !== copy.work))
+  )
+    return yield* refuse();
   const args = yield* resolveCodexAppServerArgs({
     binaryPath,
     launchArgs: resolveCodexLaunchArgs(input.settings.launchArgs, input.environment),
     cwd: yield* HostProcess.WorkingDirectory,
     environment,
   }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
-  // Windows has no Codex sandbox that keeps reads in the copy: in one, the whole program
-  // starts in a container that holds the copy and nothing else, or it does not start. Each
-  // chat there has an app-server of its own (`codexProcessPerChat`).
-  const copy = workingCopyAt(input.runtimePolicy.cwd);
   const container =
-    copy === undefined || (yield* HostProcess.Platform) !== "win32"
+    copy === undefined
       ? undefined
       : yield* confinedSpawn(copy.work, {
           driver: CODEX_PROVIDER,
@@ -2424,6 +2443,8 @@ export const openCodexAppServerClient: (
               }),
           ),
         );
+  // The copy may have gone away while the executable was being resolved.
+  if (copy !== undefined && container === undefined) return yield* refuse();
   if (copy !== undefined && container !== undefined) {
     const entry = container.mcpServer === undefined ? {} : { mcpServer: container.mcpServer };
     yield* Effect.acquireRelease(

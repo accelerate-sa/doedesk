@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- The release verifier runs directly against packaged ASAR archives without a server runtime.
 // Checks DoeDesk's Windows and Linux release files before they are uploaded.
 //
 //   payload --resources <dir> --update-repository <owner/repo> [--fonts <dir>] [--relay-url <origin>]

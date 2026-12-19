@@ -2177,7 +2177,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return false;
       }
       moveThreadContextDragGhost(point, {
-        title: folderMove.thread.title.trim() || gt`Thread`,
+        title: folderMove.thread.title.trim() || gt`Chat`,
         count: 1,
       });
       return true;
@@ -2189,7 +2189,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const title =
       groupDragThreads(dragKey)[0]?.group?.name ||
       (threadRef && readThreadShell(threadRef)?.title.trim()) ||
-      gt`Thread`;
+      gt`Chat`;
     moveThreadContextDragGhost(point, { title, count: threads.length });
     return true;
   };
@@ -2892,7 +2892,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               expectedGroup: activeThread.group ?? null,
             },
           }),
-          gt`Failed to update the thread group`,
+          gt`Failed to update the chat group`,
         );
       }
     })();
@@ -2987,11 +2987,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               ? gt`${plural(
                   { count: failures.length },
                   {
-                    one: part`Failed to snooze ${{ count: failures.length }} thread`,
-                    other: part`Failed to snooze ${{ count: failures.length }} threads`,
+                    one: part`Failed to snooze ${{ count: failures.length }} chat`,
+                    other: part`Failed to snooze ${{ count: failures.length }} chats`,
                   },
                 )}`
-              : gt`Failed to snooze threads`,
+              : gt`Failed to snooze chats`,
           description: thrownErrorMessage(firstError, messages) ?? gt`An error occurred.`,
         }),
       );
