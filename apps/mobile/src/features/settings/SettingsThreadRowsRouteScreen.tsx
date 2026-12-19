@@ -1,3 +1,11 @@
+import {
+  changeThreadSwipe,
+  hasDefaultThreadSwipes,
+  DEFAULT_THREAD_SWIPES,
+  THREAD_SWIPE_ACTIONS,
+} from "@t3tools/client-runtime/state/thread-list";
+import { Menu } from "../../components/ui/Menu";
+import { SettingsRow } from "./components/SettingsRow";
 import { useAtomValue } from "@effect/atom-react";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import {
@@ -11,6 +19,7 @@ import {
   setSidebarRowLineKept,
   setSidebarRowTokenForm,
   sidebarRowItemForms,
+  sidebarRowLayoutEditedAt,
   storedSidebarRowLayout,
   withoutSidebarRowItem,
   type SidebarRowItemForm,
@@ -42,11 +51,11 @@ import type { ThreadListProvider } from "../../state/thread-list-environments";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import {
-  ThreadListV2Row,
+  ThreadListRow,
   threadRowItemNode,
   useThreadRowMetrics,
   type ThreadRowItemContent,
-} from "../threads/thread-list-v2-items";
+} from "../threads/thread-list-items";
 import { resolveThreadProviderInstance } from "../threads/thread-provider-instance";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
@@ -202,6 +211,9 @@ function HeightSketch(props: { readonly sameHeight: boolean }) {
   );
 }
 
+const editedAt = (current: { readonly threadRowLayoutSetAt?: string }) =>
+  sidebarRowLayoutEditedAt(current.threadRowLayoutSetAt ?? "", new Date().toISOString());
+
 export function SettingsThreadRowsRouteScreen() {
   const gt = useGT();
   const m = useMessages();
@@ -242,6 +254,22 @@ export function SettingsThreadRowsRouteScreen() {
     random: seed === null ? null : seededPreviewRandom(seed),
   });
 
+  const swipes = (ready ? preferences.value.threadSwipes : undefined) ?? DEFAULT_THREAD_SWIPES;
+  const swipeLabels = {
+    settle: gt({ context: "verb, thread action" })`Settle`,
+    pin: gt({ context: "verb, thread action" })`Pin`,
+    "copy-thread": gt`Copy chat`,
+    "mark-unread": gt`Mark unread`,
+    snooze: gt({ context: "verb, thread action" })`Snooze`,
+  };
+  const swipeRows = [
+    { slot: "full", title: gt`Full swipe`, choices: THREAD_SWIPE_ACTIONS },
+    {
+      slot: "secondary",
+      title: gt`Second button`,
+      choices: THREAD_SWIPE_ACTIONS.filter((id) => id !== swipes.full),
+    },
+  ] as const;
   const layout = resolveSidebarRowLayout(
     AsyncResult.isSuccess(preferences) ? (preferences.value.threadRowLayout ?? {}) : {},
     MOBILE_DEFAULT_STORED_LAYOUT,
@@ -258,6 +286,7 @@ export function SettingsThreadRowsRouteScreen() {
           ),
           MOBILE_DEFAULT_STORED_LAYOUT,
         ),
+        threadRowLayoutSetAt: editedAt(current),
       }),
     });
   };
@@ -270,7 +299,7 @@ export function SettingsThreadRowsRouteScreen() {
     );
 
   return (
-    <SettingsScreen title={gt`Thread rows`}>
+    <SettingsScreen title={gt`Chat rows`}>
       <ScreenScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerClassName="gap-6 px-5 pt-4"
@@ -303,7 +332,7 @@ export function SettingsThreadRowsRouteScreen() {
           <View className="flex-row gap-2 px-0.5">
             {([false, true] as const).map((value) => {
               const active = showsEnvironments === value;
-              const label = value ? gt`Multiple environments` : gt`One environment`;
+              const label = value ? gt`Multiple computers` : gt`One computer`;
               return (
                 <Pressable
                   key={String(value)}
@@ -342,7 +371,7 @@ export function SettingsThreadRowsRouteScreen() {
               showsVerticalScrollIndicator
             >
               {samples.map((sample, index) => (
-                <ThreadListV2Row
+                <ThreadListRow
                   key={sample.thread.id}
                   preview
                   thread={sample.thread}
@@ -424,7 +453,7 @@ export function SettingsThreadRowsRouteScreen() {
               </Text>
             </Pressable>
           }
-          footer={gt`Touch and hold an item to drag it to another line, or to Hidden to hide it. Tap the title, Branch or Environment to change how it shows. A thread's status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line.`}
+          footer={gt`Touch and hold an item to drag it to another line, or to Hidden to hide it. Tap the title, Branch or Computer to change how it shows. A chat's status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line.`}
         >
           <ThreadRowLayoutLanes
             layout={layout}
@@ -441,7 +470,7 @@ export function SettingsThreadRowsRouteScreen() {
           </Text>
           <View className="flex-row gap-2.5">
             <PictureChoice
-              label={gt`Fit each thread`}
+              label={gt`Fit each chat`}
               picture={<HeightSketch sameHeight={false} />}
               selected={!sameHeight}
               disabled={!ready}
@@ -463,10 +492,59 @@ export function SettingsThreadRowsRouteScreen() {
             fullWidth
             disabled={!ready || isDefaultSidebarRowLayout(layout, MOBILE_DEFAULT_STORED_LAYOUT)}
             onPress={() => {
-              void save({ threadRowLayout: {} });
+              void save({
+                transform: (current) => ({
+                  threadRowLayout: {},
+                  threadRowLayoutSetAt: editedAt(current),
+                }),
+              });
             }}
           />
         </View>
+        <SettingsSection
+          title={gt`Swipe actions`}
+          footer={gt`A full swipe runs the first button. Snooze opens a time picker.`}
+        >
+          {swipeRows.map(({ slot, title, choices }) => (
+            <Menu
+              key={slot}
+              title={title}
+              actions={choices.map((id) => ({
+                id,
+                title: swipeLabels[id],
+                state: id === swipes[slot] ? ("on" as const) : ("off" as const),
+              }))}
+              onPressAction={({ nativeEvent }) => {
+                const id = nativeEvent.event;
+                void save({
+                  transform: (current) => ({
+                    threadSwipes: changeThreadSwipe(
+                      current.threadSwipes ?? DEFAULT_THREAD_SWIPES,
+                      slot,
+                      id,
+                    ),
+                  }),
+                });
+              }}
+            >
+              <SettingsRow
+                disabled={!ready}
+                icon={slot === "full" ? "arrow.left" : "ellipsis"}
+                label={title}
+                valuePosition="trailing"
+                value={swipeLabels[swipes[slot]]}
+              />
+            </Menu>
+          ))}
+          {!hasDefaultThreadSwipes(swipes) ? (
+            <Button
+              label={gt`Reset swipe actions`}
+              tone="text"
+              fullWidth
+              onPress={() => void save({ threadSwipes: DEFAULT_THREAD_SWIPES })}
+            />
+          ) : null}
+        </SettingsSection>
       </ScreenScrollView>
       {formToken?.form ? (
         <ItemFormSheet
@@ -549,12 +627,10 @@ function ItemFormSheet(props: {
                   >
                     {props.token.id === "title" ? (
                       <View className="flex-1">
-                        {threadRowItemNode({ ...props.token, form }, props.content)}
+                        {threadRowItemNode({ ...props.token, form }, props.content, m)}
                       </View>
                     ) : (
-                      threadRowItemNode({ ...props.token, form }, props.content, {
-                        alignToTitleLine: false,
-                      })
+                      threadRowItemNode({ ...props.token, form }, props.content, m)
                     )}
                   </View>
                 </View>

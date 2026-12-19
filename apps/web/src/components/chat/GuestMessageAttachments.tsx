@@ -8,6 +8,7 @@ import { cn } from "~/lib/utils";
 import { type ChatFileAttachment, isFileAttachment, isImageAttachment } from "../../types";
 import { AttachmentImage } from "../media/AttachmentImage";
 import { PierreEntryIcon } from "./PierreEntryIcon";
+import { textDirection } from "../../textDirection";
 
 const IMAGE_FRAME =
   "aspect-[4/3] overflow-hidden rounded-lg border border-border/80 bg-background/70";
@@ -72,7 +73,7 @@ export function GuestMessageAttachments(props: {
         const identity = (
           <>
             <PierreEntryIcon pathValue={file.name} kind="file" theme={resolvedTheme} />
-            <span dir="auto" className="file-name min-w-0 truncate">
+            <span className="file-name min-w-0 truncate" dir={textDirection(file.name)}>
               {file.name}
             </span>
             <span className="shrink-0 text-xs text-muted-foreground" dir="auto">

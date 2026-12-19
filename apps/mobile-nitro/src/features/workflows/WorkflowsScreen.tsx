@@ -94,14 +94,14 @@ function FilterChip(props: {
       }}
       style={{
         background: props.selected ? theme.primary : theme.subtle,
-        borderColor: props.selected ? theme.primary : theme.border,
+        borderColor: props.selected ? theme.primary : theme.subtle,
         cornerRadius: 16,
       }}
     >
       <Text
         fontSize={12}
         fontWeight="medium"
-        color={props.selected ? theme.primaryForeground : theme.foreground}
+        color={props.selected ? theme.primaryForeground : theme.muted}
       >
         {props.label}
       </Text>
@@ -304,8 +304,8 @@ export function WorkflowsScreen(props?: { readonly standalone?: boolean }) {
         {navBar}
         <ListMessage
           icon="point.3.connected.trianglepath.dotted"
-          title={m(msg("No environment connected"))}
-          detail={m(msg("Connect an environment to see its workflow runs."))}
+          title={m(msg("No computer connected"))}
+          detail={m(msg("Connect a computer to see its workflow runs."))}
         />
       </View>
     );

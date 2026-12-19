@@ -161,6 +161,12 @@ function IntegrationRow(props: {
       ) : (
         <View layout={{ flex: 1 }}>{summary}</View>
       )}
+      {props.onPress && props.toggle ? (
+        <View
+          layout={{ width: 1, height: 24 }}
+          style={{ background: theme.iconMuted, opacity: 0.6 }}
+        />
+      ) : null}
       {props.toggle ? (
         <Switch
           value={props.toggle.value}
@@ -168,7 +174,7 @@ function IntegrationRow(props: {
           onChange={props.toggle.onChange}
         />
       ) : null}
-      {props.onPress ? (
+      {props.onPress && !props.toggle ? (
         <Pressable
           onPress={props.onPress}
           layout={{ minWidth: 24, minHeight: 44, alignItems: "center", justifyContent: "center" }}
@@ -252,7 +258,7 @@ function ActionLine(props: {
 }) {
   const theme = useTheme();
   const tint =
-    props.disabled === true ? theme.tertiary : props.destructive ? theme.danger : theme.primary;
+    props.disabled === true ? theme.tertiary : props.destructive ? theme.danger : theme.primaryText;
   return (
     <GroupedRow
       icon={props.icon}
@@ -409,7 +415,7 @@ function useDetailEnvironment(environmentId: EnvironmentId) {
 
 function Unavailable() {
   const m = useMessages();
-  return <Note>{m(msg("Connect this environment to change its settings."))}</Note>;
+  return <Note>{m(msg("Connect this computer to change its settings."))}</Note>;
 }
 
 export function SourceControlProviderScreen() {
@@ -425,13 +431,13 @@ export function SourceControlProviderScreen() {
   const disabled = !canWrite || !canUpdate;
   if (!environment || !definition) {
     return (
-      <SettingsPage>
+      <SettingsPage lazy>
         <Unavailable />
       </SettingsPage>
     );
   }
   return (
-    <SettingsPage>
+    <SettingsPage lazy>
       {item ? (
         <Note>
           {[Option.getOrNull(item.version), sourceControlProviderSummary(item, m)]
@@ -837,7 +843,7 @@ export function IssueTrackerScreen() {
   const disabled = !canWrite || !canEdit;
   if (!environment || !tracker) {
     return (
-      <SettingsPage>
+      <SettingsPage lazy>
         <Unavailable />
       </SettingsPage>
     );
@@ -850,7 +856,7 @@ export function IssueTrackerScreen() {
       (query.data?.accounts ?? []).some((account) => account.tracker === tracker.tracker)) &&
     environment.serverConfig.environment.capabilities.issueTrackerAccounts === true;
   return (
-    <SettingsPage>
+    <SettingsPage lazy>
       <Note>{issueTrackerSummary(tracker, bindings, m)}</Note>
       <IssueTrackerCredentialForm
         title={tracker.credential.label}
@@ -1086,9 +1092,9 @@ function IssueTrackerProjectsSection(props: {
   });
   return (
     <GroupedSection
-      title={m(msg("Projects"))}
+      title={m(msg("Folders"))}
       footer={m(
-        msg`Pick one or more ${{ tracker: tracker.displayName }} ${{ scope: tracker.scopeNoun }}s for each project. Their issues list beside the repository's own, and agents file new issues in the first one unless asked for another.`,
+        msg`Pick one or more ${{ tracker: tracker.displayName }} ${{ scope: tracker.scopeNoun }}s for each folder. Their issues list beside the repository's own, and agents file new issues in the first one unless asked for another.`,
       )}
     >
       {rows}

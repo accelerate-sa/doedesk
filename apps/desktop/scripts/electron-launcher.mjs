@@ -18,7 +18,7 @@ const APP_BUNDLE_ID = isDevelopment
   ? `com.doedesk.desktop.dev.${devBundleIdSuffix || "local"}`
   : "com.doedesk.desktop";
 const APP_PROTOCOL_SCHEMES = isDevelopment ? ["doedesk-dev"] : ["doedesk"];
-const LAUNCHER_VERSION = 20;
+const LAUNCHER_VERSION = 22;
 const developmentMacIconPngPath = NodePath.join(
   repoRoot,
   "assets",

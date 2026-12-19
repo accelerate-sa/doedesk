@@ -13,6 +13,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PrivacyGateway from "../privacy/PrivacyGateway.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -64,9 +65,17 @@ export const liveThreadShell = (
   };
 };
 
-export const liveThreadsLayer = Layer.mock(ThreadManagement.ThreadManagementService)({
-  getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
-});
+export const liveThreadsLayer = Layer.effect(
+  ThreadManagement.ThreadManagementService,
+  Effect.map(ThreadManagement.ThreadManagementService, (real) =>
+    ThreadManagement.ThreadManagementService.of({
+      ...real,
+      getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
+    }),
+  ),
+).pipe(
+  Layer.provide(McpToolkitSupport.makeMcpTestBaseLayer({ name: "mcp-tool-access-live-threads" })),
+);
 
 export const idleThreadProjection = (
   shell: OrchestrationV2ThreadShell,
@@ -109,7 +118,5 @@ export const idleThreadProjection = (
 /** Privacy off: the browser tools answer as written, as in a chat without DoeDesk's masking. */
 export const browserAsWrittenLayer = Layer.mergeAll(
   PrivacyGateway.layerTest,
-  Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-    getInstance: () => Effect.undefined,
-  }),
+  ProviderInstanceRegistry.layerEmpty,
 );

@@ -1,3 +1,4 @@
+import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, describe, it } from "@effect/vitest";
@@ -17,7 +18,10 @@ vi.mock("electron", () => ({
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
+import * as DesktopCustomFrontend from "../app/DesktopCustomFrontend.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
+import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
+import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopApplicationMenu from "./DesktopApplicationMenu.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -43,7 +47,7 @@ const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
   systemLocale: Effect.succeed("en-US"),
   preferredSystemLanguages: Effect.succeed(["en-US"]),
   whenReady: Effect.void,
-  requestSingleInstanceLock: Effect.succeed(true),
+  requestSingleInstanceLock: () => Effect.succeed(true),
   quit: Effect.void,
   exit: () => Effect.void,
   relaunch: () => Effect.void,
@@ -78,6 +82,7 @@ const layerElectronShell = ({ openedUrls }: MenuServices) =>
       }),
     openSystemSettings: () => Effect.die("unexpected openSystemSettings"),
     copyText: () => Effect.die("unexpected copyText"),
+    showItemInFolder: () => Effect.die("unexpected showItemInFolder"),
   } satisfies ElectronShell.ElectronShell["Service"]);
 
 const layerElectronDialog = ({ shownMessageBox, dialogResponse }: MenuServices) =>
@@ -91,6 +96,7 @@ const layerElectronDialog = ({ shownMessageBox, dialogResponse }: MenuServices) 
           checkboxChecked: false,
         }),
       ),
+    showMessageBoxSync: (options) => Effect.succeed(options.cancelId ?? 0),
     showErrorBox: () => Effect.void,
   } satisfies ElectronDialog.ElectronDialog["Service"]);
 
@@ -124,6 +130,9 @@ const layerDesktopWindow = (selectedAction: Deferred.Deferred<string>) =>
     prepareCaptureReveal: Effect.void,
     dispatchMenuAction: (action) => Deferred.succeed(selectedAction, action).pipe(Effect.asVoid),
     dispatchSnapShotEvent: () => Effect.void,
+    allowThreadPopout: () => Effect.void,
+    revealThreadPopout: () => Effect.void,
+    threadPopout: () => Effect.succeedNone,
     zoomMain: (direction) =>
       Deferred.succeed(selectedAction, `zoom-${direction}`).pipe(Effect.asVoid),
     runMainContentsCommand: (command) =>
@@ -164,7 +173,21 @@ const configureMenu = (
             environment.platform ?? environmentInput.platform,
           ),
         ),
+        Layer.provideMerge(DesktopCustomFrontend.layer),
         Layer.provideMerge(layerDesktopWindow(selectedAction)),
+        Layer.provideMerge(DesktopAppSettings.layerTest()),
+        Layer.provideMerge(DesktopClientSettings.layerTest()),
+        Layer.provideMerge(NodeServices.layer),
+        Layer.provideMerge(
+          ElectronWindow.layer.pipe(
+            Layer.provide(
+              Layer.succeed(
+                HostProcess.Platform,
+                environment.platform ?? environmentInput.platform,
+              ),
+            ),
+          ),
+        ),
         Layer.provideMerge(layerDesktopUpdates(services)),
         Layer.provideMerge(layerElectronDialog(services)),
         Layer.provideMerge(layerElectronShell(services)),
@@ -394,6 +417,37 @@ describe("DesktopApplicationMenu", () => {
       }
     }),
   );
+  it.effect("never binds Ctrl+M to minimizing the window off macOS", () =>
+    Effect.gen(function* () {
+      for (const platform of ["linux", "win32"] as const) {
+        const applicationMenuTemplate =
+          yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+        yield* configureMenu(yield* Deferred.make<string>(), applicationMenuTemplate, {
+          platform,
+        });
+
+        const items: Electron.MenuItemConstructorOptions[] = [];
+        const collect = (template: readonly Electron.MenuItemConstructorOptions[]) => {
+          for (const item of template) {
+            items.push(item);
+            if (Array.isArray(item.submenu)) collect(item.submenu);
+          }
+        };
+        collect(yield* Deferred.await(applicationMenuTemplate));
+
+        // Electron's minimize role registers CmdOrCtrl+M unless told not to.
+        assert.isUndefined(
+          items.find((item) => item.role === "minimize" && item.registerAccelerator !== false),
+          platform,
+        );
+        assert.isUndefined(
+          items.find((item) => item.accelerator?.toLowerCase().endsWith("+m")),
+          platform,
+        );
+      }
+    }),
+  );
+
   it.effect("tells the user which update the menu check found", () =>
     Effect.gen(function* () {
       const dialog = yield* checkForUpdatesFromMacMenu({

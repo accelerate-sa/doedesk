@@ -124,13 +124,17 @@ export function renderAppImageUrlHandler(input: {
   readonly appImagePath: string;
   readonly executablePath: string;
   readonly pid: number;
+  readonly t3Home: Option.Option<string>;
 }): string {
   return [
     "#!/bin/sh",
-    "# Written by T3 Code: opens links in the AppImage without mounting it again.",
+    "# Written by DoeDesk: opens links in the AppImage without mounting it again.",
     `app=${shellWord(input.appImagePath)}`,
     `exe=${shellWord(input.executablePath)}`,
     `pid=${input.pid}`,
+    ...(Option.isSome(input.t3Home)
+      ? [`[ -n "$T3CODE_HOME" ] || export T3CODE_HOME=${shellWord(input.t3Home.value)}`]
+      : []),
     'if [ -O "/proc/$pid" ] && [ "$(readlink "/proc/$pid/exe")" = "$exe" ]; then',
     '  mount="/proc/$pid/root${exe%/*}"',
     '  APPDIR="$mount" APPIMAGE="$app" "$mount/AppRun" "$@"',
@@ -223,6 +227,7 @@ export const make = Effect.gen(function* () {
         appImagePath,
         executablePath: process.execPath,
         pid: process.pid,
+        t3Home: Option.map(environment.configuredT3Home, environment.path.resolve),
       });
       const currentScript = yield* fileSystem
         .readFileString(appImageHandlerPath)

@@ -4,6 +4,7 @@ import type {
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
 } from "@t3tools/contracts";
+import { claudeScopedWindowId } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -47,22 +48,15 @@ export const makeClaudeScopedLimitNames = Ref.make<ClaudeScopedLimitNames>({
   overageIncluded: undefined,
 });
 
-const SCOPED_WINDOW_PREFIX = "seven_day_";
-const scopeToken = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
-
-function scopedWindowId(displayName: string): string {
-  return `${SCOPED_WINDOW_PREFIX}${scopeToken(displayName)}`;
-}
-
 function scopedWindow(
   displayName: string,
   usedPercent: number,
   resetsAt: string | undefined,
 ): ServerProviderUsageWindow {
   return {
-    id: scopedWindowId(displayName),
+    id: claudeScopedWindowId(displayName),
     kind: "weekly",
-    label: `Weekly · ${displayName}`,
+    label: displayName,
     windowDurationMins: WEEK_MINS,
     usedPercent: clampPercent(usedPercent),
     ...(resetsAt ? { resetsAt } : {}),

@@ -21,6 +21,7 @@ import {
   downloadSpeechSynthesisModel,
   getCloudSpeechKeys,
   getSpeechSynthesisModels,
+  isSpeechModelBusyError,
   removeSpeechSynthesisModel,
   setCloudSpeechKey,
 } from "@t3tools/client-runtime/voice-input";
@@ -81,7 +82,7 @@ export function ReadAloudSection() {
   const catalogError =
     catalogState.key === catalogKey && catalogState.version === catalogVersion
       ? catalogState.failed
-        ? gt`Could not load speech models. Check the environment connection and speech server setup.`
+        ? gt`Could not load speech models. Check the computer connection and speech server setup.`
         : catalog.error || ""
       : "";
   const model = settings.model || catalog.defaultModel;
@@ -190,11 +191,13 @@ export function ReadAloudSection() {
     )
       .then(
         () => {},
-        () =>
+        (cause) =>
           setError(
-            action === "download"
-              ? gt`Could not download the model. Check the environment’s connection and disk space.`
-              : gt`Could not change the model. Try again.`,
+            isSpeechModelBusyError(cause)
+              ? gt`Only one model can be downloaded or changed at a time. Wait for the current one to finish, then try again.`
+              : action === "download"
+                ? gt`Could not download the model. Check the computer’s connection and disk space.`
+                : gt`Could not change the model. Try again.`,
           ),
       )
       .finally(() => {
@@ -220,8 +223,8 @@ export function ReadAloudSection() {
   const keyWarning =
     keyProvider && keySaved === false
       ? canManage
-        ? gt`${{ environment: providerEnvironment?.label ?? gt`This environment` }} has no ${{ company: CLOUD_SPEECH_PROVIDER_NAMES[keyProvider] }} API key. Add one under Speech API key.`
-        : gt`${{ environment: providerEnvironment?.label ?? gt`This environment` }} has no ${{ company: CLOUD_SPEECH_PROVIDER_NAMES[keyProvider] }} API key. Ask an administrator there to add one.`
+        ? gt`${{ environment: providerEnvironment?.label ?? gt`This computer` }} has no ${{ company: CLOUD_SPEECH_PROVIDER_NAMES[keyProvider] }} API key. Add one under Speech API key.`
+        : gt`${{ environment: providerEnvironment?.label ?? gt`This computer` }} has no ${{ company: CLOUD_SPEECH_PROVIDER_NAMES[keyProvider] }} API key. Ask an administrator there to add one.`
       : "";
   // Only the preview's failure belongs here; a reply's shows where it was read.
   const previewError = state.id === "preview" ? state.error : undefined;
@@ -231,7 +234,7 @@ export function ReadAloudSection() {
     if (settings.provider === provider && settings.environmentId === environmentId) return;
     Dialog.confirm({
       title: gt`Read replies aloud with ${{ name: READ_ALOUD_LABELS[provider] }}?`,
-      message: gt`Replies you play are sent to ${{ company: CLOUD_SPEECH_PROVIDER_NAMES[provider] }} through ${{ environment: label ?? gt`this environment` }}, which bills its API key. The key is shared with dictation.`,
+      message: gt`Replies you play are sent to ${{ company: CLOUD_SPEECH_PROVIDER_NAMES[provider] }} through ${{ environment: label ?? gt`this computer` }}, which bills its API key. The key is shared with dictation.`,
       confirmText: gt`Use ${{ provider: READ_ALOUD_LABELS[provider] }}`,
       onConfirm: () => change({ provider, environmentId, model: "", voice: "" }),
     });
@@ -257,18 +260,18 @@ export function ReadAloudSection() {
     <>
       <ListSection
         title={gt`Read aloud`}
-        footer={gt`Hosted providers receive response text through your selected environment, use API billing, and share keys with dictation. A local model runs on that environment. Playback stops when you leave the thread.`}
+        footer={gt`Hosted providers receive response text through your selected computer, use API billing, and share keys with dictation. A local model runs on that computer. Playback stops when you leave the chat.`}
       >
         <ListActionRow
           label={gt`Speech provider`}
           detail={
             settings.provider === "local"
-              ? (providerEnvironment?.label ?? gt`Unavailable environment`)
+              ? (providerEnvironment?.label ?? gt`Unavailable computer`)
               : settings.provider === "off"
                 ? gt({ context: "read aloud disabled" })`Off`
                 : settings.provider === "system"
                   ? gt`System voices`
-                  : gt`${{ provider: READ_ALOUD_LABELS[settings.provider] }} via ${{ environment: providerEnvironment?.label ?? gt`unavailable environment` }}`
+                  : gt`${{ provider: READ_ALOUD_LABELS[settings.provider] }} via ${{ environment: providerEnvironment?.label ?? gt`unavailable computer` }}`
           }
           onPress={() => {
             setSheet("source");
@@ -334,7 +337,7 @@ export function ReadAloudSection() {
       {install && prepared && selectedModel && (
         <ListSection
           title={gt`Local model`}
-          footer={gt`Runs on the selected environment, so replies are read without leaving it.`}
+          footer={gt`Runs on the selected computer, so replies are read without leaving it.`}
         >
           {downloading ? (
             <ListActionRow
@@ -469,7 +472,7 @@ export function ReadAloudSection() {
                 onPress={() =>
                   Dialog.confirm({
                     title: gt`Remove the ${{ company: CLOUD_SPEECH_PROVIDER_NAMES[keyProvider] }} key?`,
-                    message: gt`Everyone using ${{ company: CLOUD_SPEECH_PROVIDER_NAMES[keyProvider] }} for dictation or read aloud on ${{ environment: providerEnvironment?.label ?? gt`this environment` }} will lose access.`,
+                    message: gt`Everyone using ${{ company: CLOUD_SPEECH_PROVIDER_NAMES[keyProvider] }} for dictation or read aloud on ${{ environment: providerEnvironment?.label ?? gt`this computer` }} will lose access.`,
                     confirmText: gt`Remove key`,
                     destructive: true,
                     onConfirm: removeKey,
@@ -481,7 +484,7 @@ export function ReadAloudSection() {
         </ListSection>
       )}
       {(error || keyWarning || catalogError || previewError) && (
-        <Text accessibilityRole="alert" className="text-sm text-danger">
+        <Text accessibilityRole="alert" className="text-sm text-danger-foreground">
           {error || keyWarning || catalogError || previewError}
         </Text>
       )}
@@ -501,6 +504,7 @@ export function ReadAloudSection() {
           {/* Starts below the sheet's translucent header, which otherwise covers the first row. */}
           <ScrollView
             contentInsetAdjustmentBehavior="automatic"
+            keyboardShouldPersistTaps="handled"
             contentContainerClassName="gap-3 px-5 pt-2 pb-8"
           >
             {sheet === "source" ? (
@@ -523,7 +527,7 @@ export function ReadAloudSection() {
                   ))}
                 </ListSection>
                 {environments.length > 0 && (
-                  <ListSection title={gt`On an environment`}>
+                  <ListSection title={gt`On a computer`}>
                     {environments.map((environment) => (
                       <ListChoiceRow
                         key={environment.environmentId}

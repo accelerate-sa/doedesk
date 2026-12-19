@@ -120,7 +120,7 @@ export function ProjectRepositoriesSection(props: {
     void confirmAlert({
       title: m(msg("Remove folder")),
       message: m(
-        msg`Agents in this project stop working in ${{ name: folder.name }}. Files on disk are not touched.`,
+        msg`Agents in this folder stop working in ${{ name: folder.name }}. Files on disk are not touched.`,
       ),
       confirmTitle: m(msg({ context: "verb, removes a folder from the project" })`Remove`),
       destructive: true,
@@ -132,7 +132,7 @@ export function ProjectRepositoriesSection(props: {
     if (appendTrackedFolders(added, [folder]) === null) {
       alert(
         m(msg("Too many folders")),
-        m(msg`A project can cover up to ${{ max: PROJECT_TRACKED_FOLDERS_MAX }} folders.`),
+        m(msg`A folder can cover up to ${{ max: PROJECT_TRACKED_FOLDERS_MAX }} folders.`),
       );
       return;
     }
@@ -146,7 +146,7 @@ export function ProjectRepositoriesSection(props: {
           lines={[
             m(
               msg(
-                "Repositories inside this project's folder are part of it as soon as they are there.",
+                "Repositories inside this folder's folder are part of it as soon as they are there.",
               ),
             ),
           ]}
@@ -198,9 +198,7 @@ export function ProjectRepositoriesSection(props: {
             icon="plus"
             title={m(msg`Add ${{ name: folder.name }}`)}
             subtitle={m(msg`Listed in the workspace file · ${{ path: folder.path }}`)}
-            {...(inert
-              ? { tint: theme.tertiary }
-              : { tint: theme.primary, onPress: () => add(folder) })}
+            {...(inert ? { tint: theme.tertiary } : { onPress: () => add(folder) })}
           />
         )),
       ]}

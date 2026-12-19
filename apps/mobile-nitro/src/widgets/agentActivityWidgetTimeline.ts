@@ -135,12 +135,12 @@ export function buildAgentActivityWidgetPayload(
     return {
       props: {
         text: agentActivityText(0, resolve),
-        title: "T3 Code",
+        title: "DoeDesk",
         subtitle:
           source.kind === "signed-out"
-            ? resolve(msg`Sign in to ${{ product: "T3 Connect" }} to see agents`)
+            ? resolve(msg`Sign in to ${{ product: "DoeDesk Connect" }} to see agents`)
             : source.kind === "unavailable"
-              ? resolve(msg`Couldn't reach ${{ product: "T3 Connect" }}`)
+              ? resolve(msg`Couldn't reach ${{ product: "DoeDesk Connect" }}`)
               : source.kind === "loading"
                 ? resolve(msg("Loading agents…"))
                 : resolve(msg("No active agents")),

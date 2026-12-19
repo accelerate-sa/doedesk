@@ -18,17 +18,19 @@ The composer renders Markdown live as you type and reveals raw markers when your
 
 ## Attach files
 
+These are transfer limits. In a Masked or Redacted chat, DoeDesk must still be able to [check each file](./privacy.md#give-your-ai-files-or-the-whole-folder) before your AI can read it. Sending a recording requires an **Unmasked** chat.
+
 Attach up to **100 files** per message:
 
 - **Images**: Up to 10 MiB each, 80 MiB total per message. HEIC/HEIF photos are converted to JPEG, and oversized photos are resized automatically.
-- **Other files (including videos)**: Up to 50 MiB each (subject to environment limits). Video attachments pass a file path; only [Antigravity](./providers-antigravity.md#skills-and-attachments) sends supported videos natively to Gemini models.
+- **Other files (including videos)**: Up to 50 MiB each (subject to environment limits). On web and desktop, an environment on this computer or one you reach directly over Tailscale takes files up to 2 GiB each. Video attachments pass a file path; only [Antigravity](./providers-antigravity.md#skills-and-attachments) sends supported videos natively to Gemini models.
 
 Files upload to the environment's machine as soon as you attach them, and all uploads must finish before sending. Provider and model limits still apply.
 
 - **Web and desktop**: Drag, paste, or pick files. Reloading before an upload finishes requires re-attaching.
 - **Mobile**: Pick files, share into DoeDesk via the system share sheet, or drag images in Android split screen.
 
-In the desktop app, when the thread's environment runs on this computer, drag a
+In an **Unmasked** chat running on this computer in the desktop app, drag a
 folder onto the composer or choose **Folder…** from the attach button to add its
 path. Nothing is uploaded, so there is no size limit; the agent reads the folder
 in place.
@@ -72,6 +74,10 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 }
 ```
 
+## Quote lines from a file on mobile
+
+Open a text file from the chat, switch to its source view and select the lines you need. Tap **Quote** to add them to your draft. Review or remove the quote before sending. In Masked and Redacted chats, DoeDesk checks the quoted text with the rest of your message.
+
 ## Quote an assistant response
 
 - **Web and desktop**: Select text in an assistant message or an expanded proposed plan and click **Cite** in the toolbar next to the selection. Click the pencil on the chip to add or edit a comment; click the chip to jump back to the source.
@@ -85,11 +91,11 @@ On web and desktop, press `ArrowUp` in an empty composer to recall earlier promp
 
 ## Suggested next prompt
 
-Enable **Settings → Labs → Suggest next prompt** (web and desktop) to show a predicted next message in the empty composer after a Claude or Codex turn completes.
+After a turn completes, the empty composer shows a predicted next message (tab complete) for providers that support it. It is on by default. Turn it off in **Settings → Chats → Suggest next prompt** (web and desktop). Each environment keeps its own setting.
 
-- Press `Tab` or `Right Arrow` to accept or `Escape` to dismiss.
-- Each suggestion uses one cached request against your plan's usage. Claude skips suggestions on the first turn and near usage limits.
-- Codex requires CLI version 0.165+ (update in **Settings → AI accounts**). Open Claude threads pick up the setting after restarting.
+- Press `Tab` or `Right Arrow` to accept or `Escape` to dismiss. On mobile, type a space in the empty composer to accept.
+- Each suggestion uses one cached request against your plan's usage. Predictions never run tools.
+- Open threads may need a restart to pick up a change to the setting. Codex needs CLI version 0.165+ (update in **Settings → AI accounts**).
 
 ## Edit an earlier prompt
 
@@ -188,8 +194,11 @@ If you stop the agent or the server restarts, queued messages pause in order. Cl
 
 Type `/` for commands or `$` for skills from the selected environment and provider.
 
+Type `:skill-name` to use the same skill picker as a text expander on web, desktop, or mobile. Choosing a local skill inserts its instructions into your draft, without the YAML metadata. Edit or remove the text before sending; the skill file stays available for reuse. Unreadable or truncated files leave your draft unchanged. Remote-only skills still use `$` invocation.
+
 - Skills also appear in the `/` menu unless you disable **Settings → Chat → Show skills in slash menu** (under Advanced).
-- Provider commands must start the message; DoeDesk commands (like `/model`) and `$` skills work on any line.
+- Provider commands must start the message. `/model` and `$` skills work on any line.
+- `/fork` starts a new chat with a copy of the conversation up to the last completed reply. Your original chat stays open.
 - `/compact` reduces context usage when supported by the provider.
 - `/clear` starts a fresh provider session in the same thread (earlier messages and diffs stay visible above a **New session** divider).
 - After adding or changing skills, plugins, or MCP servers, run **Restart agent session** from the command palette so your next message picks up the new config.

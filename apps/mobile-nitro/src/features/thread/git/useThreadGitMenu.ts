@@ -59,7 +59,7 @@ function splitsFlag(value: string, offset: number): boolean {
 }
 
 /** apps/mobile's compactMenuBranchLabel: long branch names keep their start and end. */
-export function compactBranchLabel(value: string, maxLength = 24): string {
+export function compactBranchLabel(value: string, maxLength = 18): string {
   if (value.length <= maxLength) return value;
   const headLength = Math.ceil((maxLength - 1) / 2);
   const tailStart = value.length - Math.floor((maxLength - 1) / 2);
@@ -268,7 +268,7 @@ export function useThreadGitMenu(input: {
     navigation.replace("Thread", {
       environmentId: threadRef.environmentId,
       threadId: mergeBackTarget,
-      title: targetShell?.title ?? mNow(msg("Thread")),
+      title: targetShell?.title ?? mNow(msg("Chat")),
       subtitle: project?.title ?? "",
     });
   };
@@ -392,7 +392,7 @@ export function useThreadGitMenu(input: {
             id: "git-merge-back",
             title: m(msg("Merge back to source")),
             icon: "arrow.triangle.merge",
-            subtitle: m(msg("Bring this thread's latest turn into its source")),
+            subtitle: m(msg("Bring this chat's latest turn into its source")),
             onPress: () => void mergeBack(),
           },
         ]

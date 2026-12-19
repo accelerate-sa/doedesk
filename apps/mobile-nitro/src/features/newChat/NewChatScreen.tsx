@@ -11,6 +11,8 @@ import {
   type OrchestrationMessageContext,
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
+import { truncate } from "@t3tools/shared/String";
+import { Atom } from "effect/reactivity";
 import { msg, part, select } from "gt-i18n";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Platform } from "nitro-ui-core";
@@ -18,13 +20,26 @@ import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
+import { useIsFocused } from "../../lib/screenState.ts";
 import { onAppStateChange } from "../../platform/deviceSignals.ts";
 import type { DetailRoutes } from "../../routes.ts";
-import type { DraftAttachment } from "../../state/composerAttachments.ts";
+import {
+  type DraftAttachment,
+  draftAttachmentsAtom,
+  useDraftImportsPending,
+} from "../../state/composerAttachments.ts";
+import {
+  composerDraftsAtom,
+  forgetNewChatTarget,
+  setNewChatTarget,
+} from "../../state/composerDrafts.ts";
 import { readEnvironmentReady } from "../../state/threadOutbox.ts";
 import {
   type NewChatDraft,
   newChatDraftAtom,
+  newChatReadyAtom,
+  resetNewChat,
+  sendNewChat,
   startNewChat,
   updateNewChat,
 } from "../../state/newChat.ts";
@@ -32,6 +47,7 @@ import { projectCloneAtom } from "../../state/projectClones.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
+import { type ComposerSettings, composerSettingsAtom } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { KeyboardInset } from "../../ui/KeyboardInset.tsx";
@@ -48,6 +64,7 @@ import { ProjectCloneBanner } from "./ProjectCloneBanner.tsx";
 import { useDraftGitMenu } from "./useDraftGitMenu.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
+const NO_SETTINGS = Atom.make<ComposerSettings>({});
 // What RN's heading splits on to underline the project in the middle of its sentence.
 const HEADING_PROJECT_SLOT = "\uE000";
 // The hero sits a third of the way down the space above the composer, like apps/mobile; measured
@@ -127,8 +144,24 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
   // like apps/mobile. Taller screens keep the hero; the keyboard's height is not known here.
   const [focused, setFocused] = useState(false);
   const posture = useIOSChromePosture();
-  const editing = focused && (posture === "duo-folded" || posture === "duo-unfolded-landscape");
-  const openingScratchRef = useRef(false);
+  // A sent draft keeps this layout until the thread replaces it, so the hero never returns.
+  const editing =
+    (focused || submitting) && (posture === "duo-folded" || posture === "duo-unfolded-landscape");
+  const pendingScratchRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const cancel = () => {
+      if (pendingScratchRef.current === null) return;
+      pendingScratchRef.current.abort();
+      pendingScratchRef.current = null;
+      setOpeningScratch(false);
+    };
+    const offBlur = navigation.addListener("blur", cancel);
+    return () => {
+      offBlur();
+      pendingScratchRef.current?.abort();
+      pendingScratchRef.current = null;
+    };
+  }, [navigation]);
   const context = useNewChatContext(draft);
   const {
     target,
@@ -148,24 +181,70 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
   const cloning = clone !== null && clone !== "pending" && clone.phase !== "done";
   const environmentReady = environmentId !== null && readEnvironmentReady(environmentId);
   const gitMenu = useDraftGitMenu(isScratchDraft ? null : project, navigation);
-  // The model chip and picker read the draft's project for its default model.
+  const screenFocused = useIsFocused();
+  // The model chip and picker read the draft's project for its default model. A pushed picker may
+  // be choosing No project, so the fallback waits until this screen is focused again.
   useEffect(() => {
-    if (draft.projectId === null && fallbackProject !== null) {
-      updateNewChat({ projectId: fallbackProject.id });
+    if (draft.projectId === null && fallbackProject !== null && screenFocused && !openingScratch) {
+      updateNewChat({
+        environmentId: fallbackProject.environmentId,
+        projectId: fallbackProject.id,
+      });
     }
-  }, [draft.projectId, fallbackProject]);
+  }, [draft.projectId, fallbackProject, screenFocused, openingScratch]);
 
+  const projectId = project?.id;
+  const draftKey = `${environmentId}:${draft.threadId}`;
+  const hasText = useAtomValue(composerDraftsAtom, (drafts) =>
+    Boolean(drafts[draftKey]?.text.trim()),
+  );
+  const attachments = useAtomValue(draftAttachmentsAtom(draftKey));
+  const settings = useAtomValue(
+    environmentId === null
+      ? NO_SETTINGS
+      : composerSettingsAtom({ environmentId, threadId: draft.threadId }),
+  );
+  const importsPending = useDraftImportsPending(draftKey);
+  const hasContent = hasText || attachments.length > 0 || importsPending;
+  const draftReady = useAtomValue(newChatReadyAtom(draftKey));
+  useEffect(() => {
+    if (submitting || !draftReady) return;
+    // An emptied draft leaves Unsent, so removed attachments do not return on relaunch.
+    if (!hasContent) forgetNewChatTarget(draftKey);
+    else if (environmentId !== null && projectId !== undefined) {
+      setNewChatTarget({ ...draft, environmentId, projectId }, { ...settings, attachments });
+    }
+  }, [
+    draft,
+    draftKey,
+    draftReady,
+    environmentId,
+    projectId,
+    submitting,
+    hasContent,
+    settings,
+    attachments,
+  ]);
+
+  // Also while the first read is in flight: its answer may predate the repository.
+  const awaitsRepositoryChoice =
+    !isScratchDraft &&
+    (project?.trackedFolders?.length ?? 0) > 0 &&
+    (context.repositoryChoices === null || context.repositoryChoices.length === 0);
   const offersNoRepositoryChoice =
     workspaceMode === "worktree" && context.repositoryChoices?.length === 0;
   const refreshRepositoryChoices = useEffectEvent(context.refreshRepositoryChoices);
-  // A hidden repository picker has nothing to press; re-read on entry or app return.
+  // A hidden repository picker has nothing to press; re-read when it is offered.
   useEffect(() => {
-    if (!offersNoRepositoryChoice) return;
-    refreshRepositoryChoices();
+    if (offersNoRepositoryChoice) refreshRepositoryChoices();
+  }, [offersNoRepositoryChoice]);
+  // A tracked folder may have become a repository outside the app, whatever mode the draft holds.
+  useEffect(() => {
+    if (!awaitsRepositoryChoice) return;
     return onAppStateChange((state) => {
       if (state === "active") refreshRepositoryChoices();
     });
-  }, [offersNoRepositoryChoice]);
+  }, [awaitsRepositoryChoice]);
 
   const effective: NewChatDraft = {
     ...draft,
@@ -181,24 +260,35 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     navigation.push("AddProject", environmentId === null ? undefined : { environmentId });
   };
   const selectScratch = async () => {
-    if (environmentId === null || !scratchReady || openingScratchRef.current) return;
-    openingScratchRef.current = true;
+    if (
+      environmentId === null ||
+      !scratchReady ||
+      !navigation.isFocused() ||
+      pendingScratchRef.current !== null ||
+      appAtomRegistry.get(newChatDraftAtom) !== draft
+    ) {
+      return;
+    }
+    const request = new AbortController();
+    pendingScratchRef.current = request;
     setOpeningScratch(true);
     const result = await runAtomCommand(
       appAtomRegistry,
       projectEnvironment.openScratch,
       { environmentId, input: {} },
-      { reportFailure: false },
+      { reportFailure: false, signal: request.signal },
     );
-    openingScratchRef.current = false;
+    if (request.signal.aborted || pendingScratchRef.current !== request) return;
+    pendingScratchRef.current = null;
     setOpeningScratch(false);
+    if (!navigation.isFocused() || appAtomRegistry.get(newChatDraftAtom) !== draft) return;
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
         alert(
-          mNow(msg("Could not start without a project")),
+          mNow(msg("Could not start without a folder")),
           errorDisplayMessage(error, mNow) ??
-            mNow(msg("The folder for threads without a project could not be created.")),
+            mNow(msg("The folder for chats without a folder could not be created.")),
         );
       }
       return;
@@ -231,34 +321,42 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     attachments: ReadonlyArray<DraftAttachment>,
     mentions: OrchestrationMessageContext | undefined,
   ) => {
-    if (submitting) return m(msg("Starting the thread…"));
-    if (cloning) return m(msg("Wait for the project clone to finish."));
+    if (submitting) return m(msg("Starting the chat…"));
+    if (cloning) return m(msg("Wait for the folder clone to finish."));
     const ready = environmentId !== null && readEnvironmentReady(environmentId);
     if (ready && branchesResult._tag === "Initial" && project !== null && !isScratchDraft)
-      return m(msg("Still reading the project's branches."));
+      return m(msg("Still reading the folder's branches."));
     setSubmitting(true);
-    const result = await startNewChat({
-      draft: effective,
-      text,
-      attachments,
-      mentions,
-      currentBranch,
-      isGitRepo: isScratchDraft ? false : branchList === null && !ready ? null : isGitRepo,
-      tracksGitRepositories: context.tracksGitRepositories,
-    });
-    setSubmitting(false);
-    if (result.failure !== null) return result.failure;
-    if (result.queued || environmentId === null) {
-      navigation.goBack();
+    // An incoming share waits for this, so it never lands on the thread being sent.
+    return sendNewChat(draft.threadId, async () => {
+      const result = await startNewChat({
+        draft: effective,
+        text,
+        attachments,
+        mentions,
+        currentBranch,
+        isGitRepo: isScratchDraft ? false : branchList === null && !ready ? null : isGitRepo,
+        tracksGitRepositories: context.tracksGitRepositories,
+      });
+      if (result.failure !== null) {
+        setSubmitting(false);
+        return result.failure;
+      }
+      if (result.queued || environmentId === null) {
+        navigation.goBack();
+      } else {
+        // The stack holds the replace while the draft's editor keeps the keyboard up.
+        dismissKeyboard();
+        navigation.replace("Thread", {
+          environmentId,
+          threadId: draft.threadId,
+          title: truncate(text.split("\n")[0]!, 60) || mNow(msg("New chat")),
+          subtitle: isScratchDraft ? mNow(msg("No folder")) : (project?.title ?? ""),
+        });
+      }
+      resetNewChat(effective);
       return null;
-    }
-    navigation.replace("Thread", {
-      environmentId,
-      threadId: draft.threadId,
-      title: text.split("\n")[0]!.slice(0, 60) || mNow(msg("New thread")),
-      subtitle: isScratchDraft ? mNow(msg("No project")) : (project?.title ?? ""),
     });
-    return null;
   };
 
   const [headingBefore = "", headingAfter = ""] = m(
@@ -268,8 +366,8 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
   const headingBreak = headingBefore.trimEnd().lastIndexOf(" ");
   const headingFirstLine = headingBreak < 0 ? headingBefore : headingBefore.slice(0, headingBreak);
   const headingLead = headingBreak < 0 ? "" : headingBefore.slice(headingBreak + 1);
-  const contextProjectLabel = isScratchDraft ? m(msg("No project")) : (projectLabel ?? "");
-  const environmentLabel = target?.label ?? m(msg("Environment"));
+  const contextProjectLabel = isScratchDraft ? m(msg("No folder")) : (projectLabel ?? "");
+  const environmentLabel = target?.label ?? m(msg("Computer"));
   const machineIcon = ENVIRONMENT_MACHINE_SYMBOLS[resolveEnvironmentMachineKind(context.config)];
   const offlineDot =
     target?.connected === false ? (
@@ -437,24 +535,24 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         <View layout={{ flexGrow: 1 }} />
         {target === null ? (
           <Text fontSize={17} color={theme.secondary} numberOfLines={0}>
-            {m(msg("Connect an environment in Settings to start a thread."))}
+            {m(msg("Connect a computer in Settings to start a chat."))}
           </Text>
         ) : project === null ? (
           projects.length > 0 ? (
             <View layout={{ alignItems: "center", gap: 16 }}>
               <Text fontSize={17} color={theme.secondary} numberOfLines={0}>
-                {m(msg("Choose a project to start a new thread."))}
+                {m(msg("Choose a folder to start a new chat."))}
               </Text>
               <View layout={{ flexDirection: "row", gap: 10 }}>
                 <Button
-                  label={m(msg("Choose project"))}
+                  label={m(msg("Choose folder"))}
                   icon="folder"
                   tone="primary"
                   onPress={chooseProject}
                 />
                 {scratchOffered ? (
                   <Button
-                    label={openingScratch ? m(msg("Starting…")) : m(msg("No project"))}
+                    label={openingScratch ? m(msg("Starting…")) : m(msg("No folder"))}
                     icon="text.bubble"
                     tone="secondary"
                     disabled={!scratchReady || openingScratch}
@@ -466,18 +564,18 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
           ) : (
             <View layout={{ alignItems: "center", gap: 16 }}>
               <Text fontSize={17} color={theme.secondary} numberOfLines={0}>
-                {m(msg`${{ environment: target.label }} has no projects yet.`)}
+                {m(msg`${{ environment: target.label }} has no folders yet.`)}
               </Text>
               <View layout={{ flexDirection: "row", gap: 10 }}>
                 <Button
-                  label={m(msg("Add project"))}
+                  label={m(msg("Add folder"))}
                   icon="plus"
                   tone="primary"
                   onPress={addProject}
                 />
                 {scratchOffered ? (
                   <Button
-                    label={openingScratch ? m(msg("Starting…")) : m(msg("No project"))}
+                    label={openingScratch ? m(msg("Starting…")) : m(msg("No folder"))}
                     icon="text.bubble"
                     tone="secondary"
                     disabled={!scratchReady || openingScratch}
@@ -493,7 +591,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
             <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
               <InlineControl
                 icon="folder"
-                label={m(msg("No project"))}
+                label={m(msg("No folder"))}
                 onPress={chooseProject}
                 chevron
               />
@@ -554,5 +652,5 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
 /** apps/mobile's new-task draft: pick where it runs, then the first message creates the thread. */
 export function NewChatScreen() {
   const draft = useAtomValue(newChatDraftAtom);
-  return draft === null ? null : <NewChatContent draft={draft} />;
+  return draft === null ? null : <NewChatContent key={draft.threadId} draft={draft} />;
 }

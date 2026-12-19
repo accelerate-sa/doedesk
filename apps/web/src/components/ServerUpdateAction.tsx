@@ -27,11 +27,10 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { CircleArrowUpIcon } from "lucide-react";
 import { type ComponentProps, useRef, useState } from "react";
-import { msg, T, useGT, useMessages } from "gt-react";
-import { m, type MessageResolver } from "../i18n/messages";
+import { type M, mSource, msg, T, useGT, useMessages } from "gt-react";
+import type { MessageResolver } from "../i18n/messages";
 
 import { requestConfirmDialog } from "~/confirmDialog";
-import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { serverEnvironment, updateOutdatedServer } from "~/state/server";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -39,7 +38,6 @@ import { useServerConfigs } from "~/state/entities";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { environmentPresentations } from "~/state/presentation";
 import { ManagedControl } from "./ManagedPolicy";
-import { manualServerUpdateCommand } from "~/versionSkew";
 import { crossesReleaseTrack } from "@t3tools/shared/cliRelease";
 import { Button } from "./ui/button";
 import { toastManager } from "./ui/toast";
@@ -54,13 +52,13 @@ const pendingUpdateEnvironmentIds = new Set<EnvironmentId>();
 
 export function serverUpdateStageLabel(
   stage: ServerUpdateStage,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   return resolve(UPDATE_STAGE_LABELS[stage]);
 }
 
 /** Why the environment's policy refuses server updates, read outside render. */
-function readUpdatesDenial(environmentId: EnvironmentId): string | undefined {
+function readUpdatesDenial(environmentId: EnvironmentId, m: M): string | undefined {
   return managedUpdatesDenial(
     appAtomRegistry.get(environmentPresentations.serverConfigsAtom).get(environmentId)
       ?.managedPolicy,
@@ -92,7 +90,7 @@ function CrossTrackNote() {
   );
 }
 
-function updateFailureMessage(error: unknown): string {
+function updateFailureMessage(error: unknown, m: M): string {
   return thrownErrorMessage(error, m) ?? m(msg("Server update failed."));
 }
 
@@ -122,13 +120,14 @@ export type ServerUpdateOutcome =
 
 /** Toasts its success or failure unless `quiet`; never rejects. */
 export function useServerUpdate() {
+  const m = useMessages();
   const updateServer = useAtomCommand(serverEnvironment.updateServer, { reportFailure: false });
   return async (
     target: ServerUpdateTarget,
     { quiet = false }: { readonly quiet?: boolean } = {},
   ): Promise<ServerUpdateOutcome> => {
     const { environmentId, serverLabel, selfUpdate, targetVersion } = target;
-    const denial = readUpdatesDenial(environmentId);
+    const denial = readUpdatesDenial(environmentId, m);
     if (denial !== undefined) {
       if (!quiet) {
         toastManager.add({
@@ -158,7 +157,7 @@ export function useServerUpdate() {
     pendingUpdateEnvironmentIds.delete(environmentId);
     if (result._tag === "Failure") {
       if (isAtomCommandInterrupted(result)) return { status: "skipped" };
-      const message = updateFailureMessage(squashAtomCommandFailure(result));
+      const message = updateFailureMessage(squashAtomCommandFailure(result), m);
       if (!quiet) {
         toastManager.add({
           type: "error",
@@ -279,7 +278,6 @@ export function ServerUpdateAction({
   environmentId,
   serverLabel,
   selfUpdate,
-  installation,
   desktopAppUpdate = false,
   targetVersion,
   channel,
@@ -297,38 +295,6 @@ export function ServerUpdateAction({
   const canUpdate = useAtomValue(sessionStateAtom, canUpdateServer);
   const updatesDenial = managedUpdatesDenial(useManagedPolicy(environmentId), messages);
   const update = useServerUpdate();
-  const updatesInstall =
-    installation?.kind === "npm-global" || installation?.kind === "t3-launcher";
-  const { copyToClipboard } = useCopyToClipboard<{ command: string }>({
-    target: updatesInstall
-      ? {
-          target: "update command",
-          unavailableMessage: msg("Clipboard API is unavailable while copying update command."),
-          failureMessage: msg("Failed to copy update command to the clipboard."),
-        }
-      : {
-          target: "relaunch command",
-          unavailableMessage: msg("Clipboard API is unavailable while copying relaunch command."),
-          failureMessage: msg("Failed to copy relaunch command to the clipboard."),
-        },
-    onCopy: ({ command }) => {
-      toastManager.add({
-        type: "success",
-        title: updatesInstall ? gt`Update command copied` : gt`Relaunch command copied`,
-        description: updatesInstall
-          ? gt`Run \`${{ command }}\` on ${{ serverLabel }}, then restart doedesk with your usual options.`
-          : gt`Stop doedesk on ${{ serverLabel }}, then relaunch with \`${{ command }}\` using the same subcommand and options. This does not update an installed doedesk command.`,
-      });
-    },
-    onError: (error) => {
-      toastManager.add({
-        type: "error",
-        title: gt`Could not copy update command`,
-        description: error.message,
-      });
-    },
-  });
-
   const handleUpdate = async () => {
     if (
       !canUpdateServer(appAtomRegistry.get(sessionStateAtom)) ||
@@ -368,6 +334,14 @@ export function ServerUpdateAction({
     );
   }
 
+  if (selfUpdate === null) {
+    return (
+      <span className="text-muted-foreground text-xs">
+        <T>Update DoeDesk on that computer using the same source you installed it from.</T>
+      </span>
+    );
+  }
+
   if (selfUpdate === "desktop-managed" && !desktopAppUpdate) {
     return (
       <span className="text-muted-foreground text-xs">
@@ -380,18 +354,8 @@ export function ServerUpdateAction({
     return <CrossTrackNote />;
   }
 
-  const manualCommand =
-    selfUpdate === null ? manualServerUpdateCommand(targetVersion, installation) : null;
-  const actionLabel =
-    manualCommand !== null
-      ? updatesInstall
-        ? gt`Copy update command`
-        : gt`Copy relaunch command`
-      : (label ?? gt({ context: "verb, updates the server" })`Update`);
-  const onClick =
-    manualCommand !== null
-      ? () => copyToClipboard(manualCommand, { command: manualCommand })
-      : () => void handleUpdate();
+  const actionLabel = label ?? gt({ context: "verb, updates the server" })`Update`;
+  const onClick = () => void handleUpdate();
 
   if (appearance === "icon") {
     return (
@@ -402,7 +366,7 @@ export function ServerUpdateAction({
             variant="ghost-muted"
             className={className}
             aria-label={gt`${{ action: actionLabel }} for ${{ serverLabel }}`}
-            disabled={manualCommand === null && !canUpdate}
+            disabled={!canUpdate}
             onClick={onClick}
           />
         }
@@ -418,7 +382,7 @@ export function ServerUpdateAction({
       size={size}
       variant={variant}
       className={className}
-      disabled={manualCommand === null && !canUpdate}
+      disabled={!canUpdate}
       onClick={onClick}
     >
       {actionLabel}
@@ -432,14 +396,17 @@ export function OutdatedServerUpdateAction({
   serverLabel,
   fromVersion,
   targetVersion,
+  switchedOn,
   label,
 }: {
   readonly environmentId: EnvironmentId;
   readonly serverLabel: string;
   readonly fromVersion: string | undefined;
   readonly targetVersion: string;
+  readonly switchedOn: boolean;
   readonly label?: string;
 }) {
+  const m = useMessages();
   const gt = useGT();
   const update = useAtomCommand(updateOutdatedServer, { reportFailure: false });
   const handleUpdate = async () => {
@@ -456,14 +423,18 @@ export function OutdatedServerUpdateAction({
       toastManager.add({
         type: "error",
         title: m(msg`${{ serverLabel }} update failed`),
-        description: updateFailureMessage(squashAtomCommandFailure(result)),
+        description: updateFailureMessage(squashAtomCommandFailure(result), m),
       });
       return;
     }
     toastManager.add({
       type: "success",
       title: m(msg`${{ serverLabel }} updated`),
-      description: m(msg`Reconnected on doedesk@${{ version: result.value.targetVersion }}.`),
+      ...(switchedOn
+        ? {
+            description: m(msg`Reconnected on doedesk@${{ version: result.value.targetVersion }}.`),
+          }
+        : {}),
     });
   };
   if (fromVersion !== undefined && crossesReleaseTrack(fromVersion, targetVersion)) {

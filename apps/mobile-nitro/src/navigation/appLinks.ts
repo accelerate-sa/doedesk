@@ -1,4 +1,6 @@
 import { promptLinkSearchFromQuery } from "../features/prompt-links/prompt-link-model.ts";
+import type { SourceControlProviderKind } from "@t3tools/contracts";
+
 import type { ServerSettingsPage, SettingsRoutes } from "../routes.ts";
 
 /**
@@ -90,11 +92,17 @@ export type SettingsLinkScreen =
   | { readonly name: "ServerSettings"; readonly page: ServerSettingsPage }
   | { readonly name: "ScheduledTaskNew"; readonly environmentId?: string }
   | {
+      readonly name: "SourceControlProvider";
+      readonly environmentId: string;
+      readonly kind: SourceControlProviderKind;
+    }
+  | {
       readonly name: Exclude<
         keyof SettingsRoutes,
         | "Environment"
         | "AddEnvironment"
         | "ServerSettings"
+        | "SourceControlProvider"
         | "VoiceModels"
         | "CloudVoice"
         | "ScheduledTask"
@@ -109,9 +117,9 @@ export type SettingsLinkScreen =
       >;
     };
 
-/** Custom schemes (`t3nitro`, `t3nitro-dev`, `t3code`, `t3code-dev`, `t3code-preview`) and hosted universal links. */
-const APP_SCHEME = /^(?:t3nitro(?:-dev)?|t3code(?:-dev|-preview)?):\/*/i;
-const HOSTED_UNIVERSAL_LINK = /^https:\/\/app\.t3\.codes(?:\/|$|\?|#)/i;
+/** Custom schemes (`t3nitro`, `t3nitro-dev`, `doedesk`, `doedesk-dev`, `doedesk-preview`) and hosted universal links. */
+const APP_SCHEME = /^(?:t3nitro(?:-dev)?|doedesk(?:-dev|-preview)?):\/*/i;
+const HOSTED_UNIVERSAL_LINK = /^https:\/\/app\.doedesk\.com(?:\/|$|\?|#)/i;
 const IGNORED_LIFECYCLE_LINK =
   /:\/\/(?:expo-development-client|expo-sharing|incoming-share)(?:\/|$|\?|#)/i;
 
@@ -123,8 +131,10 @@ const SETTINGS_PAGES: Readonly<Record<string, SettingsLinkScreen>> = {
   appearance: { name: "Appearance" },
   "thread-rows": { name: "ThreadRows" },
   navigation: { name: "NavigationTabs" },
+  "navigation-tabs": { name: "NavigationTabs" },
   language: { name: "Language" },
   "project-grouping": { name: "General" },
+  organization: { name: "General" },
   "follow-ups": { name: "Chat" },
   keyboard: { name: "Keyboard" },
   voice: { name: "Voice" },
@@ -136,6 +146,7 @@ const SETTINGS_PAGES: Readonly<Record<string, SettingsLinkScreen>> = {
   worktrees: { name: "ServerSettings", page: "worktrees" },
   maintenance: { name: "ServerSettings", page: "maintenance" },
   "scheduled-tasks": { name: "ScheduledTasks" },
+  "home-widgets": { name: "HomeWidgets" },
   project: { name: "Projects" },
   about: { name: "About" },
   "client-storage": { name: "ClientStorage" },
@@ -171,7 +182,7 @@ function withHost<A extends object>(link: A, host: string | null): A & { readonl
 }
 
 /**
- * The screen `href` opens: a `t3nitro://`, `t3code://`, or `https://app.t3.codes/...` URL, or an
+ * The screen `href` opens: a `t3nitro://`, `doedesk://`, or `https://app.doedesk.com/...` URL, or an
  * app path such as a notification's `/threads/<environmentId>/<threadId>`. `null` for unsupported URLs.
  */
 export function parseAppLink(href: string): AppLink | null {
@@ -183,18 +194,17 @@ export function parseAppLink(href: string): AppLink | null {
   if (APP_SCHEME.test(trimmed)) {
     rest = trimmed.replace(APP_SCHEME, "");
   } else if (HOSTED_UNIVERSAL_LINK.test(trimmed)) {
-    rest = trimmed.replace(/^https:\/\/app\.t3\.codes\/?/i, "");
+    rest = trimmed.replace(/^https:\/\/app\.doedesk\.com\/?/i, "");
   } else if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
     rest = trimmed.slice(1);
   } else {
     return null;
   }
 
-  const queryStart = rest.search(/[?#]/);
+  rest = rest.split("#")[0] ?? "";
+  const queryStart = rest.indexOf("?");
   const path = (queryStart === -1 ? rest : rest.slice(0, queryStart)).replace(/\/+$/, "");
-  const query = new URLSearchParams(
-    queryStart === -1 ? "" : rest.slice(queryStart + 1).replace(/#.*$/, ""),
-  );
+  const query = new URLSearchParams(queryStart === -1 ? "" : rest.slice(queryStart + 1));
   const segments = path === "" ? [] : path.split("/");
   const host = query.get("host");
 
@@ -333,7 +343,11 @@ export function parseAppLink(href: string): AppLink | null {
         };
       }
       const page = segments[0] === "connections" ? "environment-new" : (segments[1] ?? "");
-      const screen = segments.length <= 2 ? SETTINGS_PAGES[page] : undefined;
+      // An own-key check, or `settings/constructor` would open a page named after Object's.
+      const screen =
+        segments.length <= 2 && Object.hasOwn(SETTINGS_PAGES, page)
+          ? SETTINGS_PAGES[page]
+          : undefined;
       if (!screen) return null;
       if (screen.name !== "AddEnvironment") return { kind: "settings", screen };
       // The form is only filled in; the user still reads the address and taps Add.

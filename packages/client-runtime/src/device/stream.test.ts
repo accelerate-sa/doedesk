@@ -97,6 +97,30 @@ describe("native device stream transport", () => {
     return { client, opened, waitForSocket, events, fetch };
   }
 
+  it.each(["ios", "android"] as const)(
+    "retries an opened %s socket before renewing a ticket rejected on the replacement",
+    async (platform) => {
+      const { client, opened, waitForSocket, events } = setup(platform);
+      client.start();
+      try {
+        const socket = await opened;
+        socket.onopen?.();
+        socket.onclose?.({ code: 1006, reason: "" });
+        expect(events.onUnauthorized).not.toHaveBeenCalled();
+
+        const next = waitForSocket();
+        await vi.advanceTimersByTimeAsync(1_000);
+        const replacement = await next;
+        expect(replacement.url).toBe(socket.url);
+        replacement.onclose?.({ code: 1006, reason: "" });
+        expect(events.onUnauthorized).toHaveBeenCalledOnce();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        client.stop();
+      }
+    },
+  );
+
   it("renews an expired Android ticket when the HTTP upgrade is rejected instead of retrying it forever", async () => {
     const { client, opened, events } = setup("android");
     client.start();
@@ -579,7 +603,7 @@ describe("WebRTC device streams", () => {
   });
 
   it("streams an iOS simulator over WebRTC instead of MJPEG when WebCodecs is missing", async () => {
-    // T3 Code's own device hub reports "http" and still answers WebRTC offers.
+    // DoeDesk's own device hub reports "http" and still answers WebRTC offers.
     const iceServers = [{ urls: "turn:turn.test:3478", username: "u", credential: "c" }];
     const { client, events, fetch, peers, videos, present, image } = setup("ios", {
       transport: "http",

@@ -316,7 +316,7 @@ export function usePullRequestList(
             msg`${{
               environment:
                 environments.find((env) => env.environmentId === target.environmentId)?.label ??
-                m(msg("Environment")),
+                m(msg("Computer")),
             }}: ${{ error: formatQueryError(result.cause, m) }}`,
           ),
         ];
@@ -324,6 +324,22 @@ export function usePullRequestList(
     [environments, m, sources],
   );
 
+  const answeredHeads = useMemo(
+    () =>
+      sources.flatMap(({ target, result, pages }) =>
+        pages === null || result._tag === "Failure"
+          ? []
+          : [
+              {
+                environmentId: target.environmentId,
+                projectId: target.input.projectId,
+                projectIds: target.input.projectIds,
+                head: pages.head,
+              },
+            ],
+      ),
+    [sources],
+  );
   const listing = useMemo(
     () => (hasListing ? { ...data, entries } : null),
     [data, entries, hasListing],
@@ -335,6 +351,7 @@ export function usePullRequestList(
 
   return {
     listing,
+    answeredHeads,
     failures,
     waiting,
     refreshing: refresh.waiting,

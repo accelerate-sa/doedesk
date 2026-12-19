@@ -6,7 +6,9 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 
-declare const __T3CODE_BUILD_RELAY_URL__: string | undefined;
+import { buildTimeRelayUrl, readBuildTimeValue } from "./hasCloudPublicConfig.ts";
+export { hasCloudPublicConfig } from "./hasCloudPublicConfig.ts";
+
 declare const __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_URL__: string | undefined;
 declare const __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_DATASET__: string | undefined;
 declare const __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_TOKEN__: string | undefined;
@@ -26,10 +28,6 @@ function validateRelayUrl(value: string) {
     : Effect.succeed(relayUrl);
 }
 
-function readBuildTimeValue(value: string | undefined): string {
-  return typeof value === "undefined" ? "" : value.trim();
-}
-
 function normalizeSecureUrl(value: string): string | null {
   try {
     const url = new URL(value);
@@ -39,10 +37,6 @@ function normalizeSecureUrl(value: string): string | null {
   }
 }
 
-const buildTimeRelayUrl =
-  typeof __T3CODE_BUILD_RELAY_URL__ === "undefined"
-    ? ""
-    : (normalizeSecureRelayUrl(__T3CODE_BUILD_RELAY_URL__) ?? "");
 const buildTimeRelayClientTracing = {
   tracesUrl: readBuildTimeValue(
     typeof __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_URL__ === "undefined"
@@ -127,8 +121,3 @@ function makePublicValueConfig(name: string, fallback: string) {
     Config.map((value) => value.trim()),
   );
 }
-
-/** DoeDesk Connect is offered wherever a relay is configured; the account is DoeDesk Cloud's. */
-export const hasCloudPublicConfig = Boolean(
-  normalizeSecureRelayUrl(process.env.T3CODE_RELAY_URL ?? "") ?? buildTimeRelayUrl,
-);

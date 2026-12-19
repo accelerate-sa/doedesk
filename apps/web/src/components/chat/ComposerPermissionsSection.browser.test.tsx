@@ -1,14 +1,21 @@
 import { type RuntimeMode } from "@t3tools/contracts";
 import { useRef, useState } from "react";
-import { expect, it } from "vite-plus/test";
+import { createPortal } from "react-dom";
+import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { ChatWorksOnCopyContext } from "~/privacy/chatWorksOnCopy";
 
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
+import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { ComposerContextPermissions } from "../ComposerContextPermissions";
 import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
-import { focusRequestedPermission, useComposerMenuProps } from "./composerEventScope";
+import { PortalContainerContext } from "../ui/portal-container";
+import {
+  focusRequestedPermission,
+  markOpenToPermissions,
+  useComposerMenuProps,
+} from "./composerEventScope";
 import { ComposerPermissionsSection } from "./ComposerFooterControls";
 import { resolveRuntimeModeOption, runtimeModeOptions } from "./runtimeModeConfig";
 
@@ -120,4 +127,46 @@ it("says what the mode means where the chat's AI works on a de-identified copy",
   await userEvent.click(screen.getByRole("button", { name: "More" }));
   await expect.element(page.getByRole("menuitemradio", { name: "Ask first" })).toBeVisible();
   await expect.element(note).not.toBeInTheDocument();
+});
+
+it("focuses the checked permission and navigates with Left and Right arrows in a thread pop-out", async () => {
+  const popoutWindow = window.open("about:blank", "", "popup,width=480,height=320");
+  if (popoutWindow === null) throw new Error("expected pop-out window to open");
+  using _popout = { [Symbol.dispose]: () => popoutWindow.close() };
+  await using _screen = await render(
+    createPortal(
+      <OwnerWindowContext value={popoutWindow}>
+        <PortalContainerContext value={popoutWindow.document.body}>
+          <OverflowMenu />
+        </PortalContainerContext>
+      </OwnerWindowContext>,
+      popoutWindow.document.body,
+    ),
+    { router: false },
+  );
+
+  const trigger = popoutWindow.document.querySelector<HTMLButtonElement>("button");
+  if (trigger === null) throw new Error("expected pop-out menu trigger");
+  markOpenToPermissions(trigger);
+  await act(async () => {
+    trigger.click();
+  });
+
+  await vi.waitFor(() => {
+    expect(popoutWindow.document.activeElement?.getAttribute("aria-label")).toBe("Don't ask");
+  });
+
+  const press = (key: string) =>
+    act(async () => {
+      const PopoutKeyboardEvent = (popoutWindow as typeof window).KeyboardEvent;
+      popoutWindow.document.activeElement?.dispatchEvent(
+        new PopoutKeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+      );
+    });
+
+  await press("ArrowLeft");
+  expect(popoutWindow.document.activeElement?.getAttribute("aria-label")).toBe("Auto");
+
+  await press("ArrowRight");
+  expect(popoutWindow.document.activeElement?.getAttribute("aria-label")).toBe("Don't ask");
 });

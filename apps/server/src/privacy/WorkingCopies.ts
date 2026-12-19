@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- The working copy and its confinement use native filesystem paths and synchronous checks.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -12,6 +12,7 @@ import {
   type RuntimeMode,
   ThreadId,
   WorkingCopyError,
+  pastedSecretReferenceFiles,
   type WorkingCopyHeldChange,
   type WorkingCopyHeldPreview,
   type WorkingCopyHeldPreviewRequest,
@@ -1076,6 +1077,22 @@ const make = Effect.gen(function* () {
         if (copyOf(before) === undefined || before === undefined) {
           return { text: input.text, inCopy: false };
         }
+        if (pastedSecretReferenceFiles(input.text).length > 0) {
+          return yield* fail(input.threadId, "fileNotAdded");
+        }
+        // Providers can hear voice notes directly. Only a transcript can be checked for identifiers.
+        if (
+          input.attachments.some(
+            (file) =>
+              /^audio\//i.test(file.mimeType) ||
+              /\.(?:wav|mp3|m4a|ogg|webm|flac|opus|aac)$/i.test(file.name),
+          )
+        ) {
+          return yield* new WorkingCopyError({
+            threadId: ThreadId.make(input.threadId),
+            reason: "fileNotAdded",
+          });
+        }
         // What the message names is added, like a file picked from the list.
         const mentions = collectComposerInlineTokens(`${input.text} `, {
           keepTrailingMentionPunctuation: true,
@@ -1216,6 +1233,7 @@ const make = Effect.gen(function* () {
       const state = states.get(threadId);
       const copy = copyOf(state);
       if (copy === undefined || text === "") return text;
+      if (pastedSecretReferenceFiles(text).length > 0) return yield* fail(threadId, "fileNotAdded");
       const context = yield* contextFor(state, threadId);
       const runCheck = yield* checking;
       const masked = yield* Effect.tryPromise({

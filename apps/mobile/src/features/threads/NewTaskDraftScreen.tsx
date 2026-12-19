@@ -580,7 +580,7 @@ export function NewTaskDraftScreen(props: {
   const selectedEnvironmentLabel =
     flow.environments.find(
       (environment) => environment.environmentId === flow.selectedEnvironmentId,
-    )?.environmentLabel ?? gt`Environment`;
+    )?.environmentLabel ?? gt`Computer`;
   const availableCurrentBranchName =
     flow.availableBranches.find((branch) => branch.current)?.name ??
     flow.availableBranches.find((branch) => branch.isDefault)?.name ??
@@ -675,6 +675,7 @@ export function NewTaskDraftScreen(props: {
         selectedEnvironmentServerConfig,
         modelSelection,
         selectedProject.id,
+        m,
       );
       Dialog.alert(title, detail);
       return null;
@@ -688,7 +689,7 @@ export function NewTaskDraftScreen(props: {
       return null;
     }
 
-    const contextBlockReason = composerContextSendBlockReason(draft.context);
+    const contextBlockReason = composerContextSendBlockReason(draft.context, m);
     if (contextBlockReason) {
       Dialog.alert(gt`Too much context`, contextBlockReason);
       return null;
@@ -816,11 +817,11 @@ export function NewTaskDraftScreen(props: {
       <View className="flex-row flex-wrap items-center justify-center gap-x-1">
         <ComposerInlineControl
           accessibilityHint={gt`Opens the folder picker`}
-          accessibilityLabel={gt`No project`}
+          accessibilityLabel={gt`No folder`}
           chevronDirection="right"
           disabled={isComposerInteractionLocked}
           icon="folder"
-          label={gt`No project`}
+          label={gt`No folder`}
           onPress={chooseProject}
         />
         {environmentControl}
@@ -900,7 +901,7 @@ export function NewTaskDraftScreen(props: {
     );
 
   const contextProjectLabel = flow.isScratchDraft
-    ? gt`No project`
+    ? gt`No folder`
     : (selectedProjectLabel ?? selectedProject.title);
   const contextControls = (
     <View className="flex-row items-center gap-1 px-2">

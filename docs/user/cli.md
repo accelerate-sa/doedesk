@@ -18,19 +18,20 @@ The DoeDesk desktop app includes the `doedesk` command: see [Command line](./ins
 
 ## Background service and updates
 
-| Command                                 | Description                                                                                                                                         |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `doedesk service`                       | Manage the background service (`install`, `status`, `restart`, `uninstall`, `protect [--undo]`). See [Background service](./background-service.md). |
-| `doedesk update [version]`              | Update `doedesk` and the service (`--channel nightly`, `--allow-downgrade`, `--yes`).                                                               |
-| `doedesk install` / `doedesk uninstall` | Install or remove the `doedesk` launcher and background service (keeps `~/.doedesk/userdata`).                                                      |
+| Command                    | Description                                                                                                                                         |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `doedesk service`          | Manage the background service (`install`, `status`, `restart`, `uninstall`, `protect [--undo]`). See [Background service](./background-service.md). |
+| `doedesk update [version]` | Update `doedesk` and the service (`--allow-downgrade`, `--yes`).                                                                                    |
+| `doedesk install`          | Install this version as the `doedesk` command. To install the background service, run `doedesk service install`.                                    |
+| `doedesk uninstall`        | Remove the launcher, background service, and downloaded versions (keeps `~/.doedesk/userdata` and `service.env`).                                   |
 
 ## Threads, projects, and workflows
 
-| Command            | Description                                                                                                                                                                                                   |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `doedesk thread`   | Script threads on the host (`start`, `send`, `show`, `list`; supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-t3-thread). |
-| `doedesk project`  | Manage projects on the host (e.g. `doedesk project add <path> --track <folder>`).                                                                                                                             |
-| `doedesk workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                        |
+| Command            | Description                                                                                                                                                                                                                     |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `doedesk thread`   | Script threads on the host (`start`, `send`, `show`, `configure`, `list`; supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-doedesk-thread). |
+| `doedesk project`  | Manage projects on the host (e.g. `doedesk project add <path> --track <folder>`).                                                                                                                                               |
+| `doedesk workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                          |
 
 ## Environments, auth, themes, and policy
 
@@ -45,8 +46,9 @@ The DoeDesk desktop app includes the `doedesk` command: see [Command line](./ins
 
 | Command                 | Description                                                                                                |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `doedesk doctor`        | Inspect database size and reclaim disk space (`--dry-run`, `--fix`).                                       |
+| `doedesk doctor`        | Inspect database size and reclaim disk space (`--dry-run`, `--fix`); names a settings file it cannot read. |
 | `doedesk browser setup` | One-time Linux host setup (AppArmor sandbox profile, libraries, fonts) for the headless preview browser.   |
+| `doedesk browser open`  | Open a URL in the thread's built-in browser or the default browser; Linux terminals use it as `BROWSER`.   |
 | `doedesk trace summary` | Summarize local server trace latency and errors (`--since 30m`, `--limit 50`).                             |
-| `doedesk triage`        | Launch Claude Code, Codex, or Antigravity in your terminal with the T3 triage playbook.                    |
+| `doedesk triage`        | Launch Claude Code, Codex, or Antigravity in your terminal with the DoeDesk triage playbook.               |
 | `doedesk feedback`      | Send or inspect agent feedback reports (`list [--json]`, `--kind`, `--subject`, `--expected`, `--actual`). |

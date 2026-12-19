@@ -1,3 +1,4 @@
+import { useDeveloperMode } from "../../doedesk/product";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   isAtomCommandInterrupted,
@@ -33,6 +34,7 @@ type HandoffTarget = { readonly environmentId: EnvironmentId; readonly threadId:
  */
 export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) {
   const { environmentId, threadId } = route.params;
+  const developerMode = useDeveloperMode();
   const gt = useGT();
   const m = useMessages();
   const navigation = useNavigation();
@@ -64,7 +66,7 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
     }
     if (isAtomCommandInterrupted(result)) return;
     const failure = squashAtomCommandFailure(result);
-    setError(failure instanceof Error ? failure.message : gt`Could not move the thread.`);
+    setError(failure instanceof Error ? failure.message : gt`Could not move the chat.`);
   };
 
   const options = targets.data?.options ?? [];
@@ -85,10 +87,17 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
       contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
     >
       <Text className="pb-2 text-sm leading-normal text-foreground-secondary">
-        <T>
-          The thread moves with its conversation and its code, including commits you have not pushed
-          and uncommitted changes. This copy becomes read-only.
-        </T>
+        {developerMode ? (
+          <T>
+            The chat moves with its conversation and its code, including commits you have not pushed
+            and uncommitted changes. This copy becomes read-only.
+          </T>
+        ) : (
+          <T>
+            The chat and its files move to the computer you choose. You can still read this copy,
+            but you can’t send new messages here.
+          </T>
+        )}
       </Text>
       {outboxWaiting ? (
         <Text accessibilityRole="alert" className="pt-2 text-sm text-danger-foreground">
@@ -136,7 +145,7 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
       {project.picker}
       {needsProject && picked !== undefined && (project.clone || project.projectId) ? (
         <Button
-          label={project.clone ? gt`Add project and move` : gt`Move`}
+          label={project.clone ? gt`Add folder and move` : gt`Move`}
           tone="primary"
           disabled={starting !== null || outboxWaiting}
           onPress={() => {

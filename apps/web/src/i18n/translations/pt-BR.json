@@ -60,6 +60,7 @@
     ["organization"],
     "'s policy does not allow folder worktree layout commands."
   ],
+  "68ecf3560292ff70": "Let Claude and Codex shorten long chats while they work so you spend less time waiting. Codex applies the change on the next turn.",
   "5d32a2f2dc3fa825": "Usar padrão",
   "9166fb07e13f1ba7": "Quando você voltar",
   "6df173423afc9e8e": "Antes de o cache expirar (beta)",
@@ -2687,7 +2688,6 @@
   "fa8574804caba656": ["Dormindo em ", ["step"]],
   "2f83677044ff3a39": ["Na fila de ", ["pool"]],
   "9857884318f5d36c": ["Executa ", ["run"]],
-  "b587ba15d20394a8": [["count"], " execuções em andamento"],
   "6826ad7049c1da32": "Aguardando",
   "3f4c4394275ba960": ["Aguardando ", ["step"]],
   "96e261ec462ae465": "Concluída",
@@ -2772,6 +2772,11 @@
     ["host"],
     " e tente novamente."
   ],
+  "2aea3aa805c8854b": [
+    "This device's session on ",
+    ["host"],
+    " expired. Retry, or sign out of DoeDesk Connect and sign in again."
+  ],
   "27070f8173f4a22b": "Check that this device is signed in to the same DoeDesk Connect account as the host.",
   "a75dba9484df8611": [
     "On ",
@@ -2800,6 +2805,11 @@
   "f477b05468765f6c": "A VPN, firewall, or ad blocker on this device can block DoeDesk Connect.",
   "78e71c35396e1200": "Uma VPN, um firewall ou um filtro de DNS neste dispositivo pode bloquear o túnel.",
   "1a91e028fcc66d25": "Tente outra rede ou adicione uma rota direta, como um endereço do Tailscale.",
+  "484b05191f1f1b71": [
+    "This device's sign-in to ",
+    ["host"],
+    " does not grant the required access. Retry, or sign out of DoeDesk Connect and sign in again."
+  ],
   "a13e24621d73dee1": [
     "O login deste dispositivo em ",
     ["host"],
@@ -2860,6 +2870,7 @@
     ["host"],
     ", outra máquina. Adicione-a como um ambiente próprio."
   ],
+  "c9fa639c856c9500": "Only an address DoeDesk Connect found can be paired directly.",
   "9e0bfb0117e752dd": "A URL do ambiente é inválida.",
   "78b74c9039fcde9a": "Só é possível editar ambientes bearer salvos.",
   "3aebd53b885b54da": "A credencial bearer salva não está disponível.",
@@ -3683,6 +3694,7 @@
   "217df3eaf284d623": ["The doedesk@", ["version"], " update failed."],
   "271334d88b8554f9": "Falha ao atualizar o servidor.",
   "bea831d808c58a30": "Falha ao atualizar o servidor:",
+  "fcb19c7d1c81d7fe": "DoeDesk tools",
   "7d58eea9b7b3617b": "Não foi possível sincronizar os dados do ambiente.",
   "1f18ce565b54190e": [
     [
@@ -3847,7 +3859,6 @@
   "2623428ac6566efa": [["count"], "h"],
   "0494da6b334ce1dc": [["count"], "d"],
   "99176868269d7231": "Mais",
-  "d45dc451f6f567a2": "Organizar",
   "768276567a03861e": "Concluir",
   "9d8419ae066f8832": "Reordenar",
   "a0e3354bdf2fe7d5": "Fixar",
@@ -4113,7 +4124,6 @@
   "8596c2ed86e11334": "Resposta inválida do stream de fala.",
   "f821e2d5a7b9f13b": "A conexão de voz foi encerrada. Grave novamente.",
   "08a665e9d68c0120": "Não foi possível conectar à transcrição ao vivo.",
-  "83d4b58f3b272668": "As gravações de voz são limitadas a cinco minutos.",
   "e5dd1bc7e06d05c5": "Não foi possível enviar o áudio do microfone.",
   "2aa7bc5b038bc9b2": "Não foi possível concluir a transcrição ao vivo.",
   "35bce3e0c031e2f9": "Falha ao compactar o contexto",
@@ -4208,8 +4218,6 @@
     ]
   ],
   "55be5bf2ac6ed38e": [["first"], " e ", ["second"]],
-  "3ba83a8f5113c3a1": [["items"], ", ", ["next"]],
-  "b3b574a4fc90cc14": [["items"], " e ", ["last"]],
   "645318050ff9cf71": "Raciocínio",
   "fa44b4c161a9e427": ["Raciocínio (×", ["count"], ")"],
   "db156f54150910d9": [
@@ -6286,7 +6294,6 @@
   "e692e031f82cd6d3": "Editor",
   "9cabf6351248fa9d": "Abrir no editor",
   "e24e37b097fc521a": ["Abrir no ", ["editor"]],
-  "1ca4b851c96e5ea6": ["Cannot open ", ["targetPath"], " because no computer is selected."],
   "4b4f401252a0a5d1": [
     "No available editor can open ",
     ["targetPath"],
@@ -6970,8 +6977,6 @@
   "0a11016604287688": "Localizar na página do navegador",
   "1e4799a24780496c": "Copiar link do prompt",
   "e7c030ee935e6eff": "Copiar link do prompt com repositório e modelo",
-  "39314babd17a059d": "Copiar link do PR",
-  "265e4860b60cc85f": "Copy chat",
   "4e87b2502f8fd6f1": "Link pull request to chat",
   "521642b9445bb6f1": "Mostrar itens vinculados",
   "ee6c5844f9bfa854": "Compartilhar com convidado",
@@ -7091,7 +7096,6 @@
   "f844c41fac2d339c": "Atual",
   "69154433587763c0": "Nenhuma ação correspondente.",
   "bd804e12d62e8eda": "No matching commands, folders, or chats.",
-  "55d9530a0a1374e0": ["Configurações · ", ["section"]],
   "0462710704f77d56": "Sistema",
   "4aba6b8ab9dc0484": "Claro",
   "cfa1cbe98de1978a": "Escuro",
@@ -7646,24 +7650,8 @@
   "665d27df5960e6b2": "Aguardando seu computador…",
   "c65de112b48a66ed": "Adicionar link de pareamento",
   "bc8ab792af1d656f": "Execute no seu computador:",
-  "0ba14e4e920cfa00": "Ou baixe o app para desktop",
-  "0e79b7a6508a6286": "Depois",
-  "363b9991fa23d36b": [
-    "Pule a instalação se você já tem o ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3"
-    },
-    ". Se o",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3"
-    },
-    " não for encontrado após a instalação, adicione ao seu PATH a pasta indicada pelo instalador."
-  ],
+  "c83852c95cb47750": "Download the desktop app",
+  "cc80ddab04b4b37e": "Install the DoeDesk desktop app on that computer, then run this command in a terminal:",
   "ba27e7c4e7a7e907": "Não foi possível abrir o arquivo de atalhos de teclado",
   "36c667ef3056f8c7": "Erro desconhecido ao abrir o arquivo.",
   "72a2da9567734e5e": [
@@ -8097,42 +8085,21 @@
   "29a18fcd5f9d57b0": [["serverLabel"], " atualizado"],
   "4b827101f8a6eebf": ["App para desktop reaberto na versão ", ["version"], "."],
   "553f5e4b46613007": ["Reconnected on doedesk@", ["version"], "."],
-  "90d7f42565532a9d": "A API da área de transferência não está disponível ao copiar o comando de atualização.",
-  "a44c52a5872e5f6a": "Falha ao copiar o comando de atualização para a área de transferência.",
-  "d301890d58e8e79d": "A API da área de transferência não está disponível ao copiar o comando de reinicialização.",
-  "2bf4d5fc40e2f0fa": "Falha ao copiar o comando de reinicialização para a área de transferência.",
   "17816b4b1005aca4": [
     "Update the DoeDesk desktop apps on ",
     ["servers"],
     "? They will close and relaunch on those machines."
   ],
   "4b615738deb70c94": "Atualizar tudo",
-  "fcd997c4fbc229c5": "Comando de atualização copiado",
-  "8b21f11b7c0996f8": "Comando de reinício copiado",
-  "00662e21d3287842": [
-    "Run `",
-    ["command"],
-    "` on ",
-    ["serverLabel"],
-    ", then restart doedesk with your usual options."
-  ],
-  "c9bcb7a0d1a69e07": [
-    "Stop doedesk on ",
-    ["serverLabel"],
-    ", then relaunch with `",
-    ["command"],
-    "` using the same subcommand and options. This does not update an installed doedesk command."
-  ],
-  "bb3c0629dd10fa7b": "Não foi possível copiar o comando de atualização",
   "3f42e0306048e3e9": [
     "Update the DoeDesk desktop app that runs the ",
     ["serverLabel"],
     "? It will close and relaunch on that machine."
   ],
   "791034d8f578b489": "Copiar comando de atualização",
-  "e57d9acafee56822": "Copiar comando de reinício",
   "bbcecf4812943489": "Atualizar",
   "0f653542ff9c0cae": [["action"], " para ", ["serverLabel"]],
+  "b856005594fb0faf": "Update DoeDesk on that computer using the same source you installed it from.",
   "048a22fa4de22f96": "Atualize o app para desktop nessa máquina para atualizar este servidor.",
   "8df5e79b235d946a": ["Gerando novamente… (", ["count"], ")"],
   "d5c00487eb087c4c": ["Gerar títulos novamente (", ["count"], ")"],
@@ -8166,17 +8133,6 @@
   "bc5ec5a92e253965": "Personalizado…",
   "0dd9c50df357f591": ["Marcar como não lida (", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["Excluir (", ["count"], ")"],
-  "e7a370a8c732c022": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Failed to snooze ", ["count"], " chat"],
-        "other": ["Failed to snooze ", ["count"], " chats"]
-      }
-    ]
-  ],
-  "de44fbe6ad334106": "Failed to snooze chats",
   "a317a39719fb52bf": [
     [
       "count",
@@ -8201,10 +8157,7 @@
   "bc906546ffe6698a": ["Delete chat \"", ["title"], "\"?"],
   "1eea5b4967296240": "This permanently clears conversation history for this chat.",
   "a7c783438aca0afd": "Failed to delete chat",
-  "6b504027210e3bb2": ["Folders: ", ["projects"]],
   "ccd56e7e68ef9aac": "Search folders",
-  "90a281ebed30fa10": "Search folders...",
-  "65046fec0ef1fff0": ["Folder settings for ", ["project"]],
   "68d8b1bec216fe5d": "Chat search results",
   "0a97d29c0dd39473": "Couldn't search chat messages",
   "583e90aa5d166e04": "No chats found",
@@ -8230,33 +8183,9 @@
   "663f4b255cfd45d7": "Concluídas",
   "3fa8f2db539948b2": "Carregando",
   "4ca6e570d3bf4d50": "Could not load older chats. Retry",
-  "97049f2ae858e2ea": "No matching folders.",
   "7ddd265353e41cf5": "No folders yet",
   "625d7c0229c94752": "Show all folders",
   "99890f143826286c": "No chats yet",
-  "57f6a7a84e965183": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " solicitação aguardando"],
-        "other": [["count"], " solicitações aguardando"]
-      }
-    ],
-    " há mais de ",
-    ["thresholdSeconds"],
-    "s."
-  ],
-  "f9bc0acb1ca61d7a": "Ocultar solicitações",
-  "6e31427d97fded16": "Mostrar solicitações",
-  "c53fad41bd81565b": "Algumas solicitações estão lentas",
-  "66a2c5194e53910c": [
-    "Iniciado ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "5a1318ba39deca58": [
     {
       "i": 1,
@@ -8284,6 +8213,7 @@
   "4f55be1fe16f685e": "Está em outra máquina, então o agente desta máquina não consegue lê-lo. Remova-o ou volte para enviar.",
   "edc49e42e6e68c6f": "Current chat",
   "8ecc43f4d8c3f9cc": ["Chat, ", ["title"]],
+  "1f39205a950be18d": "Some chats could not be updated",
   "91dd9851247de1ac": "este ambiente",
   "02158996aa76f7f1": "Pesquisando…",
   "4fb8f22ba6bb3b31": "Falha na pesquisa",
@@ -8314,6 +8244,7 @@
   "3cfff9baf0809826": "Pedido de convidado",
   "fdfb7966ab932a7c": "Resposta necessária",
   "ffcfc3d5389fdadb": "Open chat",
+  "6d4d7fa4e32da95c": "This chat is in its own window",
   "f3de0e2fedbaace6": "Não foi possível carregar este thread",
   "d6ae07014c991a94": "Chat unavailable",
   "bf4c8f27074d0422": "This chat is on a computer this app is not connected to.",
@@ -8692,8 +8623,6 @@
     },
     " mais em Itens vinculados"
   ],
-  "56f37ff8ca568059": "pilha",
-  "6831e9a46cbd8939": "cadeia",
   "3326a14ee3ac5341": "Adicionar ao chat",
   "54346cbaeca965aa": "Copiar",
   "e210444d674a40d1": "Colar",
@@ -8737,20 +8666,6 @@
   "66b997d9d8a1cf38": "No terminal sessions for this chat yet.",
   "9484aa306327a044": "Runs when a worktree chat starts, and when its folder is restored",
   "71d1f0719050cddb": "Runs when a chat's worktree is removed",
-  "1a76f4b5526ab8ac": "Let this folder run its worktree commands?",
-  "367986013b6c1e75": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " sets up worktree chats with its own commands from ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3.json"
-    },
-    ". They run on this computer with your permissions, outside any agent sandbox. You are asked again whenever their text changes."
-  ],
   "46807acd02a4ff72": "Aprovar e continuar",
   "720e66619feea1db": ["Repositórios no novo worktree: ", ["selection"]],
   "2dbf8e827eb27536": "Filtrar repositórios",
@@ -8931,15 +8846,12 @@
   "3c857a9759c68dc6": "Gerando novamente…",
   "a63790d180d14271": "Gerar título novamente",
   "9d28d58651b90271": "Marcar como não lida",
-  "37217296b2d03faf": "Mover para projeto…",
-  "73b1134b02efda15": "Continuar em outra máquina…",
-  "e11b7291dab5e338": "Show all folders",
-  "67e4f470a455ad23": ["Filtrar por ", ["project"]],
+  "3ecec373c764f512": "Move to folder…",
   "b4ee6e5547daceb1": "Turn into folder",
+  "bdc5b2a508c1aec1": "Continue on another computer…",
   "662e3aee2fab6995": "Comportamento da conclusão automática",
   "b342eb56e62beedd": "Seguir as configurações",
   "8f769eaef1b7d7e8": "Nunca",
-  "f84f0df066b9c31c": "Chat",
   "ca1f581a6e02a4ab": "Chat ID",
   "b7ced384db49504b": "Archive chat",
   "22cdd22bba830acc": "Excluir",
@@ -9266,7 +9178,6 @@
   "3a4c225aaed3fca1": "This computer does not support linking this pull request.",
   "9133f5853fb54758": "Atualização do vínculo interrompida.",
   "a2aa9ead8070e476": "Falha ao remover a pasta",
-  "347d633c4d0f5f91": "Could not start without a folder",
   "21db41cd2ce37666": "Preferências de modelo não salvas",
   "66e62841a76eeb10": "Não foi possível carregar as preferências de modelo salvas. Tente novamente.",
   "de8fbb2569e34724": "Favoritos não salvos",
@@ -9280,7 +9191,6 @@
   "8df2dbefb38f01e9": "Configuração não salva",
   "98fbae839ccbf26f": ["Não foi possível salvar em ", ["label"], ": ", ["error"]],
   "b17960a16cc445b4": "Falha ao salvar. Tente reconectar e salvar novamente.",
-  "917a4fde1c0f4874": "Atualize os servidores mais antigos para salvar esta configuração.",
   "158b67f0784443e2": "Setting saved on some computers",
   "e75521c17d51ef09": ["Salvo em ", ["environments"], "."],
   "5ddd22b70b76ed3e": "Abrir no painel lateral",
@@ -9305,9 +9215,6 @@
   "81af351059a24139": "This computer's server does not support pinning yet. Update the server to use Pin.",
   "439a47f073c9b06a": "This computer's server does not support reordering pinned chats yet. Update the server to reorder pins.",
   "1fa28b54bcd8eca6": "Update this computer's server to reorder active chats.",
-  "c1800a3e0f53adea": "Unpin chat \"this chat\"?",
-  "cc40dec713803bc6": ["Unpin chat \"", ["title"], "\"?"],
-  "997a324064d78e88": "This will move the chat out of your pinned section.",
   "2a97716398036556": "Chat deleted, but navigation failed",
   "e7948a6f2bea1555": "Falha ao desfazer o arquivamento",
   "c3a4ff574be03697": "This chat is the only one linked to this worktree:",
@@ -9830,13 +9737,13 @@
   "d3287679a6193a80": "Executando",
   "2188eee8f81b0f51": "Abrir subagente",
   "b90e87f4b7125237": "Detalhes",
-  "16dc67f5429d8bae": "Trabalho em segundo plano",
   "cd4d7b3556bc9fdf": "A imagem colada ainda não terminou de ser copiada. Cole novamente em instantes.",
   "3a630343c380cc91": "A saída do terminal não pode ser adicionada à resposta de uma pergunta.",
   "f18898795b277134": "Responda ou dispense a pergunta primeiro e depois adicione ao chat.",
   "8178a60ae9696668": "Atualize este servidor para enviar arquivos com respostas a perguntas",
   "ed9c6eb7c5321dcf": "Anexe novamente o arquivo interrompido ou remova-o",
   "9c1fd8d1616cfe23": "Anexe novamente os arquivos interrompidos ou remova-os",
+  "ed740185f0e9cd97": "Secret keys can only be used in an existing Unmasked chat. Send the first message without a key.",
   "2221248c726b52db": "Selecione pelo menos um modelo.",
   "971b21465081ce11": "Enviando quando estiver pronto",
   "e847c4fa08f1dd2f": "Resume chat",
@@ -9891,7 +9798,6 @@
   "e38bf97205b942a4": "Choose a folder above to start a chat",
   "b198557c2db37891": "Connect an AI tool to send a message",
   "aa043d5d3cbc027c": "Usar prompt sugerido",
-  "1729510a38d64340": "Transcrição ao vivo",
   "f8f53a7be3e36bb7": [
     "Mudar para",
     " ",
@@ -10128,9 +10034,7 @@
   "50fbd8d1734a2f2a": "Transcrevendo…",
   "bcf43ae7b6c16ae5": "Limpando…",
   "21755d6e9eaa5f1c": "Iniciar entrada de voz",
-  "3a81dfd73de98e14": "Cancelar entrada de voz",
   "6d1165b931746846": "Pular",
-  "7a69052b947a709b": "Concluir entrada de voz",
   "f2b995a78c426a3c": ["Prompts guardados: ", ["count"], ". Abrir guardados."],
   "fdef2f64c0315320": "Guardados",
   "d016468aeddc1f00": "(vazio)",
@@ -10438,7 +10342,6 @@
   "1b701d046029f013": "Não foi possível abrir o arquivo no navegador",
   "e302f2ff8b95e12b": "Falha ao copiar o caminho relativo",
   "62464c2e857ca14f": "Falha ao copiar o caminho completo",
-  "b0f0eb1ac68d5dc8": "API da área de transferência indisponível.",
   "c0da2587fc795ced": "Pré-visualizar mídia",
   "ca22903258f8a238": "Abrir no navegador integrado",
   "46377bad527326ed": "Baixar",
@@ -10495,6 +10398,7 @@
       "v": "v"
     }
   ],
+  "c6db766aac11cf9e": ["Turn off ", ["server"], " for agents in DoeDesk"],
   "247271111f0b1553": ["Entrar em ", ["server"]],
   "03266c0790a8be16": ["Você entrou em ", ["server"]],
   "b80fd5732d9c5266": [["server"], " needs a sign-in in DoeDesk"],
@@ -10540,8 +10444,6 @@
   "f63797c21bb56041": "Open parent chat",
   "54667f9a590bed16": "Carregar turnos anteriores",
   "95e434270986b514": "Carregando turnos anteriores…",
-  "d4f75b155683fe16": "Carregando turnos ignorados…",
-  "d97ed11658559960": "Carregar turnos ignorados",
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " tokens"],
   "be8f34b3eb795bd9": "Não foi possível carregar o trabalho. Clique para tentar novamente.",
   "af6bc7ae73374c91": "Carregando o histórico de trabalho",
@@ -10997,7 +10899,6 @@
       }
     ]
   ],
-  "84abaaf04253aea5": "O trabalho espera por uma CPU livre ou pelo disco, então os agentes ficam lentos.",
   "74e11fa4858279e7": "Memória",
   "1c528b5b00db717f": [["available"], " disponíveis"],
   "2a38ecc77815d9a8": "Os agentes ficam esperando enquanto o sistema libera memória.",
@@ -11194,32 +11095,36 @@
   "a5c773ea160bd33a": "Fechar a localização",
   "4a4f474fd09e90fd": ["Movendo para ", ["machine"]],
   "735861fe5a3126ac": ["Continua em ", ["machine"]],
-  "54636ba8f7b5d514": "Esta conversa foi movida para cá por um vínculo limitado",
-  "e12d120334726a46": [
-    "O agente só pode alterar o que ",
+  "9f0aa4971aa513d8": "This chat was moved here over a limited link",
+  "9e11324f3f5c0027": [
+    "Its agent can change only what ",
     ["origin"],
-    " iniciou aqui e não pode usar os vínculos desta máquina até que você a torne uma conversa normal."
+    " started here and cannot use this computer's links, until you make it a normal chat."
   ],
-  "f98692d4248cd7c5": "Não foi possível torná-la uma conversa normal",
-  "7f7d9cafe0ef59ce": "Tornar uma conversa normal",
+  "2723cc9ff7f3eafd": "Could not make it a normal chat",
+  "5b8bf0b678fe85d7": "Make it a normal chat",
   "25acf871e04fd9e1": ["Será movida para ", ["machine"], " quando este turno terminar"],
   "baf64071cc2e04c5": "Enviar uma mensagem a mantém aqui.",
   "a7035bda0397843c": "Não foi possível cancelar a movimentação",
   "7741c39a6118bd1b": "Manter aqui",
   "9fc74d4e879282e0": ["Movendo para ", ["machine"], "…"],
-  "fa8c2a354a92a66a": ["Esta thread continua em ", ["machine"]],
+  "0b5ca302fcbe7ae1": ["This chat continues on ", ["machine"]],
   "99203222db28dd1c": "Esta cópia é somente leitura.",
   "be370e07948a1bd6": ["Abrir em ", ["machine"]],
   "8b89c0dbe806dc05": ["Não foi possível mover para ", ["machine"]],
   "54aa046892677e0e": "Tentar novamente",
-  "ad21c43bec138cbf": ["Não foi possível mover a thread para ", ["machine"]],
-  "eb1ec0903b8ed338": "Esta máquina não tem máquinas vinculadas.",
+  "72ee09f4b081c53d": ["Could not move the chat to ", ["machine"]],
+  "34e14ee96dbb863c": "This computer has no linked computers.",
   "36b67972144524cb": "Vincule uma em Configurações",
-  "6984eaf8ef935d1e": "Mover thread",
+  "657b3fa71c8a8cc5": "Computer to continue on",
+  "140e9caa5dd25169": "Add folder and move",
+  "62be9dd1fffd411f": "Move chat",
   "66e4b3e778f6dc5b": ["Mover para ", ["machine"]],
-  "5c22704c8f35eb62": "Continuar em outra máquina",
-  "f174b5d3c91658f9": "A thread é movida com a conversa e o código, incluindo commits que você não enviou e alterações não commitadas. Esta cópia passa a ser somente leitura.",
-  "619892264737e0aa": "Consultando as máquinas vinculadas…",
+  "041dd861d99b42d7": "Continue on another computer",
+  "353fd83a123ea9a2": "Only Unmasked chats can move to another computer.",
+  "40137bb48b6204ec": "The chat moves with its files, including unpushed commits and uncommitted changes. This copy becomes read-only.",
+  "e3b5bdeeed781da1": "Your chat and its files will move to the computer you choose. You can still read the chat here.",
+  "0bd0b1a04b93853c": "Asking linked computers…",
   "560be3ec0622a04c": "em execução",
   "f854bef94bef8739": "com falha",
   "5eec9a47686ed263": "parada",
@@ -11380,7 +11285,6 @@
   "77dfbefcf82a7a2e": "Pedido de permissão",
   "d59f43c16eeb635a": "Aprovação de acesso do app",
   "bc19acf16bc1916c": "Pedido de acesso do app",
-  "9c65d76ca030950f": "Aguardando aprovação",
   "b7419ed1c775db7e": "O processo do provedor não existe mais. Interrompa ou reinicie a execução para responder.",
   "d7dd8bda8962c48f": "Texto colado",
   "fe4de810346fe1ef": ["Review masking for ", ["label"]],
@@ -11432,7 +11336,6 @@
   "e294915783acc627": "Falha na chamada de ferramenta",
   "8ecb601325fea12b": ["Abrir ", ["title"]],
   "a3e92ec389fdc608": "Open created chat",
-  "26f19b29f7ec5525": "Open subagent chat",
   "aec92ac66bd5bbda": [
     {
       "t": "span",
@@ -11806,14 +11709,12 @@
   "42508215e37784c2": "Don't ask",
   "0e91b4d2362cd685": "Change files and run commands without asking.",
   "f3e628efe079a3fc": [["organization"], " limita as threads a ", ["mode"], "."],
-  "56231bdea4e60ee0": "Computer and worktree",
   "4a5b2fa42b4f00e5": "Branch e pull request",
   "aa3c0b142e86e0b7": "Alterações",
   "89b47ad6c14843e3": "Servidores",
   "bc3eb65b3b8e1dd9": "Linhagem",
   "ae019410a77801db": "Tarefas do agente",
   "8adb8d5bf0dd8021": "Carga da máquina",
-  "cbe29abb29b7b6e7": "Ambiente e worktree",
   "eff1bc5c16169972": "Scripts do projeto",
   "65ffeb57c792abf4": "Linhagem e conversas paralelas",
   "be81ceabbb653b72": ["Editando ", ["label"]],
@@ -11923,7 +11824,6 @@
   "da42facd035a4101": "Falha ao baixá-lo da origem.",
   "0eb20c05c6f7254f": "O limite de anexos foi atingido.",
   "ee0fa654072fd5eb": "O rascunho rejeitou este anexo (duplicado ou limite de anexos atingido).",
-  "039df9e164b8d20c": "Switch response model for this chat",
   "7622fc5f36567f48": "Fazer uma pergunta paralela em um novo chat paralelo",
   "fc03ea4f0b8998b7": "Igual a /side",
   "cdba0f49a3696806": "Iniciar uma nova sessão; as mensagens anteriores continuam visíveis",
@@ -15582,7 +15482,6 @@
   "ec4bf0bce12d6b9c": "Vinculando...",
   "3e42814d5a07cf27": "Vincular",
   "2fa87a620c5db1e0": "Vincular pull request",
-  "23f2b45061b632a2": "Attach a pull request to this chat by its URL, or by its number for this chat's repository.",
   "0c29d9cc83d6b7a4": "Não foi possível salvar o acesso dos mantenedores",
   "0132728080519974": [
     "Falha ao copiar o link ",
@@ -16618,17 +16517,6 @@
   "0bfeccb3889fefd7": "Comentar",
   "c92c71007261fb79": "Revisão enviada",
   "1549a5d96bbb3b25": "Aprovar",
-  "30f9faf608c0b074": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Solicitação de alteração aprovada",
-        "mr": "Merge request aprovado",
-        "other": "Pull request aprovado"
-      }
-    ]
-  ],
   "0521b5748d7f17ca": "Solicitar alterações",
   "3b15f9504d621ef8": "Não foi possível enviar a revisão",
   "796008d45d7ae861": "O host recusou a revisão. Seu rascunho continua aqui para tentar novamente.",
@@ -17298,25 +17186,6 @@
   "7c5965fd825c7b1e": "Dismiss from chat",
   "5f029a6440de2840": "Itens vinculados indisponíveis",
   "a21e23f7fa3aee2d": "The chat's computer is not available.",
-  "7079fde621bea037": [
-    [
-      "openCount",
-      "plural",
-      {
-        "one": [["openCount"], " aberto"],
-        "other": [["openCount"], " abertos"]
-      }
-    ],
-    " · ",
-    [
-      "linkCount",
-      "plural",
-      {
-        "one": [["linkCount"], " vinculado"],
-        "other": [["linkCount"], " vinculados"]
-      }
-    ]
-  ],
   "106c1bf3308a8c33": "Acompanhando: o agente é ativado quando as verificações terminam, alguém comenta ou o branch entra em conflito",
   "15a560968264b0ed": "Abrir",
   "a4e0e1e0bad3dcd8": "Nenhum pull request vinculado",
@@ -17837,19 +17706,13 @@
   "d63271c7d563fbea": "Excluir",
   "a71dbfe78544267d": ["Excluir ", ["title"]],
   "fb251db4b273aebf": "Archived chat action failed",
-  "2670fe65b60c9671": "Loading archived chats",
-  "9b613c6d4cd17b56": "Could not load archived chats",
-  "a666c62168f8ceb4": "No archived chats",
-  "04d53af09208c6d8": "Checking connected computers.",
-  "e62f9edddd998a5e": "Archived chats will appear here.",
   "5792186af998d39a": [
-    "Archived",
-    " ",
+    "Arquivada ",
     {
       "i": 1,
       "v": "v"
     },
-    " · Created ",
+    " · Criada ",
     {
       "i": 2,
       "v": "v"
@@ -17904,7 +17767,6 @@
   "c70997735272aa6c": "Copie o token e faça o pareamento em outro cliente usando o host acessível deste backend.",
   "13488d9b83ff07dc": "Compartilhar",
   "5adbfd44f824ee4e": "Acessar esta máquina via",
-  "8da0cf9e4d783da6": "Copiar só o código",
   "ee9a4237b04b3cf5": "Sem QR code para este endpoint. Outro dispositivo que escaneasse um link de loopback chamaria a si mesmo; copie a URL para usar nesta máquina.",
   "415be9664d98e332": "Este dispositivo",
   "ee9249732796c1e0": "Usar em outro app (MCP)",
@@ -17956,7 +17818,6 @@
   "e05df18a60c4310e": "Política compartilhada",
   "1a242d5421628927": "Controla se o trabalho em segundo plano pode rodar depois que um intervalo inscrito dispara.",
   "77fdf9a4e5c0285d": "Atualiza o status dos branches remotos em segundo plano.",
-  "a28418c4fb8f07c2": "segundos",
   "ec045fc4902f8611": "Intervalo de saúde dos provedores",
   "bae66b38e31db722": "Atualiza a disponibilidade, as versões e o estado de autenticação dos provedores. As atualizações do catálogo de modelos seguem as verificações de atualização dos provedores.",
   "4105164e21ea3baf": "Monitor de energia do host",
@@ -18283,6 +18144,11 @@
     "Another doedesk at ",
     ["path"],
     " runs first in a new terminal. Remove it to use DoeDesk's."
+  ],
+  "b45992594dbe45e8": [
+    "Run DoeDesk's CLI as `doedesk` from any terminal in WSL (",
+    ["distro"],
+    ")."
   ],
   "8434dec162b4a9f8": "Run DoeDesk's CLI as `doedesk` from any terminal.",
   "497204e7b2dfae2d": ["Instalado em ", ["path"], ". Abra um novo terminal para usá-lo."],
@@ -18959,7 +18825,9 @@
   "ead3fcfb887f845b": "Adicionar rota",
   "cc0b642bad761dcd": "Em uso",
   "9270e2da9105b813": "Login recusado",
+  "695ece094e5dc91c": "Removed when you sign out of DoeDesk Connect or switch accounts.",
   "191fa21f1cfda1ef": "O host recusou o login deste dispositivo. Pareie este endereço novamente com Adicionar rota.",
+  "90e626ecdd7fb976": "Pair this address so it keeps working without DoeDesk Connect. The host lists this device under Sharing & access.",
   "219bc3612d646a01": "Remover rota",
   "e2095f820dbc3072": ["via ", ["route"]],
   "b6c07ff58fac32f9": "Este navegador",
@@ -19428,7 +19296,7 @@
   "b5bff551bd7a6858": "Editor: iniciar ou terminar ditado",
   "2f33fd4ba878579a": "Fila: enviar primeira mensagem da fila",
   "f86dc7ceaa1160a9": "Fila: editar última mensagem da fila",
-  "c08f5feaa6b6b142": "Pull Request: Copy Link or Chat",
+  "63051e4c3024b33c": "Copy Link: Right Panel or Chat",
   "7becdc6f3255bcdb": "Barra lateral: alternar",
   "1f7a97cb2d7aeefd": "Navegação: voltar",
   "c772c85d5f2f8eea": "Navegação: avançar",
@@ -19553,25 +19421,28 @@
   "9d32746c0e493ffb": "Beta",
   "a6f77a48312051c1": "Group sidebar chats by folder. Pinned chats stay on top, and Snoozed and Settled stay below the folders.",
   "694a8c8ba1753af5": "Boring sidebar (group by folder)",
+  "320d0b6d999783f0": "In the sidebar, choose Add to group… or Move to group… (under Organize if shown). Forks and agent-started chats join automatically. Subagents stay separate.",
+  "8f7ba99ba5a34f87": "Chat groups",
+  "dc6998ada1f52dc5": "Tint a chat group and its chats with the group's icon color.",
   "2140403a76772df9": "Show folder chats on two lines: the title, then the items you place on the sidebar chat card in Appearance.",
   "6601877529f4e924": "Linhas de pasta em duas linhas",
   "1be5e085f4e1ed20": "Share a chat with a guest who watches it live in a browser and sends messages you approve. Sign in to DoeDesk Connect to use guest links.",
   "8d64869059ad6f90": "Links de convidado",
   "1716a29d1df7c006": "Linked computers",
+  "e8a097a0bd0c66c2": "link peer another computer vps agents work there handoff pairing code",
   "d6959839cbb7f658": "Run multi-step workflows from files in the workflows folder of this server's DoeDesk home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.",
   "b43641ed4dc3539a": "Workflows",
   "1740c3938dd7faa9": "Quantas execuções ignoradas cada workflow mantém no histórico. Execuções ignoradas mais antigas são excluídas; execuções que fizeram algo são sempre mantidas.",
   "a8db80235fa5f820": "Redefinir execuções ignoradas mantidas para o padrão",
   "b02798098387a77e": "Execuções ignoradas mantidas",
   "bb45f1f3e73b1a88": "Misto",
-  "29ab0972d1681363": "Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan. Needs Codex 0.165+. Claude chats update on restart.",
   "ab8c13ed56c1c28b": "Sugerir próximo prompt",
   "cea057438c993a2c": "Lets every AI tool share the MCP servers that need a sign-in (OAuth). DoeDesk signs in once and keeps the sign-in out of each tool's config. Servers signed in elsewhere sign in again here. Open chats switch over when their AI tool restarts.",
   "889c35cc22f62748": "Gateway MCP",
   "a9a30551ce8c448f": "Hosts de dispositivos Simlock",
   "93d9c781a951e5be": "On a Mac, clone new worktrees from a checkout cached in the DoeDesk home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
   "eaa192350a5a77de": "Checkout rápido de worktree",
-  "c883c4e2a030429c": "As máquinas selecionadas usam modos diferentes de feedback dos agentes.",
+  "8d51ff1224ad5b3a": "The selected computers use different agent feedback modes.",
   "81db114dcfa23e26": "Feedback dos agentes",
   "a362f1ad7970e568": [
     "Share a chat with a guest who watches it live in a browser and sends messages you approve. Needs DoeDesk Connect: link this machine in",
@@ -19582,16 +19453,6 @@
       "c": "Sharing & access"
     },
     ". Turning it off stops every guest link."
-  ],
-  "bff0033ea41eb38e": [
-    "Permite que os agentes daqui trabalhem nas suas outras máquinas, e os delas aqui. Ative em cada máquina e depois vincule-as em",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Conexões"
-    },
-    ". Enquanto desativado, nada novo começa por um vínculo; as tarefas em execução terminam."
   ],
   "391ebc51dd7498b7": [
     "Let the Device panel lease simulators and emulators from your own",
@@ -20004,7 +19865,6 @@
   "cb07d6a2663a0d1d": "Nenhuma ação configurada.",
   "b6153d9339da71e2": "ao concluir",
   "bb6cd3da051f9de8": "pré-visualização · só desktop",
-  "5790d2ab528c6e11": "Commands that run in this folder's checkout or its worktree, with optional shortcuts.",
   "ad1f1aefc728e522": "Ações diferentes entre checkouts",
   "05cca2c86b13b183": "Restrinja a seleção acima a um checkout para editar a lista dele. Adicionar uma ação aqui a adiciona a todos os checkouts selecionados.",
   "90e03ca401b2b7cc": "t3.json é inválido",
@@ -20012,7 +19872,6 @@
   "df4cf566c6d08a4b": "Importar scripts",
   "2aaeffe4fe3d29d7": "Importar do t3.json",
   "84f1752d64c3152e": "Adiciona as ações declaradas por este checkout sem editá-las antes.",
-  "3b893da0373ab50e": "Adicionar ação",
   "e08d64b0d446f217": "This provider is not available on this computer.",
   "ac497701853768ee": [["provider"], " está desativado."],
   "200ff55eaf23c2f1": [["provider"], " está indisponível."],
@@ -20402,7 +20261,6 @@
   "0cd1d572e8d4d0de": "Argumentos de CLI adicionais passados ao pi --mode rpc no início da sessão.",
   "5de5b5e2925cbf52": "Restrito a um repositório, projeto ou workspace. Crie-o nas configurações do Bitbucket desse item.",
   "9e5b039959e38eb3": "Com um token de API em vez de um token de acesso.",
-  "cdeb60d92a16086a": "Acessa todos os repositórios que sua conta Atlassian acessa. Dê a ele acesso de leitura e gravação a repositórios e pull requests, além de read:user:bitbucket e read:workspace:bitbucket.",
   "733db4a56e82c7a4": "Um token do git.cafe, usado antes de CAFE_TOKEN e do cafe login, para que o GitCafe funcione sem login na CLI.",
   "cac6fd72a138de86": "ex.: --chrome",
   "517b443f80c8d58e": "ex.: 300000",
@@ -20948,6 +20806,9 @@
   "0f484a0f0e6fd385": ["Carregando tarefas agendadas em ", ["environments"]],
   "b8a4f85c2d1fe38e": ["Não foi possível carregar as tarefas agendadas: ", ["environments"]],
   "8e9ec7138b378b59": ["Nenhuma tarefa em ", ["environments"]],
+  "faab207ae3158c75": "Daily at 09:00",
+  "14954347400aca07": "Upcoming deadlines",
+  "309cb790d31344c0": "List deadlines in the next seven days and name the source file for each one.",
   "c234d189cb320d47": "Nunca executada",
   "fc52382a95ac165d": "Em execução",
   "5ff891d376a6312e": "Concluída com sucesso",
@@ -21030,6 +20891,7 @@
   "54a91ff60df73f67": "Executa em",
   "3af6b855fc86faeb": "Unavailable computer",
   "7fb7c49543b38696": "ex.: Verificar issues do Sentry",
+  "0489f8468b4331bb": "e.g. Upcoming deadlines",
   "38775e05c299a255": "Select a folder",
   "855b8ea5de8616f2": "Caminho do checkout",
   "86d681e02962bb29": "Prompt",
@@ -21326,7 +21188,6 @@
   "e387469f5fc5f7b1": "Sidebar chat rows",
   "7ab7e47220db2448": "Estado padrão dos arquivos no diff",
   "705185649eb930eb": "Alterações de espaço em branco no diff",
-  "462923364881e9ec": "Abrir os painéis de pull requests e alterações proativamente",
   "086390aaf8ac8864": "Mostrar skills no menu de barra",
   "a8b9148b7c375981": "Editor de texto formatado",
   "707775b217e0ff0b": "Atalho de envio",
@@ -21377,6 +21238,7 @@
   "82543348aaa9171f": "Developer mode",
   "76fe26bbd888a7eb": [["modifierLabel"], " + Enter para prompts de várias linhas"],
   "1c1ab7ec5097e10c": [["modifierLabel"], " + Enter sempre"],
+  "102422467d22ce3f": "Show the panel when your agent starts another agent to help with a task.",
   "0c806b0d379af99e": "Mostra o Markdown formatado enquanto você digita.",
   "38eb041dfa98da64": "Redefinir o editor de mensagens com rich text para o padrão",
   "eeaf7e17a6924e98": "Escolha quando Enter envia um prompt ou insere uma nova linha",
@@ -21439,7 +21301,6 @@
   "ff16061e72d7207b": "Redefinir o estado padrão dos arquivos no diff para o padrão",
   "2af9803f8d97f2e2": "Recolhido",
   "0f2f621b14cb9594": "Expandido",
-  "ac6e0ccffc526b89": "Abre primeiro os pull requests vinculados. Caso contrário, abre Alterações para edições em pelo menos 3 arquivos ou 50 linhas.",
   "04f0afcb696860e0": "Redefinir os painéis proativos para o padrão",
   "e236d9498b1d538f": "When to compact an idle Claude chat over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.",
   "04bc8141d4e08d3b": "Reset compact idle chats to default",
@@ -22875,14 +22736,15 @@
   "11592ace39c0c917": "Reset chat title instructions to default",
   "4a1a459e284d0d3e": "Mantenha os títulos com poucas palavras. Comece pelo assunto principal.",
   "66029954dc3532cb": "Servidores MCP",
-  "c2bd661a64635587": "MCP servers apply to the whole computer. Select All folders to change them.",
+  "f3975a052ed3a3c2": "These servers apply to the whole computer. Select All folders to change them.",
   "f0636125267e255b": ["Não foi possível sair de ", ["server"]],
   "7f29049c25857579": ["Você saiu de ", ["server"]],
   "50c4ca8304c74866": ["Não foi possível remover ", ["server"]],
   "e63d54d19bfab6c5": [["server"], " removido"],
+  "cf3d1aaf7572c56f": ["Remove ", ["server"], " from DoeDesk"],
   "3945df5ce3096fc9": ["Sair de ", ["server"]],
   "ca1bdac0c5379462": ["Verificar ", ["server"], " de novo"],
-  "4f9386d0bebc066a": ["Mais opções de ", ["server"]],
+  "d5e14f01c2476df7": ["Turn ", ["server"], " back on for agents in DoeDesk"],
   "68175de4e6df4d1d": ["Remover ", ["server"], "?"],
   "9dfc114ad2115827": "Found in your AI tools",
   "ac0e43322ffe0fa7": "Mostrar servidores de",
@@ -22918,9 +22780,10 @@
   "1513719fec2eab1c": "Conectado",
   "09699211838572a5": "Precisa de login",
   "4cfc9c05b5b568d7": "Outros servidores",
+  "cf781fa71c1107d5": "Agents in DoeDesk will stop loading this server. The original config stays in place. You can turn it back on under Found in your agents.",
+  "73a094698b1997c2": "DoeDesk signs out unless another configuration uses this sign-in.",
+  "36aa3ecdf163f138": "Agents stop getting it from DoeDesk.",
   "ce3e67b64d87bb9c": "Saindo…",
-  "54850d14004cd4a2": "AI tools stop getting it from DoeDesk, and DoeDesk signs out of it.",
-  "8626b676855450b6": "AI tools stop getting it from DoeDesk.",
   "8024cde98d794286": "Servers from your AI tools' own configs. Adding one copies it to DoeDesk without changing their files.",
   "47ffa15df7292233": "Reading your AI tools' configs…",
   "212a47c7f334fea5": "Couldn't read your AI tools' configs",
@@ -22929,9 +22792,9 @@
   "ae1dd68af3ea5ffc": "All AI tools",
   "e9f4c03a60bb16e0": "Origem",
   "1c5d25b5c3efcf91": "Transporte SSE",
-  "21e94917129d1ec8": "Adicionado",
+  "3c766236db179d26": "Added",
   "3b7f35692d960ae2": "Não suportado",
-  "954a6cf2ca4a8afd": "Adicionar",
+  "b4ce606f830ca86e": "Add",
   "885c3f0f158e54e3": "Monoespaçada do sistema",
   "fcb3d30a4941a9ff": "Redefinir a fonte da interface para o padrão",
   "cd06083d34011f56": "Tudo fora dos blocos de código e do terminal.",
@@ -23003,8 +22866,6 @@
   "d6680863aecd5aad": "Equilíbrio entre precisão e velocidade para os idiomas selecionados nos benchmarks de referência do Handy.",
   "99c5bc662e896a52": "Mais rápido que \"Recomendado\" neste hardware de referência, com precisão útil.",
   "56f4cf580fe3fccc": "Maior precisão com um tempo de processamento de referência mais longo para os idiomas selecionados.",
-  "842f60f1e7756e7f": "Pré-visualização ao vivo",
-  "a7e74fc6f2e96237": "Mostra as palavras no seu rascunho enquanto você fala, antes de a gravação terminar.",
   "0e49a875f4e8853c": "Traduzir",
   "e8ec4ed1bb30bb41": "Pode escrever texto em inglês a partir de fala em outro idioma. Ative Traduzir para o inglês para usar.",
   "07eef13e9bd59a25": "Adicione palavras separadas por vírgulas",
@@ -23031,7 +22892,6 @@
   "dc6f407ba5e69d41": "Modelo na memória",
   "eeb001ea5e6cefc8": "Não foi possível liberar o modelo",
   "ab732b0fa2fbcd09": "Transcrição em streaming",
-  "ee06631d954671d1": "Transcreve durante a gravação. Desative para transcrever depois de parar, o que pode ajudar quando a transcrição ao vivo fica para trás.",
   "8fa4062d32019264": "Este modelo não suporta streaming nativo.",
   "4bf3d831ca39ec14": "Hardware",
   "be6d7b9987b33ec2": "Auto uses the computer’s GPU when it has one.",
@@ -23064,7 +22924,6 @@
   "170505c0489f4421": "Fechar teste do modelo",
   "a836a4f621b15434": "Apple Speech (indisponível)",
   "f08f50f15e5fb4d4": "Gerenciar chave",
-  "84f46bbfb6d142e3": "Entrada",
   "c24ee4d1a8a1787a": "A entrada de voz usa o primeiro microfone conectado desta lista.",
   "6b881c141776e1a9": "Atalho de ditado",
   "e8cf331376ab432d": "Modo do atalho de ditado",
@@ -23075,8 +22934,6 @@
     " não consegue transcrever áudio localmente. Escolha outro destino."
   ],
   "74f386d545336418": "Onde sua fala é convertida em texto.",
-  "cb197e3b23ebaaa1": "Chosen computer (unavailable)",
-  "320abe0769b33737": "unavailable computer",
   "466fedece1f482ae": "Modelo",
   "b04d07a7e53f477b": "O modelo do OpenRouter que transcreve seu ditado.",
   "5e9c9a38a3605adb": "Verificando quais idiomas o modelo suporta…",
@@ -23160,7 +23017,6 @@
     ["choiceId"],
     "\" está sendo usada duas vezes."
   ],
-  "c407a37a035c8612": "Multiple hosts match this SSH destination. Select the computer to edit its hosts.",
   "95718a00df63ac3d": "Expo Simulators",
   "7d2a93d7aab29b08": [
     "Até ",
@@ -23238,14 +23094,11 @@
   "d24360a12084d5f5": "Connect a computer to save this setting.",
   "3bb7f5848dd09137": "Connect the selected checkouts, or update their computers, to reset this override.",
   "83281dc42b1c3c93": "Connect the computers to reset these overrides.",
+  "544ad53db6b00c00": "This setting no longer exists in the DoeDesk version this environment runs.",
   "bb07d11abf370eed": "Detalhes da política de segundo plano",
   "0a8e9faa011e7f80": ["Redefinir ", ["title"], " para o padrão"],
   "c0b6755ebd063022": "Redefinir a substituição para o padrão",
   "e84e6c201ab89df1": "Redefinir para o valor herdado",
-  "249d75bddf0e8542": "This connection lacks permission to change settings on the primary computer.",
-  "3e0927c313eefdc3": "Reconnect the selected computer to change this setting.",
-  "78e2ae1876308601": "Environment-wide setting. Select a computer to change it.",
-  "dd505bb2c77a6bd9": "Saved on this device. Select All folders to change it.",
   "ccbead9531c6f3ea": "Mixed across selected computers",
   "e31d1aae9cac6ae0": "Overridden for this folder",
   "d8e7674da43f3186": "Herdado do t3.json do repositório",
@@ -23319,6 +23172,7 @@
   "31ca09a5a167e0ab": "tipografia avançado prompt código terminal fonte família tamanho individualmente",
   "a21b972592cbd8b3": "tipografia texto tons de cinza antialiasing macos fino",
   "11d55d2e33a6a8b3": "linhas longas blocos de código diffs pré-visualizações de arquivos",
+  "eac34d267f0e3cc9": "right side panel diff changes browser resize size every all chats",
   "4bc9c8f199937a22": "combine matching repositories computers sidebar",
   "39194bef4bf64ce3": "ocultar mostrar barra lateral abas pull requests issues uso",
   "2fea401eb27de3d9": "sort folders sidebar manual created recent",
@@ -23332,7 +23186,6 @@
   "c5fe746ec731243f": "acessibilidade a11y leitor de tela nvda jaws voiceover orca narrador fala anunciar ler em voz alta mensagens atividade etapas",
   "d52775d3ff94cebe": "accessibility a11y screen reader nvda jaws voiceover orca narrator window title tab title alt tab taskbar chat status order working approval",
   "da95254852b510b8": "beta share guest invite link teammate watch doedesk connect tunnel",
-  "5100b41c18d510a4": "beta vincular outra máquina vps par agentes trabalham lá delegar",
   "d0529ff91b865c44": "masking anonymize personal data PII OCR document reading entity detection provider Azure AWS Google Presidio Mistral Reducto own service API key sign in account",
   "04dd0cf7ebb7e998": "image screenshot photo redact black box censor OCR reading tool scan PDF attachment withhold cover graphics drawing unreadable",
   "161bae6664b097b5": "sealed confidential documents worker small model local server endpoint Chat Completions Responses API key",
@@ -23347,7 +23200,6 @@
   "be1ae8795916d52f": "privacy policy legal version",
   "250a9fc4b7e8bbda": "beta workflow execuções duráveis automação etapas agendamento webhook pasta",
   "ad9c3407cab83d7a": "workflow histórico retenção excluir antigas execuções ignoradas webhook history retention skipped runs",
-  "7e4e0b984dd8e00d": "beta tab autocompletar prever próxima mensagem claude codex texto fantasma",
   "68cb5aca87d53d1d": "beta mcp servidor gateway login entrar oauth token claude codex conector proxy",
   "6c09c8eca7fa5da8": "Hosts de dispositivos Simlock (alfa)",
   "f64cfb78d6194173": "beta alpha simlock callstack simulador emulador ios android pool lease gateway",
@@ -23384,7 +23236,6 @@
   "70b8c36ffa9244b8": "diff ignorar espaços edições padrão",
   "3d6868c98d7d9bc1": "recolhido expandido recolher expandir arquivos pull request pr aba código",
   "569646fa8c570d95": "empilhado dividido lado a lado unificado inline visualização",
-  "3e887183b5762f70": "proativo abrir automaticamente diff pull request pr painel direito agente conclusão",
   "4a474a930795b92a": "menu de comandos cifrão $ barra /",
   "6f260bda07e34519": "editor de mensagens rich text tiptap negrito itálico markdown estilizado wysiwyg",
   "6aa85bf2d9d5f5e1": "enter return command ctrl várias linhas prompt nova linha editor de mensagens",
@@ -23472,10 +23323,10 @@
   "461a015c5a76d153": "comandos scripts setup executar servidor dev checkout worktree t3.json importar",
   "fa837fdbe5649031": "pastas rastreadas multi repo workspace code-workspace reescanear adicionar pasta",
   "d4537f2d57a1fedd": "Computer icon",
-  "1101a5eddb2993e3": "máquina glifo barra lateral mac mini studio notebook desktop servidor nuvem vm",
+  "ddaddddb98b7be0d": "computer glyph sidebar mac mini studio laptop desktop server cloud vm",
   "5c848638dd4603b3": "desligar ligar desativar ativar servidor local agentes só remoto reiniciar",
   "58a065da212cdd50": "Acesso à rede",
-  "9664d6196205ab00": "expor backend remoto pareamento máquina local interfaces host reiniciar",
+  "e7dc8a58cc036ec4": "expose backend remote pairing local computer interfaces host restart",
   "e40a92cba662a890": "serve magicdns endpoint remoto seguro rede",
   "01dece065b5e9a9c": "windows subsystem linux distro second server folders stop windows backend restart wsl only",
   "8e35418e7d8df684": "túnel gerenciado nuvem outros dispositivos remoto túneis limite t3 chat",
@@ -23487,8 +23338,8 @@
   "2871d7ead7da3488": "celular notificações push live activities nuvem túnel",
   "918229b38ab2c831": "Túnel de pré-visualização",
   "f3ad6fb1c4a347e5": "localhost loopback encaminhamento de portas abrir neste dispositivo abas navegador transmitir segurança port forwarding",
+  "b33170f529f000d0": "This computer",
   "c9830652a255727f": "conexões servidor backend local remoto acesso administrativo permissões escopo links de pareamento código qr clientes autorizados sessões revogar endpoint",
-  "7a08bf5ecf7df3eb": "vincular par outra máquina vps agentes trabalham lá transferir código de pareamento",
   "9613bc648d2ccf12": "add pair backend host code ssh config agent tunnel saved doedesk connect",
   "4bfcc5874edbfbc4": "Balanceamento de carga",
   "ded1b1d15d9a5425": "automatic machine computer resources cpu memory capacity preference weight shared folders",
@@ -23582,7 +23433,6 @@
   "5724fd35ccb37df8": "Only folders can be added as folders",
   "0cce98da41cd2b79": "Drop files on a chat to attach them.",
   "daa852246901be81": "Drop folders to add folders",
-  "48fd5559566d388a": "Dispensar aviso",
   "8331636ba4228be0": [["agent"], " (compartilhado)"],
   "c153f5c952ec25fd": [["count"], " máquinas precisam de atenção"],
   "dbf65348c52b51c2": [["count"], " máquinas estão com pouca memória"],
@@ -23595,12 +23445,10 @@
   "20de429f218cecde": [["name"], " está sobrecarregado"],
   "cc68f10e6c5a1150": "Os agentes ficam esperando enquanto o sistema libera memória, então podem parar de responder. Parar o maior agente ajuda os demais.",
   "86bfd4007360f1b2": "Os agentes falham quando o disco enche. Remova os worktrees de que você não precisa mais.",
-  "08e5ef49b3015424": [
+  "183eba9c243c1ca0": [
     ["free"],
-    " left where DoeDesk keeps its data and worktrees. AI tools fail once it is full. Remove worktrees you no longer need."
+    " left where DoeDesk keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
   ],
-  "79c1175191d93fb9": "O trabalho espera por uma CPU livre a maior parte do tempo, então agentes e builds ficam lentos.",
-  "a6932d527b6e3772": "O trabalho espera por leituras e gravações no disco a maior parte do tempo, então os agentes ficam lentos.",
   "3bcac46e6636e88c": [
     [
       "count",
@@ -23683,7 +23531,6 @@
       }
     ]
   ],
-  "4eee0e126aaba815": "Dispensar notificação de despertar",
   "57547b68bf57238e": "Wake chat now",
   "36965e40e30c52c2": "Waiting to sync with its computer",
   "374dac09151d4578": "Pendente",
@@ -23705,7 +23552,6 @@
   "db45278f48b184d8": "Unpin chat",
   "4851fe12e61ec84b": "Dispensar notificação de despertar",
   "4fca00950ff1db87": "Regenerando título",
-  "6bf3499c98fc67f2": "Despertou",
   "367a5c0ecba80e91": "Un-settle chat",
   "7f637caa1c2e55b6": "Settle chat",
   "a50ebf873ed7e8af": [
@@ -23770,6 +23616,7 @@
   "f2b9f0ec0a0cdd88": "Não foi possível iniciar o download da atualização",
   "090e7070ddac5217": "Verificando atualizações…",
   "8c7ca771b5379228": "Não foi possível atualizar tudo",
+  "4bf3858a881c2958": ["Update DoeDesk to ", ["version"], " manually on this machine."],
   "59872434619c8cae": [["tooltip"], ": ", ["detail"]],
   "27800417c1db21cd": "Notas da versão da atualização",
   "9dd53d8800e2c835": "Build Intel no Apple Silicon",
@@ -24243,8 +24090,8 @@
       "v": "v"
     }
   ],
+  "f7c71bdb49d08eff": "DoeDesk cannot show limits for ChatGPT connections. View your usage in ChatGPT, or use a Codex CLI subscription login to see limits here.",
   "2cd4213c736eacba": "No provider on the selected computers reports subscription limits.",
-  "87f5d0c61b335f38": "Veja o uso no ChatGPT com sua conta conectada.",
   "d57eef71f53204b9": "Custo",
   "794c799ae95f95cd": "Sem preço",
   "f22f04439026c7a9": "Tokens",
@@ -25084,5 +24931,951 @@
   "3c0251c48f1b09b1": "Abrir guia",
   "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
   "9aff987d7d1f2410": "Para voltar a receber atualizações, abra Configurações → Sobre no aplicativo para computador e escolha “Mudar para a versão estável”.",
-  "e2df128c745e08bc": "Mudar para a versão estável"
+  "e2df128c745e08bc": "Mudar para a versão estável",
+  "a412efdadf33bfca": "Este modelo aceita áudio. Você pode ativar o áudio original nas configurações de voz.",
+  "86e2b95d33827ca8": "Configurações de voz",
+  "fb3692e31c480e22": "Gravar áudio",
+  "e5b62c3f63ffccc9": "Anexe a gravação sem transcrevê-la quando o modelo aceitar áudio.",
+  "50b334d6f70f8d11": "Áudio original",
+  "80b5e637e4e2b99b": "Os comentários devem estar vinculados a uma linha dentro do diff.",
+  "d168aa43f84324d6": "Verificar o projeto e a branch base",
+  "ae5217891f33d8de": "Acesso do agente 24 h",
+  "e2e8254c030c566c": "Oculto para o agente",
+  "9be4e622660e62f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " execução em andamento"],
+        "other": [["count"], " execuções em andamento"]
+      }
+    ]
+  ],
+  "fb333d76045b519b": "Este dispositivo não está mais disponível. Abra-o novamente para continuar.",
+  "b4761d662bed1fc9": "Não é possível criar um fork a partir da última resposta.",
+  "4794fd5ae2302a97": ["Sempre permitidas: ", ["count"]],
+  "cb0cedce492117a7": "Em cache",
+  "4b4347a583a51a97": "Precisa de você",
+  "2b33fbdee40824e8": "Precisa de você",
+  "94d9357656f20c22": ["Aguardando você · ", ["tasks"]],
+  "c28f422543af48ca": "Sempre permitir neste projeto",
+  "73ae933280f91012": "Sincronizando threads...",
+  "5ef0f0c490befdec": ["Recusado · ", ["label"]],
+  "dd7a0e610bf902ea": ["Interrompido · ", ["label"]],
+  "9853fc48123a72bc": ["Falha · ", ["label"]],
+  "07376fb60aafbb40": ["Recusado · ", ["path"]],
+  "fab434b13ad60559": ["Interrompido · ", ["path"]],
+  "ab679a5ba95bf9b2": ["Falha ao criar ", ["label"]],
+  "ff98175d9ea0ed3b": ["Falha ao editar ", ["label"]],
+  "2c35be7a859941f0": ["Criando ", ["label"]],
+  "c58b93a7d1fc5b54": "Issue",
+  "5649bccf3f4872ad": [
+    "Não é possível abrir ",
+    ["targetPath"],
+    " porque nenhum ambiente está selecionado."
+  ],
+  "cfbdf75fdb0c8102": "Frontend personalizado",
+  "3fe91fa543770231": "Configurar…",
+  "a348c948219c6dbf": "Restaurar o frontend incluído",
+  "7ce4baaec52762dd": "Volte para a janela principal para iniciar um chat paralelo.",
+  "646a8bc95b317f8c": "Copiar thread",
+  "a98430e73239726f": "Adicionar projeto",
+  "7bb1f03cc97c271a": "Falha ao adicionar o projeto",
+  "49bebc42afdc9546": "O nome desta pasta termina com um caractere em branco que os caminhos de projeto não podem manter. Renomeie a pasta e selecione-a novamente.",
+  "01059eb93804de5a": "Adicionar projeto",
+  "b7d923328bbaa631": ["Adicionar superfície ao painel (", ["shortcut"], ")"],
+  "0deb66c028bd202e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Falha ao adiar ", ["count"], " thread"],
+        "other": ["Falha ao adiar ", ["count"], " threads"]
+      }
+    ]
+  ],
+  "a775ec2c21165f4b": "Falha ao adiar as threads",
+  "f6781685f0d26730": "Adicionar ao grupo…",
+  "78b96e6088c4cb45": "Remover do grupo",
+  "2a75a0477e58f02c": ["Projetos: ", ["projects"]],
+  "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
+  "c5411f9b4e5753a8": "Pesquisar projetos...",
+  "a39800db88f2d5c6": ["Configurações do projeto ", ["project"]],
+  "44ef83b3044fe629": "Não foi possível atualizar o grupo da thread",
+  "69b4919df47f81df": "Verifique a conexão e tente novamente.",
+  "3f6d72fd4277b411": "Adicionar ao grupo",
+  "1d712cbfb1c36bc6": "Nome do grupo",
+  "c14ef1651db95d7f": "Abrir thread",
+  "4d6f7abb7c73b034": "Pilha",
+  "0c48e9d021669ff5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "solicitação de alteração",
+              "mr": "merge request",
+              "other": "pull request"
+            }
+          ]
+        ],
+        "other": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "solicitações de alteração",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
+          ]
+        ]
+      }
+    ]
+  ],
+  "75564189a4660dd1": "Localizar no terminal",
+  "f438fadd0a448d3c": ["Ocultar terminal (", ["shortcut"], ")"],
+  "e78f574e0e98f656": "Ocultar terminal",
+  "7e8476e7306acabe": "Permitir que este projeto execute seus comandos de worktree?",
+  "eb50e9faa38ad9eb": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " prepara as threads em worktree com comandos próprios de ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "t3.json"
+    },
+    ". Eles são executados na máquina deste ambiente com as suas permissões, fora de qualquer sandbox de agente. Você será perguntado de novo sempre que o texto deles mudar."
+  ],
+  "d5fee41d56b41893": "Trecho do arquivo",
+  "da60b023e109ece8": ["Imagem anexada, ", ["name"], ", ", ["size"], ", ", ["status"]],
+  "c15e52da0ef2e91b": "Mover para o grupo…",
+  "acddde18cffaf642": "Mover para o grupo",
+  "f5abe37d221769d7": "Novo grupo…",
+  "d485924edc843cf7": "Não foi possível começar sem projeto",
+  "44b60fcd0e8fdf12": "Esta conexão não tem permissão para alterar configurações no ambiente selecionado.",
+  "54604e3f4e62f601": ["Desafixar o grupo \"", ["name"], "\"?"],
+  "a7c968e6e1d16e87": "As threads do grupo sairão da seção de fixadas.",
+  "d1b05dce314d9c1e": "Desafixar a thread \"esta thread\"?",
+  "d76787f796274a3c": ["Desafixar a thread \"", ["title"], "\"?"],
+  "6695b76e97426e7a": "A thread sairá da seção de fixadas.",
+  "636ff2633ab8e813": "Usar o frontend incluído",
+  "49e356fb6a8bc6f1": ["Salvar no editor (", ["shortcut"], ")"],
+  "b667ece21d884a48": ["Salvar e enviar (", ["shortcut"], ")"],
+  "5b77aa0071e5b735": "Enviar",
+  "3c8a9de1773bb67a": "Descartar seu comentário?",
+  "abac141768d80661": "Continuar editando",
+  "9aea90dd2673afd1": "Ajustar a altura da saída do comando",
+  "d95c0ec500affcbd": "Ocultar",
+  "a3a757da09429992": "Trabalho em segundo plano",
+  "f375755981ab2e2b": "Resolva os nomes de chave duplicados antes de enviar.",
+  "32137d14e14a2f21": "Proteja ou remova as chaves pendentes antes de enviar.",
+  "107939c6a1f8b95e": "Esta resposta exige uma seleção. Confira as chaves coladas no rascunho depois de responder.",
+  "ceb38970ff933095": "Não foi possível proteger todas as chaves. Tente novamente.",
+  "6f4555929091e289": "Proteger chave",
+  "c26bcadea290b1d5": ["Proteger todas (", ["count"], ")"],
+  "dfbb301a7642e809": "Ambiente desconectado",
+  "af3f008d527296eb": "Parar entrada de voz",
+  "6756ae8537340415": "Esc descarta a gravação",
+  "44efb3045fac788d": "Cancelar download",
+  "f0b5887a12663c84": "Pressione o microfone para começar a ditar.",
+  "392217ef284328ee": ["Ler a thread em ", ["label"]],
+  "44217ed844aab32e": ["Não pedir novamente para entrar em ", ["server"]],
+  "7833bb766b06f6d4": "Não perguntar novamente",
+  "34866ffe6c166212": "Desativar",
+  "f43fa890850a3e27": "Desativado",
+  "6e033e6754f40bdd": "Ativar",
+  "015a485547489ae6": "Nenhuma mensagem ainda",
+  "e899a947a2091ee6": "Nome da chave",
+  "0754bbb9be3c7dbc": "Colar como está",
+  "9b20df3e21a3d401": "Renomear",
+  "8cbef9d49220e19b": "Nome de chave duplicado",
+  "8322e484448eb9c1": "Substituir a existente",
+  "17a26127d9e6c769": "Criar grupo",
+  "7b4d06aad54be0a2": "Chats stay in their current lists.",
+  "fe7cbb7c366db384": "A chave completa aparecerá no rascunho e, se você o enviar, no histórico do chat.",
+  "b1ce6149856a7fd3": "Aguardando você",
+  "8fb2556815ae2a75": "Abrir a thread do subagente",
+  "63765670d612e2c0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " agente ativo"],
+        "other": [["count"], " agentes ativos"]
+      }
+    ]
+  ],
+  "0a669d9783403000": "Abrir diff",
+  "e7f7a1847aaf1a15": "Nenhum microfone encontrado",
+  "d7cb45af5c78b157": "Checkout local ou worktree",
+  "0f8f5455c3cd666f": ["Criou ", ["label"]],
+  "e33b2780c2056117": ["Editou ", ["label"]],
+  "9b9e4718603d7ee4": "Trocar o modelo de resposta desta thread",
+  "18617c48ad63b6fb": "Criar fork a partir da última resposta",
+  "3a642798c6a63f6d": "As menções a threads guardadas pertencem a outro ambiente",
+  "766a05f89d701f65": "Restaure este prompt em um ambiente que consiga ler essas threads.",
+  "fca93266dde179b4": "Proteja ou remova as chaves pendentes antes de guardar o rascunho.",
+  "1d693f240f41851d": "Citar",
+  "fa7de5b27d4622aa": "Abrir em uma nova aba",
+  "dcb66ca96253d444": "Citar seleção no editor de mensagens",
+  "d1e9fedec3944e77": "Comentar seleção",
+  "742ebcf8df19d4d8": "Comentar",
+  "04251538afa1eaf4": "Proprietário",
+  "ee4d104c54e60bd3": "Agentes",
+  "c58ba8b3cb30b7ea": "Importar projetos e suas threads",
+  "f77d000c0710f066": "Ativar",
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " quer mesclar em ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "8ee720af9d54a762": "Prévia indisponível",
+  "21143872c444ccc5": "Não foi possível carregar os artefatos",
+  "8a1f9bbe21d7c3c8": "Anterior",
+  "5eb8c8980296dbfb": "Próximo",
+  "c317fa79a76d4963": "Código-fonte",
+  "552a619e54d5a384": "Nenhum artefato para esta revisão",
+  "fbbc0fcfaa7c13a2": "Artefatos",
+  "f398801cdffd7c63": "Você aprovou",
+  "7a05b13179a956f4": "Sem acesso de escrita, sua aprovação fica visível, mas não conta para as revisões obrigatórias.",
+  "a3d03da7c8b9912e": [
+    "vinculado",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d2645d42c8609ac7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " vinculado"],
+        "other": [["count"], " vinculados"]
+      }
+    ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aberto"],
+        "other": [["count"], " abertos"]
+      }
+    ]
+  ],
+  "dbffeb94bb6f66bb": "Copiar outros",
+  "414c9ade40857df8": "Número",
+  "f123603fdca4349c": "Verificações falhando",
+  "f73f0112ae73e143": "Sua revisão",
+  "a96d64f451f486ff": "Verificações em execução",
+  "c4da46c1c7f9360f": "Revisão necessária",
+  "8bab2d861adc005b": "Pronto para mesclar",
+  "6b283ade3bc91978": "Verificações passando",
+  "9ac86d9a92dfda2c": "atual",
+  "bbfee7d6375fc94b": [["position"], " de ", ["count"]],
+  "f52752fa2ecef485": "Atual",
+  "1def7da6605df6de": "Threads recentes",
+  "8e36744e6d4d7f62": "Solte para abrir",
+  "45b09710cf223ed7": "Oculta na tela os e-mails, endereços IP e chaves de API detectados. Alguns detalhes podem continuar visíveis. O texto enviado e copiado permanece inalterado.",
+  "772d0adcbd112f30": "Open a chat in its own window, from its title or right-click menu.",
+  "5fc224ab51aaa63f": "Chat pop-out windows",
+  "a81738c75c1f0847": "Modo de transmissão",
+  "2b918a120ee107fa": "streaming compartilhamento de tela privacidade segredos",
+  "ce7343f1a6a75184": "beta popout pop out detach floating standalone chat window",
+  "c5c414a4a5df7d17": "Open chats at your last message",
+  "b248f0d328e78d43": "Carregando as threads arquivadas",
+  "27c561953cf60eb0": "Não foi possível carregar as threads arquivadas",
+  "e15dec65e9af7991": "Nenhuma thread arquivada",
+  "d0091af66f464127": "Verificando os ambientes conectados.",
+  "de02a440be900529": "As threads que você arquiva continuam aqui e podem ser restauradas a qualquer momento.",
+  "478049513e5dde48": "Arquive uma thread",
+  "f0e943bdf993c7da": "Pelo menu dela na barra lateral.",
+  "96e36e0333af5535": "Threads concluídas",
+  "ce399c8daf2eb57c": "Removida de Concluídas.",
+  "6926af8ef81aa40a": "Desktop",
+  "e29138233134f2b1": "Celular",
+  "b496347fa0c25ab7": "Tablet",
+  "cf351d5d12aa11e4": "Bot",
+  "a04b8b310b86dada": "Copiar só o código",
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "segundo",
+        "other": "segundos"
+      }
+    ]
+  ],
+  "985671631c3dd1db": [
+    "Instalado no WSL (",
+    ["distro"],
+    ") em ",
+    ["path"],
+    ". Abra um novo terminal do WSL para usá-lo."
+  ],
+  "ca0f6bae3560bbc1": [
+    "Installed in WSL (",
+    ["distro"],
+    ") at ",
+    ["path"],
+    ", which is not on your PATH yet. Add its folder to your PATH to run `doedesk`."
+  ],
+  "2a2a42b92a143046": "Este host de dispositivos não existe mais.",
+  "ab997b43212e2afa": "Este host de dispositivos não existe mais.",
+  "a18ad75272919742": "Threads recentes: próxima",
+  "ce5ca2a15e248983": "Threads recentes: anterior",
+  "5e8bbccb58ddd7fe": "Chat: citar seleção",
+  "b81f5fc9003057ee": "Thread: turno anterior",
+  "173fd40dfa216f55": "Thread: próximo turno",
+  "30d79ff11cedf981": "Thread: alternar entre lida e não lida",
+  "36cb362e5532a52c": "Desativar a barra lateral sem graça",
+  "2538540e3b2f58ed": "Ativar a barra lateral sem graça",
+  "ccc1e5c173b087a2": "Barra lateral sem graça (agrupar por projeto)",
+  "5e44213d3518a6cd": "beta grupo threads relacionadas barra lateral máquinas adicionar ao grupo mover para o grupo organizar por assunto tema projetos forks subagentes",
+  "99c4949cd0ea1f7b": "beta chat group tint colour background highlight sidebar",
+  "76d55f86413808ad": "Fundo com a cor do grupo",
+  "8c876bf61f962449": "Mostra uma próxima mensagem prevista no editor vazio após um turno, nos provedores que oferecem suporte. Tab a usa na web e no desktop, Espaço no celular. Cada uma é uma requisição extra em cache no seu plano. Threads abertas podem precisar ser reiniciadas para aplicar uma mudança.",
+  "bfe8496c33b2169d": "Compactação em segundo plano",
+  "ef9d2fa913e924e7": "Este servidor MCP não existe mais.",
+  "53504c3ce6a2d7d3": "Ações padrão",
+  "863dde9b86f04626": "Herdadas por todo projeto deste ambiente, a menos que sejam substituídas.",
+  "eafd7a8385a152ce": "Roda no checkout ou na worktree de cada projeto, com um atalho opcional.",
+  "fc15ae821dce55c3": "Roda neste checkout ou na worktree dele, com um atalho opcional.",
+  "35d8256c1b3e02ba": "Adicionar",
+  "1fc8349c3ff7e61a": "Seus projetos",
+  "6a1b4100eb1d93cb": "Acessa todos os repositórios que sua conta Atlassian acessa.",
+  "f747f15315fb3022": "Criar um token de API",
+  "077259073ec2e2e7": "Nenhuma tarefa agendada ainda",
+  "8720730f7ea3535c": "Choose a folder and a time. When your task runs, the result appears in a chat in the sidebar.",
+  "b4a448c0c71dc178": "Como uma execução funciona",
+  "007a765ab70443ef": "No horário",
+  "9267358c7f6a87a7": "The task starts at its scheduled time if the computer is running.",
+  "f7f0a9d69c94e53c": "No workspace dela",
+  "4ce15579e4080e97": "In the folder you choose",
+  "97a623ff8f124677": "Um checkout do projeto ou uma worktree nova, com o modelo que você escolheu.",
+  "686e8c353118ca39": "The agent works on the task with the model you chose.",
+  "ff19f24f49d49faf": "As a chat",
+  "a9ad7f4e8ea0ece7": "Open the chat in the sidebar to read the result.",
+  "6c58d7f5133ae3a8": "Começar com um exemplo",
+  "e28153207f21dbf5": "Diariamente às 02:00",
+  "c7ad0565a997b609": "Verificação noturna de dependências",
+  "a9578aef80c2bf95": "Atualiza as dependências desatualizadas e abre um PR se os testes passarem.",
+  "e8026bc1ecebaeb9": "Dias úteis às 09:30",
+  "90fc242e314d8070": "New documents",
+  "4e185b626e9a46a3": "Summarize documents added since yesterday and list any requests for a reply.",
+  "6e3e60deba762662": "Triar novas issues",
+  "4d9fd9a664938601": "Adiciona rótulos e resume as issues abertas desde ontem.",
+  "3a213909e52af774": "A cada 6 horas",
+  "59b2126cc3651bcb": "Recent changes",
+  "7d682ce5abcb4f6f": "List files updated in the last six hours and summarize each change.",
+  "6cb54d08789d796f": "Monitorar testes instáveis",
+  "0b56144cfba079e9": "Executa de novo a suíte instável e informa os testes que falharam duas vezes.",
+  "b2c855fe7aff25cf": "Executar em",
+  "43ce31475247915b": "Atualizar CLIs de provedores automaticamente",
+  "f1dda22dd1fee9bf": "Instale CLIs de provedores mais recentes quando nenhum agente estiver trabalhando. Requer verificações de atualização de provedores; CLIs fixadas ou instaladas manualmente não são alteradas.",
+  "51bac5d7ec223674": "Todos os ambientes",
+  "4982cc81f15d2b83": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "dia",
+        "other": "dias"
+      }
+    ]
+  ],
+  "80d58a3fd4e4212a": "Projeto",
+  "ab87d14b862648c5": "Este gerador de texto não existe mais.",
+  "1ed037385c0ab77b": "Servidores deste projeto",
+  "c05d6d0dace18dc4": "Só os agentes que trabalham neste projeto os recebem.",
+  "87fb3f6be3f8e816": ["Revogar a aprovação de ", ["tool"]],
+  "88159ef0732ea254": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " servidor MCP precisa de atenção"],
+        "other": [["count"], " servidores MCP precisam de atenção"]
+      }
+    ]
+  ],
+  "7acaee18e3a7470e": ["É preciso entrar em ", ["provider"]],
+  "30a9a76e5bc07697": ["Falha ao iniciar em ", ["provider"]],
+  "2c61b7165fa9c4bb": "Usa os cabeçalhos definidos aqui. Todo agente deste projeto o recebe.",
+  "c81395b5770debd2": "Não precisa de login. Todo agente deste projeto o recebe.",
+  "1f78b910c2f0f606": "Transcrição em tempo real",
+  "9650fe80711554d9": "Este modelo pode transcrever sua fala durante a gravação.",
+  "929573e3cfc82ae9": "Só é possível baixar ou alterar um modelo por vez. Aguarde a conclusão do atual e tente novamente.",
+  "79223fd2dc2e037f": "Transcreve durante a gravação. Nos dois modos, o rascunho só é atualizado depois que você para. Desative para transcrever depois de parar, o que pode ajudar quando a transcrição fica para trás.",
+  "49948e775d2c43a0": ["Este ambiente não consegue transcrever áudio: ", ["reason"], "."],
+  "a00f790f49e96b07": "Não baixado",
+  "5d91deb6e6c5cb88": "Pronto",
+  "d659486fcc3a2f0b": [
+    "Seu primeiro ditado usa ",
+    ["label"],
+    ", então o áudio fica neste computador."
+  ],
+  "d72471303c3d1414": "Reconhecimento",
+  "5f56e603cfa1d39e": "Vários hosts correspondem a este destino SSH. Selecione o ambiente para editar os hosts dele.",
+  "ee3a7b625ec7399d": "Esta conexão não tem permissão para alterar configurações no ambiente principal.",
+  "68449937bfdab97c": "Reconecte o ambiente selecionado para alterar esta configuração.",
+  "2e31de228d8d4aa6": "Configuração do ambiente inteiro. Selecione um ambiente para alterá-la.",
+  "ef28651b439c7ef2": "Salvo neste dispositivo. Selecione Todos os projetos para alterar.",
+  "ab8f35e31aabf233": "beta compactar compactação contexto janela de contexto resumir pausa codex claude pi opencode",
+  "d2f2aa0fd4e21fc9": "tab complete autocompletar completar prever próximo prompt mensagem claude codex texto fantasma",
+  "c6fcc247fc1ddb08": "Redefinir a sugestão do próximo prompt para o padrão",
+  "5941295d99a5750d": ["Espera por E/S de disco em ", ["count"], " máquinas"],
+  "761dcc4ab9495a43": "Espera por E/S de disco",
+  "7a223883fd320bba": ["Espera por E/S de disco em ", ["name"]],
+  "a2ef71d438eccb33": "Algumas tarefas aguardam uma CPU livre.",
+  "17fa2f20e4ca5c3f": "Algumas tarefas aguardam a conclusão de leituras ou gravações em disco.",
+  "9d6de3f9f1e0df0e": "macOS can include local agents and their tools in DoeDesk’s memory total.",
+  "732c14a6b638dfa1": [
+    "Local agents and their tools use about ",
+    ["usage"],
+    ". macOS can include this in DoeDesk’s memory total."
+  ],
+  "0d3c18666db35887": ["Ações do grupo ", ["name"]],
+  "cc14f7fd3ff30f8e": "New chat in group",
+  "e63f39d2dec63ede": "Desafixar grupo",
+  "9f574222c0dc9b59": "Fixar grupo",
+  "d13b02f1d40e3334": "Reabrir grupo",
+  "dd34a9899eea60c4": "Concluir grupo",
+  "1a6b9a352e22522d": "Reativar grupo",
+  "4f6d4b853f5e7adc": "Adiar grupo",
+  "3054a3b9fe618eeb": ["No grupo ", ["name"]],
+  "44f4b38d4af447bd": [
+    "Atualizar ",
+    [
+      "providers",
+      "plural",
+      {
+        "one": [["providers"], " provedor"],
+        "other": [["providers"], " provedores"]
+      }
+    ],
+    " em ",
+    [
+      "machines",
+      "plural",
+      {
+        "one": [["machines"], " máquina"],
+        "other": [["machines"], " máquinas"]
+      }
+    ]
+  ],
+  "5758f87ffa26c1a3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ambiente"],
+        "other": [["count"], " ambientes"]
+      }
+    ]
+  ],
+  "6595ad358d877e28": "Filtrar ambientes",
+  "df402692553d8fd4": "Outras saídas",
+  "4b3c32488aeb6888": ["A sessão deste dispositivo em ", ["host"], " expirou"],
+  "4f999b756625e3c9": ["O acesso deste dispositivo a ", ["host"], " foi revogado"],
+  "3f3d694dd7edd8d5": ["DoeDesk on ", ["host"], " did not receive this device's sign-in"],
+  "1a7f72e8fbfaac82": "DoeDesk Connect rejected this device's sign-in proof",
+  "cf1c93e2ad7c95c0": ["DoeDesk on ", ["host"], " rejected this device's sign-in proof"],
+  "99764ff16fb386f2": ["Este dispositivo não tem permissão para acessar ", ["host"]],
+  "296de0abdaad2844": [
+    "A sessão deste dispositivo em ",
+    ["host"],
+    " expirou. Pareie-o novamente com um novo link de pareamento de ",
+    ["host"],
+    "."
+  ],
+  "055014fc8f5555d6": [
+    "O acesso deste dispositivo a ",
+    ["host"],
+    " foi revogado. Tente novamente ou aprove este dispositivo novamente em ",
+    ["host"],
+    "."
+  ],
+  "f74bda2f439dc17e": [
+    "O acesso deste dispositivo a ",
+    ["host"],
+    " foi revogado. Pareie-o novamente com um novo link de pareamento de ",
+    ["host"],
+    "."
+  ],
+  "b8aed5c472d7e49d": "Retry. If it keeps failing, sign out of DoeDesk Connect and sign in again.",
+  "16c7db717f07a9cc": [
+    "Verifique se um proxy reverso na frente de ",
+    ["host"],
+    " está removendo o cabeçalho Authorization ou pareie este dispositivo novamente com um novo link de pareamento de ",
+    ["host"],
+    "."
+  ],
+  "f6b8265f592c9ff9": [
+    "Tente novamente. Se continuar falhando, verifique qualquer proxy entre este dispositivo e ",
+    ["host"],
+    " ou pareie este dispositivo novamente."
+  ],
+  "be9c037310085460": [
+    "O login deste dispositivo em ",
+    ["host"],
+    " não concede o acesso necessário. Pareie-o novamente com um link de pareamento de ",
+    ["host"],
+    " que conceda as permissões necessárias."
+  ],
+  "32b0e434c47b76e3": [
+    "DoeDesk on ",
+    ["host"],
+    " did not accept this device's sign-in. Retry, or sign out of DoeDesk Connect and sign in again."
+  ],
+  "57b997ea239b01eb": "O ambiente não recebeu credenciais para esta solicitação.",
+  "4e35f20768655e8d": "A sessão do ambiente expirou.",
+  "3db2fe8775c0c11c": "A sessão do ambiente foi revogada.",
+  "dfed99393c514126": "Esta sessão do ambiente expirou. Atualize a página ou pareie este dispositivo novamente.",
+  "e86e515f1ecc08b7": "Esta sessão do ambiente foi revogada. Pareie este dispositivo novamente para restaurar o acesso.",
+  "1e8399e4f616e26d": "E/S de disco",
+  "e8b1eff0331c7115": "Espera alta",
+  "4c87b38125336ea7": "Espera moderada",
+  "3706b4712aa54731": "Conecte-se a este ambiente antes de parear diretamente.",
+  "3fd4b961061f251b": "Connect to this environment through DoeDesk Connect before pairing directly.",
+  "1418eb1db50ff2d1": "Update DoeDesk on this computer to pair directly.",
+  "2f27f3ecb9bf8c15": ["O ambiente não conseguiu emitir um código de pareamento: ", ["cause"]],
+  "fdf05ae83a79abfe": "Este ambiente não está mais salvo.",
+  "515cd49a93147b17": "Este dispositivo não conseguiu assinar a solicitação de pareamento.",
+  "cbbdb06a88f3a3f2": "You signed out of DoeDesk Connect while pairing.",
+  "621b9cb6cfa5b290": "Parear diretamente",
+  "7277ba8fdbec9bf4": "pareado diretamente",
+  "d26940b4c84bc412": "Não foi possível parear diretamente",
+  "cf60d69dc03bf548": "Esta rota foi alterada ou removida durante o pareamento.",
+  "7fb949a3145125c8": "Pareando…",
+  "8f854df0cff4fba4": "Trazer de volta para cá",
+  "42b160509203f90d": "Mostrar janela",
+  "4e4aef4304d3d46b": "Voltar para a janela principal",
+  "fdce7a834dd0dc4e": "Abrir em janela separada",
+  "1fc9a5b50f2757e7": "Não foi possível abrir a janela da thread",
+  "9bcd5d376f71671d": "Esta aba do navegador está na janela principal",
+  "8d5cae422ef84b98": "Voltar para a janela principal para ver o navegador",
+  "33f48a29f21532b7": "Thread: abrir em janela separada",
+  "1157f537c401b4c1": "Mostrar subagentes",
+  "812a2837be6f89a7": "Esta conversa ainda não tem subagentes.",
+  "af78759c2937cec5": "Ainda não há subagentes nesta conversa.",
+  "9a471246c0b75e69": "Subagentes",
+  "87c43dba480dd8e0": "Acompanhe e abra os subagentes em execução nesta conversa.",
+  "37369a29116b293b": "Voltar para subagentes",
+  "8d085c9ed0273724": "Parar todo o fluxo de trabalho",
+  "e7f34f4a3a1ad8ad": "Parar subagente",
+  "dff03ea9a1e7f90c": "Fechar painel direito",
+  "06dea1c0b1c820eb": "Abrir subagentes no painel",
+  "ab3eb29c2afd79f9": "Precisa de resposta",
+  "bb587c71ad619254": "Não foi possível carregar os subagentes",
+  "56a3cb02e961194c": "Nenhum subagente ainda",
+  "1108860eb12b1a2c": "Abrir os painéis de subagentes, pull requests e alterações proativamente",
+  "7ad26bec3fb98d1c": "Open the subagents panel automatically",
+  "5343a6d5a58c9fee": "Abre primeiro os subagentes ativos e os pull requests vinculados. Caso contrário, abre Alterações para edições em pelo menos 3 arquivos ou 50 linhas.",
+  "03f05e395eb0ecad": "proativo abrir automaticamente subagentes agentes diff pull request pr painel direito agente conclusão",
+  "c3a48b9bbe9004ae": "Mostrar uso consumido",
+  "3c6389b97a0c96f7": "Preencher as barras de limite de 0% a 100% usado em vez de esvaziar a cota restante.",
+  "c63e9a5eafa16acb": "uso limites barras direção usado restante cota porcentagem",
+  "8df7cab528d61531": "usado",
+  "e0baa87d79ec7ed5": [["label"], ": ", ["used"], "% usado, ", ["resetsIn"]],
+  "ce5c14971ba74aae": [["label"], ": ", ["used"], "% usado"],
+  "cdf3d054142d3cdc": [
+    ["label"],
+    ": ",
+    ["used"],
+    "% usado, ",
+    ["timeLeft"],
+    "% da janela restante, ",
+    ["resetsIn"]
+  ],
+  "10751469b037b920": [
+    ["label"],
+    ": ",
+    ["used"],
+    "% usado, ",
+    ["timeLeft"],
+    "% da janela restante"
+  ],
+  "1ce8ed8a85af072d": [["used"], "% usado · ", ["timeLeft"], "% da janela restante"],
+  "aaece382549a115a": [["name"], ": ", ["used"], "% usado"],
+  "ca834f7ebabb9f37": [["label"], ": ", ["used"], "% usado em ", ["accounts"], " contas"],
+  "39b83a62239554fc": "Redefinir a direção das barras de limite de uso para o padrão",
+  "1d28859f957f9a4b": "Usado",
+  "4817dcff4ca87b3a": [["elapsed"], "% usado até agora"],
+  "291741e84bb0c0fd": "Redimensionar imagens anexadas",
+  "0385e3e3daecde0e": "Redimensiona imagens anexadas para no máximo 2000px no lado maior. Desative para manter as dimensões originais até 10 MB; alguns provedores rejeitam imagens grandes em threads longas. Salvo neste dispositivo.",
+  "1665f300c7036112": "Redefinir o redimensionamento de imagens anexadas para o padrão",
+  "299583213d216715": "redimensionar reduzir 2000px original resolução total foto captura envio compositor",
+  "ade31d8f3cd4a6ba": [
+    "Copiar link ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "da solicitação de mudança",
+        "mr": "do MR",
+        "other": "do PR"
+      }
+    ]
+  ],
+  "c1326b53eb15df5e": [
+    "Link ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "da solicitação de mudança",
+        "mr": "do MR",
+        "other": "do PR"
+      }
+    ],
+    " copiado"
+  ],
+  "11e0375b8134ab22": "Caminho do arquivo copiado",
+  "b8cf40695721fb68": "Falha ao copiar o caminho do arquivo",
+  "2eb72a7acdbc040b": "A API da área de transferência está indisponível ao copiar a URL do navegador.",
+  "1ea98fb1513b6a6b": "Falha ao copiar a URL do navegador para a área de transferência.",
+  "59cd571af059f811": "Copiar URL do navegador",
+  "c0f31b9d40b4aa85": "URL do navegador copiada",
+  "d5b4e63a37c269b0": "Falha ao copiar a URL do navegador",
+  "b05ae817465ddd3d": "A API da área de transferência está indisponível ao copiar o link da issue.",
+  "8b6b2e00da0850df": "Falha ao copiar o link da issue para a área de transferência.",
+  "00db45070352eb0e": "Copiar link da issue",
+  "c1239f4991e5cfc4": "Link da issue copiado",
+  "6e4585dde54a2de5": "Falha ao copiar o link da issue",
+  "05194d9cc16021dc": "A API da área de transferência está indisponível ao copiar o caminho da pasta.",
+  "d5e3da8fe4351191": "Falha ao copiar o caminho da pasta para a área de transferência.",
+  "bffc0568e5a8a02f": "Copiar caminho da pasta",
+  "0a764ad416af5d9f": "Caminho da pasta copiado",
+  "8b7fe7c0b46f87af": "Falha ao copiar o caminho da pasta",
+  "105692901fd804b5": "A API da área de transferência está indisponível ao copiar o SHA do commit.",
+  "6073fdce618424d0": "Falha ao copiar o SHA do commit para a área de transferência.",
+  "2c3e0ec0fbb00819": "Copiar SHA do commit",
+  "a045b52b2f442f74": "SHA do commit copiado",
+  "04e228d8ab05eeb2": "Falha ao copiar o SHA do commit",
+  "cb6e80b32c4159b4": "Enfileirar",
+  "a49146194dd37d55": "Espera o turno atual terminar e então inicia um novo turno.",
+  "db00c929f2ff47c0": "Direcionar ou iniciar",
+  "8f978068b714399f": "Direciona o turno atual quando ele pode receber novas instruções. Caso contrário, funciona como “Enfileirar”, que inicia um novo turno quando a thread está ociosa.",
+  "7434809c62781474": "Na fila",
+  "bbf04c5214fca9bb": "Entrega",
+  "0f383e3376d7de0b": ["Verificando o acesso em ", ["target"], "…"],
+  "375a5129f8602c27": [["target"], " está desativado neste app."],
+  "99cddd640ca89e9f": "Ative-o para vincular sem um código de pareamento.",
+  "36f90da0385c22bf": ["Conectando a ", ["target"], "…"],
+  "a225a064cdcfc41a": [["target"], " ainda não aprovou este dispositivo."],
+  "9a0dec0467a9d35e": ["Não foi possível conectar a ", ["target"], "."],
+  "3fe9969734931757": [["target"], " is not online in DoeDesk."],
+  "53ffa91161528b1b": "Start DoeDesk there, then reconnect to link without a pairing code.",
+  "fa895ba7c209a3e5": [
+    "Sua sessão em ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " não pode criar códigos de pareamento."
+  ],
+  "906ff163a619191c": "Usar um código de pareamento em vez disso",
+  "fd57ce952a2aa416": "opcional",
+  "22061727f95c9104": "Script de verificação",
+  "b751a2090c6d9411": "Executa antes de cada execução agendada. O agente só começa se o script terminar com 0.",
+  "f80e32a081fb3147": "Reabrir",
+  "afa99739f00a3690": "Compartilhar com convidado…",
+  "7e902de2e09b5afc": "Despertar",
+  "232e5d23fb153493": "Arquivar",
+  "f9849d33b5718e2e": "Desafixar",
+  "3929694003d683ca": "Excluir…",
+  "fcdec2506ba52c87": "Organizar",
+  "73d28359cd450c43": "Renomear…",
+  "1d0c0c1419decff5": "Fixar",
+  "aefb74928bd5de6a": "Concluir",
+  "4412f47232ce48f8": "Transferir",
+  "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
+  "41c31c6ea26aba37": "Organizar",
+  "cdba86ce40c29852": "Transferir",
+  "1957ad8996a70911": [
+    "Na fila (#",
+    ["position"],
+    ", ",
+    [
+      "state",
+      "select",
+      {
+        "locked": "bloqueada",
+        "mergeable": "pronta para mesclar",
+        "other": "aguardando verificações",
+        "queued": "aguardando",
+        "unmergeable": "não é possível mesclar"
+      }
+    ],
+    ")"
+  ],
+  "00965e5fc25107db": ["Interromper (", ["shortcut"], ")"],
+  "d01cbbcbbb3545c6": "Mover para cima",
+  "020d18c320e5dd3f": "Mover para baixo",
+  "f706aecb14cff5d5": ["Entrada: ", ["tokens"], ", ", ["cached"], " em cache"],
+  "4dfea773d58f15a8": ["Entrada: ", ["tokens"]],
+  "a9de1f058a7e1f55": ["Saída: ", ["tokens"]],
+  "eaf3beb8101eccd9": "Nenhuma opção selecionada",
+  "6a1d62b29c4562f0": "Os recursos do Labs não são estáveis",
+  "14ec4910069c85aa": "Everything in Labs is still being built. Features here can change, break, or go away in any update, and some act on your chats and computers.",
+  "66825eec862c9c1c": "Ative apenas o que você quiser testar. Você pode desativar qualquer um deles aqui depois.",
+  "454bb336dd9f898e": "Voltar",
+  "0cba1f5dd57f69fe": "Entendi",
+  "7fb7ec3e37bcad13": "Não foi possível salvar. Tente novamente.",
+  "a1cf50ddc345b7f3": "Pesquisar threads arquivadas",
+  "7396d44bd1e6a2d7": "Limpar pesquisa",
+  "17465962a6b31078": "Nenhuma thread arquivada correspondente",
+  "bf48d23c0e9359d6": "Tente outro título, projeto ou ambiente.",
+  "50423d47fe8e463f": "Esta cópia não pode instalar atualizações. Execute o AppImage diretamente ou instale o pacote .deb no Ubuntu ou Debian.",
+  "c38ec1ad5100c82e": "Atualização manual necessária",
+  "bfd4ecb7c3b3287e": "Abrir página de downloads",
+  "280f5129804c69ed": [["label"], " (opcional)"],
+  "025dcc42eb22e58a": "Abrir conversas na sua última mensagem",
+  "3b2d9ef9d4799c03": "Abrir conversas",
+  "a4b4399b75cd2179": "Mostra sua última mensagem no topo com a resposta abaixo, em vez de pular para o fim.",
+  "1b8cfc667adcf52e": "Redefinir abrir conversas na sua última mensagem para o padrão",
+  "e49e4b1059a2797c": "rolagem posição âncora pular baixo fim última mensagem resposta início ler",
+  "f2e105ed82b1ed6f": "Carregando itens ignorados…",
+  "6b499328e2821246": "Carregar itens ignorados",
+  "8e13d7c081a05ceb": "Editar grupo",
+  "a84ad33dc6483e51": "Ungroup chats",
+  "4ee6b4e9f9d6e111": "Altere o nome, o ícone e a cor do grupo.",
+  "6e2bc642c17e5d14": "Remover ícone",
+  "69d1141bccec3edb": "Editar grupo",
+  "24afa07da52a0f86": "Ungroup chats",
+  "59ca3b2b117d0f54": "Trabalho",
+  "afbbef0baf3004c3": "Código",
+  "24d6ed67b6dcbe09": "Arquivos",
+  "a3a314ba1c5a1eb1": "Status",
+  "ef680014dbe0b225": "Objetos",
+  "09836b4f20f745f2": "Lugares",
+  "fa2be7d39b4fcad2": "Trabalho e tecnologia",
+  "a20c235845dc6f7e": "Ideias e status",
+  "f98a3eced4876b0c": "Lazer e vida",
+  "99787fcc8906b220": "Emoji",
+  "9f218771174cc38d": "Monograma",
+  "d181b3bad4079daa": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Escreveu ", ["count"], " relatório de feedback do T3"],
+        "other": ["Escreveu ", ["count"], " relatórios de feedback do T3"]
+      }
+    ]
+  ],
+  "e7c9da1231bedb7a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou escrever ", ["count"], " relatório de feedback do T3"],
+        "other": ["Tentou escrever ", ["count"], " relatórios de feedback do T3"]
+      }
+    ]
+  ],
+  "99d5c1ebf7b55fa5": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Escreveu feedback do T3",
+        "declined": "Recusou-se a escrever feedback do T3",
+        "failed": "Falha ao escrever feedback do T3",
+        "inProgress": "Escrevendo feedback do T3",
+        "other": "Escrevendo feedback do T3",
+        "stopped": "Parou de escrever feedback do T3"
+      }
+    ]
+  ],
+  "7691b8f075264bbf": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Pesquisou ferramentas do T3 ", ["count"], " vez"],
+        "other": ["Pesquisou ferramentas do T3 ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "8da6d26f2524bdc3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou pesquisar ferramentas do T3 ", ["count"], " vez"],
+        "other": ["Tentou pesquisar ferramentas do T3 ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "0bbbf11cb77ddc50": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Pesquisou ferramentas do T3",
+        "declined": "Recusou-se a pesquisar ferramentas do T3",
+        "failed": "Falha ao pesquisar ferramentas do T3",
+        "inProgress": "Pesquisando ferramentas do T3",
+        "other": "Pesquisando ferramentas do T3",
+        "stopped": "Parou de pesquisar ferramentas do T3"
+      }
+    ]
+  ],
+  "b4ed5e8267765416": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Definiu um widget da Tela de Início ", ["count"], " vez"],
+        "other": ["Definiu widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "47aa325158f38dbc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou definir um widget da Tela de Início ", ["count"], " vez"],
+        "other": ["Tentou definir widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "b987a78de71290c0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Listou os widgets da Tela de Início ", ["count"], " vez"],
+        "other": ["Listou os widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "a08fea400d088350": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou listar os widgets da Tela de Início ", ["count"], " vez"],
+        "other": ["Tentou listar os widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "08021c171417a26b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Excluiu um widget da Tela de Início ", ["count"], " vez"],
+        "other": ["Excluiu widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "e80093ecda79faa5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou excluir um widget da Tela de Início ", ["count"], " vez"],
+        "other": ["Tentou excluir widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "c9dfe145a351c5d0": "Widget da Tela de Início",
+  "1af685287efb70ed": "Home Screen widgets aren't supported on this platform. The next version of the DoeDesk phone app can add this widget.",
+  "a0a40e4f3b7652dd": ["Entradas do ", ["label"]],
+  "6bfbb7478e35f0f6": "dicionário",
+  "08af79b31299d04c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "1d39176684bf17b3": "Não foi possível inserir as instruções da habilidade. Escolha um arquivo de habilidade local completo e legível.",
+  "2b91c896adb9fe08": "Remove the voice note before sending. Masked and Redacted chats accept dictation as text only.",
+  "c626556267b04869": "O ditado não foi enviado. Proteja ou remova as chaves do rascunho original e envie novamente.",
+  "215ec8bfe5df602c": "Ainda inserindo as instruções da habilidade nesta mensagem.",
+  "3f03e263cdc77407": "Envie novamente quando elas aparecerem no rascunho.",
+  "1774ab1bf4f8947d": "Largura de painel compartilhada",
+  "b782e83d7a9d58a7": "Usa uma única largura do painel direito em todas as threads. Quando desativado, cada thread mantém sua própria largura.",
+  "73002d07c97d5cdf": "Redefinir a largura de painel compartilhada para o padrão",
+  "7617d40445b3d64c": "Usar a mesma largura do painel direito em todas as threads",
+  "ecc1823f3b7b99dc": ["Conta do ", ["label"], " para ", ["owner"], " em ", ["host"]],
+  "371d90deafc56de4": ["Conta do ", ["label"], " para ", ["repository"], " em ", ["host"]],
+  "54603e12d94d2b7d": ["Conta do ", ["label"], " · ", ["environment"]],
+  "d9d03bb9f1e156ab": ["Conta do ", ["label"]],
+  "639231705b9eebf8": "O login escolhido não está mais conectado, então a conta padrão é usada.",
+  "cdea84304882e4b6": [
+    "O login usado para ler e escrever pull requests em ",
+    ["repository"],
+    ". Padrão segue o proprietário ",
+    ["owner"],
+    " nas configurações de Controle de versão."
+  ],
+  "a21254b9f28477f8": ["Conta do ", ["label"], " para ", ["repository"]],
+  "ee6b90e6f14ca6b5": [
+    "Padrão (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
+  "affaa9baf4210546": "Padrão",
+  "9074ac3bf0bf490a": [
+    "Este login não está mais conectado, então ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " usa a conta padrão."
+  ],
+  "4e1b110c75783939": "Remover substituição",
+  "8c55d525001ecbb6": "Proprietários de repositórios",
+  "4e15e440ba9dc3f5": "Repositórios",
+  "3835b3c7433ed636": [
+    ["variable"],
+    " está definido no servidor, então substitui esta escolha até ser removido."
+  ],
+  "aaa9c9ba42349d8f": ["Remover substituição de ", ["name"]],
+  "a53fb5c2c4ea1862": "Conta padrão",
+  "db7510b9fd01d062": "Substituições",
+  "4b0d04596075e4c8": "Todos os repositórios usam a conta padrão. Adicione uma substituição para usar outro login em um proprietário ou repositório.",
+  "1c62629150f90c20": "Todos os repositórios deste proprietário",
+  "d474542c17ada902": "Adicionar substituição"
 }

@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -15,8 +16,9 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
-import { useProject, useProjects, useThreadShell } from "../../state/entities";
+import { useProject, useProjects } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
+import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useCanMoveThreadWorkspace, type useMissingWorkspace } from "./useThreadWorkspace";
 
@@ -57,7 +59,7 @@ export function MissingWorkspaceCard({
       {canMove ? (
         <View className="gap-2">
           <Button
-            label={workspace.changeProject ? gt`Change project folder` : gt`Choose folder`}
+            label={workspace.changeProject ? gt`Change folder` : gt`Choose folder`}
             onPress={() =>
               navigation.dispatch(
                 StackActions.push("ThreadWorkspaceFolder", {
@@ -68,7 +70,7 @@ export function MissingWorkspaceCard({
               )
             }
           />
-          <Button label={gt`Continue without project`} onPress={() => open("scratch")} />
+          <Button label={gt`Continue without folder`} onPress={() => open("scratch")} />
         </View>
       ) : null}
       <Button
@@ -87,7 +89,9 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
   const m = useMessages();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const thread = useThreadShell({ environmentId, threadId });
+  const thread = useAtomValue(
+    environmentThreadShells.threadWorkspaceAtom({ environmentId, threadId }),
+  );
   const current = useProject(thread ? scopeProjectRef(environmentId, thread.projectId) : null);
   const projects = useProjects().filter(
     (project) =>
@@ -102,7 +106,7 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
   const [error, setError] = useState<string | null>(null);
   const source = thread?.worktreePath ?? current?.workspaceRoot;
   const close = () => navigation.goBack();
-  const title = mode === "scratch" ? gt`Continue without project` : gt`Move thread to project`;
+  const title = mode === "scratch" ? gt`Continue without folder` : gt`Move chat to folder`;
   const submit = async () => {
     const target =
       mode === "scratch" || selection === "scratch"
@@ -134,9 +138,9 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
     >
       <Text className="text-sm text-foreground-secondary">
         {mode === "scratch" ? (
-          <T>This thread will continue in an empty folder. Its conversation stays here.</T>
+          <T>This chat will continue in an empty folder. Its conversation stays here.</T>
         ) : (
-          <T>The conversation stays with the thread. Files stay in their current folder.</T>
+          <T>The conversation stays with the chat. Files stay in their current folder.</T>
         )}
       </Text>
       {mode === "project" && source ? (
@@ -181,7 +185,7 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
               }
             >
               <Text className="font-t3-medium">
-                <T>No project</T>
+                <T>No folder</T>
               </Text>
             </Pressable>
           ) : null}
@@ -193,7 +197,7 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
         </Text>
       ) : null}
       <Button
-        label={mode === "scratch" ? gt`Continue` : gt`Move thread`}
+        label={mode === "scratch" ? gt`Continue` : gt`Move chat`}
         tone="primary"
         onPress={() => void submit()}
         loading={pending}

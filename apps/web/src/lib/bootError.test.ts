@@ -19,14 +19,28 @@ const notOnPath = (launcherPath: string | null): DesktopCliCommandState => ({
 });
 
 describe("resolveTriageCommand", () => {
+  it("never suggests downloading another app when a launcher is unavailable", async () => {
+    await expect(resolveTriageCommand(undefined)).resolves.toBe("doedesk triage");
+  });
+
   it("prefers doedesk on PATH, then the desktop launcher", async () => {
-    const onPath = { ...notOnPath("/home/me/.t3/bin/t3"), onPath: true };
+    const onPath = { ...notOnPath("/home/me/.doedesk/bin/doedesk"), onPath: true };
     await expect(resolveTriageCommand(desktopWith(async () => onPath))).resolves.toBe(
       "doedesk triage",
     );
     await expect(
-      resolveTriageCommand(desktopWith(async () => notOnPath("/home/me/.t3/bin/t3"))),
-    ).resolves.toBe("/home/me/.t3/bin/t3 triage");
+      resolveTriageCommand(desktopWith(async () => notOnPath("/home/me/.doedesk/bin/doedesk"))),
+    ).resolves.toBe("/home/me/.doedesk/bin/doedesk triage");
+  });
+
+  it("in WSL-only mode runs the Windows launcher whatever the distro's PATH says", async () => {
+    const launcher = "C:\\Users\\me\\.doedesk\\bin\\doedesk.cmd";
+    for (const onPath of [false, true]) {
+      const state = { ...notOnPath(launcher), onPath, wslDistro: "Ubuntu" };
+      await expect(resolveTriageCommand(desktopWith(async () => state))).resolves.toBe(
+        `${launcher} triage`,
+      );
+    }
   });
 });
 

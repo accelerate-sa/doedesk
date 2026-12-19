@@ -1,14 +1,16 @@
-# T3 Code on Nitro UI (trial)
+# DoeDesk on Nitro UI (trial)
 
-A trial port of the mobile client to [Nitro UI](https://github.com/margelo/nitro-ui) `0.4.0`, Margelo's
+A trial port of the mobile client to [Nitro UI](https://github.com/margelo/nitro-ui) `0.6.1`, Margelo's
 Hermes renderer with UIKit/AndroidX hosts. React Native is not involved. The app reuses
 `@t3tools/client-runtime` unchanged. Only the host layers in `src/platform`, `src/connection` and
 `src/cloud` are Nitro-specific.
 
-Scope: pair by link or sign in to T3 Connect; a cross-environment thread list; a thread view with
+The trial uses direct pairing. The native account sheet does not support DoeDesk Cloud, so Connect and relay notifications are disabled. Use the regular mobile app for those features.
+
+Scope: pair directly by link; a cross-environment thread list; a thread view with
 markdown, collapsed work and a keyboard-following, growing composer with dictation and a model picker;
 send a message; pull requests and issues across environments, with merge, approve, state actions and
-comments; usage (cost, tokens and limits); agent notifications through T3 Connect; `t3nitro://` links
+comments; usage (cost, tokens and limits); `t3nitro://` links
 (`t3nitro-dev://` for Debug) to the RN app's paths that have a screen here; and the RN app's Settings
 list, minus pages that need native work (keyboard, language). Layout follows `apps/mobile`, and the
 colors come from its generated theme. App preferences (theme, follow-up, project grouping) live in `preferences.json` in the
@@ -21,7 +23,7 @@ Native modules in `Modules/`:
   JavaScript listens so a cold-start link or tap still lands). The relay uses the bundle id this app
   registers as the APNs topic, so pushes need the Push Notifications capability on the
   `com.t3tools.nitrotrial` App IDs and a relay APNs key from the same team. Universal links are not
-  set up, since they need the `app.t3.codes` association file.
+  set up, since they need the `app.doedesk.com` association file.
   `src/connection/cache.ts` keeps client-runtime's shell, thread and server-config records as files
   under `Library/Caches` (the RN app keeps them in SQLite), so a thread opened after a relaunch
   paints from its cached snapshot during the push. Android stubs the files as empty.
@@ -29,7 +31,7 @@ Native modules in `Modules/`:
   `apps/mobile`: an `AVAudioRecorder` (16 kHz mono AAC) and Apple's on-device `SpeechTranscriber`
   (iOS 26+), copied from `apps/mobile/modules/t3-voice-transcription`. There is no server
   transcription fallback yet, and pool simulators cannot record (the host has no microphone).
-- `T3Clerk`: clerk-ios 1.8.0, the version `@clerk/expo-native-components` pins, with its native
+- `T3Clerk`: clerk-ios 1.8.1, the version `@clerk/expo-native-components` pins, with its native
   `AuthView`.
 - `T3UIKit`: keyboard avoidance, sheets and scroll edge effects, none of which alpha.17 exposes.
   `presentSheet` wraps a Nitro `ViewController` (a separate `renderRoot`, given the app's atom
@@ -94,24 +96,23 @@ change under `src/` or in a shared package keeps the fingerprint, and the instal
 this machine goes to `.nitro/build`, so the next one is incremental.
 
 Release builds compile part of the JavaScript into the binary, so they are not shared this way.
-`vp run typecheck` and `vp run test` are cached tasks: they replay when nothing they read changed.
+`vp run test` is a cached task: it replays when nothing it reads changed.
 
 ## Building
 
 - The SDK's Hermes compilers are macOS arm64 only, so native builds need an Apple Silicon Mac with
-  Xcode 27 and Bun. Linux can typecheck and bundle: `vp run typecheck`, `vp run bundle:check`.
+  Xcode 27 and Bun. Linux can type check and bundle: `vp run check` from the repo root, `vp run bundle:check`.
 - Run `nitro-ui prepare` after changing a `Modules/*/src/*.nitro.ts` spec.
 - Swift receives JS callbacks as `any Callback<(Args), Return>` and calls them with
   `callAndForget`, not as closures. Don't name a spec parameter after a C++ keyword such as
   `template`.
-- Clerk needs iOS 17. `patches/nitro-ui-cli@0.4.0.patch` raises the iOS 16 that the
+- Clerk needs iOS 17. `patches/nitro-ui-cli@0.6.1.patch` raises the iOS 16 that the
   CLI writes into its generated app package.
-- `patches/nitro-ui-renderer@0.4.0.patch` makes `List` re-measure a cell whose
-  content changed height (flow layout keeps a cell's first size otherwise) and exports
-  `RootLayoutContext`. Layout only runs after a React commit, so a native view whose height
-  changes on its own (the markdown view after an image loads) asks for a pass through it.
-- A view that sizes itself sets `NLSetMeasureCallback` on its `LayoutNode` directly; the
-  renderer's measuring initializer is internal.
+- `patches/nitro-ui-renderer@0.6.1.patch` makes `List` re-measure a cell whose
+  content changed height (flow layout keeps a cell's first size otherwise) and caches text
+  measurement and cell portal updates. Native views whose height changes outside a React commit
+  (such as the markdown view after an image loads) call `View.invalidateLayout()` /
+  `ViewState.invalidateLayout()`.
 - Simulator builds: `nitro-ui ios --build-only` passes `CODE_SIGNING_ALLOWED=NO`. That drops
   the simulator's linked entitlements, and Keychain reads then fail with `-34018`. Build with
   xcodebuild instead:

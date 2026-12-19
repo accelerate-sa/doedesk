@@ -4,11 +4,13 @@ import { createStackNavigator } from "nitro-ui-navigation";
 import { BrowserPreviewScreen } from "../features/browser/BrowserPreviewScreen.tsx";
 import { LocalPreviewScreen } from "../features/browser/LocalPreviewScreen.tsx";
 import { DevicePreviewScreen } from "../features/devices/DevicePreviewScreen.tsx";
+import { ThreadGroupEditSheet } from "../features/home/ThreadGroupEditSheet.tsx";
 import { ThreadArrangementSheet } from "../features/home/ThreadArrangementSheet.tsx";
 import { ThreadAttachmentScreen } from "../features/files/AttachmentScreen.tsx";
 import { ImagePreviewScreen } from "../features/files/FilePreviews.tsx";
 import { ThreadFileScreen } from "../features/files/FileScreen.tsx";
 import { ThreadFilesScreen } from "../features/files/FilesScreen.tsx";
+import { VideoPreviewScreen } from "../features/files/VideoFilePreview.tsx";
 import { IssueEditScreen } from "../features/issues/IssueEditScreen.tsx";
 import { IssueFilterSearchScreen } from "../features/issues/IssueFilterSearchScreen.tsx";
 import { IssueAssigneesScreen, IssueLabelsScreen } from "../features/issues/IssuePickerScreens.tsx";
@@ -72,7 +74,7 @@ export function detailScreens(m: MessageResolver) {
         name="NewChat"
         component={NewChatScreen}
         getId={() => "new-chat"}
-        options={{ title: m(msg("New thread")) }}
+        options={{ title: m(msg("New chat")) }}
       />
       <DetailStack.Screen
         name="NewChatBranch"
@@ -87,12 +89,12 @@ export function detailScreens(m: MessageResolver) {
       <DetailStack.Screen
         name="NewChatProject"
         component={NewChatProjectScreen}
-        options={{ title: m(msg("Choose project")) }}
+        options={{ title: m(msg("Choose folder")) }}
       />
       <DetailStack.Screen
         name="NewChatEnvironment"
         component={NewChatEnvironmentScreen}
-        options={{ title: m(msg("Environment")) }}
+        options={{ title: m(msg("Computer")) }}
       />
       {addProjectScreens(m)}
       <DetailStack.Screen
@@ -105,7 +107,9 @@ export function detailScreens(m: MessageResolver) {
         name="PullRequest"
         component={PullRequestScreen}
         getId={({ params }) =>
-          `${params.environmentId}:${params.projectId}:${params.host ?? ""}:${params.repository}:${params.number}`
+          params.fromLinkedList
+            ? undefined
+            : `${params.environmentId}:${params.projectId}:${params.host ?? ""}:${params.repository}:${params.number}`
         }
         options={({ route }) => ({ title: route.params.title })}
       />
@@ -232,6 +236,11 @@ export function detailScreens(m: MessageResolver) {
         options={({ route }) => ({ title: route.params.attachment.name })}
       />
       <DetailStack.Screen
+        name="VideoPreview"
+        component={VideoPreviewScreen}
+        options={({ route }) => ({ title: route.params.name })}
+      />
+      <DetailStack.Screen
         name="ImagePreview"
         component={ImagePreviewScreen}
         options={({ route }) => ({ title: route.params.title })}
@@ -305,8 +314,8 @@ export function detailScreens(m: MessageResolver) {
         options={({ route }) => ({
           title:
             route.params.mode === "scratch"
-              ? m(msg("Continue without project"))
-              : m(msg("Move thread to project")),
+              ? m(msg("Continue without folder"))
+              : m(msg("Move chat to folder")),
         })}
       />
       <DetailStack.Screen
@@ -315,7 +324,7 @@ export function detailScreens(m: MessageResolver) {
         options={({ route }) => ({
           title:
             route.params.mode === "project-directory"
-              ? m(msg("Change project folder"))
+              ? m(msg("Change folder"))
               : m(msg("Choose a workspace folder")),
         })}
       />
@@ -325,15 +334,20 @@ export function detailScreens(m: MessageResolver) {
         options={{ title: m(msg("Subagent work")) }}
       />
       <DetailStack.Screen
+        name="ThreadGroupEdit"
+        component={ThreadGroupEditSheet}
+        options={{ title: m(msg("Edit group")) }}
+      />
+      <DetailStack.Screen
         name="ThreadArrangement"
         component={ThreadArrangementSheet}
-        options={{ title: m(msg("Arrange threads")) }}
+        options={{ title: m(msg("Arrange chats")) }}
       />
       <DetailStack.Screen
         name="LinkedThread"
         component={LinkedThreadScreen}
         options={({ route }) => ({
-          title: route.params.title ?? m(msg`Thread on ${{ label: route.params.label }}`),
+          title: route.params.title ?? m(msg`Chat on ${{ label: route.params.label }}`),
         })}
       />
       <DetailStack.Screen

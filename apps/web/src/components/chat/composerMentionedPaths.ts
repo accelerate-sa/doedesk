@@ -1,4 +1,4 @@
-import { splitPromptIntoComposerSegments } from "~/composer-editor-mentions";
+import { splitPromptIntoComposerSegments } from "@t3tools/client-runtime/composer-editor/mentions";
 
 /** A mention of `path` as the message writes it, so it can be written back. Null: not mentioned. */
 export const mentionedPathSource = (prompt: string, path: string): string | null =>

@@ -13,7 +13,7 @@ export const FEEDBACK_TRACE_TURNS = 5;
 const reportFields = {
   kind: AgentFeedbackKind,
   subject: Schema.String.annotate({
-    description: "T3 tool name, `doedesk` command, or `general`.",
+    description: "MCP tool name, `doedesk` command, or `general`.",
   }),
   expected: FeedbackText,
   actual: FeedbackText,
@@ -50,10 +50,16 @@ export const FeedbackReport = Schema.Struct({
   trace: Schema.NullOr(FeedbackTrace),
 });
 
-/** What `t3_feedback` answers: the report, with only the size of what its trace attached. */
+export const automaticFeedbackNote = (sent: boolean) =>
+  sent
+    ? "Queued metadata for delivery, including kind and subject. The report text (expected, actual, workaround), threadId, id and createdAt stayed local. No conversation was sent."
+    : "Saved locally. Nothing was sent.";
+
+/** The local report and delivery status for automatic feedback. */
 export const FeedbackSubmitResult = Schema.Struct({
   ...reportFields,
   ...storedFields,
+  note: Schema.optionalKey(Schema.String),
   trace: Schema.NullOr(FeedbackTrace.mapFields(Struct.omit(["entries"]))),
 });
 
@@ -129,8 +135,8 @@ export class FeedbackStorageError extends Schema.TaggedError<FeedbackStorageErro
 /** The MCP client label `doedesk feedback` signs in with, so its reports count as `cli`. */
 export const FEEDBACK_CLI_CLIENT_LABEL = "doedesk feedback cli";
 
-/** Listed `doedesk` command paths a report may name. A CLI test keeps this in step with binCli. */
-export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
+/** Listed `doedesk` command paths a report may name. */
+const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "doedesk",
   "doedesk help",
   "doedesk serve",
@@ -154,7 +160,10 @@ export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "doedesk environment link",
   "doedesk environment list",
   "doedesk environment unlink",
+  "doedesk mcp",
+  "doedesk mcp url",
   "doedesk browser",
+  "doedesk browser open",
   "doedesk browser setup",
   "doedesk project",
   "doedesk project add",
@@ -165,6 +174,7 @@ export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "doedesk thread start",
   "doedesk thread send",
   "doedesk thread show",
+  "doedesk thread configure",
   "doedesk feedback",
   "doedesk feedback list",
   "doedesk workflow",
@@ -221,10 +231,10 @@ export type FeedbackInput = typeof FeedbackInput.Type;
 export type FeedbackReport = typeof FeedbackReport.Type;
 
 // The shared resolver knows the presented tools; the prefix covers the rest, such as these.
-// Codex also registers `t3-code-direct` for T3 tools it keeps out of Code Mode.
-const T3_PREFIX = /^(?:mcp__t3[-_]?code(?:[-_]direct)?__|t3[-_]?code(?:[-_]direct)?[.:/])/iu;
+// Codex also registers `t3-code-direct` for MCP tools it keeps out of Code Mode.
+const T3_PREFIX = /^(?:mcp[-_]{1,2})?t3[-_]?code(?:[-_]direct)?(?:_{1,2}|[.:/])/iu;
 
-/** The bare name of a registered T3 tool however a provider prefixed it, else undefined. */
+/** The bare name of a registered MCP tool however a provider prefixed it, else undefined. */
 export const resolveT3ToolName = (name: string, toolNames: ReadonlyArray<string>) => {
   const tool = resolveT3McpToolId(name) ?? name.replace(T3_PREFIX, "");
   if (toolNames.includes(tool)) return tool;
@@ -236,7 +246,7 @@ export const resolveT3ToolName = (name: string, toolNames: ReadonlyArray<string>
 };
 
 /**
- * The stored subject: a T3 tool, a `doedesk` command, or `general` for anything else. An agent names
+ * The stored subject: a MCP tool, a `doedesk` command, or `general` for anything else. An agent names
  * what it had trouble with, such as a bundled CLI; refusing that loses the report, and storing it
  * would send its free text.
  */

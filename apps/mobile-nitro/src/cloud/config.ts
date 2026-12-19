@@ -1,4 +1,5 @@
-// Production T3 Connect public configuration, the same values the store builds embed.
-export const CLERK_PUBLISHABLE_KEY = "pk_live_Y2xlcmsudDMuY29kZXMk";
-export const CLERK_RELAY_JWT_TEMPLATE = "t3-relay";
-export const RELAY_URL = "https://relay.t3.codes";
+// Nitro has not migrated its native account sheet to DoeDesk Cloud. Direct pairing is available.
+export const CLERK_PUBLISHABLE_KEY = "";
+export const CLERK_RELAY_JWT_TEMPLATE = "";
+export const RELAY_URL = "https://relay.doedesk.com";
+export const CONNECT_AVAILABLE = Boolean(CLERK_PUBLISHABLE_KEY && CLERK_RELAY_JWT_TEMPLATE);

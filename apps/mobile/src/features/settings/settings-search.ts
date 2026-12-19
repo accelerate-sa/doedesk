@@ -1,7 +1,7 @@
 import { foldSearchQuery, rankSearchItems, scoreSearchTerms } from "@t3tools/shared/paletteSearch";
-import { msg, type Msg } from "gt-react-native";
+import { mSource, msg, type Msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 import type { SettingsPageTarget } from "./components/settings-page-targets";
 
@@ -19,6 +19,8 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`pair`,
     msg({ context: "settings search keyword" })`add computer`,
     msg({ context: "settings search keyword" })`remote`,
+    msg({ context: "settings search keyword" })`linked computers`,
+    msg({ context: "settings search keyword" })`link machine`,
     "tailscale",
   ],
   SettingsNotifications: [
@@ -28,6 +30,14 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`agent activity`,
   ],
   SettingsAppearance: [
+    msg({ context: "settings search keyword" })`show usage consumed`,
+    msg({ context: "settings search keyword" })`usage limits`,
+    msg({ context: "settings search keyword" })`usage bars`,
+    msg({ context: "settings search keyword" })`bar direction`,
+    msg({ context: "settings search keyword" })`used`,
+    msg({ context: "settings search keyword" })`remaining`,
+    msg({ context: "settings search keyword" })`quota`,
+    msg({ context: "settings search keyword" })`percent`,
     msg({ context: "settings search keyword" })`theme`,
     msg({ context: "settings search keyword" })`dark mode`,
     msg({ context: "settings search keyword" })`light mode`,
@@ -47,6 +57,8 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`final answers only`,
   ],
   SettingsThreadRows: [
+    msg("Swipe actions"),
+    msg("Full swipe"),
     msg({ context: "settings search keyword" })`chat list`,
     msg({ context: "settings search keyword" })`customize`,
     msg({ context: "settings search keyword" })`layout`,
@@ -55,7 +67,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`branch`,
     msg({ context: "settings search keyword" })`worktree`,
     msg({ context: "settings search keyword" })`folder name`,
-    msg({ context: "settings search keyword" })`environment`,
+    msg({ context: "settings search keyword" })`computer`,
     msg({ context: "settings search keyword" })`machine`,
     msg({ context: "settings search keyword" })`pull request`,
     msg({ context: "settings search keyword" })`issues`,
@@ -79,18 +91,22 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`hardware keyboard`,
   ],
   SettingsVoice: [
+    msg("Raw audio"),
     msg({ context: "settings search keyword" })`microphone`,
     msg({ context: "settings search keyword" })`dictation`,
     msg({ context: "settings search keyword" })`transcription`,
     msg({ context: "settings search keyword" })`transcribe on`,
     msg({ context: "settings search keyword" })`transcription model`,
     msg({ context: "settings search keyword" })`this device`,
-    msg({ context: "settings search keyword" })`environment`,
+    msg({ context: "settings search keyword" })`computer`,
     msg({ context: "settings search keyword" })`on-device`,
     msg({ context: "settings search keyword" })`audio input`,
     msg({ context: "settings search keyword" })`preferred microphone`,
     msg({ context: "settings search keyword" })`microphone order`,
     msg({ context: "settings search keyword" })`bluetooth`,
+    msg({ context: "settings search keyword" })`read aloud`,
+    msg({ context: "settings search keyword" })`text to speech`,
+    msg({ context: "settings search keyword" })`speech provider`,
   ],
   SettingsScheduledTasks: [
     msg({ context: "settings search keyword" })`automations`,
@@ -100,7 +116,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`webhook`,
   ],
   SettingsProjectOverview: [
-    msg({ context: "settings search keyword" })`project`,
+    msg({ context: "settings search keyword" })`folder`,
     msg({ context: "settings search keyword" })`overview`,
     msg({ context: "settings search keyword" })`checkouts`,
     msg({ context: "settings search keyword" })`delete folder`,
@@ -154,6 +170,13 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`queue`,
     msg({ context: "settings search keyword" })`steer`,
     msg({ context: "settings search keyword" })`while the agent is running`,
+    msg({ context: "settings search keyword" })`attachments`,
+    msg({ context: "settings search keyword" })`resize image attachments`,
+    msg({ context: "settings search keyword" })`image resizing`,
+    msg({ context: "settings search keyword" })`downscale`,
+    msg({ context: "settings search keyword" })`2000px`,
+    msg({ context: "settings search keyword" })`full resolution`,
+    msg({ context: "settings search keyword" })`original size`,
     msg({ context: "settings search keyword" })`haptics`,
     msg({ context: "settings search keyword" })`streaming haptics`,
     msg({ context: "settings search keyword" })`vibration`,
@@ -169,8 +192,8 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`provider accounts`,
     "codex",
     "claude",
-    "cursor",
-    "opencode",
+    "gemini",
+    "antigravity",
     msg({ context: "settings search keyword" })`sign in`,
     msg({ context: "settings search keyword" })`login`,
     msg({ context: "settings search keyword" })`auth`,
@@ -193,14 +216,14 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`start from remote`,
   ],
   SettingsLabs: [
+    msg({ context: "settings search keyword" })`chat groups`,
     msg({ context: "settings search keyword" })`beta`,
     msg({ context: "settings search keyword" })`boring sidebar`,
     msg({ context: "settings search keyword" })`group by folder`,
-    msg({ context: "settings search keyword" })`project folders`,
-    msg({ context: "settings search keyword" })`linked computers`,
-    msg({ context: "settings search keyword" })`link machine`,
+    msg({ context: "settings search keyword" })`folders`,
     msg({ context: "settings search keyword" })`fast worktree checkout`,
     msg({ context: "settings search keyword" })`clone cache`,
+    msg({ context: "settings search keyword" })`background compaction`,
     msg({ context: "settings search keyword" })`agent feedback`,
   ],
   SettingsEnvironmentMaintenance: [
@@ -242,7 +265,7 @@ export interface SettingsSearchSection<Row extends SettingsSearchRow> {
 export function filterSettingsSections<
   Row extends SettingsSearchRow,
   Section extends SettingsSearchSection<Row>,
->(sections: readonly Section[], query: string, resolve: MessageResolver = m): Section[] {
+>(sections: readonly Section[], query: string, resolve: MessageResolver = mSource): Section[] {
   const normalizedQuery = foldSearchQuery(query);
   const rows = sections.flatMap((section) =>
     section.rows.map((row) => ({ row, section: section.title })),

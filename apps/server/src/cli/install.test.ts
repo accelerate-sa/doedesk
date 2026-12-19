@@ -14,7 +14,7 @@ import { installCli, offerCliInstall } from "./install.ts";
 
 const VERSION = packageJson.version;
 
-/** A standalone runtime in a temp T3 home, started by the npm launcher from an npx cache. */
+/** A standalone runtime in a temp DoeDesk home, started by the npm launcher from an npx cache. */
 const setup = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -62,7 +62,7 @@ it.layer(NodeServices.layer)("doedesk install", (it) => {
       assert.isFalse(installed.onPath);
       assert.include(installed.pathCommand, "$HOME/bin");
 
-      // A link written through a symlinked T3 home is still ours.
+      // A link written through a symlinked DoeDesk home is still ours.
       const alias = path.join(root, "alias");
       yield* fs.symlink(path.join(root, ".t3"), alias);
       yield* fs.remove(link);
@@ -132,6 +132,17 @@ it.layer(NodeServices.layer)("doedesk install", (it) => {
       yield* provide(installCli());
       assert.equal(yield* fs.readFileString(link), posixLauncherScript(executable));
 
+      // install.sh can have written the script through a symlinked T3CODE_HOME.
+      yield* fs.makeDirectory(path.dirname(older));
+      yield* fs.writeFileString(older, "", { mode: 0o755 });
+      yield* fs.symlink(path.join(root, ".t3"), alias);
+      yield* fs.writeFileString(
+        link,
+        posixLauncherScript(path.join(alias, "runtime/versions/0.0.1/t3")),
+      );
+      yield* provide(installCli());
+      assert.equal(yield* fs.readFileString(link), posixLauncherScript(executable));
+
       // An empty spot is created exclusively: a file that appears first is kept.
       yield* fs.remove(link);
       const racing = installCli().pipe(
@@ -177,6 +188,17 @@ it.layer(NodeServices.layer)("doedesk install", (it) => {
       assert.equal(yield* fs.readFileString(shim), `@echo off\r\n"${executable}" %*`);
       // A PowerShell command for this window; the saved PATH is left to the user.
       assert.equal(windowsInstalled.pathCommand, `$env:Path += ';${path.join(root, "bin")}'`);
+      // A shim written through a junctioned DoeDesk home is still ours.
+      const olderExe = path.join(runtimeDir, "versions/0.0.1/t3.exe");
+      yield* fs.writeFileString(olderExe, "");
+      const junction = path.join(root, "junction");
+      yield* fs.symlink(path.join(root, ".t3"), junction);
+      yield* fs.writeFileString(
+        shim,
+        `@echo off\r\n"${path.join(junction, "runtime/versions/0.0.1/t3.exe")}" %*`,
+      );
+      yield* windows(installCli());
+      assert.equal(yield* fs.readFileString(shim), `@echo off\r\n"${executable}" %*`);
       const unrunnable = yield* windows(
         installCli().pipe(
           Effect.provideService(

@@ -1,7 +1,14 @@
-import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
+import {
+  T3_TOOLS_TITLE,
+  alwaysAllowedCount,
+  projectToolApprovals,
+  revokeToolApprovalWrites,
+  supportsSharedSettingsSync,
+} from "@t3tools/client-runtime/state/shared-settings";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthSettingsWriteScope,
+  codexMcpToolApprovalKey,
   BranchNamingMode,
   DEFAULT_SERVER_SETTINGS,
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
@@ -52,7 +59,7 @@ import {
 import { SourceControlSections } from "./SourceControlScreens.tsx";
 
 export const SERVER_SETTINGS_TITLES: Record<ServerSettingsPage, string | Msg> = {
-  threads: msg({ context: "settings page title" })`Threads`,
+  threads: msg({ context: "settings page title" })`Chats`,
   "source-control": msg("Source control & issues"),
   worktrees: msg("Worktrees"),
   maintenance: msg("Maintenance"),
@@ -93,12 +100,12 @@ const WORKSPACE_CHOICES: ReadonlyArray<Choice<ThreadEnvMode | null>> = [
   {
     value: "local",
     title: msg("Current checkout"),
-    description: msg("Start new threads in the existing workspace."),
+    description: msg("Start new chats in the existing workspace."),
   },
   {
     value: "worktree",
     title: msg("New worktree"),
-    description: msg("Give each new thread a separate checkout."),
+    description: msg("Give each new chat a separate checkout."),
   },
 ];
 
@@ -461,7 +468,9 @@ export function ServerSettingsScreen() {
       readEnvironmentScope(target.environment.environmentId, AuthSettingsWriteScope),
     );
   const pending = pendingWrites > 0;
-
+  const [approvalsOpen, setApprovalsOpen] = useState(false);
+  const rememberedApprovals =
+    page === "threads" ? projectToolApprovals(targets, projectGroups) : [];
   const executeWrites = (
     writes: ReadonlyArray<{
       readonly environmentId: EnvironmentId;
@@ -544,11 +553,11 @@ export function ServerSettingsScreen() {
     return (
       <View layout={{ flex: 1 }}>
         {navBar}
-        <SettingsPage>
+        <SettingsPage lazy>
           <Note>
             {projectSelected
-              ? m(msg("Select a project with a checkout on a connected environment."))
-              : m(msg("Connect an environment to change its settings."))}
+              ? m(msg("Select a folder with a checkout on a connected computer."))
+              : m(msg("Connect a computer to change its settings."))}
           </Note>
         </SettingsPage>
       </View>
@@ -640,7 +649,7 @@ export function ServerSettingsScreen() {
     const envOnlyNote =
       projectSelected &&
       !PROJECT_SCOPED_SERVER_SETTING_KEYS.includes(key as ProjectScopedServerSettingKey)
-        ? m(msg("Environment-wide setting. Select All projects to change it."))
+        ? m(msg("Computer-wide setting. Select All folders to change it."))
         : description;
     return (
       <ToggleRow
@@ -659,7 +668,7 @@ export function ServerSettingsScreen() {
   return (
     <View layout={{ flex: 1 }}>
       {navBar}
-      <SettingsPage>
+      <SettingsPage lazy>
         {canWrite ? null : (
           <Note>
             {m(
@@ -675,7 +684,7 @@ export function ServerSettingsScreen() {
           </Note>
         ) : null}
         {projectSelected ? (
-          <GroupedSection title={m(msg("Project"))}>
+          <GroupedSection title={m(msg("Folder"))}>
             <View
               layout={{
                 flexDirection: "row",
@@ -689,7 +698,7 @@ export function ServerSettingsScreen() {
               }}
             >
               <Text fontSize={16} color={theme.foreground} numberOfLines={2} layout={{ flex: 1 }}>
-                {selectedProject?.label ?? m(msg("Unavailable project"))}
+                {selectedProject?.label ?? m(msg("Unavailable folder"))}
               </Text>
               {!pending && hasProjectOverrides ? (
                 <Button
@@ -722,7 +731,7 @@ export function ServerSettingsScreen() {
                   m(msg("Resume after usage limits")),
                   m(
                     msg(
-                      "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.",
+                      "Automatically resume chats when their usage limits reset. You can cancel auto-resume in each chat.",
                     ),
                   ),
                 )}
@@ -731,7 +740,7 @@ export function ServerSettingsScreen() {
                   m(msg("Snooze until limits reset")),
                   m(
                     msg(
-                      "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.",
+                      "Snooze chats until their usage limits reset. Enable auto-resume to continue the agent after the reset.",
                     ),
                   ),
                 )}
@@ -740,13 +749,13 @@ export function ServerSettingsScreen() {
             {autoSettleRef !== null ? (
               <GroupedSection title={m(msg("Auto-settle"))}>
                 <ToggleRow
-                  title={m(msg("Auto-settle merged threads"))}
+                  title={m(msg("Auto-settle merged chats"))}
                   value={autoSettleRef.settings.sidebarAutoSettleOnMerge}
                   disabled={disabledFor("sidebarAutoSettleOnMerge")}
                   onChange={(value) => write({ sidebarAutoSettleOnMerge: value })}
                 />
                 <ToggleRow
-                  title={m(msg("Auto-settle inactive threads"))}
+                  title={m(msg("Auto-settle inactive chats"))}
                   value={afterDays !== null}
                   disabled={disabledFor("sidebarAutoSettleAfterDays")}
                   onChange={(value) =>
@@ -779,7 +788,7 @@ export function ServerSettingsScreen() {
               </GroupedSection>
             ) : null}
             {!pending && autoSettleSync !== null && autoSettleSync.mismatches.length > 0 ? (
-              <GroupedSection title={m(msg("Across environments"))}>
+              <GroupedSection title={m(msg("Across computers"))}>
                 <View layout={{ gap: 10, padding: 18 }}>
                   <Text fontSize={16} color={theme.foreground}>
                     {m(msg("Auto-settle defaults differ"))}
@@ -800,6 +809,59 @@ export function ServerSettingsScreen() {
               </GroupedSection>
             ) : null}
           </>
+        ) : null}
+
+        {rememberedApprovals.length > 0 ? (
+          <GroupedSection>
+            <GroupedRow
+              icon="wrench.and.screwdriver"
+              title={m(T3_TOOLS_TITLE)}
+              detail={m(alwaysAllowedCount(rememberedApprovals.length))}
+              accessory={
+                <Icon
+                  name={approvalsOpen ? "chevron.down" : "chevron.right"}
+                  size={14}
+                  color={theme.chevron}
+                />
+              }
+              onPress={() => setApprovalsOpen(!approvalsOpen)}
+            />
+            {approvalsOpen
+              ? rememberedApprovals.map((entry) => {
+                  const { approval, environmentId, detail } = entry;
+                  return (
+                    <GroupedRow
+                      key={JSON.stringify([environmentId, codexMcpToolApprovalKey(approval)])}
+                      title={approval.tool}
+                      subtitle={detail}
+                      accessory={
+                        <Button
+                          label={m(msg("Revoke"))}
+                          tone="secondary"
+                          disabled={
+                            pending || !readEnvironmentScope(environmentId, AuthSettingsWriteScope)
+                          }
+                          onPress={() => executeWrites(revokeToolApprovalWrites([entry]))}
+                        />
+                      }
+                    />
+                  );
+                })
+              : null}
+            {approvalsOpen ? (
+              <GroupedRow
+                title={m(msg("Reset all"))}
+                tint={theme.danger}
+                disabled={
+                  pending ||
+                  !rememberedApprovals.every(({ environmentId }) =>
+                    readEnvironmentScope(environmentId, AuthSettingsWriteScope),
+                  )
+                }
+                onPress={() => executeWrites(revokeToolApprovalWrites(rememberedApprovals))}
+              />
+            ) : null}
+          </GroupedSection>
         ) : null}
 
         {page === "source-control" ? (
@@ -830,7 +892,7 @@ export function ServerSettingsScreen() {
                 "ghqCloneLayout",
                 m(msg("Clone into host folders")),
                 m(
-                  msg`Clones go to ${{ path: "github.com/owner/repo" }} under the Add project folder, like ${{ tool: "ghq" }}.`,
+                  msg`Clones go to ${{ path: "github.com/owner/repo" }} under the Add folder, like ${{ tool: "ghq" }}.`,
                 ),
               )}
             </GroupedSection>
@@ -903,7 +965,7 @@ function MaintenanceSections(props: {
   return (
     <>
       {props.projectSelected ? null : (
-        <GroupedSection title={m(msg("Manage environments"))}>
+        <GroupedSection title={m(msg("Manage computers"))}>
           {props.targets.map((target) => (
             <GroupedRow
               key={target.environmentId}
@@ -929,7 +991,7 @@ function MaintenanceSections(props: {
         {props.toggle(
           "continueThreadsAfterServerUpdate",
           m(msg("Continue after restart")),
-          m(msg("Resume interrupted threads after an update or restart.")),
+          m(msg("Resume interrupted chats after an update or restart.")),
         )}
         {props.toggle(
           "keepAwakeWhileAgentsWork",

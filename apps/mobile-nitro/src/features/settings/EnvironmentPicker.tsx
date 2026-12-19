@@ -73,7 +73,13 @@ export function toggleSettingsScopeEnvironment(
   availableTargets: ReadonlyArray<SettingsTarget>,
 ): void {
   const current = appAtomRegistry.get(selectedEnvironmentIdsAtom);
-  const next = toggleSettingsEnvironment(current, availableTargets, environmentId);
+  const presentations = appAtomRegistry.get(environmentPresentations.presentationsAtom);
+  const next = toggleSettingsEnvironment(
+    current,
+    availableTargets,
+    environmentId,
+    Array.from(presentations.values(), (presentation) => presentation.entry.target),
+  );
   appAtomRegistry.set(selectedEnvironmentIdsAtom, next);
   appAtomRegistry.set(chosenEnvironmentAtom, environmentId);
 }
@@ -171,14 +177,18 @@ export function useSettingsEnvironmentMenu(): {
     selectProject,
   } = useSettingsScopeFilter();
 
-  const envGroup = m(msg({ context: "filter menu heading" })`Environment`);
-  const projectGroup = m(msg({ context: "filter menu heading" })`Project`);
+  const envGroup = m(msg({ context: "filter menu heading" })`Computer`);
+  const projectGroup = m(msg({ context: "filter menu heading" })`Folder`);
   const items: NavigationFilter[] = [];
 
-  if (availableTargets.length >= 2) {
+  // A selection whose environments are all gone keeps the menu so the user can pick a remaining one.
+  if (
+    availableTargets.length >= 2 ||
+    (availableTargets.length > 0 && selectedTargets.length === 0)
+  ) {
     items.push({
       id: "env:all",
-      title: m(msg("All environments")),
+      title: m(msg("All computers")),
       group: envGroup,
       on: selectedIds === null,
     });
@@ -195,7 +205,7 @@ export function useSettingsEnvironmentMenu(): {
   if (selectableProjectGroups.length > 0) {
     items.push({
       id: "project:all",
-      title: m(msg("All projects")),
+      title: m(msg("All folders")),
       group: projectGroup,
       on: selectedProjectKey === null,
     });
@@ -247,7 +257,7 @@ export function EnvironmentPicker(props: {
   const m = useMessages();
   if (props.targets.length < 2) return null;
   return (
-    <GroupedSection title={m(msg("Environment"))}>
+    <GroupedSection title={m(msg("Computer"))}>
       {props.targets.map((target) => (
         <ChoiceRow
           key={target.environmentId}

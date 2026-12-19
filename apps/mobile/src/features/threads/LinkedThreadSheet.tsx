@@ -105,7 +105,7 @@ function ActivityRow(props: {
     : !activity.fetchesDetail
       ? turnItemOutputText(row.item)
       : fetchedItem
-        ? (turnItemOutputText(fetchedItem) ?? gt`No output.`)
+        ? (turnItemOutputText(fetchedItem) ?? (call === null && body ? null : gt`No output.`))
         : fetched.error
           ? gt`Couldn't load output: ${{ error: fetched.error }}`
           : fetched.data
@@ -271,7 +271,7 @@ export function LinkedThreadView(props: {
   const via =
     useEnvironments().environments.find(
       (environment) => environment.environmentId === target.viaEnvironmentId,
-    )?.label ?? gt`this environment`;
+    )?.label ?? gt`this computer`;
   // The stream runs only while this screen is the one being looked at.
   const focused = useIsFocused();
   const appActive = useSyncExternalStore(subscribeAppState, appIsActive);
@@ -439,7 +439,7 @@ export function LinkedThreadView(props: {
     <View collapsable={false} className={inInspector ? "flex-1 bg-screen" : "flex-1 bg-sheet"}>
       <ThreadInspectorHeader
         {...presentation}
-        title={projection?.thread.title || target.title || gt`Thread on ${{ label }}`}
+        title={projection?.thread.title || target.title || gt`Chat on ${{ label }}`}
       />
       <ScreenContent>
         <ScrollView
@@ -578,7 +578,7 @@ export function LinkedThreadView(props: {
               ) : null}
               {feed.length === 0 ? (
                 <Text className="text-sm text-foreground-muted">
-                  <T>Nothing in this thread yet.</T>
+                  <T>Nothing in this chat yet.</T>
                 </Text>
               ) : null}
               {feed.map((entry) => (

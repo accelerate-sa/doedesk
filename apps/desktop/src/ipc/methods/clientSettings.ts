@@ -1,3 +1,5 @@
+import * as DesktopApplicationMenu from "../../window/DesktopApplicationMenu.ts";
+import * as DesktopCustomFrontend from "../../app/DesktopCustomFrontend.ts";
 import { ClientSettingsSchema } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -26,7 +28,14 @@ export const setClientSettings = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.clientSettings.set")(function* (settings) {
     const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
     const snapShot = yield* DesktopSnapShot.DesktopSnapShot;
+    const developerMode = yield* DesktopClientSettings.developerModeEnabled;
     yield* clientSettings.set(settings);
+    if (developerMode !== settings.developerMode) {
+      const frontend = yield* DesktopCustomFrontend.DesktopCustomFrontend;
+      // Queue behind any in-flight startup or selection, even before it becomes current.
+      if (!settings.developerMode) yield* frontend.restore;
+      yield* (yield* DesktopApplicationMenu.DesktopApplicationMenu).configure;
+    }
     yield* snapShot.configure(settings);
     yield* applyLanguage(settings.language);
   }),

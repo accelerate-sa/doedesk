@@ -6,8 +6,8 @@ import * as Stream from "effect/Stream";
 
 import * as WorkingCopies from "./WorkingCopies.ts";
 
-type Runtime = ProviderAdapter.ProviderAdapterV2SessionRuntime;
-type Event = ProviderAdapter.ProviderAdapterV2Event;
+type Runtime = ProviderAdapter.ProviderAdapterSessionRuntime;
+type Event = ProviderAdapter.ProviderAdapterEvent;
 type Copies = WorkingCopies.WorkingCopies["Service"];
 
 const threadOf = (value: unknown): string | undefined => {
@@ -142,10 +142,7 @@ export const carryInCopies = (
   };
 
   const refusedTurn = (
-    input: Pick<
-      ProviderAdapter.ProviderAdapterV2TurnInput,
-      "threadId" | "providerThread" | "runId"
-    >,
+    input: Pick<ProviderAdapter.ProviderAdapterTurnInput, "threadId" | "providerThread" | "runId">,
     cause: unknown,
   ) =>
     new ProviderAdapter.ProviderAdapterTurnStartError({
@@ -159,7 +156,7 @@ export const carryInCopies = (
 
   /** A turn's input as the agent is given it. Unchanged for a chat with no copy. */
   const handedOver = Effect.fn("copySessions.handedOver")(function* (
-    input: ProviderAdapter.ProviderAdapterV2TurnInput,
+    input: ProviderAdapter.ProviderAdapterTurnInput,
   ) {
     if (copies.ofThread(input.threadId) === undefined) return input;
     // History the app carries over is masked like any text; only the person's own words can
@@ -190,14 +187,14 @@ export const carryInCopies = (
   });
 
   const checked = Effect.fn("copySessions.checked")(function* (
-    input: ProviderAdapter.ProviderAdapterV2TurnInput,
+    input: ProviderAdapter.ProviderAdapterTurnInput,
   ) {
     const current = yield* WorkingCopies.CheckCurrent;
     if (current === null || copies.ofThread(input.threadId) === undefined) {
       return yield* handedOver(input).pipe(Effect.mapError((cause) => refusedTurn(input, cause)));
     }
     const { threadId, runId } = input;
-    // @effect-diagnostics-next-line abortControllerInEffect:off - Stop aborts I/O before the copy writer can release its lock and close the scope.
+    // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- Stop aborts I/O before the copy writer can release its lock and close the scope.
     const controller = new AbortController();
     let phase: NonNullable<WorkingCopyStatus["check"]>["phase"] | undefined;
     let waiting = 0;
@@ -264,10 +261,11 @@ export const carryInCopies = (
     ...(subscribeEvents === undefined
       ? {}
       : {
-          subscribeEvents: Effect.map(subscribeEvents, (subscription) => ({
-            ...subscription,
-            events: Stream.mapEffect(subscription.events, carried),
-          })),
+          subscribeEvents: (accept) =>
+            Effect.map(subscribeEvents(accept), (subscription) => ({
+              ...subscription,
+              events: Stream.mapEffect(subscription.events, carried),
+            })),
         }),
     ensureThread: (input) =>
       runtime.ensureThread(input).pipe(
@@ -285,7 +283,7 @@ export const carryInCopies = (
     ...(compactThread === undefined
       ? {}
       : {
-          compactThread: (input: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+          compactThread: (input: ProviderAdapter.ProviderAdapterTurnInput) =>
             checked(input).pipe(Effect.flatMap(compactThread)),
         }),
     steerTurn: (input) =>

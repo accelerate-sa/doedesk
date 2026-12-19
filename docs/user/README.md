@@ -33,13 +33,15 @@ programmer to use it.
 ## Everyday use
 
 - [Chats](./thread-sidebar.md): starting, pinning, archiving and finding chats.
+  [Group related chats](./thread-sidebar.md#chat-groups-beta) or
+  [open a chat in its own window](./thread-sidebar.md#pop-a-chat-out-into-its-own-window-beta).
 - [Messages](./composer.md): writing, attaching files, queueing, and editing an earlier
   message.
 - [Permission modes](./permission-modes.md): **Ask first** or **Don't ask**.
-- [Voice input](./voice-input.md): dictating a message.
+- [Voice input](./voice-input.md): dictating a message or sending a recording in an Unmasked chat.
 - [Built-in browser](./browser.md): letting your AI read a web page, de-identified.
 - [Window capture](./snap-shot.md): attaching a picture of a window.
-- [Appearance](./appearance.md) and [keyboard shortcuts](./keybindings.md).
+- [Appearance](./appearance.md), [Broadcast mode](./appearance.md#broadcast-mode-beta) and [keyboard shortcuts](./keybindings.md).
 - [Scheduled tasks and folder settings](./project-settings.md).
 - [Updating DoeDesk](./updating.md).
 - [Usage](./usage.md): how much of your AI subscription you used.
@@ -104,6 +106,7 @@ Three things to know when reading them:
 
 ### Code
 
+- [Custom frontends](./custom-frontends.md): try a different interface in the desktop app and restore the bundled one.
 - [Diffs and workspace files](./diffs.md), [source control](./source-control.md),
   [terminal](./terminal.md), [activity log](./activity-log.md).
 - [Project configuration (`t3.json`)](./t3-json.md),

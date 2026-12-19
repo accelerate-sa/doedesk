@@ -23,6 +23,7 @@ const { Children, mocks } = vi.hoisted(() => ({
     } | null,
   },
 }));
+vi.mock("../../doedesk/product", () => ({ useDeveloperMode: () => false }));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   View: Children,
@@ -113,7 +114,7 @@ vi.mock("../../state/entities", () => ({
   ],
   useServerConfigs: () => new Map(),
   useEnvironmentServerConfig: () => null,
-  useThreadShell: () => null,
+  useQuietThreadShell: () => null,
 }));
 vi.mock("./settings-environment-filter", () => ({
   useSettingsEnvironmentFilter: () => ({
@@ -175,6 +176,7 @@ beforeEach(() => {
     schedule: { type: "fixed_time", timeOfDay: "05:00" },
     projectId: ProjectId.make("project"),
     threadId: null,
+    sendMode: "queue",
     workspaceStrategy: { type: "root" },
     modelSelection: {
       instanceId: ProviderInstanceId.make("codex"),

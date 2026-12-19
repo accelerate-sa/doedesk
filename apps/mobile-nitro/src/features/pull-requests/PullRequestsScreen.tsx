@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   distinctIgnoringCase,
   filterPullRequestList,
+  pullRequestListCoveredRepositories,
   pullRequestListFacets,
   pullRequestListRowsAreEqual,
   pullRequestProjectChoices,
@@ -12,6 +13,7 @@ import {
   applyPullRequestFilterChange,
   parsePullRequestQuery,
   pullRequestMenuFilters,
+  typedAuthorsConflict,
 } from "@t3tools/client-runtime/pull-request-query";
 import { msg } from "gt-i18n";
 import {
@@ -26,7 +28,7 @@ import {
 import { Platform } from "nitro-ui-core";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import {
-  createListDataSource,
+  ListDataSource,
   List,
   type ListDataSourceConfig,
   type ListItem,
@@ -224,6 +226,10 @@ export function PullRequestsScreen() {
   );
   const list = usePullRequestList(targets, environments);
   const listing = list.listing;
+  const coveredRepositories = useMemo(
+    () => pullRequestListCoveredRepositories(list.answeredHeads, allProjects, connectedIds),
+    [allProjects, connectedIds, list.answeredHeads],
+  );
 
   const entries = useMemo(
     () =>
@@ -236,8 +242,9 @@ export function PullRequestsScreen() {
             query,
             listing.localSearchHosts,
             connectedIds,
+            coveredRepositories,
           ),
-    [connectedIds, controls, listing, query],
+    [connectedIds, controls, coveredRepositories, listing, query],
   );
 
   // Labels and authors seen in this environment scope stay offered after the rows that carried
@@ -275,8 +282,9 @@ export function PullRequestsScreen() {
       ...controls,
       filters: pullRequestMenuFilters(parsePullRequestQuery(query).filters, controls.filters),
     },
-    onChange: (next) => {
-      const update = applyPullRequestFilterChange(query, controls.filters, next.filters);
+    hidesAuthor: typedAuthorsConflict(parsePullRequestQuery(query).filters),
+    onChange: (next, reset) => {
+      const update = applyPullRequestFilterChange(query, controls.filters, next.filters, reset);
       void listControls.setControls(environmentId, { ...next, filters: update.filters });
       // The native search field keeps its text; the list follows the rewritten query.
       if (update.query !== query) setQuery(update.query);
@@ -321,15 +329,15 @@ export function PullRequestsScreen() {
       environments.length === 0
         ? {
             icon: "arrow.triangle.pull",
-            title: m(msg("Connect an environment")),
-            detail: m(msg("Add an environment in Settings to browse its pull requests.")),
+            title: m(msg("Connect a computer")),
+            detail: m(msg("Add a computer in Settings to browse its pull requests.")),
           }
         : list.waiting && listing === null
           ? null
           : serving.length === 0 || (listing === null && connectedIds.size === 0)
             ? {
                 icon: "wifi.slash",
-                title: m(msg("Environment offline")),
+                title: m(msg("Computer offline")),
                 detail: m(msg("Reconnect to load pull requests that aren't saved on this device.")),
               }
             : listing === null && list.failures.length > 0
@@ -341,9 +349,7 @@ export function PullRequestsScreen() {
               : {
                   icon: "arrow.triangle.pull",
                   title: query ? m(msg("No results")) : m(msg("No matching pull requests")),
-                  detail: m(
-                    msg("Pull requests from the selected environments' projects appear here."),
-                  ),
+                  detail: m(msg("Pull requests from the selected computers' folders appear here.")),
                 },
     [
       connectedIds.size,
@@ -365,7 +371,7 @@ export function PullRequestsScreen() {
     [list.failures, list.loadMoreError, listing],
   );
 
-  const [rows] = useState(() => createListDataSource<Rows>({ isContentEqualByType: rowContent }));
+  const [rows] = useState(() => new ListDataSource<Rows>({ isContentEqualByType: rowContent }));
 
   // The native List owns its rows outside React; skip no-op snapshots and defer while scrolling.
   useEffect(() => {
@@ -391,12 +397,13 @@ export function PullRequestsScreen() {
                 selectedPrKey === `${entry.environmentId}:${entry.repository}:${entry.number}`,
             },
           }))),
-      ...((list.hasMore || list.loadMoreError !== null) && entries.length > 0
+      // Filters can hide every row of a loaded page, so the footer follows the unfiltered listing.
+      ...((list.hasMore || list.loadMoreError !== null) && listing !== null
         ? [
             {
               type: "more" as const,
               // Each page mounts a new footer, so one still in view asks for the next.
-              key: `more:${entries.length}:${list.loadMoreError === null ? "" : "error"}`,
+              key: `more:${listing.entries.length}:${list.loadMoreError === null ? "" : "error"}`,
               data: { loading: list.loadingMore, error: list.loadMoreError },
             },
           ]
@@ -422,6 +429,7 @@ export function PullRequestsScreen() {
     list.hasMore,
     list.loadMoreError,
     list.loadingMore,
+    listing,
     notices,
     rows,
     selectedPrKey,

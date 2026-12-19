@@ -208,7 +208,7 @@ function ZipArchiveSession(props: {
         return {
           status: "failed" as const,
           title: mNow(msg("Couldn't download this ZIP")),
-          detail: mNow(msg("Check the connection to this environment and try again.")),
+          detail: mNow(msg("Check the connection to this computer and try again.")),
           retry: true,
         };
       }
@@ -268,7 +268,7 @@ function ZipArchiveSession(props: {
           setState({
             status: "failed",
             title: mNow(msg("Couldn't download this ZIP")),
-            detail: mNow(msg("Check the connection to this environment and try again.")),
+            detail: mNow(msg("Check the connection to this computer and try again.")),
             retry: true,
           });
         }
@@ -406,7 +406,7 @@ function ZipArchiveSession(props: {
     });
 
   return (
-    <ScrollPage paddingBottom={28}>
+    <ScrollPage lazy paddingBottom={28}>
       <View
         key="search"
         layout={{ paddingLeft: 16, paddingRight: 16, paddingTop: 12, paddingBottom: 8 }}
@@ -536,7 +536,14 @@ function ZipEntryPreview(props: {
   const isSvg = /\.svg$/i.test(entry.name) || entry.mimeType === "image/svg+xml";
   const isText = kind === "text" || kind === "markdown" || kind === "html" || isSvg;
   const tooBig = entry.sizeBytes > ARCHIVE_ENTRY_MAX_BYTES;
-  const decoded = !tooBig && isText ? decodeFilePreviewText(entry.bytes) : null;
+  const decoded = (() => {
+    if (tooBig || !isText) return null;
+    try {
+      return decodeFilePreviewText(entry.bytes);
+    } catch {
+      return null;
+    }
+  })();
   const delimiter = filePreviewDelimiter({ name: entry.name, mimeType: entry.mimeType });
   const table =
     decoded && delimiter

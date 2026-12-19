@@ -2,14 +2,8 @@ import { sha256 } from "@noble/hashes/sha2";
 import type { RelayAgentActivityAggregateState } from "@t3tools/contracts/relay";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import * as Hex from "effect/encoding/Hex";
-import {
-  activityPhasePriority,
-  TERMINAL_AGENT_ACTIVITY_DISPLAY_TTL_MS,
-} from "./agentActivityAggregate.ts";
-import {
-  agentActivityExpiresAt,
-  sanitizeAgentActivityAggregateRow,
-} from "./agentActivityPayloads.ts";
+import { activityPhasePriority, aggregateExpiresAt } from "./agentActivityAggregate.ts";
+import { sanitizeAgentActivityAggregateRow } from "./agentActivityPayloads.ts";
 
 // SHA-256 in hex, as the Android app computes it for the account it holds.
 const recipientHash = (value: string): string =>
@@ -49,14 +43,7 @@ export function androidActivityData(aggregate: RelayAgentActivityAggregateState 
       : failed
         ? "Agent work failed"
         : "Agent work completed";
-  const expiresAt = Math.max(
-    0,
-    ...rows.map((row) =>
-      row.phase === "completed" || row.phase === "failed"
-        ? Date.parse(row.updatedAt) + TERMINAL_AGENT_ACTIVITY_DISPLAY_TTL_MS
-        : agentActivityExpiresAt(row),
-    ),
-  );
+  const expiresAt = aggregate ? aggregateExpiresAt(aggregate) : 0;
   return {
     active: String(activeCount > 0),
     activity_chip: activeCount > 0 ? (attentionCount > 0 ? "Review" : "Active") : "",

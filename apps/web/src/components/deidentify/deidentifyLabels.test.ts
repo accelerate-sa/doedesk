@@ -1,5 +1,5 @@
 import { DEIDENTIFY_REDACTED_LABEL, type DeidentifyItem } from "@t3tools/contracts";
-import { getCurrentMessages, initializeGT } from "gt-react/testing";
+import { getMessages, initializeGT } from "gt-react/testing";
 import { describe, expect, it } from "vite-plus/test";
 
 import { m, type MessageResolver, setActiveLocale } from "~/i18n/messages";
@@ -12,7 +12,7 @@ import { itemLabel, REDACTED_SHOWN } from "./deidentifyLabels";
 
 initializeGT({ defaultLocale: DEFAULT_LOCALE, locale: "ar", translations: { ar: arabic } });
 /** Says a message as the shipped Arabic catalog has it. */
-const inArabic: MessageResolver = getCurrentMessages();
+const inArabic: MessageResolver = await getMessages();
 
 const code = (said: NonNullable<DeidentifyItem["code"]>, label: string): DeidentifyItem => ({
   id: "c1",

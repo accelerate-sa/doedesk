@@ -2,7 +2,7 @@ import { BUILT_IN_THEMES } from "@t3tools/shared/themePalettes";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { MonitorIcon, MoonIcon, PaletteIcon, SunIcon } from "lucide-react";
 
-import { m } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 import { useCustomThemes } from "../hooks/useCustomThemes";
 import { useEnvironmentThemeDefinitions } from "../hooks/useEnvironmentTheme";
 import { useTheme } from "../hooks/useTheme";
@@ -23,7 +23,7 @@ export const APPEARANCE_OPTIONS = [
   { mode: "dark", label: msg("Dark"), icon: MoonIcon },
 ] as const;
 
-export function notifyThemeSaveFailure(): void {
+export function notifyThemeSaveFailure(m: MessageResolver): void {
   toastManager.add(
     stackedThreadToast({
       type: "error",
@@ -108,7 +108,7 @@ export function useCommandPaletteThemeItems() {
           run: async () => {
             const saved =
               previews.length === 1 ? setThemeHalf(previews[0]!.mode, id) : setTheme(id);
-            if (!saved) notifyThemeSaveFailure();
+            if (!saved) notifyThemeSaveFailure(messages);
           },
         })),
       },
@@ -140,7 +140,7 @@ export function useCommandPaletteThemeItems() {
               </span>
             ) : undefined,
           run: async () => {
-            if (!setAppearanceMode(mode)) notifyThemeSaveFailure();
+            if (!setAppearanceMode(mode)) notifyThemeSaveFailure(messages);
           },
         })),
       },

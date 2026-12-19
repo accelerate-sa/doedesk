@@ -18,6 +18,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { createModelCapabilities } from "@t3tools/shared/model";
+import { developerMode } from "../../../test/developerMode";
 import { act, render } from "../../../test/render";
 import { ScheduledTasksSettings } from "./ScheduledTasksSettings";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
@@ -32,6 +33,7 @@ const task: ScheduledTask = {
   schedule: { type: "interval", everyMs: 60_000 },
   projectId,
   threadId: ThreadId.make("older-thread"),
+  sendMode: "queue",
   workspaceStrategy: { type: "root" },
   modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
   runtimeMode: "full-access",
@@ -145,13 +147,13 @@ vi.mock(import("../../state/server"), async (original) => {
 
   return {
     ...actual,
+    providersIgnoringCheckedAtAtom: (() => state.providers) as never,
     serverEnvironment: {
       ...actual.serverEnvironment,
       deleteScheduledTask: {
         ...actual.serverEnvironment.deleteScheduledTask,
         run: state.remove,
       },
-      providersValueAtom: (() => state.providers) as never,
       scheduledTasksLive: (({ environmentId }: { environmentId: string }) =>
         taskList(environmentId)) as never,
       upsertScheduledTask: {
@@ -278,9 +280,25 @@ describe("ScheduledTasksSettings", () => {
     );
   });
 
+  it("creates a folder task without workspace controls outside Developer mode", async () => {
+    setupEffortTask();
+    await using screen = await render(<ScheduledTasksSettings />);
+    await screen.getByRole("button", { name: "New task" }).click();
+    await fillTitleAndPrompt();
+    await expect.element(page.getByRole("combobox", { name: "Workspace" })).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Create task" }).click();
+    await vi.waitFor(() =>
+      expect(state.upsert).toHaveBeenLastCalledWith(expect.anything(), {
+        environmentId,
+        input: expect.objectContaining({ workspaceStrategy: { type: "root" } }),
+      }),
+    );
+  });
+
   it.each([false])(
     "keeps model options when the same model is reselected (existing task: %s)",
     async (editing) => {
+      using _developer = developerMode();
       const selection = setupEffortTask();
       await using screen = await render(
         <ScheduledTasksSettings {...(editing ? { taskId: task.id } : {})} />,

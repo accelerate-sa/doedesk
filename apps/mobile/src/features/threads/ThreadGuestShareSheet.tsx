@@ -5,6 +5,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { threadErrorText } from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentId, ThreadGuestShare, ThreadId } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import * as DateTime from "effect/DateTime";
@@ -30,7 +31,7 @@ import { useThreadGuestShare } from "./ThreadGuestShareBar";
 const TITLE = msg("Share with guest");
 const COPY_FEEDBACK_DURATION_MS = 1200;
 const PENDING_MESSAGES_NOTICE = msg(
-  "Send or dismiss pending guest messages in the thread before creating a new link.",
+  "Send or dismiss pending guest messages in the chat before creating a new link.",
 );
 
 type CreateState =
@@ -186,7 +187,7 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
             </View>
             <Text className="min-w-0 flex-1 text-sm leading-normal text-foreground-secondary">
               <T>
-                The guest sees the thread as you do, including command output and the agent's
+                The guest sees the chat as you do, including command output and the agent's
                 reasoning. Each message they send waits for you.
               </T>
             </Text>
@@ -195,8 +196,10 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
             {!threadLoaded ? (
               <Text className="text-sm text-foreground-muted">
                 {threadDeleted
-                  ? gt`This thread was deleted.`
-                  : (threadLoadError ?? gt`Checking for an active link…`)}
+                  ? gt`This chat was deleted.`
+                  : threadLoadError !== null
+                    ? threadErrorText(threadLoadError, m)
+                    : gt`Checking for an active link…`}
               </Text>
             ) : activeShare !== null ? (
               <Text className="text-sm text-foreground">

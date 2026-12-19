@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- The working copy and its confinement use native filesystem paths and synchronous checks.
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
@@ -15,8 +15,8 @@ import { setWorkingCopyLookup, type WorkingCopy } from "@t3tools/provider-core/s
 import * as Effect from "effect/Effect";
 
 import { confineClaudeQuery, withCopyConfinement } from "./claudeCopyQuery.ts";
-import { claudeRuntimeQueryPolicyForRuntimePolicy } from "./ClaudeAdapterV2.ts";
-import { buildCodexTurnStartParams, codexMcpServerNames } from "./CodexAdapterV2.ts";
+import { claudeRuntimeQueryPolicyForRuntimePolicy } from "./ClaudeAdapter.ts";
+import { buildCodexTurnStartParams, codexMcpServerNames } from "./CodexAdapter.ts";
 import {
   codexContainedThreadConfig,
   codexCopyThreadConfig,

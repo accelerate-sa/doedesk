@@ -1,6 +1,5 @@
-// @effect-diagnostics globalDate:off -- Message times are formatted from wall-clock "now" in the viewer's zone via Intl.
+// oxlint-disable effecttsgo/global-date -- Message times are formatted from wall-clock "now" in the viewer's zone via Intl.
 import { dateTimeFormat } from "./dateTimeFormat.ts";
-
 // Formatters pin the default zone when built, and Hermes keeps Date's local offset until a cold
 // start (react/react-native#59131), so formatting and day checks follow the zone Intl reports.
 // DoeDesk: `appLanguage` is the app's own language; in Arabic it writes ص and م with Western digits.

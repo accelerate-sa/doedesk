@@ -58,8 +58,8 @@ export function useThreadTerminalMenu(input: {
   const m = useMessages();
   const canRead = useEnvironmentScope(environmentId, AuthTerminalReadScope);
   const canOperate = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
-  const shell = useAtomValue(environmentThreadShells.threadShellAtom(threadRef));
-  const thread = useAtomValue(environmentThreadDetails.threadAtom(threadRef));
+  const shell = useAtomValue(environmentThreadShells.quietThreadShellAtom(threadRef));
+  const thread = useAtomValue(environmentThreadDetails.quietThreadAtom(threadRef));
   const detailWorktreePath = useAtomValue(environmentThreadDetails.worktreePathAtom(threadRef));
   const project = useAtomValue(
     projectAtomOrNone(environmentId, shell?.projectId ?? thread?.projection.thread.projectId),
@@ -145,7 +145,7 @@ export function useThreadTerminalMenu(input: {
           id: "terminal-new",
           title: m(msg("Open new terminal")),
           icon: "plus",
-          subtitle: m(msg("Start another shell for this thread")),
+          subtitle: m(msg("Start another shell for this chat")),
           disabled: !canOperate,
           onPress: () => {
             if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) return;

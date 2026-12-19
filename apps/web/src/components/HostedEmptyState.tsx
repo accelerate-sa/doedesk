@@ -157,7 +157,7 @@ function RunOnComputer({ command }: { readonly command: string }) {
         target="_blank"
         rel="noreferrer noopener"
       >
-        <T>Or download the desktop app</T>
+        <T>Download the desktop app</T>
       </a>
     </>
   );

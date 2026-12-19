@@ -35,7 +35,7 @@
         <action android:name="android.intent.action.VIEW" />
         <category android:name="android.intent.category.DEFAULT" />
         <category android:name="android.intent.category.BROWSABLE" />
-        <data android:scheme="https" android:host="app.t3.codes" />
+        <data android:scheme="https" android:host="app.doedesk.com" />
       </intent-filter>
       <intent-filter>
         <action android:name="android.intent.action.SEND" />
@@ -90,6 +90,44 @@
         android:name="android.appwidget.provider"
         android:resource="@xml/agent_activity_widget_info" />
     </receiver>
+
+    <receiver
+      android:name=".HomeWidgetProvider"
+      android:exported="true"
+      android:label="@string/widget_home_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/home_widget_info" />
+    </receiver>
+
+    <activity
+      android:name=".HomeWidgetActionActivity"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:noHistory="true"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+    <receiver
+      android:name=".HomeWidgetEditReceiver"
+      android:exported="false" />
+
+    <receiver
+      android:name=".HomeWidgetPinnedReceiver"
+      android:exported="false" />
+
+    <activity
+      android:name=".HomeWidgetConfigureActivity"
+      android:exported="true"
+      android:excludeFromRecents="true"
+      android:label="@string/widget_home_choose">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+      </intent-filter>
+    </activity>
 
     <receiver
       android:name=".T3WidgetExpiryReceiver"

@@ -5,14 +5,14 @@ import type {
   DesktopUpdateState,
 } from "@t3tools/contracts";
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 
 /** `open-download-page` is an install that cannot replace itself (`manualInstallOnly`). */
 export type DesktopUpdateButtonAction = "download" | "install" | "open-download-page" | "none";
 
-const DEFAULT_DESKTOP_RELEASE_REPOSITORY = "pingdotgg/t3code";
+const DEFAULT_DESKTOP_RELEASE_REPOSITORY = "accelerate-sa/doedesk";
 const GITHUB_REPOSITORY_SEGMENT = /^[A-Za-z0-9._-]+$/u;
 
 function isValidRepositorySegment(value: string | undefined): value is string {
@@ -79,7 +79,7 @@ export function resolveDesktopUpdateButtonAction(
 /** What to tell someone whose install found a new version it cannot install by itself. */
 export function getDesktopManualUpdateNotice(
   state: DesktopUpdateState,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): { readonly title: string; readonly detail: string } | null {
   if (resolveDesktopUpdateButtonAction(state) !== "open-download-page") return null;
   return {
@@ -102,7 +102,7 @@ export function isDesktopUpdateButtonDisabled(state: DesktopUpdateState | null):
 
 export function getArm64IntelBuildWarningDescription(
   state: DesktopUpdateState,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (!shouldShowArm64IntelBuildWarning(state)) {
     return resolve(msg("This install is using the correct architecture."));
@@ -130,9 +130,13 @@ export function getArm64IntelBuildWarningDescription(
   );
 }
 
+export const manualUpdateGuidance = msg(
+  "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
+);
+
 export function getDesktopUpdateButtonTooltip(
   state: DesktopUpdateState,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const manualNotice = getDesktopManualUpdateNotice(state, resolve);
   if (manualNotice) return manualNotice.title;
@@ -191,9 +195,14 @@ export function getDesktopUpdateButtonTooltip(
     }
     return state.message ?? resolve(msg("Update failed"));
   }
-  // The updater discards every release of the other track, so "up to date" would be false here.
+  if (state.status === "manual") return resolve(msg("Manual update required"));
+  const disabledReason = getDesktopUpdateDisabledReason(state, undefined, resolve);
+  if (disabledReason) {
+    return disabledReason;
+  }
+  // Automatic installs need a reviewed switch. Manual notices already follow the saved track.
   const buildChannel = desktopUpdateChannelOf(state.currentVersion);
-  if (state.status === "up-to-date" && buildChannel !== state.channel) {
+  if (state.enabled && state.status === "up-to-date" && buildChannel !== state.channel) {
     return resolve(desktopTrackMismatchText);
   }
   return resolve(msg("Up to date"));
@@ -202,7 +211,7 @@ export function getDesktopUpdateButtonTooltip(
 /** The hover card prints the version on its own line, so the plain titles leave it out. */
 export function getDesktopUpdateCardTitle(
   state: DesktopUpdateState,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (
     state.errorContext === null &&
@@ -216,7 +225,7 @@ export function getDesktopUpdateCardTitle(
 
 export function getDesktopUpdateInstallConfirmationMessage(
   state: Pick<DesktopUpdateState, "availableVersion" | "downloadedVersion">,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const version = state.downloadedVersion ?? state.availableVersion;
   return version
@@ -232,8 +241,17 @@ Any running tasks will be interrupted. Make sure you're ready before continuing.
       );
 }
 
-export function getDesktopUpdateActionError(result: DesktopUpdateActionResult): string | null {
-  if (!result.accepted || result.completed) return null;
+export function getDesktopUpdateActionError(
+  result: DesktopUpdateActionResult,
+  expectedVersion?: string,
+  resolve: MessageResolver = mSource,
+): string | null {
+  if (!result.accepted) {
+    return expectedVersion !== undefined && result.state.downloadedVersion !== expectedVersion
+      ? getDesktopUpdateButtonTooltip(result.state, resolve)
+      : null;
+  }
+  if (result.completed) return null;
   if (typeof result.state.message !== "string") return null;
   const message = result.state.message.trim();
   return message.length > 0 ? message : null;
@@ -267,12 +285,8 @@ export async function installDesktopUpdate(
   }
 }
 
-export function shouldToastDesktopUpdateActionResult(result: DesktopUpdateActionResult): boolean {
-  return getDesktopUpdateActionError(result) !== null;
-}
-
 export function canCheckForUpdate(state: DesktopUpdateState | null): boolean {
-  if (!state || !state.enabled) return false;
+  if (!state) return false;
   return (
     state.status !== "checking" && state.status !== "downloading" && state.status !== "disabled"
   );
@@ -293,10 +307,10 @@ const DESKTOP_UPDATE_DISABLED_REASONS: ReadonlyMap<string, string> = new Map([
 export function getDesktopUpdateDisabledReason(
   state: Pick<DesktopUpdateState, "enabled" | "status" | "message"> | null,
   managedDenial?: string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   if (managedDenial !== undefined) return managedDenial;
-  if (!state || (state.enabled && state.status !== "disabled")) return null;
+  if (!state || state.status !== "disabled") return null;
   const message = state.message?.trim();
   const known = message ? DESKTOP_UPDATE_DISABLED_REASONS.get(message) : undefined;
   return known
@@ -307,7 +321,7 @@ export function getDesktopUpdateDisabledReason(
 export function getDesktopUpdateIdleTooltip(
   state: DesktopUpdateState | null,
   managedDenial?: string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ) {
   const disabledReason = getDesktopUpdateDisabledReason(state, managedDenial, resolve);
   if (disabledReason) {

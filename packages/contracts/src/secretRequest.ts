@@ -20,7 +20,7 @@ export const SecretRequestAnswerInput = Schema.Struct({
   turnItemId: TurnItemId,
   answer: Schema.Union([
     Schema.Struct({ type: Schema.Literal("save"), secret: TrimmedNonEmptyString }),
-    /** A request with `fields`: one value per field name. */
+    /** A request with `fields`: one value per field name; an optional field left empty is omitted. */
     Schema.Struct({
       type: Schema.Literal("save"),
       values: Schema.Record(Schema.String, TrimmedNonEmptyString),
@@ -31,6 +31,16 @@ export const SecretRequestAnswerInput = Schema.Struct({
   ]),
 });
 export type SecretRequestAnswerInput = typeof SecretRequestAnswerInput.Type;
+
+/** A key pasted into the composer, kept out of chat in an owner-only file like a `file` answer. */
+export const SecretStorePastedInput = Schema.Struct({
+  threadId: ThreadId,
+  value: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
+});
+export type SecretStorePastedInput = typeof SecretStorePastedInput.Type;
+
+export const SecretStorePastedResult = Schema.Struct({ file: Schema.String });
+export type SecretStorePastedResult = typeof SecretStorePastedResult.Type;
 
 /** What the agent reads when its card ends without a secret. */
 export const SECRET_REQUEST_UNSAVED_NOTE = {
@@ -48,6 +58,7 @@ const SECRET_REQUEST_FAILURE_MESSAGES = {
   already_answered: "This secret request was already answered.",
   fields_mismatch: "This request asks for different values. Update the app and try again.",
   agent_stopped: "The agent that asked has stopped, so this secret can't be used.",
+  protected_thread: "Secrets saved as files require an unmasked chat.",
   store_failed: "Could not store the secret.",
   reference_unreadable: "Could not read the secret from the secret provider.",
   record_failed: "Saved the secret, but could not update the request.",
@@ -83,4 +94,21 @@ export class SecretRequestError extends Schema.TaggedError<SecretRequestError>()
     }
     return SECRET_REQUEST_FAILURE_MESSAGES[this.reason];
   }
+}
+
+/** What the message carries in place of a stored key; the file path is all the agent needs. */
+export const pastedSecretReference = (name: string, file: string) =>
+  `${name} (saved in \`${file}\`; read it inside commands and never print it)`;
+
+const PASTED_SECRET_REFERENCE_FILE =
+  /\b([A-Za-z_][A-Za-z0-9_]{0,63}) \(saved in `([^`\r\n]+[\\/]secrets[\\/]files[\\/][0-9a-f]{32})`; read it inside commands and never print it\)/g;
+
+export function pastedSecretReferenceFiles(text: string) {
+  if (!text.includes("never print it)")) return [];
+  return Array.from(text.matchAll(PASTED_SECRET_REFERENCE_FILE), (match) => ({
+    name: match[1]!,
+    file: match[2]!,
+    start: match.index,
+    end: match.index + match[0].length,
+  }));
 }

@@ -257,9 +257,7 @@ export function ThreadPullRequestsScreen() {
             {
               id: "unlink",
               title:
-                link.source === "stack"
-                  ? m(msg("Dismiss from thread"))
-                  : m(msg("Unlink from thread")),
+                link.source === "stack" ? m(msg("Dismiss from chat")) : m(msg("Unlink from chat")),
               systemImage: "xmark",
               destructive: true,
             },
@@ -295,9 +293,10 @@ export function ThreadPullRequestsScreen() {
 
   const open = (link: ThreadPullRequestLink) => {
     if (thread === null) return;
-    navigation.replace("PullRequest", {
+    navigation.push("PullRequest", {
       environmentId: thread.environmentId,
       projectId: thread.projectId,
+      fromLinkedList: true,
       host: link.host,
       repository: link.repository,
       number: link.number,

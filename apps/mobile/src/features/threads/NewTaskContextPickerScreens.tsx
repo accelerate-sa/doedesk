@@ -20,7 +20,7 @@ import {
 import * as Haptics from "expo-haptics";
 import { useNavigation } from "@react-navigation/native";
 import { T, useGT, useMessages, Var } from "gt-react-native";
-import { m } from "../../i18n/messages";
+
 import { useRef, useState, type ReactNode } from "react";
 import { sanitizeNewRefName } from "@t3tools/shared/git";
 import { Platform, Pressable, ScrollView, View } from "react-native";
@@ -125,7 +125,6 @@ function EnvironmentPickerRow(props: {
             name="pin"
             size={14}
             tintColorClassName={props.pinned ? "accent-foreground" : "accent-icon-muted"}
-            style={{ opacity: props.pinned ? 1 : 0.45 }}
           />
         </Pressable>
         <Pressable
@@ -269,7 +268,7 @@ export function NewTaskEnvironmentPickerRouteScreen() {
               {otherEnvironments.length > 0 ? (
                 <View className="gap-2">
                   <Text className="px-1 text-xs font-t3-bold uppercase text-foreground-muted">
-                    <T context="section heading for unpinned environments">Other environments</T>
+                    <T context="section heading for unpinned environments">Other computers</T>
                   </Text>
                   {renderRows(otherEnvironments)}
                 </View>
@@ -285,6 +284,7 @@ export function NewTaskEnvironmentPickerRouteScreen() {
 }
 
 export function NewTaskBranchPickerRouteScreen() {
+  const m = useMessages();
   const gt = useGT();
   const flow = useNewTaskFlow();
   const canWriteSourceControl = useEnvironmentScope(
@@ -423,8 +423,8 @@ export function NewTaskRepositoriesPickerRouteScreen() {
       <View className="gap-3 pb-3">
         <Text textRole="footnote" className="px-1 text-foreground-muted">
           {selection.needsChoice
-            ? gt`Choose the repositories this thread works on.`
-            : gt`Each gets its own worktree on the thread's branch.`}
+            ? gt`Choose the repositories this chat works on.`
+            : gt`Each gets its own worktree on the chat's branch.`}
         </Text>
         <View className="flex-row gap-2">
           <Button
@@ -454,7 +454,7 @@ export function NewTaskRepositoriesPickerRouteScreen() {
             <Text className="text-center text-sm text-foreground-muted">
               {choices === null
                 ? gt`Loading repositories…`
-                : gt`This project tracks no repositories`}
+                : gt`This folder tracks no repositories`}
             </Text>
           </View>
         ) : (

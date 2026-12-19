@@ -5,7 +5,9 @@ import type { ComposerFileAttachment } from "../../composerDraftStore";
 import {
   classifyComposerAttachmentFile,
   composerOtherFilesForPresentation,
+  fileAttachmentCapabilityBlockReason,
   imagesToAttachBesidePastedText,
+  normalizeComposerImageFileMimeType,
   shouldHandleComposerAttachmentPaste,
 } from "./composerAttachmentFiles";
 
@@ -48,6 +50,20 @@ describe("composer attachment files", () => {
       "file",
       "unsupported-image",
     ]);
+  });
+
+  it("sends JPEG photos with a generic MIME type as images, whatever their extension", () => {
+    for (const name of ["Photo.jpg", "Photo.jfif"]) {
+      expect(classifyComposerAttachmentFile({ name, type: "application/octet-stream" })).toBe(
+        "image",
+      );
+    }
+  });
+
+  it("sends a JPEG labelled image/jpg as image/jpeg", () => {
+    const file = new File(["jpeg"], "photo.jpg", { type: "image/jpg" });
+    expect(classifyComposerAttachmentFile(file)).toBe("image");
+    expect(normalizeComposerImageFileMimeType(file).type).toBe("image/jpeg");
   });
 
   it("attaches a pasted PDF when its filename is the only text", () => {
@@ -108,5 +124,29 @@ describe("composer attachment files", () => {
     const shown = composerOtherFilesForPresentation(files, environmentId, inline);
     expect(shown).toEqual([listed]);
     expect(shown.filter((file) => inline.has(file.id))).toEqual([]);
+  });
+
+  it("lets a file already stored on this environment pass a smaller route limit", () => {
+    const environmentId = EnvironmentId.make("env-1");
+    const stored = {
+      name: "big.zip",
+      sizeBytes: 60,
+      uploadedAttachmentId: "attachment-1",
+      uploadEnvironmentId: environmentId,
+    };
+    const reason = (file: typeof stored | { name: string; sizeBytes: number }) =>
+      fileAttachmentCapabilityBlockReason({
+        files: [file],
+        environmentId,
+        attachmentUploadsCapabilityKnown: true,
+        supportsAttachmentUploads: true,
+        maxFileAttachmentBytes: 50,
+      });
+
+    expect(reason(stored)).toBeNull();
+    expect(reason({ name: "big.zip", sizeBytes: 60 })).toContain("big.zip");
+    expect(reason({ ...stored, uploadEnvironmentId: EnvironmentId.make("env-2") })).toContain(
+      "big.zip",
+    );
   });
 });

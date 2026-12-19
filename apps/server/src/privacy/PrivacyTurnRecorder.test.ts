@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
 import {
   EventId,
@@ -98,7 +99,7 @@ describe("PrivacyTurnRecorder", () => {
         [];
       const written = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
       const dependencies = Layer.mergeAll(
-        IdAllocator.layer,
+        IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer)),
         Layer.mock(Orchestrator.OrchestratorV2)({
           streamDomainEvents: Stream.make(
             // Still running, and never started: neither has sent anything to count.

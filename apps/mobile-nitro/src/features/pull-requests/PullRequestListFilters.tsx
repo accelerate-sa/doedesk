@@ -71,7 +71,10 @@ export function usePullRequestListFilters(props: {
   readonly environmentId: string | null;
   readonly onEnvironmentChange: (id: string | null) => void;
   readonly value: PullRequestListControls;
-  readonly onChange: (value: PullRequestListControls) => void;
+  /** Typed authors the menu cannot show still apply, so Reset stays available to clear them. */
+  readonly hidesAuthor: boolean;
+  /** `reset` also clears what the menu cannot show, like a hidden stored author. */
+  readonly onChange: (value: PullRequestListControls, reset?: boolean) => void;
   readonly authors: readonly string[];
   readonly labels: readonly string[];
   readonly projects: readonly { id: string; title: string; environmentId: string }[];
@@ -104,7 +107,7 @@ export function usePullRequestListFilters(props: {
           props.onEnvironmentChange(next);
         break;
       case "reset":
-        props.onChange(DEFAULT_PR_LIST_CONTROLS);
+        props.onChange(DEFAULT_PR_LIST_CONTROLS, true);
         break;
       case "state":
         props.onChange({ ...value, state: next as PullRequestListControls["state"] });
@@ -208,10 +211,10 @@ export function usePullRequestListFilters(props: {
       value.filters.checks ?? "all",
     ),
     ...choices(
-      m(msg({ context: "filter menu" })`Project`),
+      m(msg({ context: "filter menu" })`Folder`),
       "project",
       Object.fromEntries([
-        ["", m(msg("All projects"))],
+        ["", m(msg("All folders"))],
         ...projects.map((project) => [
           JSON.stringify([project.environmentId, project.id]),
           project.title,
@@ -226,7 +229,7 @@ export function usePullRequestListFilters(props: {
       value.sort,
     ),
     // A disabled item is not expressible here, so Reset only appears when it would change something.
-    ...(count > 0 || value.sort !== "updated"
+    ...(count > 0 || props.hidesAuthor || value.sort !== "updated"
       ? [{ id: id("reset", ""), title: m(msg("Reset filters")), group: "", on: false }]
       : []),
   ];
@@ -270,13 +273,13 @@ export function usePullRequestListFilters(props: {
     environmentLabel:
       props.environments.length > 1
         ? (props.environments.find((environment) => environment.id === props.environmentId)
-            ?.label ?? m(msg("All environments")))
+            ?.label ?? m(msg("All computers")))
         : null,
     environmentItems: choices(
-      m(msg({ context: "filter menu" })`Environment`),
+      m(msg({ context: "filter menu" })`Computer`),
       "environment",
       Object.fromEntries([
-        ["", m(msg("All environments"))],
+        ["", m(msg("All computers"))],
         ...props.environments.map((environment) => [environment.id, environment.label]),
       ]),
       props.environmentId ?? "",
@@ -334,7 +337,7 @@ export function PullRequestListFilters(props: {
         <FilterMenuChip
           key="environment"
           label={filters.environmentLabel}
-          accessibilityTitle={m(msg("Choose pull request environment"))}
+          accessibilityTitle={m(msg("Choose pull request computer"))}
           items={filters.environmentItems}
           onSelect={select}
         />

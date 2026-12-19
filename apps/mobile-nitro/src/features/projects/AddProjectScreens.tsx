@@ -60,7 +60,7 @@ import type { AddProjectRoutes, DetailRoutes } from "../../routes.ts";
 import { useFilesystemReadAccess, filesystemEnvironment } from "../../state/filesystem.ts";
 import { randomUUID } from "../../platform/native.ts";
 import { threadHandoffEnvironment } from "../../state/peerLinks.ts";
-import { projectCloneAtom, type ProjectCloneState } from "../../state/projectClones.ts";
+import { listedCloneStarts, waitForProjectClone } from "../../state/projectClones.ts";
 import { projectEnvironment, waitForProject } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/server.ts";
@@ -123,9 +123,9 @@ function EmptyEnvironmentState() {
   const m = useMessages();
   return (
     <View layout={{ gap: 12, alignItems: "flex-start" }}>
-      <Note>{m(msg("Start or reconnect an environment before adding a project."))}</Note>
+      <Note>{m(msg("Start or reconnect a computer before adding a folder."))}</Note>
       <Button
-        label={m(msg("Add environment"))}
+        label={m(msg("Add computer"))}
         tone="primary"
         onPress={() => openAppLink({ kind: "settings", screen: { name: "AddEnvironment" } })}
       />
@@ -142,7 +142,7 @@ function EnvironmentChoices(props: {
   const theme = useTheme();
   const m = useMessages();
   return (
-    <GroupedSection title={m(msg("Environments"))}>
+    <GroupedSection title={m(msg("Computers"))}>
       {props.environments.map((environment) => (
         <GroupedRow
           key={environment.environmentId}
@@ -152,7 +152,7 @@ function EnvironmentChoices(props: {
           disabled={props.disabled === true || environment.status !== null}
           accessory={
             environment.environmentId === props.selected ? (
-              <Icon name="checkmark" size={17} color={theme.primary} />
+              <Icon name="checkmark" size={17} color={theme.icon} />
             ) : undefined
           }
           onPress={() => props.onSelect(environment.environmentId)}
@@ -198,7 +198,7 @@ export function AddProjectScreen() {
         ];
 
   return (
-    <SettingsPage>
+    <SettingsPage lazy>
       {selected === null ? <EmptyEnvironmentState key="empty" /> : null}
       {environments.length > 1 || (selected !== null && !connected) ? (
         <EnvironmentChoices
@@ -214,7 +214,7 @@ export function AddProjectScreen() {
             <GroupedRow
               key="new"
               icon="plus"
-              title={m(msg("New project"))}
+              title={m(msg("New folder"))}
               subtitle={m(msg("Start a new Git repository from a name"))}
               chevron
               disabled={!connected}
@@ -230,7 +230,7 @@ export function AddProjectScreen() {
             subtitle={
               canCreate
                 ? m(msg("Browse a folder on disk"))
-                : m(msg("This connection cannot add projects."))
+                : m(msg("This connection cannot add folders."))
             }
             chevron
             disabled={!connected || !canCreate}
@@ -242,7 +242,7 @@ export function AddProjectScreen() {
             const ready = canClone && readiness(source).ready;
             const label = addProjectRemoteSourceLabel(source, m);
             const hint = !canClone
-              ? m(msg("This connection cannot clone projects."))
+              ? m(msg("This connection cannot clone folders."))
               : readiness(source).ready
                 ? addProjectRemoteSourcePathHint(source, m)
                 : (readiness(source).hint ?? "");
@@ -335,7 +335,7 @@ export function AddProjectRepositoryScreen() {
   };
 
   return (
-    <SettingsPage>
+    <SettingsPage lazy>
       {error === null ? null : (
         <Note key="error" tone="danger">
           {error}
@@ -557,9 +557,9 @@ function LocalFolderScreen(props: {
     if (!readEnvironmentScope(environment.environmentId, AuthOrchestrationOperateScope)) {
       setError(
         workspace !== undefined
-          ? mNow(msg("This connection cannot change threads."))
+          ? mNow(msg("This connection cannot change chats."))
           : mNow(
-              msg`This connection cannot add projects right now. Any existing files remain at ${{ path: resolved.path }}.`,
+              msg`This connection cannot add folders right now. Any existing files remain at ${{ path: resolved.path }}.`,
             ),
       );
       return;
@@ -613,14 +613,14 @@ function LocalFolderScreen(props: {
     const project = await waitForProject({ environmentId: environment.environmentId, projectId });
     setSubmitting(false);
     if (project === null) {
-      alert(mNow(msg("Project added")), mNow(NOT_ARRIVED_MESSAGE));
+      alert(mNow(msg("Folder added")), mNow(NOT_ARRIVED_MESSAGE));
       return;
     }
     openNewChatOnProject(navigation, { environmentId: environment.environmentId, projectId });
   };
 
   return (
-    <SettingsPage>
+    <SettingsPage lazy>
       {error === null ? null : (
         <Note key="error" tone="danger">
           {error}
@@ -633,8 +633,8 @@ function LocalFolderScreen(props: {
           {canCreate ? null : (
             <Note tone="danger">
               {workspace !== undefined
-                ? m(msg("This connection cannot change threads."))
-                : m(msg("This connection cannot add projects."))}
+                ? m(msg("This connection cannot change chats."))
+                : m(msg("This connection cannot add folders."))}
             </Note>
           )}
           {workspace !== undefined ? (
@@ -656,7 +656,7 @@ function LocalFolderScreen(props: {
                   : m(msg("Use folder"))
                 : submitting
                   ? m(msg("Adding…"))
-                  : m(msg("Add project"))
+                  : m(msg("Add folder"))
             }
             tone="primary"
             fullWidth
@@ -719,30 +719,6 @@ export function AddProjectDestinationScreen() {
   const [clonedProject, setClonedProject] = useState<ProjectId | null>(null);
   const [error, setError] = useState<string | null>(null);
   const handoff = params.handoff;
-
-  const waitForHandoffClone = (envId: EnvironmentId, projId: ProjectId) =>
-    new Promise<import("@t3tools/contracts").ProjectCloneSnapshot | null>((resolve) => {
-      const atom = projectCloneAtom(envId, projId);
-      const done = (
-        state: ProjectCloneState,
-      ): state is import("@t3tools/contracts").ProjectCloneSnapshot =>
-        state !== null && state !== "pending" && state.phase !== "running";
-      const current = appAtomRegistry.get(atom);
-      if (done(current)) {
-        resolve(current);
-        return;
-      }
-      const timer = setTimeout(() => {
-        unsubscribe();
-        resolve(null);
-      }, 300_000);
-      const unsubscribe = appAtomRegistry.subscribe(atom, (next) => {
-        if (!done(next)) return;
-        clearTimeout(timer);
-        unsubscribe();
-        resolve(next);
-      });
-    });
 
   const submit = async () => {
     if (environment === null || submitting) return;
@@ -808,6 +784,8 @@ export function AddProjectDestinationScreen() {
       setSubmitting(false);
       return;
     }
+    // The server can reuse a project whose earlier clone is still listed when the reply arrives.
+    const earlierStarts = listedCloneStarts(environment.environmentId);
     const started = await runAtomCommand(
       appAtomRegistry,
       sourceControlEnvironment.startProjectClone,
@@ -819,6 +797,7 @@ export function AddProjectDestinationScreen() {
           createdAt: new Date().toISOString(),
           remoteUrl,
           destinationPath: resolved.path,
+          ...(params.subdirectory ? { subdirectory: params.subdirectory } : {}),
         },
       },
       { reportFailure: false },
@@ -831,7 +810,7 @@ export function AddProjectDestinationScreen() {
     void suggestAppAccessForRemote(environment.environmentId, remoteUrl);
     const { projectId } = started.value;
     if (handoff) {
-      const clone = await waitForHandoffClone(environment.environmentId, projectId);
+      const clone = await waitForProjectClone(environment.environmentId, projectId, earlierStarts);
       if (clone?.phase === "done") {
         setClonedProject(projectId);
         await finishHandoff(projectId);
@@ -856,7 +835,7 @@ export function AddProjectDestinationScreen() {
   };
 
   return (
-    <SettingsPage>
+    <SettingsPage lazy>
       {error === null ? null : (
         <Note key="error" tone="danger">
           {error}
@@ -891,13 +870,13 @@ export function AddProjectDestinationScreen() {
             onChange={onTextChanged}
           />
           <Button
-            label={submitting ? m(msg("Starting clone…")) : m(msg("Clone project"))}
+            label={submitting ? m(msg("Starting clone…")) : m(msg("Clone folder"))}
             tone="primary"
             fullWidth
             disabled={!canClone || submitting}
             onPress={() => void submit()}
           />
-          {canClone ? null : <Note>{m(msg("This connection cannot clone projects."))}</Note>}
+          {canClone ? null : <Note>{m(msg("This connection cannot clone folders."))}</Note>}
         </View>
       )}
       {environment === null ? null : (
@@ -1021,7 +1000,7 @@ export function AddProjectNewScreen() {
   ) : null;
 
   return (
-    <SettingsPage>
+    <SettingsPage lazy>
       {error === null ? null : (
         <Note key="error" tone="danger">
           {error}
@@ -1032,7 +1011,7 @@ export function AddProjectNewScreen() {
       ) : (
         <>
           <View key="name" layout={{ gap: 8 }}>
-            <Field placeholder={m(msg("Project name"))} defaultValue="" onChange={setName} />
+            <Field placeholder={m(msg("Folder name"))} defaultValue="" onChange={setName} />
             {pathPreview === null ? null : (
               <Text
                 fontSize={13}
@@ -1080,7 +1059,7 @@ export function AddProjectNewScreen() {
                       disabled={submitting}
                       accessory={
                         target.definition.kind === publishTarget.definition.kind ? (
-                          <Icon name="checkmark" size={17} color={theme.primary} />
+                          <Icon name="checkmark" size={17} color={theme.icon} />
                         ) : undefined
                       }
                       onPress={() => setPublishKind(target.definition.kind)}
@@ -1091,7 +1070,7 @@ export function AddProjectNewScreen() {
           )}
           <Button
             key="create"
-            label={submitting ? m(msg("Creating…")) : m(msg("Create project"))}
+            label={submitting ? m(msg("Creating…")) : m(msg("Create folder"))}
             tone="primary"
             fullWidth
             disabled={submitting || trimmed.length === 0}
@@ -1100,7 +1079,7 @@ export function AddProjectNewScreen() {
           <GroupedSection key="existing">
             <GroupedRow
               icon="folder.badge.plus"
-              title={m(msg("Add existing project"))}
+              title={m(msg("Add existing folder"))}
               subtitle={m(msg("Open a folder or clone a repository"))}
               chevron
               onPress={() => {

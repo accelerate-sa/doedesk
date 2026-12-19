@@ -39,15 +39,15 @@ function RepositoriesChecklist(props: { readonly draft: NewChatDraft }) {
           title={
             choices === null
               ? m(msg("Loading repositories…"))
-              : m(msg("This project tracks no repositories"))
+              : m(msg("This folder tracks no repositories"))
           }
         />
       ) : (
         <ScrollPage gap={16} paddingTop={16} paddingBottom={24} paddingHorizontal={16}>
           <Text key="hint" fontSize={13} color={theme.secondary} numberOfLines={0}>
             {selection.needsChoice
-              ? m(msg("Choose the repositories this thread works on."))
-              : m(msg("Each gets its own worktree on the thread's branch."))}
+              ? m(msg("Choose the repositories this chat works on."))
+              : m(msg("Each gets its own worktree on the chat's branch."))}
           </Text>
           <View key="bulk" layout={{ flexDirection: "row", gap: 8 }}>
             <Button
@@ -78,7 +78,7 @@ function RepositoriesChecklist(props: { readonly draft: NewChatDraft }) {
                   <Icon
                     name={selected.has(choice.repositoryPath) ? "checkmark.circle.fill" : "circle"}
                     size={22}
-                    color={selected.has(choice.repositoryPath) ? theme.primary : theme.iconMuted}
+                    color={selected.has(choice.repositoryPath) ? theme.icon : theme.iconMuted}
                   />
                 }
                 onPress={() => toggle(choice.repositoryPath)}

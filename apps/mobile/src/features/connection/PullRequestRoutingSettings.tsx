@@ -1,3 +1,4 @@
+import { useDeveloperMode } from "../../doedesk/product";
 import { msg, useGT, useMessages, type Msg } from "gt-react-native";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import * as Dialog from "../../components/ui/Dialog";
@@ -42,6 +43,10 @@ const options: ReadonlyArray<{
 ];
 
 export function PullRequestRoutingSettings() {
+  return useDeveloperMode() ? <PullRequestRoutingOptions /> : null;
+}
+
+function PullRequestRoutingOptions() {
   const gt = useGT();
   const m = useMessages();
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);

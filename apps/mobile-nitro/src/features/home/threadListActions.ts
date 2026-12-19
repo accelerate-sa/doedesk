@@ -2,7 +2,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { getThreadListV2OrderedSection } from "@t3tools/client-runtime/state/thread-list";
+import { getThreadListOrderedSection } from "@t3tools/client-runtime/state/thread-list";
 import {
   createPendingThreadOrder,
   createThreadMovePlanner,
@@ -52,17 +52,17 @@ const threadKey = (thread: Pick<Thread, "environmentId" | "id">) =>
   `${thread.environmentId}:${thread.id}`;
 
 const ACTION_FAILURE_TITLES: Record<ListAction, string> = {
-  archive: msg("Could not archive thread"),
-  delete: msg("Could not delete thread"),
-  settle: msg("Could not settle thread"),
-  unsettle: msg("Could not un-settle thread"),
+  archive: msg("Could not archive chat"),
+  delete: msg("Could not delete chat"),
+  settle: msg("Could not settle chat"),
+  unsettle: msg("Could not un-settle chat"),
 };
 
 const ACTION_FAILURES: Record<ListAction, string> = {
-  archive: msg("The thread could not be archived."),
-  delete: msg("The thread could not be deleted."),
-  settle: msg("The thread could not be settled."),
-  unsettle: msg("The thread could not be un-settled."),
+  archive: msg("The chat could not be archived."),
+  delete: msg("The chat could not be deleted."),
+  settle: msg("The chat could not be settled."),
+  unsettle: msg("The chat could not be un-settled."),
 };
 
 function failureText(cause: Cause.Cause<unknown>, fallback: string): string {
@@ -94,7 +94,7 @@ function checkPermission(thread: Thread, title: string, triage = false): boolean
   if (hasPermission(thread, triage)) {
     return true;
   }
-  alert(title, m(msg("This connection cannot change threads.")));
+  alert(title, m(msg("This connection cannot change chats.")));
   return false;
 }
 
@@ -144,14 +144,14 @@ async function executeAction(
         title,
         m(
           msg(
-            "This environment's server does not support settling yet. Update the server to use Settle.",
+            "This computer's server does not support settling yet. Update the server to use Settle.",
           ),
         ),
       );
       return false;
     }
     if (action === "archive" && !threadRuntimeCanArchive(thread.runtime)) {
-      alert(title, m(msg("This thread is working. Interrupt it first, then try again.")));
+      alert(title, m(msg("This chat is working. Interrupt it first, then try again.")));
       return false;
     }
     if (action === "unsettle") ThreadUndo.invalidate("settle", key);
@@ -258,7 +258,7 @@ async function runUndoPlan(
             }
             alert(
               m(msg("Could not restore snooze")),
-              failureText(result.cause, m(msg("The thread could not be snoozed."))),
+              failureText(result.cause, m(msg("The chat could not be snoozed."))),
             );
             return false;
           }
@@ -286,7 +286,7 @@ function offerUndo(
         await runUndoPlan(thread, action, plan);
       } catch (error) {
         alert(
-          m(msg("Could not undo thread action")),
+          m(msg("Could not undo chat action")),
           error instanceof Error
             ? (errorDisplayMessage(error, m) ?? error.message)
             : m(msg("Try again.")),
@@ -332,7 +332,7 @@ function offerBulkUndo(
         );
       } catch (error) {
         alert(
-          m(msg("Could not undo thread action")),
+          m(msg("Could not undo chat action")),
           error instanceof Error
             ? (errorDisplayMessage(error, m) ?? error.message)
             : m(msg("Try again.")),
@@ -350,7 +350,7 @@ export async function confirmDeleteThread(thread: Thread) {
   const live = liveThread(thread);
   if (!checkPermission(live, m(ACTION_FAILURE_TITLES.delete))) return false;
   const confirmed = await confirm({
-    title: m(msg("Delete thread?")),
+    title: m(msg("Delete chat?")),
     message: m(
       msg`“${{ title: live.title }}” will be permanently deleted, including its terminal history.`,
     ),
@@ -428,7 +428,7 @@ export async function chooseCustomSnooze(): Promise<string | undefined> {
     new Date(),
   );
   if (snoozedUntil === null) {
-    alert(m(msg("Could not snooze thread")), m(msg("Enter a positive duration.")));
+    alert(m(msg("Could not snooze chat")), m(msg("Enter a positive duration.")));
     return undefined;
   }
   return snoozedUntil;
@@ -438,7 +438,7 @@ const snoozesInFlight = new Set<string>();
 
 export async function snoozeThread(input: Thread, snoozedUntil: string) {
   const thread = liveThread(input);
-  const title = m(msg("Could not snooze thread"));
+  const title = m(msg("Could not snooze chat"));
   if (!checkPermission(thread, title, true)) return false;
   const key = threadKey(thread);
   if (snoozesInFlight.has(key)) return false;
@@ -449,7 +449,7 @@ export async function snoozeThread(input: Thread, snoozedUntil: string) {
         title,
         m(
           msg(
-            "This environment's server does not support snoozing yet. Update the server to use Snooze.",
+            "This computer's server does not support snoozing yet. Update the server to use Snooze.",
           ),
         ),
       );
@@ -461,10 +461,10 @@ export async function snoozeThread(input: Thread, snoozedUntil: string) {
         thread.hasPendingApprovals || thread.pendingSubagentRequest != null
           ? m(
               msg(
-                "This thread is waiting on you. Respond to the pending request before snoozing it.",
+                "This chat is waiting on you. Respond to the pending request before snoozing it.",
               ),
             )
-          : m(msg("This thread is still starting a turn. Try again once it's running.")),
+          : m(msg("This chat is still starting a turn. Try again once it's running.")),
       );
       return false;
     }
@@ -483,7 +483,7 @@ export async function snoozeThread(input: Thread, snoozedUntil: string) {
     );
     if (result._tag === "Failure") {
       claim.finish();
-      alert(title, failureText(result.cause, m(msg("The thread could not be snoozed."))));
+      alert(title, failureText(result.cause, m(msg("The chat could not be snoozed."))));
       return false;
     }
     offerUndo(thread, "Snoozed", claim, plan, sequence);
@@ -495,7 +495,7 @@ export async function snoozeThread(input: Thread, snoozedUntil: string) {
 
 export async function unsnoozeThread(input: Thread) {
   const thread = liveThread(input);
-  const title = m(msg("Could not wake thread"));
+  const title = m(msg("Could not wake chat"));
   if (!checkPermission(thread, title, true)) return false;
   const key = threadKey(thread);
   if (snoozesInFlight.has(key)) return false;
@@ -506,7 +506,7 @@ export async function unsnoozeThread(input: Thread) {
         title,
         m(
           msg(
-            "This environment's server does not support snoozing yet. Update the server to wake this thread.",
+            "This computer's server does not support snoozing yet. Update the server to wake this chat.",
           ),
         ),
       );
@@ -521,7 +521,7 @@ export async function unsnoozeThread(input: Thread) {
       { reportFailure: false },
     );
     if (result._tag === "Failure") {
-      alert(title, failureText(result.cause, m(msg("The thread could not be woken."))));
+      alert(title, failureText(result.cause, m(msg("The chat could not be woken."))));
       return false;
     }
     return true;
@@ -532,16 +532,12 @@ export async function unsnoozeThread(input: Thread) {
 
 export async function pinThread(input: Thread, restoreOrderKey?: string | null) {
   const thread = liveThread(input);
-  const title = m(msg("Could not pin thread"));
+  const title = m(msg("Could not pin chat"));
   if (!checkPermission(thread, title)) return false;
   if (!configLoaded(thread)) {
     alert(
       title,
-      m(
-        msg(
-          "This environment's server does not support pinning yet. Update the server to use Pin.",
-        ),
-      ),
+      m(msg("This computer's server does not support pinning yet. Update the server to use Pin.")),
     );
     return false;
   }
@@ -568,7 +564,7 @@ export async function pinThread(input: Thread, restoreOrderKey?: string | null) 
     { reportFailure: false },
   );
   if (result._tag === "Failure") {
-    alert(title, failureText(result.cause, m(msg("The thread could not be pinned."))));
+    alert(title, failureText(result.cause, m(msg("The chat could not be pinned."))));
     return false;
   }
   return true;
@@ -576,16 +572,12 @@ export async function pinThread(input: Thread, restoreOrderKey?: string | null) 
 
 export async function unpinThread(input: Thread) {
   const thread = liveThread(input);
-  const title = m(msg("Could not unpin thread"));
+  const title = m(msg("Could not unpin chat"));
   if (!checkPermission(thread, title)) return false;
   if (!configLoaded(thread)) {
     alert(
       title,
-      m(
-        msg(
-          "This environment's server does not support pinning yet. Update the server to use Pin.",
-        ),
-      ),
+      m(msg("This computer's server does not support pinning yet. Update the server to use Pin.")),
     );
     return false;
   }
@@ -601,7 +593,7 @@ export async function unpinThread(input: Thread) {
   );
   if (result._tag === "Failure") {
     claim.finish();
-    alert(title, failureText(result.cause, m(msg("The thread could not be unpinned."))));
+    alert(title, failureText(result.cause, m(msg("The chat could not be unpinned."))));
     return false;
   }
   offerUndo(thread, "Unpinned", claim, plan, sequence);
@@ -618,7 +610,7 @@ export async function setThreadAutoSettle(input: Thread, enabled: boolean) {
       title,
       m(
         msg(
-          "This environment's server does not support turning auto-settle off per thread yet. Update the server to use it.",
+          "This computer's server does not support turning auto-settle off per chat yet. Update the server to use it.",
         ),
       ),
     );
@@ -654,7 +646,7 @@ export async function regenerateThreadTitle(input: Thread) {
       title,
       m(
         msg(
-          "This environment's server does not support title regeneration yet. Update the server to regenerate thread titles.",
+          "This computer's server does not support title regeneration yet. Update the server to regenerate chat titles.",
         ),
       ),
     );
@@ -670,11 +662,11 @@ export async function regenerateThreadTitle(input: Thread) {
       { reportFailure: false },
     );
     if (result._tag === "Failure") {
-      alert(title, failureText(result.cause, m(msg("The thread title could not be regenerated."))));
+      alert(title, failureText(result.cause, m(msg("The chat title could not be regenerated."))));
       return false;
     }
     if (result.value?.status === "failed") {
-      alert(title, result.value.message ?? m(msg("The thread title could not be regenerated.")));
+      alert(title, result.value.message ?? m(msg("The chat title could not be regenerated.")));
       return false;
     }
     return true;
@@ -686,14 +678,14 @@ export async function regenerateThreadTitle(input: Thread) {
 export async function renameThread(input: Thread) {
   const thread = liveThread(input);
   const entered = await prompt({
-    title: m(msg("Rename thread")),
+    title: m(msg("Rename chat")),
     initialValue: thread.title,
     confirmText: m(msg({ context: "verb, confirms renaming a thread" })`Rename`),
   });
   if (entered === undefined) return;
   const title = entered.trim();
   if (title.length === 0) {
-    alert(m(msg("Could not rename thread")), m(msg("Thread title cannot be empty.")));
+    alert(m(msg("Could not rename chat")), m(msg("Chat title cannot be empty.")));
     return;
   }
   if (title === thread.title) return;
@@ -706,8 +698,8 @@ export async function renameThread(input: Thread) {
   );
   if (result._tag === "Failure") {
     alert(
-      m(msg("Could not rename thread")),
-      failureText(result.cause, m(msg("The thread could not be renamed."))),
+      m(msg("Could not rename chat")),
+      failureText(result.cause, m(msg("The chat could not be renamed."))),
     );
   }
 }
@@ -723,7 +715,7 @@ export function markThreadUnread(thread: Thread) {
 
 /** apps/mobile's turnThreadIntoProject: promotes a No project thread's folder to a project. */
 export async function turnThreadIntoProject(thread: Thread) {
-  const title = m(msg("Could not turn thread into a project"));
+  const title = m(msg("Could not turn chat into a folder"));
   if (!checkPermission(thread, title)) return;
   impactHaptic();
   const result = await runAtomCommand(
@@ -753,7 +745,7 @@ export function acknowledgeWoke(thread: Thread, wokeAt: string) {
  */
 export async function moveThread(input: Thread, direction: ThreadMoveDestination) {
   const thread = liveThread(input);
-  const title = m(msg("Could not move thread"));
+  const title = m(msg("Could not move chat"));
   if (!checkPermission(thread, title) || thread.archivedAt !== null) return false;
   if (getPendingThreadOrder() !== null || appAtomRegistry.get(threadDropBusyAtom)) return false;
   // Held rows could carry a pin or an order key that the server has replaced, so a move
@@ -796,7 +788,7 @@ export async function moveThread(input: Thread, direction: ThreadMoveDestination
       title,
       m(
         msg(
-          "This environment's server does not support reordering these threads. Update the server to arrange them.",
+          "This computer's server does not support reordering these chats. Update the server to arrange them.",
         ),
       ),
     );
@@ -805,12 +797,10 @@ export async function moveThread(input: Thread, direction: ThreadMoveDestination
   const shells = appAtomRegistry.get(environmentThreadShells.threadShellsAtom);
   const loaded = new Set(configs.keys());
   const nowIso = new Date().toISOString();
-  const ordered = getThreadListV2OrderedSection({
+  const ordered = getThreadListOrderedSection({
     threads: appAtomRegistry.get(steadyNavigationThreadShellsAtom),
     section,
     now: nowIso,
-    settlementEnvironmentIds: loaded,
-    snoozeEnvironmentIds: loaded,
   });
   const assignments = createThreadMovePlanner({
     allThreads: shells,
@@ -860,8 +850,8 @@ export async function moveThread(input: Thread, direction: ThreadMoveDestination
         );
         if (result._tag === "Failure") {
           alert(
-            m(msg("Could not pin thread")),
-            failureText(result.cause, m(msg("The thread could not be pinned."))),
+            m(msg("Could not pin chat")),
+            failureText(result.cause, m(msg("The chat could not be pinned."))),
           );
           return false;
         }
@@ -905,7 +895,7 @@ async function sendMoves(
       { reportFailure: false },
     );
     if (result._tag === "Failure") {
-      alert(title, failureText(result.cause, m(msg("The thread could not be moved."))));
+      alert(title, failureText(result.cause, m(msg("The chat could not be moved."))));
       return false;
     }
   }
@@ -920,14 +910,14 @@ export async function settleThreads(inputThreads: ReadonlyArray<Thread>): Promis
   for (const thread of threads) {
     if (thread.settledOverride === "settled") continue;
     if (!hasPermission(thread, true)) {
-      failures.push(m(msg("This connection cannot change threads.")));
+      failures.push(m(msg("This connection cannot change chats.")));
       continue;
     }
     if (!configLoaded(thread)) {
       failures.push(
         m(
           msg(
-            "This environment's server does not support settling yet. Update the server to use Settle.",
+            "This computer's server does not support settling yet. Update the server to use Settle.",
           ),
         ),
       );
@@ -973,8 +963,8 @@ export async function settleThreads(inputThreads: ReadonlyArray<Thread>): Promis
             msg`${plural(
               { count },
               {
-                one: part`Could not settle ${{ count }} thread`,
-                other: part`Could not settle ${{ count }} threads`,
+                one: part`Could not settle ${{ count }} chat`,
+                other: part`Could not settle ${{ count }} chats`,
               },
             )}`,
           ),
@@ -991,14 +981,14 @@ export async function unsettleThreads(inputThreads: ReadonlyArray<Thread>): Prom
   const eligible: Thread[] = [];
   for (const thread of threads) {
     if (!hasPermission(thread, true)) {
-      failures.push(m(msg("This connection cannot change threads.")));
+      failures.push(m(msg("This connection cannot change chats.")));
       continue;
     }
     if (!configLoaded(thread)) {
       failures.push(
         m(
           msg(
-            "This environment's server does not support settling yet. Update the server to use Settle.",
+            "This computer's server does not support settling yet. Update the server to use Settle.",
           ),
         ),
       );
@@ -1033,8 +1023,8 @@ export async function unsettleThreads(inputThreads: ReadonlyArray<Thread>): Prom
             msg`${plural(
               { count },
               {
-                one: part`Could not un-settle ${{ count }} thread`,
-                other: part`Could not un-settle ${{ count }} threads`,
+                one: part`Could not un-settle ${{ count }} chat`,
+                other: part`Could not un-settle ${{ count }} chats`,
               },
             )}`,
           ),
@@ -1057,14 +1047,14 @@ export async function snoozeThreads(
     const key = threadKey(thread);
     if (snoozesInFlight.has(key)) continue;
     if (!hasPermission(thread, true)) {
-      failures.push(m(msg("This connection cannot change threads.")));
+      failures.push(m(msg("This connection cannot change chats.")));
       continue;
     }
     if (!configLoaded(thread)) {
       failures.push(
         m(
           msg(
-            "This environment's server does not support snoozing yet. Update the server to use Snooze.",
+            "This computer's server does not support snoozing yet. Update the server to use Snooze.",
           ),
         ),
       );
@@ -1075,10 +1065,10 @@ export async function snoozeThreads(
         thread.hasPendingApprovals || thread.pendingSubagentRequest != null
           ? m(
               msg(
-                "This thread is waiting on you. Respond to the pending request before snoozing it.",
+                "This chat is waiting on you. Respond to the pending request before snoozing it.",
               ),
             )
-          : m(msg("This thread is still starting a turn. Try again once it's running.")),
+          : m(msg("This chat is still starting a turn. Try again once it's running.")),
       );
       continue;
     }
@@ -1108,7 +1098,7 @@ export async function snoozeThreads(
         );
         if (result._tag === "Failure") {
           claim.finish();
-          failures.push(failureText(result.cause, m(msg("The thread could not be snoozed."))));
+          failures.push(failureText(result.cause, m(msg("The chat could not be snoozed."))));
           return;
         }
         succeeded.push({ thread, claim, plan });
@@ -1122,13 +1112,13 @@ export async function snoozeThreads(
     const count = failures.length;
     alert(
       count === 1
-        ? m(msg("Could not snooze thread"))
+        ? m(msg("Could not snooze chat"))
         : m(
             msg`${plural(
               { count },
               {
-                one: part`Could not snooze ${{ count }} thread`,
-                other: part`Could not snooze ${{ count }} threads`,
+                one: part`Could not snooze ${{ count }} chat`,
+                other: part`Could not snooze ${{ count }} chats`,
               },
             )}`,
           ),
@@ -1147,14 +1137,14 @@ export async function unsnoozeThreads(inputThreads: ReadonlyArray<Thread>): Prom
     const key = threadKey(thread);
     if (snoozesInFlight.has(key)) continue;
     if (!hasPermission(thread, true)) {
-      failures.push(m(msg("This connection cannot change threads.")));
+      failures.push(m(msg("This connection cannot change chats.")));
       continue;
     }
     if (!configLoaded(thread)) {
       failures.push(
         m(
           msg(
-            "This environment's server does not support snoozing yet. Update the server to wake this thread.",
+            "This computer's server does not support snoozing yet. Update the server to wake this chat.",
           ),
         ),
       );
@@ -1177,7 +1167,7 @@ export async function unsnoozeThreads(inputThreads: ReadonlyArray<Thread>): Prom
           { reportFailure: false },
         );
         if (result._tag === "Failure") {
-          failures.push(failureText(result.cause, m(msg("The thread could not be woken."))));
+          failures.push(failureText(result.cause, m(msg("The chat could not be woken."))));
           return;
         }
         succeededCount += 1;
@@ -1190,13 +1180,13 @@ export async function unsnoozeThreads(inputThreads: ReadonlyArray<Thread>): Prom
     const count = failures.length;
     alert(
       count === 1
-        ? m(msg("Could not wake thread"))
+        ? m(msg("Could not wake chat"))
         : m(
             msg`${plural(
               { count },
               {
-                one: part`Could not wake ${{ count }} thread`,
-                other: part`Could not wake ${{ count }} threads`,
+                one: part`Could not wake ${{ count }} chat`,
+                other: part`Could not wake ${{ count }} chats`,
               },
             )}`,
           ),
@@ -1213,15 +1203,13 @@ export async function pinThreads(inputThreads: ReadonlyArray<Thread>): Promise<n
   const eligible: Thread[] = [];
   for (const thread of threads) {
     if (!hasPermission(thread)) {
-      failures.push(m(msg("This connection cannot change threads.")));
+      failures.push(m(msg("This connection cannot change chats.")));
       continue;
     }
     if (!configLoaded(thread)) {
       failures.push(
         m(
-          msg(
-            "This environment's server does not support pinning yet. Update the server to use Pin.",
-          ),
+          msg("This computer's server does not support pinning yet. Update the server to use Pin."),
         ),
       );
       continue;
@@ -1258,7 +1246,7 @@ export async function pinThreads(inputThreads: ReadonlyArray<Thread>): Promise<n
         { reportFailure: false },
       );
       if (result._tag === "Failure") {
-        failures.push(failureText(result.cause, m(msg("The thread could not be pinned."))));
+        failures.push(failureText(result.cause, m(msg("The chat could not be pinned."))));
         return;
       }
       succeededCount += 1;
@@ -1268,13 +1256,13 @@ export async function pinThreads(inputThreads: ReadonlyArray<Thread>): Promise<n
     const count = failures.length;
     alert(
       count === 1
-        ? m(msg("Could not pin thread"))
+        ? m(msg("Could not pin chat"))
         : m(
             msg`${plural(
               { count },
               {
-                one: part`Could not pin ${{ count }} thread`,
-                other: part`Could not pin ${{ count }} threads`,
+                one: part`Could not pin ${{ count }} chat`,
+                other: part`Could not pin ${{ count }} chats`,
               },
             )}`,
           ),
@@ -1292,15 +1280,13 @@ export async function unpinThreads(inputThreads: ReadonlyArray<Thread>): Promise
   for (const thread of threads) {
     if (thread.pinnedAt == null) continue;
     if (!hasPermission(thread)) {
-      failures.push(m(msg("This connection cannot change threads.")));
+      failures.push(m(msg("This connection cannot change chats.")));
       continue;
     }
     if (!configLoaded(thread)) {
       failures.push(
         m(
-          msg(
-            "This environment's server does not support pinning yet. Update the server to use Pin.",
-          ),
+          msg("This computer's server does not support pinning yet. Update the server to use Pin."),
         ),
       );
       continue;
@@ -1327,7 +1313,7 @@ export async function unpinThreads(inputThreads: ReadonlyArray<Thread>): Promise
       );
       if (result._tag === "Failure") {
         claim.finish();
-        failures.push(failureText(result.cause, m(msg("The thread could not be unpinned."))));
+        failures.push(failureText(result.cause, m(msg("The chat could not be unpinned."))));
         return;
       }
       succeeded.push({ thread, claim, plan });
@@ -1338,13 +1324,13 @@ export async function unpinThreads(inputThreads: ReadonlyArray<Thread>): Promise
     const count = failures.length;
     alert(
       count === 1
-        ? m(msg("Could not unpin thread"))
+        ? m(msg("Could not unpin chat"))
         : m(
             msg`${plural(
               { count },
               {
-                one: part`Could not unpin ${{ count }} thread`,
-                other: part`Could not unpin ${{ count }} threads`,
+                one: part`Could not unpin ${{ count }} chat`,
+                other: part`Could not unpin ${{ count }} chats`,
               },
             )}`,
           ),
@@ -1363,14 +1349,14 @@ export async function regenerateThreadTitles(inputThreads: ReadonlyArray<Thread>
     const key = threadKey(thread);
     if (thread.titleRegeneration != null || titleRegenerationsInFlight.has(key)) continue;
     if (!hasPermission(thread)) {
-      failures.push(m(msg("This connection cannot change threads.")));
+      failures.push(m(msg("This connection cannot change chats.")));
       continue;
     }
     if (!configLoaded(thread)) {
       failures.push(
         m(
           msg(
-            "This environment's server does not support title regeneration yet. Update the server to regenerate thread titles.",
+            "This computer's server does not support title regeneration yet. Update the server to regenerate chat titles.",
           ),
         ),
       );
@@ -1393,14 +1379,12 @@ export async function regenerateThreadTitles(inputThreads: ReadonlyArray<Thread>
         );
         if (result._tag === "Failure") {
           failures.push(
-            failureText(result.cause, m(msg("The thread title could not be regenerated."))),
+            failureText(result.cause, m(msg("The chat title could not be regenerated."))),
           );
           return;
         }
         if (result.value?.status === "failed") {
-          failures.push(
-            result.value.message ?? m(msg("The thread title could not be regenerated.")),
-          );
+          failures.push(result.value.message ?? m(msg("The chat title could not be regenerated.")));
           return;
         }
         succeededCount += 1;
@@ -1436,12 +1420,12 @@ export async function markThreadsUnread(inputThreads: ReadonlyArray<Thread>): Pr
   const eligible: Thread[] = [];
   for (const thread of threads) {
     if (!hasPermission(thread)) {
-      failures.push(m(msg("This connection cannot change threads.")));
+      failures.push(m(msg("This connection cannot change chats.")));
       continue;
     }
     if (thread.latestRun?.completedAt == null) continue;
     if (!threadRuntimeCanArchive(thread.runtime)) {
-      failures.push(m(msg("This thread is working. Interrupt it first, then try again.")));
+      failures.push(m(msg("This chat is working. Interrupt it first, then try again.")));
       continue;
     }
     eligible.push(thread);
@@ -1457,7 +1441,7 @@ export async function markThreadsUnread(inputThreads: ReadonlyArray<Thread>): Pr
         { reportFailure: false },
       );
       if (result._tag === "Failure") {
-        failures.push(failureText(result.cause, m(msg("The thread could not be marked unread."))));
+        failures.push(failureText(result.cause, m(msg("The chat could not be marked unread."))));
         return;
       }
       succeededCount += 1;
@@ -1467,13 +1451,13 @@ export async function markThreadsUnread(inputThreads: ReadonlyArray<Thread>): Pr
     const count = failures.length;
     alert(
       count === 1
-        ? m(msg("Could not mark thread unread"))
+        ? m(msg("Could not mark chat unread"))
         : m(
             msg`${plural(
               { count },
               {
-                one: part`Could not mark ${{ count }} thread unread`,
-                other: part`Could not mark ${{ count }} threads unread`,
+                one: part`Could not mark ${{ count }} chat unread`,
+                other: part`Could not mark ${{ count }} chats unread`,
               },
             )}`,
           ),
@@ -1490,11 +1474,11 @@ export async function archiveThreads(inputThreads: ReadonlyArray<Thread>): Promi
   const eligible: Thread[] = [];
   for (const thread of threads) {
     if (!hasPermission(thread)) {
-      failures.push(m(msg("This connection cannot change threads.")));
+      failures.push(m(msg("This connection cannot change chats.")));
       continue;
     }
     if (!threadRuntimeCanArchive(thread.runtime)) {
-      failures.push(m(msg("This thread is working. Interrupt it first, then try again.")));
+      failures.push(m(msg("This chat is working. Interrupt it first, then try again.")));
       continue;
     }
     eligible.push(thread);
@@ -1527,8 +1511,8 @@ export async function archiveThreads(inputThreads: ReadonlyArray<Thread>): Promi
             msg`${plural(
               { count },
               {
-                one: part`Could not archive ${{ count }} thread`,
-                other: part`Could not archive ${{ count }} threads`,
+                one: part`Could not archive ${{ count }} chat`,
+                other: part`Could not archive ${{ count }} chats`,
               },
             )}`,
           ),
@@ -1547,7 +1531,7 @@ export async function confirmDeleteThreads(
   const targets = deduplicateLiveThreads(inputThreads);
   if (targets.length === 0) return new Set();
   if (!targets.every((thread) => hasPermission(thread))) {
-    alert(m(ACTION_FAILURE_TITLES.delete), m(msg("This connection cannot change threads.")));
+    alert(m(ACTION_FAILURE_TITLES.delete), m(msg("This connection cannot change chats.")));
     return new Set();
   }
   bulkDeleteInFlight = true;
@@ -1557,13 +1541,13 @@ export async function confirmDeleteThreads(
     const confirmed = await confirm({
       title:
         only !== null
-          ? m(msg("Delete thread?"))
+          ? m(msg("Delete chat?"))
           : m(
               msg`${plural(
                 { count },
                 {
-                  one: part`Delete ${{ count }} thread?`,
-                  other: part`Delete ${{ count }} threads?`,
+                  one: part`Delete ${{ count }} chat?`,
+                  other: part`Delete ${{ count }} chats?`,
                 },
               )}`,
             ),
@@ -1576,8 +1560,8 @@ export async function confirmDeleteThreads(
               msg`${plural(
                 { count },
                 {
-                  one: part`This ${{ count }} thread will be permanently deleted, including its terminal history.`,
-                  other: part`These ${{ count }} threads will be permanently deleted, including their terminal history.`,
+                  one: part`This ${{ count }} chat will be permanently deleted, including its terminal history.`,
+                  other: part`These ${{ count }} chats will be permanently deleted, including their terminal history.`,
                 },
               )}`,
             ),
@@ -1590,7 +1574,7 @@ export async function confirmDeleteThreads(
     const permitted: Thread[] = [];
     for (const thread of liveTargets) {
       if (!hasPermission(thread)) {
-        failures.push(m(msg("This connection cannot change threads.")));
+        failures.push(m(msg("This connection cannot change chats.")));
         continue;
       }
       permitted.push(thread);
@@ -1623,8 +1607,8 @@ export async function confirmDeleteThreads(
               msg`${plural(
                 { count: failureCount },
                 {
-                  one: part`Could not delete ${{ count: failureCount }} thread`,
-                  other: part`Could not delete ${{ count: failureCount }} threads`,
+                  one: part`Could not delete ${{ count: failureCount }} chat`,
+                  other: part`Could not delete ${{ count: failureCount }} chats`,
                 },
               )}`,
             ),

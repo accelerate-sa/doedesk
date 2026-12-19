@@ -14,7 +14,7 @@ import {
 } from "../layout/workspace/WorkspaceTabsContext";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { useNavigation, useNavigationState } from "@react-navigation/native";
+import { useNavigationState } from "@react-navigation/native";
 import { use, type ComponentProps } from "react";
 import { Platform, View } from "react-native";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
@@ -36,6 +36,7 @@ import { usePaneRole } from "../../components/ui/Pane";
 import { useGT, useMessages } from "gt-react-native";
 import { useDeveloperMode } from "../../doedesk/product";
 import { LOCK_SYMBOL } from "../privacy/privacySymbols";
+import { openAccount } from "../layout/account-presentation";
 
 export function SettingsRouteScreen() {
   const list = useSettingsListPlacement();
@@ -114,7 +115,6 @@ interface SettingsListSection {
 
 function ConfiguredSettingsRouteScreen() {
   const gt = useGT();
-  const navigation = useNavigation();
   const { isLoaded, isSignedIn, label: signedInLabel } = useCloudAuth();
   const { savedConnectionsById } = useSavedRemoteConnections();
   const accountLabel = !isLoaded
@@ -132,7 +132,7 @@ function ConfiguredSettingsRouteScreen() {
           label: gt`DoeDesk account`,
           value: accountLabel,
           disabled: !isLoaded,
-          onPress: () => navigation.navigate("SettingsAuth"),
+          onPress: openAccount,
         },
         environmentsRow(gt`Computers`, Object.keys(savedConnectionsById).length),
         {

@@ -29,6 +29,7 @@ import {
 import { appAtomRegistry } from "../state/registry.ts";
 import { resolveNitroApplicationActiveWakeup } from "./appStateWakeups.ts";
 import * as EnvironmentCache from "./cache.ts";
+import * as EnvironmentOwnedData from "./environmentOwnedData.ts";
 
 const unsupported = (feature: string) =>
   new ConnectionBlockedError({
@@ -81,6 +82,9 @@ const networkPathChanges = Stream.callback<"network-changed">((queue) =>
   ).pipe(Effect.asVoid),
 );
 
+// This module loads with the app, so it stands for when the process started.
+const processStartedAtMs = Date.now();
+
 const applicationActiveChanges = Stream.callback<
   "application-active-probe" | "application-active-long"
 >((queue) =>
@@ -88,6 +92,8 @@ const applicationActiveChanges = Stream.callback<
     Effect.gen(function* () {
       const nowMs = yield* Clock.currentTimeMillis;
       let backgroundedAtMs = currentAppState() === "background" ? nowMs : null;
+      // Only while the launch's own activation is still to come.
+      let launchedAtMs: number | null = currentAppState() === "active" ? null : processStartedAtMs;
       return onAppStateChange((state) => {
         if (state === "background") {
           backgroundedAtMs = Date.now();
@@ -98,8 +104,10 @@ const applicationActiveChanges = Stream.callback<
           nativeBackgroundDurationMs: lastBackgroundDurationMs(),
           fallbackBackgroundedAtMs: backgroundedAtMs,
           nowMs: Date.now(),
+          launchedAtMs,
         });
         backgroundedAtMs = null;
+        launchedAtMs = null;
         if (wakeup !== null) Queue.offerUnsafe(queue, wakeup);
       });
     }),
@@ -133,7 +141,9 @@ const layerCapabilities = Layer.succeedContext(
         if (session === null) {
           return yield* new ConnectionBlockedError({
             reason: "authentication",
-            detail: mNow(msg`Sign in to ${{ product: "T3 Connect" }} to connect this environment.`),
+            detail: mNow(
+              msg`Sign in to ${{ product: "DoeDesk Connect" }} to connect this computer.`,
+            ),
           });
         }
         const token = yield* session.readAccountToken().pipe(
@@ -146,7 +156,7 @@ const layerCapabilities = Layer.succeedContext(
               Effect.fail(
                 new ConnectionTransientError({
                   reason: "timeout",
-                  detail: mNow(msg`The ${{ product: "T3 Connect" }} session is unavailable.`),
+                  detail: mNow(msg`The ${{ product: "DoeDesk Connect" }} session is unavailable.`),
                 }),
               ),
           }),
@@ -154,7 +164,7 @@ const layerCapabilities = Layer.succeedContext(
         if (token === null) {
           return yield* new ConnectionBlockedError({
             reason: "authentication",
-            detail: mNow(msg`The ${{ product: "T3 Connect" }} session is unavailable.`),
+            detail: mNow(msg`The ${{ product: "DoeDesk Connect" }} session is unavailable.`),
           });
         }
         return token;
@@ -174,7 +184,7 @@ const layerCapabilities = Layer.succeedContext(
       ClientCapabilities.ClientPresentation.of({
         metadata: {
           // oxlint-disable-next-line t3code/no-untranslated-copy -- product name, stored by the server
-          label: "T3 Code Nitro",
+          label: "DoeDesk Nitro",
           deviceType: "mobile",
           os: Platform.OS === "android" ? "Android" : "iOS",
           surface: "mobile",
@@ -210,4 +220,5 @@ export const layer = Layer.mergeAll(
   layerPlatformConnectionSource,
   EnvironmentCache.layer,
   EnvironmentCache.queryStoreLayer,
+  EnvironmentOwnedData.layer,
 );

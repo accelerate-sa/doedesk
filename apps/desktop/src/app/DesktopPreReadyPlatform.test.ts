@@ -119,6 +119,7 @@ describe("DesktopPreReadyPlatform", () => {
               DesktopConfig.layerTest({
                 XDG_DATA_HOME: "/xdg",
                 APPIMAGE: "/Applications/current.AppImage",
+                T3CODE_HOME: " /home/alice/.t3-desktop ",
               }),
             ),
           ),
@@ -127,6 +128,7 @@ describe("DesktopPreReadyPlatform", () => {
         assert.equal(identity.desktopName, "com.doedesk.DoeDesk.desktop");
         assert.include(identity.desktopEntry ?? "", "Exec=/xdg/com.doedesk.DoeDesk/open-url %U");
         assert.include(identity.handler ?? "", "app='/Applications/current.AppImage'");
+        assert.include(identity.handler ?? "", "T3CODE_HOME='/home/alice/.t3-desktop'");
         assert.include(identity.desktopEntry ?? "", "Name=DoeDesk (Beta)");
         assert.include(identity.desktopEntry ?? "", "MimeType=x-scheme-handler/doedesk;");
         assert.include(
@@ -199,7 +201,8 @@ describe("DesktopPreReadyPlatform", () => {
     {
       platform: "linux",
       given: { "ozone-platform": "wayland", "disable-features": "Vulkan" },
-      expected: "Vulkan,WaylandWpColorManagerV1,MediaRouter,DialMediaRouteProvider",
+      expected:
+        "Vulkan,FontDataServiceLinux,WaylandWpColorManagerV1,MediaRouter,DialMediaRouteProvider",
     },
     {
       platform: "linux",
@@ -207,12 +210,12 @@ describe("DesktopPreReadyPlatform", () => {
         "ozone-platform": "wayland",
         "enable-features": "MediaRouter,DialMediaRouteProvider",
       },
-      expected: "WaylandWpColorManagerV1",
+      expected: "FontDataServiceLinux,WaylandWpColorManagerV1",
     },
     {
       platform: "linux",
       given: { "ozone-platform": "x11" },
-      expected: "MediaRouter,DialMediaRouteProvider",
+      expected: "FontDataServiceLinux,MediaRouter,DialMediaRouteProvider",
     },
   ] as const)(
     "passes one merged --disable-features on $platform given $given",

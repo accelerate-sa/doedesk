@@ -52,6 +52,7 @@
     ["organization"],
     "'s policy does not allow folder worktree layout commands."
   ],
+  "68ecf3560292ff70": "Let Claude and Codex shorten long chats while they work so you spend less time waiting. Codex applies the change on the next turn.",
   "5d32a2f2dc3fa825": "По умолчанию",
   "9166fb07e13f1ba7": "Когда вы вернётесь",
   "6df173423afc9e8e": "До истечения кеша (бета)",
@@ -3276,7 +3277,6 @@
   "fa8574804caba656": ["Спит на шаге ", ["step"]],
   "2f83677044ff3a39": ["В очереди за ", ["pool"]],
   "9857884318f5d36c": ["Запускает ", ["run"]],
-  "b587ba15d20394a8": ["Запусков в работе: ", ["count"]],
   "6826ad7049c1da32": "Ожидает",
   "3f4c4394275ba960": ["Ожидает шага ", ["step"]],
   "96e261ec462ae465": "Завершён",
@@ -3361,6 +3361,11 @@
     ["host"],
     ", затем повторите попытку."
   ],
+  "2aea3aa805c8854b": [
+    "This device's session on ",
+    ["host"],
+    " expired. Retry, or sign out of DoeDesk Connect and sign in again."
+  ],
   "27070f8173f4a22b": "Check that this device is signed in to the same DoeDesk Connect account as the host.",
   "a75dba9484df8611": [
     "On ",
@@ -3389,6 +3394,11 @@
   "f477b05468765f6c": "A VPN, firewall, or ad blocker on this device can block DoeDesk Connect.",
   "78e71c35396e1200": "VPN, файрвол или DNS-фильтр на этом устройстве может блокировать туннель.",
   "1a91e028fcc66d25": "Попробуйте другую сеть или добавьте прямой маршрут, например адрес Tailscale.",
+  "484b05191f1f1b71": [
+    "This device's sign-in to ",
+    ["host"],
+    " does not grant the required access. Retry, or sign out of DoeDesk Connect and sign in again."
+  ],
   "a13e24621d73dee1": [
     "Вход этого устройства на ",
     ["host"],
@@ -3451,6 +3461,7 @@
     ["host"],
     ", другому компьютеру. Добавьте его как отдельное окружение."
   ],
+  "c9fa639c856c9500": "Only an address DoeDesk Connect found can be paired directly.",
   "9e0bfb0117e752dd": "URL окружения недействителен.",
   "78b74c9039fcde9a": "Изменять можно только сохранённые окружения с bearer-токеном.",
   "3aebd53b885b54da": "Сохранённые bearer-учётные данные недоступны.",
@@ -4265,6 +4276,7 @@
   "217df3eaf284d623": ["The doedesk@", ["version"], " update failed."],
   "271334d88b8554f9": "Не удалось обновить сервер.",
   "bea831d808c58a30": "Не удалось обновить сервер:",
+  "fcb19c7d1c81d7fe": "DoeDesk tools",
   "7d58eea9b7b3617b": "Не удалось синхронизировать данные окружения.",
   "1f18ce565b54190e": [
     [
@@ -4448,7 +4460,6 @@
   "2623428ac6566efa": [["count"], " ч"],
   "0494da6b334ce1dc": [["count"], " д"],
   "99176868269d7231": "Ещё",
-  "d45dc451f6f567a2": "Упорядочить",
   "768276567a03861e": "Разобрать",
   "9d8419ae066f8832": "Изменить порядок",
   "a0e3354bdf2fe7d5": "Закрепить",
@@ -4727,7 +4738,6 @@
   "8596c2ed86e11334": "Недопустимый ответ потока речи.",
   "f821e2d5a7b9f13b": "Голосовое соединение закрыто. Запишите снова.",
   "08a665e9d68c0120": "Не удалось подключиться к живой расшифровке.",
-  "83d4b58f3b272668": "Голосовые записи ограничены пятью минутами.",
   "e5dd1bc7e06d05c5": "Не удалось отправить звук с микрофона.",
   "2aa7bc5b038bc9b2": "Не удалось завершить живую расшифровку.",
   "35bce3e0c031e2f9": "Не удалось сжать контекст",
@@ -4839,8 +4849,6 @@
     ]
   ],
   "55be5bf2ac6ed38e": [["first"], " и ", ["second"]],
-  "3ba83a8f5113c3a1": [["items"], ", ", ["next"]],
-  "b3b574a4fc90cc14": [["items"], " и ", ["last"]],
   "645318050ff9cf71": "Размышление",
   "fa44b4c161a9e427": ["Размышление (×", ["count"], ")"],
   "db156f54150910d9": [
@@ -6945,7 +6953,6 @@
   "e692e031f82cd6d3": "Редактор",
   "9cabf6351248fa9d": "Открыть в редакторе",
   "e24e37b097fc521a": ["Открыть в ", ["editor"]],
-  "1ca4b851c96e5ea6": ["Cannot open ", ["targetPath"], " because no computer is selected."],
   "4b4f401252a0a5d1": [
     "No available editor can open ",
     ["targetPath"],
@@ -7644,8 +7651,6 @@
   "0a11016604287688": "Найти на странице в браузере",
   "1e4799a24780496c": "Копировать ссылку на промпт",
   "e7c030ee935e6eff": "Копировать ссылку на промпт с репозиторием и моделью",
-  "39314babd17a059d": "Копировать ссылку на PR",
-  "265e4860b60cc85f": "Copy chat",
   "4e87b2502f8fd6f1": "Link pull request to chat",
   "521642b9445bb6f1": "Показать привязанные элементы",
   "ee6c5844f9bfa854": "Поделиться с гостем",
@@ -7769,7 +7774,6 @@
   "f844c41fac2d339c": "Текущий",
   "69154433587763c0": "Нет подходящих действий.",
   "bd804e12d62e8eda": "No matching commands, folders, or chats.",
-  "55d9530a0a1374e0": ["Настройки · ", ["section"]],
   "0462710704f77d56": "Системная",
   "4aba6b8ab9dc0484": "Светлая",
   "cfa1cbe98de1978a": "Тёмная",
@@ -8334,24 +8338,8 @@
   "665d27df5960e6b2": "Ожидание вашего компьютера…",
   "c65de112b48a66ed": "Добавить ссылку для сопряжения",
   "bc8ab792af1d656f": "Выполните на компьютере:",
-  "0ba14e4e920cfa00": "Или скачайте десктопное приложение",
-  "0e79b7a6508a6286": "Затем",
-  "363b9991fa23d36b": [
-    "Пропустите установку, если у вас уже есть ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3"
-    },
-    ". Если после установки",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3"
-    },
-    " не находится, добавьте в PATH папку, которую назвал установщик."
-  ],
+  "c83852c95cb47750": "Download the desktop app",
+  "cc80ddab04b4b37e": "Install the DoeDesk desktop app on that computer, then run this command in a terminal:",
   "ba27e7c4e7a7e907": "Не удалось открыть файл сочетаний клавиш",
   "36c667ef3056f8c7": "Неизвестная ошибка при открытии файла.",
   "72a2da9567734e5e": [
@@ -8787,42 +8775,21 @@
   "29a18fcd5f9d57b0": [["serverLabel"], " обновлён"],
   "4b827101f8a6eebf": ["Десктопное приложение перезапущено с версией ", ["version"], "."],
   "553f5e4b46613007": ["Reconnected on doedesk@", ["version"], "."],
-  "90d7f42565532a9d": "API буфера обмена недоступен при копировании команды обновления.",
-  "a44c52a5872e5f6a": "Не удалось скопировать команду обновления в буфер обмена.",
-  "d301890d58e8e79d": "API буфера обмена недоступен при копировании команды перезапуска.",
-  "2bf4d5fc40e2f0fa": "Не удалось скопировать команду перезапуска в буфер обмена.",
   "17816b4b1005aca4": [
     "Update the DoeDesk desktop apps on ",
     ["servers"],
     "? They will close and relaunch on those machines."
   ],
   "4b615738deb70c94": "Обновить все",
-  "fcd997c4fbc229c5": "Команда обновления скопирована",
-  "8b21f11b7c0996f8": "Команда перезапуска скопирована",
-  "00662e21d3287842": [
-    "Run `",
-    ["command"],
-    "` on ",
-    ["serverLabel"],
-    ", then restart doedesk with your usual options."
-  ],
-  "c9bcb7a0d1a69e07": [
-    "Stop doedesk on ",
-    ["serverLabel"],
-    ", then relaunch with `",
-    ["command"],
-    "` using the same subcommand and options. This does not update an installed doedesk command."
-  ],
-  "bb3c0629dd10fa7b": "Не удалось скопировать команду обновления",
   "3f42e0306048e3e9": [
     "Update the DoeDesk desktop app that runs the ",
     ["serverLabel"],
     "? It will close and relaunch on that machine."
   ],
   "791034d8f578b489": "Копировать команду обновления",
-  "e57d9acafee56822": "Копировать команду перезапуска",
   "bbcecf4812943489": "Обновить",
   "0f653542ff9c0cae": [["action"], ": ", ["serverLabel"]],
+  "b856005594fb0faf": "Update DoeDesk on that computer using the same source you installed it from.",
   "048a22fa4de22f96": "Обновите десктопное приложение на той машине, чтобы обновить этот сервер.",
   "8df5e79b235d946a": ["Генерация… (", ["count"], ")"],
   "d5c00487eb087c4c": ["Сгенерировать названия заново (", ["count"], ")"],
@@ -8856,17 +8823,6 @@
   "bc5ec5a92e253965": "Другое…",
   "0dd9c50df357f591": ["Отметить непрочитанными (", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["Удалить (", ["count"], ")"],
-  "e7a370a8c732c022": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Failed to snooze ", ["count"], " chat"],
-        "other": ["Failed to snooze ", ["count"], " chats"]
-      }
-    ]
-  ],
-  "de44fbe6ad334106": "Failed to snooze chats",
   "a317a39719fb52bf": [
     [
       "count",
@@ -8891,10 +8847,7 @@
   "bc906546ffe6698a": ["Delete chat \"", ["title"], "\"?"],
   "1eea5b4967296240": "This permanently clears conversation history for this chat.",
   "a7c783438aca0afd": "Failed to delete chat",
-  "6b504027210e3bb2": ["Folders: ", ["projects"]],
   "ccd56e7e68ef9aac": "Search folders",
-  "90a281ebed30fa10": "Search folders...",
-  "65046fec0ef1fff0": ["Folder settings for ", ["project"]],
   "68d8b1bec216fe5d": "Chat search results",
   "0a97d29c0dd39473": "Couldn't search chat messages",
   "583e90aa5d166e04": "No chats found",
@@ -8922,35 +8875,9 @@
   "663f4b255cfd45d7": "Разобранные",
   "3fa8f2db539948b2": "Загрузка",
   "4ca6e570d3bf4d50": "Could not load older chats. Retry",
-  "97049f2ae858e2ea": "No matching folders.",
   "7ddd265353e41cf5": "No folders yet",
   "625d7c0229c94752": "Show all folders",
   "99890f143826286c": "No chats yet",
-  "57f6a7a84e965183": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [["count"], " запроса ждут"],
-        "many": [["count"], " запросов ждут"],
-        "one": [["count"], " запрос ждёт"],
-        "other": [["count"], " запроса ждут"]
-      }
-    ],
-    " дольше ",
-    ["thresholdSeconds"],
-    " с."
-  ],
-  "f9bc0acb1ca61d7a": "Скрыть запросы",
-  "6e31427d97fded16": "Показать запросы",
-  "c53fad41bd81565b": "Некоторые запросы выполняются медленно",
-  "66a2c5194e53910c": [
-    "Начато ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "5a1318ba39deca58": [
     {
       "i": 1,
@@ -8978,6 +8905,7 @@
   "4f55be1fe16f685e": "Находится на другой машине, поэтому агент этой машины не может его прочитать. Удалите его или переключитесь обратно, чтобы отправить.",
   "edc49e42e6e68c6f": "Current chat",
   "8ecc43f4d8c3f9cc": ["Chat, ", ["title"]],
+  "1f39205a950be18d": "Some chats could not be updated",
   "91dd9851247de1ac": "это окружение",
   "02158996aa76f7f1": "Поиск…",
   "4fb8f22ba6bb3b31": "Ошибка поиска",
@@ -9008,6 +8936,7 @@
   "3cfff9baf0809826": "Запрос гостя",
   "fdfb7966ab932a7c": "Нужен ввод",
   "ffcfc3d5389fdadb": "Open chat",
+  "6d4d7fa4e32da95c": "This chat is in its own window",
   "f3de0e2fedbaace6": "Не удалось загрузить этот тред",
   "d6ae07014c991a94": "Chat unavailable",
   "bf4c8f27074d0422": "This chat is on a computer this app is not connected to.",
@@ -9479,8 +9408,6 @@
     },
     " в разделе «Привязанные элементы»"
   ],
-  "56f37ff8ca568059": "стек",
-  "6831e9a46cbd8939": "цепочка",
   "3326a14ee3ac5341": "Добавить в чат",
   "54346cbaeca965aa": "Копировать",
   "e210444d674a40d1": "Вставить",
@@ -9524,20 +9451,6 @@
   "66b997d9d8a1cf38": "No terminal sessions for this chat yet.",
   "9484aa306327a044": "Runs when a worktree chat starts, and when its folder is restored",
   "71d1f0719050cddb": "Runs when a chat's worktree is removed",
-  "1a76f4b5526ab8ac": "Let this folder run its worktree commands?",
-  "367986013b6c1e75": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " sets up worktree chats with its own commands from ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3.json"
-    },
-    ". They run on this computer with your permissions, outside any agent sandbox. You are asked again whenever their text changes."
-  ],
   "46807acd02a4ff72": "Подтвердить и продолжить",
   "720e66619feea1db": ["Репозитории в новом рабочем дереве: ", ["selection"]],
   "2dbf8e827eb27536": "Фильтр репозиториев",
@@ -9726,15 +9639,12 @@
   "3c857a9759c68dc6": "Генерация…",
   "a63790d180d14271": "Сгенерировать название заново",
   "9d28d58651b90271": "Отметить непрочитанным",
-  "37217296b2d03faf": "Переместить в проект…",
-  "73b1134b02efda15": "Продолжить на другой машине…",
-  "e11b7291dab5e338": "Show all folders",
-  "67e4f470a455ad23": ["Фильтр: ", ["project"]],
+  "3ecec373c764f512": "Move to folder…",
   "b4ee6e5547daceb1": "Turn into folder",
+  "bdc5b2a508c1aec1": "Continue on another computer…",
   "662e3aee2fab6995": "Авторазбор",
   "b342eb56e62beedd": "Как в настройках",
   "8f769eaef1b7d7e8": "Никогда",
-  "f84f0df066b9c31c": "Chat",
   "ca1f581a6e02a4ab": "Chat ID",
   "b7ced384db49504b": "Archive chat",
   "22cdd22bba830acc": "Удалить",
@@ -10058,7 +9968,6 @@
   "3a4c225aaed3fca1": "This computer does not support linking this pull request.",
   "9133f5853fb54758": "Обновление привязки прервано.",
   "a2aa9ead8070e476": "Не удалось убрать папку",
-  "347d633c4d0f5f91": "Could not start without a folder",
   "21db41cd2ce37666": "Настройки моделей не сохранены",
   "66e62841a76eeb10": "Не удалось загрузить сохранённые настройки моделей. Повторите попытку.",
   "de8fbb2569e34724": "Избранное не сохранено",
@@ -10072,7 +9981,6 @@
   "8df2dbefb38f01e9": "Настройка не сохранена",
   "98fbae839ccbf26f": ["Не удалось сохранить на ", ["label"], ": ", ["error"]],
   "b17960a16cc445b4": "Не удалось сохранить. Переподключитесь и сохраните снова.",
-  "917a4fde1c0f4874": "Обновите старые серверы, чтобы сохранить эту настройку.",
   "158b67f0784443e2": "Setting saved on some computers",
   "e75521c17d51ef09": ["Сохранено на ", ["environments"], "."],
   "5ddd22b70b76ed3e": "Открыть в боковой панели",
@@ -10097,9 +10005,6 @@
   "81af351059a24139": "This computer's server does not support pinning yet. Update the server to use Pin.",
   "439a47f073c9b06a": "This computer's server does not support reordering pinned chats yet. Update the server to reorder pins.",
   "1fa28b54bcd8eca6": "Update this computer's server to reorder active chats.",
-  "c1800a3e0f53adea": "Unpin chat \"this chat\"?",
-  "cc40dec713803bc6": ["Unpin chat \"", ["title"], "\"?"],
-  "997a324064d78e88": "This will move the chat out of your pinned section.",
   "2a97716398036556": "Chat deleted, but navigation failed",
   "e7948a6f2bea1555": "Не удалось отменить архивацию",
   "c3a4ff574be03697": "This chat is the only one linked to this worktree:",
@@ -10633,13 +10538,13 @@
   "d3287679a6193a80": "Выполняется",
   "2188eee8f81b0f51": "Открыть субагента",
   "b90e87f4b7125237": "Подробности",
-  "16dc67f5429d8bae": "Фоновая работа",
   "cd4d7b3556bc9fdf": "Вставленное изображение ещё не скопировалось. Вставьте его снова через мгновение.",
   "3a630343c380cc91": "Вывод терминала нельзя добавить к ответу на вопрос.",
   "f18898795b277134": "Сначала ответьте на вопрос или закройте его, затем добавьте в чат.",
   "8178a60ae9696668": "Обновите сервер, чтобы отправлять файлы вместе с ответами на вопросы",
   "ed9c6eb7c5321dcf": "Прикрепите прерванный файл снова или удалите его",
   "9c1fd8d1616cfe23": "Прикрепите прерванные файлы снова или удалите их",
+  "ed740185f0e9cd97": "Secret keys can only be used in an existing Unmasked chat. Send the first message without a key.",
   "2221248c726b52db": "Выберите хотя бы одну модель.",
   "971b21465081ce11": "Отправка по готовности",
   "e847c4fa08f1dd2f": "Resume chat",
@@ -10696,7 +10601,6 @@
   "e38bf97205b942a4": "Choose a folder above to start a chat",
   "b198557c2db37891": "Connect an AI tool to send a message",
   "aa043d5d3cbc027c": "Использовать предложенный промпт",
-  "1729510a38d64340": "Расшифровка в реальном времени",
   "f8f53a7be3e36bb7": [
     "Переключиться на",
     " ",
@@ -10942,9 +10846,7 @@
   "50fbd8d1734a2f2a": "Расшифровка…",
   "bcf43ae7b6c16ae5": "Очистка…",
   "21755d6e9eaa5f1c": "Начать голосовой ввод",
-  "3a81dfd73de98e14": "Отменить голосовой ввод",
   "6d1165b931746846": "Пропустить",
-  "7a69052b947a709b": "Завершить голосовой ввод",
   "f2b995a78c426a3c": ["Спрятанные промпты: ", ["count"], ". Открыть тайник."],
   "fdef2f64c0315320": "Тайник",
   "d016468aeddc1f00": "(пусто)",
@@ -11272,7 +11174,6 @@
   "1b701d046029f013": "Не удалось открыть файл в браузере",
   "e302f2ff8b95e12b": "Не удалось скопировать относительный путь",
   "62464c2e857ca14f": "Не удалось скопировать полный путь",
-  "b0f0eb1ac68d5dc8": "API буфера обмена недоступен.",
   "c0da2587fc795ced": "Предпросмотр медиа",
   "ca22903258f8a238": "Открыть во встроенном браузере",
   "46377bad527326ed": "Скачать",
@@ -11329,6 +11230,7 @@
       "v": "v"
     }
   ],
+  "c6db766aac11cf9e": ["Turn off ", ["server"], " for agents in DoeDesk"],
   "247271111f0b1553": ["Войти в ", ["server"]],
   "03266c0790a8be16": ["Вход в ", ["server"], " выполнен"],
   "b80fd5732d9c5266": [["server"], " needs a sign-in in DoeDesk"],
@@ -11376,8 +11278,6 @@
   "f63797c21bb56041": "Open parent chat",
   "54667f9a590bed16": "Загрузить более ранние ходы",
   "95e434270986b514": "Загрузка более ранних ходов…",
-  "d4f75b155683fe16": "Загрузка пропущенных ходов…",
-  "d97ed11658559960": "Загрузить пропущенные ходы",
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " токенов"],
   "be8f34b3eb795bd9": "Не удалось загрузить работу. Нажмите, чтобы повторить.",
   "af6bc7ae73374c91": "Загрузка истории работы",
@@ -11848,7 +11748,6 @@
       }
     ]
   ],
-  "84abaaf04253aea5": "Работа ждёт свободного процессора или диска, поэтому агенты работают медленно.",
   "74e11fa4858279e7": "Память",
   "1c528b5b00db717f": ["Доступно ", ["available"]],
   "2a38ecc77815d9a8": "Агенты постоянно ждут, пока система освобождает память.",
@@ -12042,32 +11941,36 @@
   "a5c773ea160bd33a": "Закрыть поиск",
   "4a4f474fd09e90fd": ["Переносится на ", ["machine"]],
   "735861fe5a3126ac": ["Продолжается на ", ["machine"]],
-  "54636ba8f7b5d514": "Этот тред перенесён сюда через ограниченную связь",
-  "e12d120334726a46": [
-    "Его агент может менять только то, что ",
+  "9f0aa4971aa513d8": "This chat was moved here over a limited link",
+  "9e11324f3f5c0027": [
+    "Its agent can change only what ",
     ["origin"],
-    " запустил здесь, и не может использовать связи этой машины, пока вы не сделаете тред обычным."
+    " started here and cannot use this computer's links, until you make it a normal chat."
   ],
-  "f98692d4248cd7c5": "Не удалось сделать тред обычным",
-  "7f7d9cafe0ef59ce": "Сделать обычным тредом",
+  "2723cc9ff7f3eafd": "Could not make it a normal chat",
+  "5b8bf0b678fe85d7": "Make it a normal chat",
   "25acf871e04fd9e1": ["Перенесётся на ", ["machine"], ", когда закончится этот ход"],
   "baf64071cc2e04c5": "Если отправить сообщение, он останется здесь.",
   "a7035bda0397843c": "Не удалось отменить перенос",
   "7741c39a6118bd1b": "Оставить здесь",
   "9fc74d4e879282e0": ["Переносится на ", ["machine"], "…"],
-  "fa8c2a354a92a66a": ["Этот тред продолжается на ", ["machine"]],
+  "0b5ca302fcbe7ae1": ["This chat continues on ", ["machine"]],
   "99203222db28dd1c": "Эта копия доступна только для чтения.",
   "be370e07948a1bd6": ["Открыть на ", ["machine"]],
   "8b89c0dbe806dc05": ["Не удалось перенести на ", ["machine"]],
   "54aa046892677e0e": "Повторить",
-  "ad21c43bec138cbf": ["Не удалось перенести тред на ", ["machine"]],
-  "eb1ec0903b8ed338": "У этой машины нет привязанных машин.",
+  "72ee09f4b081c53d": ["Could not move the chat to ", ["machine"]],
+  "34e14ee96dbb863c": "This computer has no linked computers.",
   "36b67972144524cb": "Привяжите машину в Настройках",
-  "6984eaf8ef935d1e": "Перенести тред",
+  "657b3fa71c8a8cc5": "Computer to continue on",
+  "140e9caa5dd25169": "Add folder and move",
+  "62be9dd1fffd411f": "Move chat",
   "66e4b3e778f6dc5b": ["Перенести на ", ["machine"]],
-  "5c22704c8f35eb62": "Продолжить на другой машине",
-  "f174b5d3c91658f9": "Тред переносится вместе с перепиской и кодом, включая неотправленные коммиты и незакоммиченные изменения. Эта копия станет доступной только для чтения.",
-  "619892264737e0aa": "Опрашиваем привязанные машины…",
+  "041dd861d99b42d7": "Continue on another computer",
+  "353fd83a123ea9a2": "Only Unmasked chats can move to another computer.",
+  "40137bb48b6204ec": "The chat moves with its files, including unpushed commits and uncommitted changes. This copy becomes read-only.",
+  "e3b5bdeeed781da1": "Your chat and its files will move to the computer you choose. You can still read the chat here.",
+  "0bd0b1a04b93853c": "Asking linked computers…",
   "560be3ec0622a04c": "выполняется",
   "f854bef94bef8739": "ошибка",
   "5eec9a47686ed263": "остановлен",
@@ -12230,7 +12133,6 @@
   "77dfbefcf82a7a2e": "Запрос разрешения",
   "d59f43c16eeb635a": "Подтверждение доступа приложения",
   "bc19acf16bc1916c": "Запрос доступа приложения",
-  "9c65d76ca030950f": "Ожидание подтверждения",
   "b7419ed1c775db7e": "Процесс провайдера завершился. Прервите или перезапустите запуск, чтобы ответить.",
   "d7dd8bda8962c48f": "Вставленный текст",
   "fe4de810346fe1ef": ["Review masking for ", ["label"]],
@@ -12282,7 +12184,6 @@
   "e294915783acc627": "Ошибка вызова инструмента",
   "8ecb601325fea12b": ["Открыть ", ["title"]],
   "a3e92ec389fdc608": "Open created chat",
-  "26f19b29f7ec5525": "Open subagent chat",
   "aec92ac66bd5bbda": [
     {
       "t": "span",
@@ -12682,14 +12583,12 @@
   "42508215e37784c2": "Don't ask",
   "0e91b4d2362cd685": "Change files and run commands without asking.",
   "f3e628efe079a3fc": [["organization"], " ограничивает треды режимом «", ["mode"], "»."],
-  "56231bdea4e60ee0": "Computer and worktree",
   "4a5b2fa42b4f00e5": "Ветка и пул-реквест",
   "aa3c0b142e86e0b7": "Изменения",
   "89b47ad6c14843e3": "Серверы",
   "bc3eb65b3b8e1dd9": "Родословная",
   "ae019410a77801db": "Задачи агента",
   "8adb8d5bf0dd8021": "Нагрузка на машину",
-  "cbe29abb29b7b6e7": "Окружение и рабочее дерево",
   "eff1bc5c16169972": "Скрипты проекта",
   "65ffeb57c792abf4": "Происхождение и побочные чаты",
   "be81ceabbb653b72": ["Редактирование ", ["label"]],
@@ -12803,7 +12702,6 @@
   "da42facd035a4101": "Не удалось скачать его из источника.",
   "0eb20c05c6f7254f": "Достигнут лимит вложений.",
   "ee0fa654072fd5eb": "Черновик отклонил это вложение (дубликат или достигнут лимит вложений).",
-  "039df9e164b8d20c": "Switch response model for this chat",
   "7622fc5f36567f48": "Задать побочный вопрос в новом боковом чате",
   "fc03ea4f0b8998b7": "То же, что /side",
   "cdba0f49a3696806": "Начать новый сеанс; предыдущие сообщения останутся видны",
@@ -16491,7 +16389,6 @@
   "ec4bf0bce12d6b9c": "Привязка...",
   "3e42814d5a07cf27": "Привязать",
   "2fa87a620c5db1e0": "Привязать пул-реквест",
-  "23f2b45061b632a2": "Attach a pull request to this chat by its URL, or by its number for this chat's repository.",
   "0c29d9cc83d6b7a4": "Не удалось сохранить доступ для мейнтейнеров",
   "0132728080519974": [
     [
@@ -17520,17 +17417,6 @@
   "0bfeccb3889fefd7": "Комментарий",
   "c92c71007261fb79": "Ревью отправлено",
   "1549a5d96bbb3b25": "Одобрить",
-  "30f9faf608c0b074": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "Запрос на изменение одобрен",
-        "mr": "Мерж-реквест одобрен",
-        "other": "Пул-реквест одобрен"
-      }
-    ]
-  ],
   "0521b5748d7f17ca": "Запросить изменения",
   "3b15f9504d621ef8": "Не удалось отправить ревью",
   "796008d45d7ae861": "Хост отклонил ревью. Черновик сохранён, можно попробовать снова.",
@@ -18333,29 +18219,6 @@
   "7c5965fd825c7b1e": "Dismiss from chat",
   "5f029a6440de2840": "Привязанные элементы недоступны",
   "a21e23f7fa3aee2d": "The chat's computer is not available.",
-  "7079fde621bea037": [
-    [
-      "openCount",
-      "plural",
-      {
-        "few": [["openCount"], " открыто"],
-        "many": [["openCount"], " открыто"],
-        "one": [["openCount"], " открыт"],
-        "other": [["openCount"], " открыто"]
-      }
-    ],
-    " · ",
-    [
-      "linkCount",
-      "plural",
-      {
-        "few": [["linkCount"], " привязано"],
-        "many": [["linkCount"], " привязано"],
-        "one": [["linkCount"], " привязан"],
-        "other": [["linkCount"], " привязано"]
-      }
-    ]
-  ],
   "106c1bf3308a8c33": "Отслеживается: агент проснётся, когда завершатся проверки, кто-то оставит комментарий или в ветке появится конфликт",
   "15a560968264b0ed": "Открыть",
   "a4e0e1e0bad3dcd8": "Нет привязанных пул-реквестов",
@@ -18853,19 +18716,13 @@
   "d63271c7d563fbea": "Удалить",
   "a71dbfe78544267d": ["Удалить ", ["title"]],
   "fb251db4b273aebf": "Archived chat action failed",
-  "2670fe65b60c9671": "Loading archived chats",
-  "9b613c6d4cd17b56": "Could not load archived chats",
-  "a666c62168f8ceb4": "No archived chats",
-  "04d53af09208c6d8": "Checking connected computers.",
-  "e62f9edddd998a5e": "Archived chats will appear here.",
   "5792186af998d39a": [
-    "Archived",
-    " ",
+    "Архивирован ",
     {
       "i": 1,
       "v": "v"
     },
-    " · Created ",
+    " · Создан ",
     {
       "i": 2,
       "v": "v"
@@ -18922,7 +18779,6 @@
   "c70997735272aa6c": "Скопируйте токен и выполните сопряжение из другого клиента по доступному адресу этого бэкенда.",
   "13488d9b83ff07dc": "Поделиться",
   "5adbfd44f824ee4e": "Подключаться к этой машине через",
-  "8da0cf9e4d783da6": "Копировать только код",
   "ee9a4237b04b3cf5": "Для этого адреса нет QR-кода. Другое устройство, отсканировав loopback-ссылку, подключится само к себе; скопируйте URL для использования на этой машине.",
   "415be9664d98e332": "Это устройство",
   "ee9249732796c1e0": "Использовать в другом приложении (MCP)",
@@ -18974,7 +18830,6 @@
   "e05df18a60c4310e": "Общая политика",
   "1a242d5421628927": "Определяет, может ли выполняться фоновая работа после срабатывания интервала.",
   "77fdf9a4e5c0285d": "Обновлять статус удалённых веток в фоне.",
-  "a28418c4fb8f07c2": "секунд",
   "ec045fc4902f8611": "Интервал проверки провайдеров",
   "bae66b38e31db722": "Обновлять доступность, версии и состояние авторизации провайдеров. Каталог моделей обновляется вместе с проверкой обновлений провайдеров.",
   "4105164e21ea3baf": "Монитор питания хоста",
@@ -19325,6 +19180,11 @@
     "Another doedesk at ",
     ["path"],
     " runs first in a new terminal. Remove it to use DoeDesk's."
+  ],
+  "b45992594dbe45e8": [
+    "Run DoeDesk's CLI as `doedesk` from any terminal in WSL (",
+    ["distro"],
+    ")."
   ],
   "8434dec162b4a9f8": "Run DoeDesk's CLI as `doedesk` from any terminal.",
   "497204e7b2dfae2d": [
@@ -20013,7 +19873,9 @@
   "ead3fcfb887f845b": "Добавить маршрут",
   "cc0b642bad761dcd": "Используется",
   "9270e2da9105b813": "Вход отклонён",
+  "695ece094e5dc91c": "Removed when you sign out of DoeDesk Connect or switch accounts.",
   "191fa21f1cfda1ef": "Хост отклонил вход с этого устройства. Повторите сопряжение по этому адресу через «Добавить маршрут».",
+  "90e626ecdd7fb976": "Pair this address so it keeps working without DoeDesk Connect. The host lists this device under Sharing & access.",
   "219bc3612d646a01": "Удалить маршрут",
   "e2095f820dbc3072": ["через ", ["route"]],
   "b6c07ff58fac32f9": "Этот браузер",
@@ -20521,7 +20383,7 @@
   "b5bff551bd7a6858": "Поле ввода: начать или закончить диктовку",
   "2f33fd4ba878579a": "Очередь: отправить первое сообщение в очереди",
   "f86dc7ceaa1160a9": "Очередь: изменить последнее сообщение в очереди",
-  "c08f5feaa6b6b142": "Pull Request: Copy Link or Chat",
+  "63051e4c3024b33c": "Copy Link: Right Panel or Chat",
   "7becdc6f3255bcdb": "Боковая панель: показать/скрыть",
   "1f7a97cb2d7aeefd": "Навигация: назад",
   "c772c85d5f2f8eea": "Навигация: вперёд",
@@ -20646,25 +20508,28 @@
   "9d32746c0e493ffb": "Бета",
   "a6f77a48312051c1": "Group sidebar chats by folder. Pinned chats stay on top, and Snoozed and Settled stay below the folders.",
   "694a8c8ba1753af5": "Boring sidebar (group by folder)",
+  "320d0b6d999783f0": "In the sidebar, choose Add to group… or Move to group… (under Organize if shown). Forks and agent-started chats join automatically. Subagents stay separate.",
+  "8f7ba99ba5a34f87": "Chat groups",
+  "dc6998ada1f52dc5": "Tint a chat group and its chats with the group's icon color.",
   "2140403a76772df9": "Show folder chats on two lines: the title, then the items you place on the sidebar chat card in Appearance.",
   "6601877529f4e924": "Двухстрочные строки в папках",
   "1be5e085f4e1ed20": "Share a chat with a guest who watches it live in a browser and sends messages you approve. Sign in to DoeDesk Connect to use guest links.",
   "8d64869059ad6f90": "Гостевые ссылки",
   "1716a29d1df7c006": "Linked computers",
+  "e8a097a0bd0c66c2": "link peer another computer vps agents work there handoff pairing code",
   "d6959839cbb7f658": "Run multi-step workflows from files in the workflows folder of this server's DoeDesk home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.",
   "b43641ed4dc3539a": "Воркфлоу",
   "1740c3938dd7faa9": "Сколько пропущенных запусков каждый воркфлоу хранит в истории. Более старые пропущенные запуски удаляются; запуски, которые что-то сделали, сохраняются всегда.",
   "a8db80235fa5f820": "Сбросить число хранимых пропущенных запусков",
   "b02798098387a77e": "Хранимые пропущенные запуски",
   "bb45f1f3e73b1a88": "Разные",
-  "29ab0972d1681363": "Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan. Needs Codex 0.165+. Claude chats update on restart.",
   "ab8c13ed56c1c28b": "Предлагать следующий промпт",
   "cea057438c993a2c": "Lets every AI tool share the MCP servers that need a sign-in (OAuth). DoeDesk signs in once and keeps the sign-in out of each tool's config. Servers signed in elsewhere sign in again here. Open chats switch over when their AI tool restarts.",
   "889c35cc22f62748": "Шлюз MCP",
   "a9a30551ce8c448f": "Хосты устройств Simlock",
   "93d9c781a951e5be": "On a Mac, clone new worktrees from a checkout cached in the DoeDesk home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
   "eaa192350a5a77de": "Быстрый checkout рабочих деревьев",
-  "c883c4e2a030429c": "На выбранных компьютерах используются разные режимы обратной связи от агентов.",
+  "8d51ff1224ad5b3a": "The selected computers use different agent feedback modes.",
   "81db114dcfa23e26": "Обратная связь от агентов",
   "a362f1ad7970e568": [
     "Share a chat with a guest who watches it live in a browser and sends messages you approve. Needs DoeDesk Connect: link this machine in",
@@ -20675,16 +20540,6 @@
       "c": "Sharing & access"
     },
     ". Turning it off stops every guest link."
-  ],
-  "bff0033ea41eb38e": [
-    "Позвольте агентам отсюда работать на ваших других машинах, а их агентам — здесь. Включите это на каждой машине, затем привяжите их в разделе",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Подключения"
-    },
-    ". Пока выключено, по привязке ничего нового не запускается; запущенные задачи завершатся."
   ],
   "391ebc51dd7498b7": [
     "Let the Device panel lease simulators and emulators from your own",
@@ -21101,7 +20956,6 @@
   "cb07d6a2663a0d1d": "Действия не настроены.",
   "b6153d9339da71e2": "при разборе",
   "bb6cd3da051f9de8": "предпросмотр · только десктоп",
-  "5790d2ab528c6e11": "Commands that run in this folder's checkout or its worktree, with optional shortcuts.",
   "ad1f1aefc728e522": "В копиях разные действия",
   "05cca2c86b13b183": "Сузьте выбор выше до одной копии, чтобы изменить её список. Действие, добавленное здесь, добавится во все выбранные копии.",
   "90e03ca401b2b7cc": "t3.json недействителен",
@@ -21109,7 +20963,6 @@
   "df4cf566c6d08a4b": "Импорт скриптов",
   "2aaeffe4fe3d29d7": "Импортировать из t3.json",
   "84f1752d64c3152e": "Добавить действия, объявленные в этой копии, без предварительного редактирования.",
-  "3b893da0373ab50e": "Добавить действие",
   "e08d64b0d446f217": "This provider is not available on this computer.",
   "ac497701853768ee": [["provider"], " выключен."],
   "200ff55eaf23c2f1": [["provider"], " недоступен."],
@@ -21503,7 +21356,6 @@
   "0cd1d572e8d4d0de": "Дополнительные аргументы CLI, передаваемые pi --mode rpc при запуске сеанса.",
   "5de5b5e2925cbf52": "Ограничен одним репозиторием, проектом или рабочей областью. Создайте его в настройках Bitbucket этого элемента.",
   "9e5b039959e38eb3": "С API-токеном вместо токена доступа.",
-  "cdeb60d92a16086a": "Даёт доступ ко всем репозиториям, доступным вашему аккаунту Atlassian. Выдайте ему доступ на чтение и запись к репозиториям и пул-реквестам, а также read:user:bitbucket и read:workspace:bitbucket.",
   "733db4a56e82c7a4": "Токен git.cafe, используется раньше CAFE_TOKEN и cafe login, чтобы GitCafe работал без входа в CLI.",
   "cac6fd72a138de86": "например, --chrome",
   "517b443f80c8d58e": "например, 300000",
@@ -22064,6 +21916,9 @@
   "0f484a0f0e6fd385": ["Загрузка запланированных задач в ", ["environments"]],
   "b8a4f85c2d1fe38e": ["Не удалось загрузить запланированные задачи: ", ["environments"]],
   "8e9ec7138b378b59": ["Нет задач в ", ["environments"]],
+  "faab207ae3158c75": "Daily at 09:00",
+  "14954347400aca07": "Upcoming deadlines",
+  "309cb790d31344c0": "List deadlines in the next seven days and name the source file for each one.",
   "c234d189cb320d47": "Не запускалась",
   "fc52382a95ac165d": "Выполняется",
   "5ff891d376a6312e": "Успешно",
@@ -22148,6 +22003,7 @@
   "54a91ff60df73f67": "Выполняется в",
   "3af6b855fc86faeb": "Unavailable computer",
   "7fb7c49543b38696": "например, Проверить ошибки в Sentry",
+  "0489f8468b4331bb": "e.g. Upcoming deadlines",
   "38775e05c299a255": "Select a folder",
   "855b8ea5de8616f2": "Путь к копии",
   "86d681e02962bb29": "Промпт",
@@ -22452,7 +22308,6 @@
   "e387469f5fc5f7b1": "Sidebar chat rows",
   "7ab7e47220db2448": "Состояние файлов диффа по умолчанию",
   "705185649eb930eb": "Изменения пробелов в диффе",
-  "462923364881e9ec": "Заранее открывать панели пул-реквестов и изменений",
   "086390aaf8ac8864": "Показывать навыки в меню /",
   "a8b9148b7c375981": "Поле ввода с форматированием",
   "707775b217e0ff0b": "Сочетание для отправки",
@@ -22503,6 +22358,7 @@
   "82543348aaa9171f": "Developer mode",
   "76fe26bbd888a7eb": [["modifierLabel"], " + Enter для многострочных промптов"],
   "1c1ab7ec5097e10c": ["Всегда ", ["modifierLabel"], " + Enter"],
+  "102422467d22ce3f": "Show the panel when your agent starts another agent to help with a task.",
   "0c806b0d379af99e": "Показывать форматированный Markdown при вводе.",
   "38eb041dfa98da64": "Сбросить поле ввода с форматированием к значению по умолчанию",
   "eeaf7e17a6924e98": "Когда Enter отправляет промпт, а когда вставляет новую строку",
@@ -22565,7 +22421,6 @@
   "ff16061e72d7207b": "Сбросить состояние файлов диффа к значению по умолчанию",
   "2af9803f8d97f2e2": "Свёрнуты",
   "0f2f621b14cb9594": "Развёрнуты",
-  "ac6e0ccffc526b89": "Сначала открывать привязанные пул-реквесты. Иначе открывать «Изменения» при правках не менее 3 файлов или 50 строк.",
   "04f0afcb696860e0": "Сбросить заблаговременные панели к значению по умолчанию",
   "e236d9498b1d538f": "When to compact an idle Claude chat over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.",
   "04bc8141d4e08d3b": "Reset compact idle chats to default",
@@ -24066,14 +23921,15 @@
   "11592ace39c0c917": "Reset chat title instructions to default",
   "4a1a459e284d0d3e": "Заголовки в несколько слов. Начинай с главной темы.",
   "66029954dc3532cb": "MCP-серверы",
-  "c2bd661a64635587": "MCP servers apply to the whole computer. Select All folders to change them.",
+  "f3975a052ed3a3c2": "These servers apply to the whole computer. Select All folders to change them.",
   "f0636125267e255b": ["Не удалось выйти из ", ["server"]],
   "7f29049c25857579": ["Выполнен выход из ", ["server"]],
   "50c4ca8304c74866": ["Не удалось удалить ", ["server"]],
   "e63d54d19bfab6c5": [["server"], ": удалено"],
+  "cf3d1aaf7572c56f": ["Remove ", ["server"], " from DoeDesk"],
   "3945df5ce3096fc9": ["Выйти из ", ["server"]],
   "ca1bdac0c5379462": ["Проверить ", ["server"], " снова"],
-  "4f9386d0bebc066a": ["Ещё для ", ["server"]],
+  "d5e14f01c2476df7": ["Turn ", ["server"], " back on for agents in DoeDesk"],
   "68175de4e6df4d1d": ["Удалить ", ["server"], "?"],
   "9dfc114ad2115827": "Found in your AI tools",
   "ac0e43322ffe0fa7": "Показать серверы из",
@@ -24109,9 +23965,10 @@
   "1513719fec2eab1c": "Выполнен вход",
   "09699211838572a5": "Требуется вход",
   "4cfc9c05b5b568d7": "Другие серверы",
+  "cf781fa71c1107d5": "Agents in DoeDesk will stop loading this server. The original config stays in place. You can turn it back on under Found in your agents.",
+  "73a094698b1997c2": "DoeDesk signs out unless another configuration uses this sign-in.",
+  "36aa3ecdf163f138": "Agents stop getting it from DoeDesk.",
   "ce3e67b64d87bb9c": "Выход…",
-  "54850d14004cd4a2": "AI tools stop getting it from DoeDesk, and DoeDesk signs out of it.",
-  "8626b676855450b6": "AI tools stop getting it from DoeDesk.",
   "8024cde98d794286": "Servers from your AI tools' own configs. Adding one copies it to DoeDesk without changing their files.",
   "47ffa15df7292233": "Reading your AI tools' configs…",
   "212a47c7f334fea5": "Couldn't read your AI tools' configs",
@@ -24120,9 +23977,9 @@
   "ae1dd68af3ea5ffc": "All AI tools",
   "e9f4c03a60bb16e0": "Источник",
   "1c5d25b5c3efcf91": "Транспорт SSE",
-  "21e94917129d1ec8": "Добавлен",
+  "3c766236db179d26": "Added",
   "3b7f35692d960ae2": "Не поддерживается",
-  "954a6cf2ca4a8afd": "Добавить",
+  "b4ce606f830ca86e": "Add",
   "885c3f0f158e54e3": "Системный моноширинный",
   "fcb3d30a4941a9ff": "Сбросить шрифт интерфейса к значению по умолчанию",
   "cd06083d34011f56": "Всё, кроме блоков кода и терминала.",
@@ -24194,8 +24051,6 @@
   "d6680863aecd5aad": "Баланс точности и скорости для выбранных языков по эталонным бенчмаркам Handy.",
   "99c5bc662e896a52": "Быстрее, чем «Рекомендуется», на этом эталонном оборудовании, при достаточной точности.",
   "56f4cf580fe3fccc": "Более высокая точность при большем эталонном времени обработки для выбранных языков.",
-  "842f60f1e7756e7f": "Живой предпросмотр",
-  "a7e74fc6f2e96237": "Показывает слова в черновике по мере речи, ещё до окончания записи.",
   "0e49a875f4e8853c": "Перевод",
   "e8ec4ed1bb30bb41": "Может записывать английский текст из речи на другом языке. Чтобы использовать, включите «Переводить на английский».",
   "07eef13e9bd59a25": "Добавьте слова через запятую",
@@ -24222,7 +24077,6 @@
   "dc6f407ba5e69d41": "Модель в памяти",
   "eeb001ea5e6cefc8": "Не удалось выгрузить модель",
   "ab732b0fa2fbcd09": "Потоковая расшифровка",
-  "ee06631d954671d1": "Расшифровывать во время записи. Выключите, чтобы расшифровывать после остановки; это может помочь, если живая расшифровка отстаёт.",
   "8fa4062d32019264": "Эта модель не поддерживает нативный потоковый режим.",
   "4bf3d831ca39ec14": "Оборудование",
   "be6d7b9987b33ec2": "Auto uses the computer’s GPU when it has one.",
@@ -24255,7 +24109,6 @@
   "170505c0489f4421": "Закрыть проверку модели",
   "a836a4f621b15434": "Apple Speech (недоступно)",
   "f08f50f15e5fb4d4": "Управление ключом",
-  "84f46bbfb6d142e3": "Ввод",
   "c24ee4d1a8a1787a": "Голосовой ввод использует первый подключённый микрофон из этого списка.",
   "6b881c141776e1a9": "Сочетание для диктовки",
   "e8cf331376ab432d": "Режим сочетания для диктовки",
@@ -24266,8 +24119,6 @@
     " не может расшифровывать аудио локально. Выберите другое место."
   ],
   "74f386d545336418": "Где ваша речь превращается в текст.",
-  "cb197e3b23ebaaa1": "Chosen computer (unavailable)",
-  "320abe0769b33737": "unavailable computer",
   "466fedece1f482ae": "Модель",
   "b04d07a7e53f477b": "Модель OpenRouter, которая расшифровывает ваш диктант.",
   "5e9c9a38a3605adb": "Проверяем, какие языки поддерживает модель…",
@@ -24347,7 +24198,6 @@
     ["choiceId"],
     "» используется дважды."
   ],
-  "c407a37a035c8612": "Multiple hosts match this SSH destination. Select the computer to edit its hosts.",
   "95718a00df63ac3d": "Expo Simulators",
   "7d2a93d7aab29b08": [
     "До ",
@@ -24427,14 +24277,11 @@
   "d24360a12084d5f5": "Connect a computer to save this setting.",
   "3bb7f5848dd09137": "Connect the selected checkouts, or update their computers, to reset this override.",
   "83281dc42b1c3c93": "Connect the computers to reset these overrides.",
+  "544ad53db6b00c00": "This setting no longer exists in the DoeDesk version this environment runs.",
   "bb07d11abf370eed": "Подробности фоновой политики",
   "0a8e9faa011e7f80": ["Сбросить «", ["title"], "» к значению по умолчанию"],
   "c0b6755ebd063022": "Сбросить переопределение к значению по умолчанию",
   "e84e6c201ab89df1": "Сбросить на унаследованное значение",
-  "249d75bddf0e8542": "This connection lacks permission to change settings on the primary computer.",
-  "3e0927c313eefdc3": "Reconnect the selected computer to change this setting.",
-  "78e2ae1876308601": "Environment-wide setting. Select a computer to change it.",
-  "dd505bb2c77a6bd9": "Saved on this device. Select All folders to change it.",
   "ccbead9531c6f3ea": "Mixed across selected computers",
   "e31d1aae9cac6ae0": "Overridden for this folder",
   "d8e7674da43f3186": "Унаследовано из t3.json репозитория",
@@ -24508,6 +24355,7 @@
   "31ca09a5a167e0ab": "типографика дополнительно промпт код терминал шрифт семейство размер отдельно",
   "a21b972592cbd8b3": "типографика текст оттенки серого сглаживание macos тонкий",
   "11d55d2e33a6a8b3": "длинные строки блоки кода диффы предпросмотр файлов",
+  "eac34d267f0e3cc9": "right side panel diff changes browser resize size every all chats",
   "4bc9c8f199937a22": "combine matching repositories computers sidebar",
   "39194bef4bf64ce3": "скрыть показать боковая панель вкладки пул-реквесты задачи использование",
   "2fea401eb27de3d9": "sort folders sidebar manual created recent",
@@ -24521,7 +24369,6 @@
   "c5fe746ec731243f": "доступность a11y экранный диктор nvda jaws voiceover orca экранный диктор речь объявлять читать вслух сообщения активность шаги",
   "d52775d3ff94cebe": "accessibility a11y screen reader nvda jaws voiceover orca narrator window title tab title alt tab taskbar chat status order working approval",
   "da95254852b510b8": "beta share guest invite link teammate watch doedesk connect tunnel",
-  "5100b41c18d510a4": "бета привязать другой компьютер vps агенты работают там делегировать",
   "d0529ff91b865c44": "masking anonymize personal data PII OCR document reading entity detection provider Azure AWS Google Presidio Mistral Reducto own service API key sign in account",
   "04dd0cf7ebb7e998": "image screenshot photo redact black box censor OCR reading tool scan PDF attachment withhold cover graphics drawing unreadable",
   "161bae6664b097b5": "sealed confidential documents worker small model local server endpoint Chat Completions Responses API key",
@@ -24536,7 +24383,6 @@
   "be1ae8795916d52f": "privacy policy legal version",
   "250a9fc4b7e8bbda": "бета воркфлоу workflow надёжные запуски автоматизация шаги расписание webhook папка",
   "ad9c3407cab83d7a": "воркфлоу история хранение удалить старые пропущенные запуски webhook workflow history retention skipped runs",
-  "7e4e0b984dd8e00d": "бета tab автодополнение предсказать следующее сообщение claude codex подсказка",
   "68cb5aca87d53d1d": "бета mcp сервер шлюз gateway вход oauth токен claude codex коннектор прокси",
   "6c09c8eca7fa5da8": "Хосты устройств Simlock (альфа)",
   "f64cfb78d6194173": "бета альфа simlock callstack симулятор эмулятор ios android пул аренда шлюз",
@@ -24573,7 +24419,6 @@
   "70b8c36ffa9244b8": "дифф игнорировать пробелы правки по умолчанию",
   "3d6868c98d7d9bc1": "свёрнуто развёрнуто свернуть развернуть файлы пул-реквест pr код вкладка",
   "569646fa8c570d95": "стопкой раздельно рядом единый встроенный вид",
-  "3e887183b5762f70": "заблаговременно автоматически открывать дифф пул-реквест pr правая панель агент завершение",
   "4a474a930795b92a": "меню команд доллар $ слеш /",
   "6f260bda07e34519": "поле ввода форматирование tiptap жирный курсив markdown стили wysiwyg",
   "6aa85bf2d9d5f5e1": "enter return command ctrl многострочный промпт новая строка поле ввода",
@@ -24661,10 +24506,10 @@
   "461a015c5a76d153": "команды скрипты настройка запуск dev-сервер checkout рабочее дерево t3.json импорт",
   "fa837fdbe5649031": "отслеживаемые папки несколько репозиториев рабочая область code-workspace пересканировать добавить папку",
   "d4537f2d57a1fedd": "Computer icon",
-  "1101a5eddb2993e3": "значок компьютера боковая панель mac mini studio ноутбук десктоп сервер облако vm",
+  "ddaddddb98b7be0d": "computer glyph sidebar mac mini studio laptop desktop server cloud vm",
   "5c848638dd4603b3": "выключить включить отключить локальный сервер агенты только удалённо перезапуск",
   "58a065da212cdd50": "Доступ по сети",
-  "9664d6196205ab00": "открыть бэкенд удалённый сопряжение локальный компьютер интерфейсы хост перезапуск",
+  "e7dc8a58cc036ec4": "expose backend remote pairing local computer interfaces host restart",
   "e40a92cba662a890": "serve magicdns конечная точка удалённый защищённая сеть",
   "01dece065b5e9a9c": "windows subsystem linux distro second server folders stop windows backend restart wsl only",
   "8e35418e7d8df684": "управляемый туннель облако другие устройства удалённые туннели лимит t3 chat",
@@ -24676,8 +24521,8 @@
   "2871d7ead7da3488": "мобильные push-уведомления live activities облако туннель",
   "918229b38ab2c831": "Туннель предпросмотра",
   "f3ad6fb1c4a347e5": "localhost loopback перенаправление портов открыть на этом устройстве вкладки браузер трансляция безопасность port forwarding",
+  "b33170f529f000d0": "This computer",
   "c9830652a255727f": "подключения сервер бэкенд локальный удалённый доступ административные разрешения область ссылки сопряжения qr-код авторизованные клиенты сеансы отозвать конечная точка",
-  "7a08bf5ecf7df3eb": "привязать другой компьютер vps агенты работают там передача код сопряжения",
   "9613bc648d2ccf12": "add pair backend host code ssh config agent tunnel saved doedesk connect",
   "4bfcc5874edbfbc4": "Балансировка нагрузки",
   "ded1b1d15d9a5425": "automatic machine computer resources cpu memory capacity preference weight shared folders",
@@ -24789,7 +24634,6 @@
   "5724fd35ccb37df8": "Only folders can be added as folders",
   "0cce98da41cd2b79": "Drop files on a chat to attach them.",
   "daa852246901be81": "Drop folders to add folders",
-  "48fd5559566d388a": "Скрыть уведомление",
   "8331636ba4228be0": [["agent"], " (общий)"],
   "c153f5c952ec25fd": [
     [
@@ -24842,12 +24686,10 @@
   "20de429f218cecde": [["name"], " перегружен"],
   "cc68f10e6c5a1150": "Агенты постоянно ждут, пока система освобождает память, и могут перестать отвечать. Остановка самого крупного агента поможет остальным.",
   "86bfd4007360f1b2": "Когда диск заполнится, агенты начнут завершаться с ошибкой. Удалите ненужные рабочие деревья.",
-  "08e5ef49b3015424": [
+  "183eba9c243c1ca0": [
     ["free"],
-    " left where DoeDesk keeps its data and worktrees. AI tools fail once it is full. Remove worktrees you no longer need."
+    " left where DoeDesk keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
   ],
-  "79c1175191d93fb9": "Большую часть времени работа ждёт свободного процессора, поэтому агенты и сборки работают медленно.",
-  "a6932d527b6e3772": "Большую часть времени работа ждёт чтения и записи на диск, поэтому агенты работают медленно.",
   "3bcac46e6636e88c": [
     [
       "count",
@@ -24938,7 +24780,6 @@
       }
     ]
   ],
-  "4eee0e126aaba815": "Скрыть уведомление о пробуждении",
   "57547b68bf57238e": "Wake chat now",
   "36965e40e30c52c2": "Waiting to sync with its computer",
   "374dac09151d4578": "Ожидает",
@@ -24960,7 +24801,6 @@
   "db45278f48b184d8": "Unpin chat",
   "4851fe12e61ec84b": "Скрыть уведомление о пробуждении",
   "4fca00950ff1db87": "Обновление заголовка",
-  "6bf3499c98fc67f2": "Проснулся",
   "367a5c0ecba80e91": "Un-settle chat",
   "7f637caa1c2e55b6": "Settle chat",
   "a50ebf873ed7e8af": [
@@ -25040,6 +24880,7 @@
   "f2b9f0ec0a0cdd88": "Не удалось начать загрузку обновления",
   "090e7070ddac5217": "Проверка обновлений…",
   "8c7ca771b5379228": "Не удалось обновить всё",
+  "4bf3858a881c2958": ["Update DoeDesk to ", ["version"], " manually on this machine."],
   "59872434619c8cae": [["tooltip"], ": ", ["detail"]],
   "27800417c1db21cd": "Примечания к обновлению",
   "9dd53d8800e2c835": "Сборка Intel на Apple Silicon",
@@ -25553,8 +25394,8 @@
       "v": "v"
     }
   ],
+  "f7c71bdb49d08eff": "DoeDesk cannot show limits for ChatGPT connections. View your usage in ChatGPT, or use a Codex CLI subscription login to see limits here.",
   "2cd4213c736eacba": "No provider on the selected computers reports subscription limits.",
-  "87f5d0c61b335f38": "Смотрите использование в ChatGPT через подключённый аккаунт.",
   "d57eef71f53204b9": "Стоимость",
   "794c799ae95f95cd": "Без цены",
   "f22f04439026c7a9": "Токены",
@@ -26419,5 +26260,1022 @@
   "3c0251c48f1b09b1": "Открыть гид",
   "f105ebba00bd4f07": "Не удалось запустить гид по ревью",
   "9aff987d7d1f2410": "Чтобы возобновить обновления, в настольном приложении откройте «Настройки» → «О программе» и выберите «Перейти на стабильную версию».",
-  "e2df128c745e08bc": "Перейти на стабильную версию"
+  "e2df128c745e08bc": "Перейти на стабильную версию",
+  "a412efdadf33bfca": "Эта модель поддерживает аудио. В настройках голоса можно включить исходное аудио.",
+  "86e2b95d33827ca8": "Настройки голоса",
+  "fb3692e31c480e22": "Записать аудио",
+  "e5b62c3f63ffccc9": "Прикреплять запись без расшифровки, если модель поддерживает аудио.",
+  "50b334d6f70f8d11": "Исходное аудио",
+  "80b5e637e4e2b99b": "Комментарии должны быть привязаны к строке внутри diff.",
+  "d168aa43f84324d6": "Проверить проект и базовую ветку",
+  "ae5217891f33d8de": "Доступ агента 24 ч",
+  "e2e8254c030c566c": "Скрыто от агента",
+  "9be4e622660e62f6": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Запусков в работе: ", ["count"]],
+        "many": ["Запусков в работе: ", ["count"]],
+        "one": ["Запусков в работе: ", ["count"]],
+        "other": ["Запусков в работе: ", ["count"]]
+      }
+    ]
+  ],
+  "fb333d76045b519b": "Это устройство больше недоступно. Откройте его снова, чтобы продолжить.",
+  "b4761d662bed1fc9": "Не удалось создать ветку от последнего ответа.",
+  "4794fd5ae2302a97": ["Всегда разрешено: ", ["count"]],
+  "cb0cedce492117a7": "Из кэша",
+  "4b4347a583a51a97": "Ждёт вас",
+  "2b33fbdee40824e8": "Ждёт вас",
+  "94d9357656f20c22": ["Ждёт вас · ", ["tasks"]],
+  "c28f422543af48ca": "Всегда разрешать в этом проекте",
+  "73ae933280f91012": "Синхронизация тредов...",
+  "5ef0f0c490befdec": ["Отклонено · ", ["label"]],
+  "dd7a0e610bf902ea": ["Остановлено · ", ["label"]],
+  "9853fc48123a72bc": ["Ошибка · ", ["label"]],
+  "07376fb60aafbb40": ["Отклонено · ", ["path"]],
+  "fab434b13ad60559": ["Остановлено · ", ["path"]],
+  "ab679a5ba95bf9b2": ["Не удалось создать ", ["label"]],
+  "ff98175d9ea0ed3b": ["Не удалось изменить ", ["label"]],
+  "2c35be7a859941f0": ["Создание ", ["label"]],
+  "c58b93a7d1fc5b54": "Issue",
+  "5649bccf3f4872ad": ["Не удаётся открыть ", ["targetPath"], ": окружение не выбрано."],
+  "cfbdf75fdb0c8102": "Свой фронтенд",
+  "3fe91fa543770231": "Настроить…",
+  "a348c948219c6dbf": "Вернуть встроенный фронтенд",
+  "7ce4baaec52762dd": "Вернитесь в главное окно, чтобы начать боковой чат.",
+  "646a8bc95b317f8c": "Копировать тред",
+  "a98430e73239726f": "Добавить проект",
+  "7bb1f03cc97c271a": "Не удалось добавить проект",
+  "49bebc42afdc9546": "Имя этой папки заканчивается пробельным символом, который нельзя сохранить в пути проекта. Переименуйте папку и выберите её снова.",
+  "01059eb93804de5a": "Добавить проект",
+  "b7d923328bbaa631": ["Добавить панель (", ["shortcut"], ")"],
+  "0deb66c028bd202e": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Не удалось отложить ", ["count"], " треда"],
+        "many": ["Не удалось отложить ", ["count"], " тредов"],
+        "one": ["Не удалось отложить ", ["count"], " тред"],
+        "other": ["Не удалось отложить ", ["count"], " треда"]
+      }
+    ]
+  ],
+  "a775ec2c21165f4b": "Не удалось отложить треды",
+  "f6781685f0d26730": "Добавить в группу…",
+  "78b96e6088c4cb45": "Убрать из группы",
+  "2a75a0477e58f02c": ["Проекты: ", ["projects"]],
+  "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
+  "c5411f9b4e5753a8": "Поиск проектов...",
+  "a39800db88f2d5c6": ["Настройки проекта ", ["project"]],
+  "44ef83b3044fe629": "Не удалось обновить группу треда",
+  "69b4919df47f81df": "Проверьте подключение и повторите попытку.",
+  "3f6d72fd4277b411": "Добавить в группу",
+  "1d712cbfb1c36bc6": "Название группы",
+  "c14ef1651db95d7f": "Открыть тред",
+  "4d6f7abb7c73b034": "Стек",
+  "0c48e9d021669ff5": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "запроса на изменение",
+              "mr": "мерж-реквеста",
+              "other": "пул-реквеста"
+            }
+          ]
+        ],
+        "many": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "запросов на изменение",
+              "mr": "мерж-реквестов",
+              "other": "пул-реквестов"
+            }
+          ]
+        ],
+        "one": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "запрос на изменение",
+              "mr": "мерж-реквест",
+              "other": "пул-реквест"
+            }
+          ]
+        ],
+        "other": [
+          ["count"],
+          " ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "запроса на изменение",
+              "mr": "мерж-реквеста",
+              "other": "пул-реквеста"
+            }
+          ]
+        ]
+      }
+    ]
+  ],
+  "75564189a4660dd1": "Найти в терминале",
+  "f438fadd0a448d3c": ["Скрыть терминал (", ["shortcut"], ")"],
+  "e78f574e0e98f656": "Скрыть терминал",
+  "7e8476e7306acabe": "Разрешить этому проекту выполнять свои команды рабочих деревьев?",
+  "eb50e9faa38ad9eb": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " готовит треды в рабочих деревьях собственными командами из ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "t3.json"
+    },
+    ". Они выполняются на машине этого окружения с вашими правами, вне песочницы агента. Вопрос будет задан снова при каждом изменении их текста."
+  ],
+  "d5fee41d56b41893": "Фрагмент файла",
+  "da60b023e109ece8": ["Изображение, ", ["name"], ", ", ["size"], ", ", ["status"]],
+  "c15e52da0ef2e91b": "Переместить в группу…",
+  "acddde18cffaf642": "Переместить в группу",
+  "f5abe37d221769d7": "Новая группа…",
+  "d485924edc843cf7": "Не удалось начать без проекта",
+  "44b60fcd0e8fdf12": "У этого подключения нет прав на изменение настроек в выбранном окружении.",
+  "54604e3f4e62f601": ["Открепить группу «", ["name"], "»?"],
+  "a7c968e6e1d16e87": "Треды группы будут убраны из раздела закреплённых.",
+  "d1b05dce314d9c1e": "Открепить тред «этот тред»?",
+  "d76787f796274a3c": ["Открепить тред «", ["title"], "»?"],
+  "6695b76e97426e7a": "Тред будет убран из раздела закреплённых.",
+  "636ff2633ab8e813": "Использовать встроенный фронтенд",
+  "49e356fb6a8bc6f1": ["Сохранить в поле ввода (", ["shortcut"], ")"],
+  "b667ece21d884a48": ["Сохранить и отправить (", ["shortcut"], ")"],
+  "5b77aa0071e5b735": "Отправить",
+  "3c8a9de1773bb67a": "Удалить комментарий?",
+  "abac141768d80661": "Продолжить редактирование",
+  "9aea90dd2673afd1": "Изменить высоту вывода команды",
+  "d95c0ec500affcbd": "Скрыть",
+  "a3a757da09429992": "Фоновая работа",
+  "f375755981ab2e2b": "Устраните повторы имён ключей перед отправкой.",
+  "32137d14e14a2f21": "Перед отправкой защитите или удалите ожидающие ключи.",
+  "107939c6a1f8b95e": "Для ответа нужно выбрать вариант. После ответа проверьте вставленные ключи в черновике.",
+  "ceb38970ff933095": "Не удалось защитить все ключи. Попробуйте ещё раз.",
+  "6f4555929091e289": "Защитить ключ",
+  "c26bcadea290b1d5": ["Защитить все (", ["count"], ")"],
+  "dfbb301a7642e809": "Окружение отключено",
+  "af3f008d527296eb": "Остановить голосовой ввод",
+  "6756ae8537340415": "Esc отменяет запись",
+  "44efb3045fac788d": "Отменить загрузку",
+  "f0b5887a12663c84": "Нажмите на микрофон, чтобы начать диктовку.",
+  "392217ef284328ee": ["Читать тред на ", ["label"]],
+  "44217ed844aab32e": ["Больше не предлагать вход в ", ["server"]],
+  "7833bb766b06f6d4": "Больше не спрашивать",
+  "34866ffe6c166212": "Отключить",
+  "f43fa890850a3e27": "Отключён",
+  "6e033e6754f40bdd": "Включить",
+  "015a485547489ae6": "Сообщений пока нет",
+  "e899a947a2091ee6": "Имя ключа",
+  "0754bbb9be3c7dbc": "Вставить как есть",
+  "9b20df3e21a3d401": "Переименовать",
+  "8cbef9d49220e19b": "Имя ключа повторяется",
+  "8322e484448eb9c1": "Заменить существующий",
+  "17a26127d9e6c769": "Создать группу",
+  "7b4d06aad54be0a2": "Chats stay in their current lists.",
+  "fe7cbb7c366db384": "Ключ целиком появится в черновике, а после отправки — в истории чата.",
+  "b1ce6149856a7fd3": "Ждёт вас",
+  "8fb2556815ae2a75": "Открыть тред субагента",
+  "63765670d612e2c0": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " активных агента"],
+        "many": [["count"], " активных агентов"],
+        "one": [["count"], " активный агент"],
+        "other": [["count"], " активного агента"]
+      }
+    ]
+  ],
+  "0a669d9783403000": "Открыть дифф",
+  "e7f7a1847aaf1a15": "Микрофон не найден",
+  "d7cb45af5c78b157": "Локальная копия или рабочее дерево",
+  "0f8f5455c3cd666f": ["Создан файл ", ["label"]],
+  "e33b2780c2056117": ["Изменён файл ", ["label"]],
+  "9b9e4718603d7ee4": "Сменить модель ответа для этого треда",
+  "18617c48ad63b6fb": "Ответвить от последнего ответа",
+  "3a642798c6a63f6d": "Спрятанные упоминания тредов принадлежат другому окружению",
+  "766a05f89d701f65": "Восстановите этот промпт в окружении, которое может читать эти треды.",
+  "fca93266dde179b4": "Защитите или удалите ожидающие ключи, прежде чем отложить черновик.",
+  "1d693f240f41851d": "Цитировать",
+  "fa7de5b27d4622aa": "Открыть в новой вкладке",
+  "dcb66ca96253d444": "Цитировать выделение в поле ввода",
+  "d1e9fedec3944e77": "Комментировать выделение",
+  "742ebcf8df19d4d8": "Комментировать",
+  "04251538afa1eaf4": "Владелец",
+  "ee4d104c54e60bd3": "Агенты",
+  "c58ba8b3cb30b7ea": "Импортировать проекты и их треды",
+  "f77d000c0710f066": "Включить",
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " хочет слить в ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "8ee720af9d54a762": "Предпросмотр недоступен",
+  "21143872c444ccc5": "Не удалось загрузить артефакты",
+  "8a1f9bbe21d7c3c8": "Назад",
+  "5eb8c8980296dbfb": "Далее",
+  "c317fa79a76d4963": "Исходный код",
+  "552a619e54d5a384": "Для этой версии нет артефактов",
+  "fbbc0fcfaa7c13a2": "Артефакты",
+  "f398801cdffd7c63": "Вы одобрили",
+  "7a05b13179a956f4": "Без доступа на запись ваше одобрение видно, но не засчитывается в обязательные ревью.",
+  "a3d03da7c8b9912e": [
+    "привязан",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d2645d42c8609ac7": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Привязано: ", ["count"]],
+        "many": ["Привязано: ", ["count"]],
+        "one": ["Привязано: ", ["count"]],
+        "other": ["Привязано: ", ["count"]]
+      }
+    ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Открыто: ", ["count"]],
+        "many": ["Открыто: ", ["count"]],
+        "one": ["Открыто: ", ["count"]],
+        "other": ["Открыто: ", ["count"]]
+      }
+    ]
+  ],
+  "dbffeb94bb6f66bb": "Копировать другое",
+  "414c9ade40857df8": "Номер",
+  "f123603fdca4349c": "Проверки не проходят",
+  "f73f0112ae73e143": "Ваше ревью",
+  "a96d64f451f486ff": "Проверки выполняются",
+  "c4da46c1c7f9360f": "Требуется ревью",
+  "8bab2d861adc005b": "Готов к слиянию",
+  "6b283ade3bc91978": "Проверки проходят",
+  "9ac86d9a92dfda2c": "текущий",
+  "bbfee7d6375fc94b": [["position"], " из ", ["count"]],
+  "f52752fa2ecef485": "Текущий",
+  "1def7da6605df6de": "Недавние треды",
+  "8e36744e6d4d7f62": "Отпустите, чтобы открыть",
+  "45b09710cf223ed7": "Скрывать на экране обнаруженные адреса электронной почты, IP-адреса и ключи API. Некоторые данные могут остаться видимыми. Отправляемый и копируемый текст не меняется.",
+  "772d0adcbd112f30": "Open a chat in its own window, from its title or right-click menu.",
+  "5fc224ab51aaa63f": "Chat pop-out windows",
+  "a81738c75c1f0847": "Режим трансляции",
+  "2b918a120ee107fa": "стрим демонстрация экрана конфиденциальность секреты",
+  "ce7343f1a6a75184": "beta popout pop out detach floating standalone chat window",
+  "c5c414a4a5df7d17": "Open chats at your last message",
+  "b248f0d328e78d43": "Загрузка архивных тредов",
+  "27c561953cf60eb0": "Не удалось загрузить архивные треды",
+  "e15dec65e9af7991": "Нет архивных тредов",
+  "d0091af66f464127": "Проверка подключённых окружений.",
+  "de02a440be900529": "Архивированные треды остаются здесь и могут быть восстановлены в любой момент.",
+  "478049513e5dde48": "Архивируйте тред",
+  "f0e943bdf993c7da": "Из его меню на боковой панели.",
+  "96e36e0333af5535": "Разобранные треды",
+  "ce399c8daf2eb57c": "Убран из разобранных.",
+  "6926af8ef81aa40a": "Десктоп",
+  "e29138233134f2b1": "Телефон",
+  "b496347fa0c25ab7": "Планшет",
+  "cf351d5d12aa11e4": "Бот",
+  "a04b8b310b86dada": "Копировать только код",
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "few": "секунды",
+        "many": "секунд",
+        "one": "секунда",
+        "other": "секунды"
+      }
+    ]
+  ],
+  "985671631c3dd1db": [
+    "Установлено в WSL (",
+    ["distro"],
+    ") в ",
+    ["path"],
+    ". Откройте новый терминал WSL, чтобы использовать."
+  ],
+  "ca0f6bae3560bbc1": [
+    "Installed in WSL (",
+    ["distro"],
+    ") at ",
+    ["path"],
+    ", which is not on your PATH yet. Add its folder to your PATH to run `doedesk`."
+  ],
+  "2a2a42b92a143046": "Этот хост устройств больше не существует.",
+  "ab997b43212e2afa": "Этот хост устройств больше не существует.",
+  "a18ad75272919742": "Недавние треды: следующий",
+  "ce5ca2a15e248983": "Недавние треды: предыдущий",
+  "5e8bbccb58ddd7fe": "Чат: процитировать выделенное",
+  "b81f5fc9003057ee": "Тред: предыдущий ход",
+  "173fd40dfa216f55": "Тред: следующий ход",
+  "30d79ff11cedf981": "Тред: Переключить статус прочтения",
+  "36cb362e5532a52c": "Отключить простую боковую панель",
+  "2538540e3b2f58ed": "Включить простую боковую панель",
+  "ccc1e5c173b087a2": "Простая боковая панель (группировка по проектам)",
+  "5e44213d3518a6cd": "бета группа связанные треды боковая панель машины добавить в группу переместить в группу упорядочить по темам проекты ответвления субагенты",
+  "99c4949cd0ea1f7b": "beta chat group tint colour background highlight sidebar",
+  "76d55f86413808ad": "Фон цвета группы",
+  "8c876bf61f962449": "Показывать предполагаемое следующее сообщение в пустом поле ввода после хода, если провайдер это поддерживает. В вебе и на компьютере его вставляет Tab, на телефоне — пробел. Каждое — дополнительный кешированный запрос в рамках вашего плана. Открытым тредам может понадобиться перезапуск, чтобы применить изменение.",
+  "bfe8496c33b2169d": "Фоновое сжатие",
+  "ef9d2fa913e924e7": "Этот MCP-сервер больше не существует.",
+  "53504c3ce6a2d7d3": "Действия по умолчанию",
+  "863dde9b86f04626": "Наследуются всеми проектами в этом окружении, если не переопределены.",
+  "eafd7a8385a152ce": "Запускается в копии или рабочем дереве каждого проекта, с необязательным сочетанием клавиш.",
+  "fc15ae821dce55c3": "Запускается в этой копии или её рабочем дереве, с необязательным сочетанием клавиш.",
+  "35d8256c1b3e02ba": "Добавить",
+  "1fc8349c3ff7e61a": "Ваши проекты",
+  "6a1b4100eb1d93cb": "Даёт доступ ко всем репозиториям, доступным вашему аккаунту Atlassian.",
+  "f747f15315fb3022": "Создать API-токен",
+  "077259073ec2e2e7": "Запланированных задач пока нет",
+  "8720730f7ea3535c": "Choose a folder and a time. When your task runs, the result appears in a chat in the sidebar.",
+  "b4a448c0c71dc178": "Как проходит запуск",
+  "007a765ab70443ef": "По расписанию",
+  "9267358c7f6a87a7": "The task starts at its scheduled time if the computer is running.",
+  "f7f0a9d69c94e53c": "В своей рабочей области",
+  "4ce15579e4080e97": "In the folder you choose",
+  "97a623ff8f124677": "Копия проекта или новое рабочее дерево с выбранной вами моделью.",
+  "686e8c353118ca39": "The agent works on the task with the model you chose.",
+  "ff19f24f49d49faf": "As a chat",
+  "a9ad7f4e8ea0ece7": "Open the chat in the sidebar to read the result.",
+  "6c58d7f5133ae3a8": "Начать с примера",
+  "e28153207f21dbf5": "Ежедневно в 02:00",
+  "c7ad0565a997b609": "Ночная проверка зависимостей",
+  "a9578aef80c2bf95": "Обновить устаревшие зависимости и открыть PR, если тесты проходят.",
+  "e8026bc1ecebaeb9": "По будням в 09:30",
+  "90fc242e314d8070": "New documents",
+  "4e185b626e9a46a3": "Summarize documents added since yesterday and list any requests for a reply.",
+  "6e3e60deba762662": "Разбор новых задач",
+  "4d9fd9a664938601": "Пометить метками и кратко описать задачи, открытые со вчерашнего дня.",
+  "3a213909e52af774": "Каждые 6 часов",
+  "59b2126cc3651bcb": "Recent changes",
+  "7d682ce5abcb4f6f": "List files updated in the last six hours and summarize each change.",
+  "6cb54d08789d796f": "Следить за нестабильными тестами",
+  "0b56144cfba079e9": "Перезапустить нестабильный набор и сообщить о тестах, упавших дважды.",
+  "b2c855fe7aff25cf": "Дата запуска",
+  "43ce31475247915b": "Автоматически обновлять CLI провайдеров",
+  "f1dda22dd1fee9bf": "Устанавливать новые CLI провайдеров, когда ни один агент не работает. Требуется проверка обновлений провайдеров; закреплённые и установленные вручную CLI не затрагиваются.",
+  "51bac5d7ec223674": "Все окружения",
+  "4982cc81f15d2b83": [
+    [
+      "count",
+      "plural",
+      {
+        "few": "дня",
+        "many": "дней",
+        "one": "день",
+        "other": "дня"
+      }
+    ]
+  ],
+  "80d58a3fd4e4212a": "Проект",
+  "ab87d14b862648c5": "Этот генератор текста больше не существует.",
+  "1ed037385c0ab77b": "Серверы этого проекта",
+  "c05d6d0dace18dc4": "Их получают только агенты, работающие в этом проекте.",
+  "87fb3f6be3f8e816": ["Отозвать разрешение для ", ["tool"]],
+  "88159ef0732ea254": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " сервер MCP требует внимания"],
+        "other": ["Серверы MCP, требующие внимания (", ["count"], ")"],
+        "few": [["count"], " сервера MCP требуют внимания"],
+        "many": [["count"], " серверов MCP требуют внимания"]
+      }
+    ]
+  ],
+  "7acaee18e3a7470e": ["Для ", ["provider"], " требуется вход"],
+  "30a9a76e5bc07697": ["Не удалось запустить в ", ["provider"]],
+  "2c61b7165fa9c4bb": "Использует заданные здесь заголовки. Его получают все агенты этого проекта.",
+  "c81395b5770debd2": "Вход не нужен. Его получают все агенты этого проекта.",
+  "1f78b910c2f0f606": "Потоковая транскрибация",
+  "9650fe80711554d9": "Эта модель может распознавать речь во время записи.",
+  "929573e3cfc82ae9": "Одновременно можно скачивать или изменять только одну модель. Дождитесь завершения текущей операции и повторите попытку.",
+  "79223fd2dc2e037f": "Расшифровывать во время записи. В обоих режимах черновик обновится только после остановки. Выключите, чтобы расшифровывать после остановки; это может помочь, если расшифровка отстаёт.",
+  "49948e775d2c43a0": ["Это окружение не может расшифровывать аудио: ", ["reason"], "."],
+  "a00f790f49e96b07": "Не загружена",
+  "5d91deb6e6c5cb88": "Готова",
+  "d659486fcc3a2f0b": [
+    "Первая диктовка использует ",
+    ["label"],
+    ", поэтому звук остаётся на этом компьютере."
+  ],
+  "d72471303c3d1414": "Распознавание",
+  "5f56e603cfa1d39e": "Этому SSH-адресу соответствует несколько хостов. Выберите окружение, чтобы изменить его хосты.",
+  "ee3a7b625ec7399d": "У этого подключения нет прав на изменение настроек в основном окружении.",
+  "68449937bfdab97c": "Переподключите выбранное окружение, чтобы изменить эту настройку.",
+  "2e31de228d8d4aa6": "Настройка для всего окружения. Выберите окружение, чтобы изменить её.",
+  "ef28651b439c7ef2": "Сохранено на этом устройстве. Выберите «Все проекты», чтобы изменить.",
+  "ab8f35e31aabf233": "бета сжатие сжимать контекст окно контекста сводка пауза codex claude pi opencode",
+  "d2f2aa0fd4e21fc9": "tab complete автодополнение дополнение предсказать следующий промпт сообщение claude codex призрачный текст",
+  "c6fcc247fc1ddb08": "Сбросить предложение следующего промпта к значению по умолчанию",
+  "5941295d99a5750d": ["Ожидание дисковых операций на ", ["count"], " машинах"],
+  "761dcc4ab9495a43": "Ожидание дисковых операций",
+  "7a223883fd320bba": ["Ожидание дисковых операций на ", ["name"]],
+  "a2ef71d438eccb33": "Некоторые задачи ожидают свободного процессора.",
+  "17fa2f20e4ca5c3f": "Некоторые задачи ожидают завершения чтения с диска или записи на диск.",
+  "9d6de3f9f1e0df0e": "macOS can include local agents and their tools in DoeDesk’s memory total.",
+  "732c14a6b638dfa1": [
+    "Local agents and their tools use about ",
+    ["usage"],
+    ". macOS can include this in DoeDesk’s memory total."
+  ],
+  "0d3c18666db35887": ["Действия с группой «", ["name"], "»"],
+  "cc14f7fd3ff30f8e": "New chat in group",
+  "e63f39d2dec63ede": "Открепить группу",
+  "9f574222c0dc9b59": "Закрепить группу",
+  "d13b02f1d40e3334": "Открыть группу снова",
+  "dd34a9899eea60c4": "Завершить группу",
+  "1a6b9a352e22522d": "Пробудить группу",
+  "4f6d4b853f5e7adc": "Отложить группу",
+  "3054a3b9fe618eeb": ["В группе ", ["name"]],
+  "44f4b38d4af447bd": [
+    "Обновить ",
+    [
+      "providers",
+      "plural",
+      {
+        "few": [["providers"], " провайдера"],
+        "many": [["providers"], " провайдеров"],
+        "one": [["providers"], " провайдер"],
+        "other": [["providers"], " провайдера"]
+      }
+    ],
+    " на ",
+    [
+      "machines",
+      "plural",
+      {
+        "few": [["machines"], " машинах"],
+        "many": [["machines"], " машинах"],
+        "one": [["machines"], " машине"],
+        "other": [["machines"], " машины"]
+      }
+    ]
+  ],
+  "5758f87ffa26c1a3": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " окружения"],
+        "many": [["count"], " окружений"],
+        "one": [["count"], " окружение"],
+        "other": [["count"], " окружения"]
+      }
+    ]
+  ],
+  "6595ad358d877e28": "Фильтровать окружения",
+  "df402692553d8fd4": "Остальной вывод",
+  "4b3c32488aeb6888": ["Сеанс этого устройства на ", ["host"], " истёк"],
+  "4f999b756625e3c9": ["Доступ этого устройства к ", ["host"], " был отозван"],
+  "3f3d694dd7edd8d5": ["DoeDesk on ", ["host"], " did not receive this device's sign-in"],
+  "1a7f72e8fbfaac82": "DoeDesk Connect rejected this device's sign-in proof",
+  "cf1c93e2ad7c95c0": ["DoeDesk on ", ["host"], " rejected this device's sign-in proof"],
+  "99764ff16fb386f2": ["У этого устройства нет прав доступа к ", ["host"]],
+  "296de0abdaad2844": [
+    "Сеанс этого устройства на ",
+    ["host"],
+    " истёк. Выполните сопряжение заново по новой ссылке для сопряжения с ",
+    ["host"],
+    "."
+  ],
+  "055014fc8f5555d6": [
+    "Доступ этого устройства к ",
+    ["host"],
+    " был отозван. Повторите попытку или одобрите это устройство снова на ",
+    ["host"],
+    "."
+  ],
+  "f74bda2f439dc17e": [
+    "Доступ этого устройства к ",
+    ["host"],
+    " был отозван. Выполните сопряжение заново по новой ссылке для сопряжения с ",
+    ["host"],
+    "."
+  ],
+  "b8aed5c472d7e49d": "Retry. If it keeps failing, sign out of DoeDesk Connect and sign in again.",
+  "16c7db717f07a9cc": [
+    "Проверьте, не удаляет ли обратный прокси перед ",
+    ["host"],
+    " заголовок Authorization, или выполните сопряжение этого устройства заново по новой ссылке для сопряжения с ",
+    ["host"],
+    "."
+  ],
+  "f6b8265f592c9ff9": [
+    "Повторите попытку. Если ошибка сохраняется, проверьте прокси между этим устройством и ",
+    ["host"],
+    " или выполните сопряжение этого устройства заново."
+  ],
+  "be9c037310085460": [
+    "Вход этого устройства на ",
+    ["host"],
+    " не даёт нужного доступа. Выполните сопряжение заново по ссылке для сопряжения с ",
+    ["host"],
+    ", предоставляющей нужные права."
+  ],
+  "32b0e434c47b76e3": [
+    "DoeDesk on ",
+    ["host"],
+    " did not accept this device's sign-in. Retry, or sign out of DoeDesk Connect and sign in again."
+  ],
+  "57b997ea239b01eb": "Окружение не получило учётные данные для этого запроса.",
+  "4e35f20768655e8d": "Срок действия сеанса окружения истёк.",
+  "3db2fe8775c0c11c": "Сеанс окружения был отозван.",
+  "dfed99393c514126": "Срок действия этого сеанса окружения истёк. Обновите страницу или выполните сопряжение этого устройства заново.",
+  "e86e515f1ecc08b7": "Этот сеанс окружения был отозван. Выполните сопряжение этого устройства заново, чтобы восстановить доступ.",
+  "1e8399e4f616e26d": "I/O диска",
+  "e8b1eff0331c7115": "Долгое ожидание",
+  "4c87b38125336ea7": "Заметное ожидание",
+  "3706b4712aa54731": "Подключитесь к этому окружению, прежде чем выполнять прямое сопряжение.",
+  "3fd4b961061f251b": "Connect to this environment through DoeDesk Connect before pairing directly.",
+  "1418eb1db50ff2d1": "Update DoeDesk on this computer to pair directly.",
+  "2f27f3ecb9bf8c15": ["Окружение не смогло выдать код сопряжения: ", ["cause"]],
+  "fdf05ae83a79abfe": "Это окружение больше не сохранено.",
+  "515cd49a93147b17": "Это устройство не смогло подписать запрос на сопряжение.",
+  "cbbdb06a88f3a3f2": "You signed out of DoeDesk Connect while pairing.",
+  "621b9cb6cfa5b290": "Сопрячь напрямую",
+  "7277ba8fdbec9bf4": "сопряжено напрямую",
+  "d26940b4c84bc412": "Не удалось выполнить прямое сопряжение",
+  "cf60d69dc03bf548": "Во время сопряжения этот маршрут был изменён или удалён.",
+  "7fb949a3145125c8": "Сопряжение…",
+  "8f854df0cff4fba4": "Вернуть сюда",
+  "42b160509203f90d": "Показать окно",
+  "4e4aef4304d3d46b": "Вернуться в главное окно",
+  "fdce7a834dd0dc4e": "Открыть в отдельном окне",
+  "1fc9a5b50f2757e7": "Не удалось открыть окно треда",
+  "9bcd5d376f71671d": "Эта вкладка браузера находится в главном окне",
+  "8d5cae422ef84b98": "Вернуться в главное окно, чтобы увидеть браузер",
+  "33f48a29f21532b7": "Тред: открыть в отдельном окне",
+  "1157f537c401b4c1": "Показать субагентов",
+  "812a2837be6f89a7": "В этой ветке пока нет субагентов.",
+  "af78759c2937cec5": "В этой ветке пока нет субагентов.",
+  "9a471246c0b75e69": "Субагенты",
+  "87c43dba480dd8e0": "Отслеживайте и открывайте субагентов, запущенных для этой ветки.",
+  "37369a29116b293b": "Назад к субагентам",
+  "8d085c9ed0273724": "Остановить весь рабочий процесс",
+  "e7f34f4a3a1ad8ad": "Остановить субагента",
+  "dff03ea9a1e7f90c": "Закрыть правую панель",
+  "06dea1c0b1c820eb": "Открыть субагентов в панели",
+  "ab3eb29c2afd79f9": "Нужен ответ",
+  "bb587c71ad619254": "Не удалось загрузить субагентов",
+  "56a3cb02e961194c": "Субагентов пока нет",
+  "1108860eb12b1a2c": "Заранее открывать панели субагентов, пул-реквестов и изменений",
+  "7ad26bec3fb98d1c": "Open the subagents panel automatically",
+  "5343a6d5a58c9fee": "Сначала открывать активных субагентов и привязанные пул-реквесты. Иначе открывать «Изменения» при правках не менее 3 файлов или 50 строк.",
+  "03f05e395eb0ecad": "заблаговременно автоматически открывать субагенты агенты дифф пул-реквест pr правая панель агент завершение",
+  "c3a48b9bbe9004ae": "Показывать израсходованную долю",
+  "3c6389b97a0c96f7": "Заполнять полосы лимитов от 0% до 100% расхода вместо уменьшения оставшегося объёма.",
+  "c63e9a5eafa16acb": "использование лимиты полосы направление израсходовано осталось квота проценты",
+  "8df7cab528d61531": "израсходовано",
+  "e0baa87d79ec7ed5": [["label"], ": израсходовано ", ["used"], "%, ", ["resetsIn"]],
+  "ce5c14971ba74aae": [["label"], ": израсходовано ", ["used"], "%"],
+  "cdf3d054142d3cdc": [
+    ["label"],
+    ": израсходовано ",
+    ["used"],
+    "%, от окна осталось ",
+    ["timeLeft"],
+    "%, ",
+    ["resetsIn"]
+  ],
+  "10751469b037b920": [
+    ["label"],
+    ": израсходовано ",
+    ["used"],
+    "%, от окна осталось ",
+    ["timeLeft"],
+    "%"
+  ],
+  "1ce8ed8a85af072d": ["Израсходовано ", ["used"], "% · от окна осталось ", ["timeLeft"], "%"],
+  "aaece382549a115a": [["name"], ": израсходовано ", ["used"], "%"],
+  "ca834f7ebabb9f37": [
+    ["label"],
+    ": израсходовано ",
+    ["used"],
+    "% на ",
+    ["accounts"],
+    " аккаунтах"
+  ],
+  "39b83a62239554fc": "Сбросить направление шкал лимитов использования к значению по умолчанию",
+  "1d28859f957f9a4b": "Израсходовано",
+  "4817dcff4ca87b3a": ["К этому моменту израсходовано ", ["elapsed"], "%"],
+  "291741e84bb0c0fd": "Уменьшать прикреплённые изображения",
+  "0385e3e3daecde0e": "Масштабирует прикреплённые изображения до 2000px по длинной стороне. Выключите, чтобы сохранять исходное разрешение до 10 МБ; некоторые провайдеры отклоняют крупные изображения в длинных тредах. Сохраняется на этом устройстве.",
+  "1665f300c7036112": "Сбросить масштабирование прикреплённых изображений по умолчанию",
+  "299583213d216715": "уменьшить масштабировать 2000px оригинал полное разрешение фото скриншот загрузка поле ввода",
+  "ade31d8f3cd4a6ba": [
+    "Копировать ссылку на ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "запрос на изменение",
+        "mr": "MR",
+        "other": "PR"
+      }
+    ]
+  ],
+  "c1326b53eb15df5e": [
+    "Ссылка на ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "запрос на изменение",
+        "mr": "MR",
+        "other": "PR"
+      }
+    ],
+    " скопирована"
+  ],
+  "11e0375b8134ab22": "Путь к файлу скопирован",
+  "b8cf40695721fb68": "Не удалось скопировать путь к файлу",
+  "2eb72a7acdbc040b": "API буфера обмена недоступен при копировании URL браузера.",
+  "1ea98fb1513b6a6b": "Не удалось скопировать URL браузера в буфер обмена.",
+  "59cd571af059f811": "Копировать URL браузера",
+  "c0f31b9d40b4aa85": "URL браузера скопирован",
+  "d5b4e63a37c269b0": "Не удалось скопировать URL браузера",
+  "b05ae817465ddd3d": "API буфера обмена недоступен при копировании ссылки на задачу.",
+  "8b6b2e00da0850df": "Не удалось скопировать ссылку на задачу в буфер обмена.",
+  "00db45070352eb0e": "Копировать ссылку на задачу",
+  "c1239f4991e5cfc4": "Ссылка на задачу скопирована",
+  "6e4585dde54a2de5": "Не удалось скопировать ссылку на задачу",
+  "05194d9cc16021dc": "API буфера обмена недоступен при копировании пути к папке.",
+  "d5e3da8fe4351191": "Не удалось скопировать путь к папке в буфер обмена.",
+  "bffc0568e5a8a02f": "Копировать путь к папке",
+  "0a764ad416af5d9f": "Путь к папке скопирован",
+  "8b7fe7c0b46f87af": "Не удалось скопировать путь к папке",
+  "105692901fd804b5": "API буфера обмена недоступен при копировании SHA коммита.",
+  "6073fdce618424d0": "Не удалось скопировать SHA коммита в буфер обмена.",
+  "2c3e0ec0fbb00819": "Копировать SHA коммита",
+  "a045b52b2f442f74": "SHA коммита скопирован",
+  "04e228d8ab05eeb2": "Не удалось скопировать SHA коммита",
+  "cb6e80b32c4159b4": "В очередь",
+  "a49146194dd37d55": "Ждёт окончания текущего хода, затем начинает новый ход.",
+  "db00c929f2ff47c0": "Скорректировать или начать",
+  "8f978068b714399f": "Корректирует текущий ход, если он может принять новые данные. Иначе работает как «В очередь», то есть начинает новый ход, когда тред простаивает.",
+  "7434809c62781474": "В очереди",
+  "bbf04c5214fca9bb": "Доставка",
+  "0f383e3376d7de0b": ["Проверяем доступ на ", ["target"], "…"],
+  "375a5129f8602c27": [["target"], " отключено в этом приложении."],
+  "99cddd640ca89e9f": "Включите его, чтобы привязать без кода сопряжения.",
+  "36f90da0385c22bf": ["Подключение к ", ["target"], "…"],
+  "a225a064cdcfc41a": ["Это устройство ещё не подтверждено на ", ["target"], "."],
+  "9a0dec0467a9d35e": ["Не удалось подключиться к ", ["target"], "."],
+  "3fe9969734931757": [["target"], " is not online in DoeDesk."],
+  "53ffa91161528b1b": "Start DoeDesk there, then reconnect to link without a pairing code.",
+  "fa895ba7c209a3e5": [
+    "Ваш сеанс на ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " не может создавать коды сопряжения."
+  ],
+  "906ff163a619191c": "Использовать код сопряжения вместо этого",
+  "fd57ce952a2aa416": "необязательно",
+  "22061727f95c9104": "Скрипт проверки",
+  "b751a2090c6d9411": "Запускается перед каждым запуском по расписанию. Агент стартует, только если скрипт завершился с кодом 0.",
+  "f80e32a081fb3147": "Вернуть из разобранных",
+  "afa99739f00a3690": "Поделиться с гостем…",
+  "7e902de2e09b5afc": "Разбудить",
+  "232e5d23fb153493": "Архивировать",
+  "f9849d33b5718e2e": "Открепить",
+  "3929694003d683ca": "Удалить…",
+  "fcdec2506ba52c87": "Упорядочить",
+  "73d28359cd450c43": "Переименовать…",
+  "1d0c0c1419decff5": "Закрепить",
+  "aefb74928bd5de6a": "Разобрать",
+  "4412f47232ce48f8": "Передать",
+  "5ca008b1629ffacb": ["Пул-реквесты: ", ["count"]],
+  "41c31c6ea26aba37": "Упорядочить",
+  "cdba86ce40c29852": "Передать",
+  "1957ad8996a70911": [
+    "В очереди (#",
+    ["position"],
+    ", ",
+    [
+      "state",
+      "select",
+      {
+        "locked": "заблокировано",
+        "mergeable": "готово к слиянию",
+        "other": "ожидание проверок",
+        "queued": "ожидание",
+        "unmergeable": "слияние невозможно"
+      }
+    ],
+    ")"
+  ],
+  "00965e5fc25107db": ["Прервать (", ["shortcut"], ")"],
+  "d01cbbcbbb3545c6": "Переместить вверх",
+  "020d18c320e5dd3f": "Переместить вниз",
+  "f706aecb14cff5d5": ["Ввод: ", ["tokens"], ", ", ["cached"], " из кэша"],
+  "4dfea773d58f15a8": ["Ввод: ", ["tokens"]],
+  "a9de1f058a7e1f55": ["Вывод: ", ["tokens"]],
+  "eaf3beb8101eccd9": "Ничего не выбрано",
+  "6a1d62b29c4562f0": "Функции Labs нестабильны",
+  "14ec4910069c85aa": "Everything in Labs is still being built. Features here can change, break, or go away in any update, and some act on your chats and computers.",
+  "66825eec862c9c1c": "Включайте только то, что хотите попробовать. Позже любую из них можно выключить здесь.",
+  "454bb336dd9f898e": "Назад",
+  "0cba1f5dd57f69fe": "Понятно",
+  "7fb7ec3e37bcad13": "Не удалось сохранить. Попробуйте ещё раз.",
+  "a1cf50ddc345b7f3": "Поиск архивных тредов",
+  "7396d44bd1e6a2d7": "Очистить поиск",
+  "17465962a6b31078": "Нет подходящих архивных тредов",
+  "bf48d23c0e9359d6": "Попробуйте другое название, проект или окружение.",
+  "50423d47fe8e463f": "Эта копия не может устанавливать обновления. Запускайте AppImage напрямую или установите пакет .deb в Ubuntu или Debian.",
+  "c38ec1ad5100c82e": "Требуется обновление вручную",
+  "bfd4ecb7c3b3287e": "Открыть страницу загрузки",
+  "280f5129804c69ed": [["label"], " (необязательно)"],
+  "025dcc42eb22e58a": "Открывать треды с последнего сообщения",
+  "3b2d9ef9d4799c03": "Открытие тредов",
+  "a4b4399b75cd2179": "Показывает ваше последнее сообщение вверху, а ответ под ним, вместо перехода в конец.",
+  "1b8cfc667adcf52e": "Сбросить открытие тредов с последнего сообщения",
+  "e49e4b1059a2797c": "прокрутка позиция якорь переход низ конец последнее сообщение ответ начало чтение",
+  "f2e105ed82b1ed6f": "Загрузка пропущенных элементов…",
+  "6b499328e2821246": "Загрузить пропущенные элементы",
+  "8e13d7c081a05ceb": "Изменить группу",
+  "a84ad33dc6483e51": "Ungroup chats",
+  "4ee6b4e9f9d6e111": "Измените название, значок и цвет группы.",
+  "6e2bc642c17e5d14": "Удалить значок",
+  "69d1141bccec3edb": "Изменить группу",
+  "24afa07da52a0f86": "Ungroup chats",
+  "59ca3b2b117d0f54": "Работа",
+  "afbbef0baf3004c3": "Код",
+  "24d6ed67b6dcbe09": "Файлы",
+  "a3a314ba1c5a1eb1": "Статус",
+  "ef680014dbe0b225": "Предметы",
+  "09836b4f20f745f2": "Места",
+  "fa2be7d39b4fcad2": "Работа и техника",
+  "a20c235845dc6f7e": "Идеи и статус",
+  "f98a3eced4876b0c": "Досуг и жизнь",
+  "99787fcc8906b220": "Эмодзи",
+  "9f218771174cc38d": "Монограмма",
+  "d181b3bad4079daa": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Составлен ", ["count"], " отзыв о T3"],
+        "few": ["Составлено ", ["count"], " отзыва о T3"],
+        "many": ["Составлено ", ["count"], " отзывов о T3"],
+        "other": ["Составлено ", ["count"], " отзыва о T3"]
+      }
+    ]
+  ],
+  "e7c9da1231bedb7a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Попытка составить ", ["count"], " отзыв о T3"],
+        "few": ["Попытка составить ", ["count"], " отзыва о T3"],
+        "many": ["Попытка составить ", ["count"], " отзывов о T3"],
+        "other": ["Попытка составить ", ["count"], " отзыва о T3"]
+      }
+    ]
+  ],
+  "99d5c1ebf7b55fa5": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Отзыв о T3 составлен",
+        "declined": "Отклонено: составление отзыва о T3",
+        "failed": "Не удалось составить отзыв о T3",
+        "inProgress": "Составление отзыва о T3",
+        "other": "Составление отзыва о T3",
+        "stopped": "Остановлено: составление отзыва о T3"
+      }
+    ]
+  ],
+  "7691b8f075264bbf": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Поиск инструментов T3: ", ["count"], " раз"],
+        "few": ["Поиск инструментов T3: ", ["count"], " раза"],
+        "many": ["Поиск инструментов T3: ", ["count"], " раз"],
+        "other": ["Поиск инструментов T3: ", ["count"], " раза"]
+      }
+    ]
+  ],
+  "8da6d26f2524bdc3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Попытка поиска инструментов T3: ", ["count"], " раз"],
+        "few": ["Попытка поиска инструментов T3: ", ["count"], " раза"],
+        "many": ["Попытка поиска инструментов T3: ", ["count"], " раз"],
+        "other": ["Попытка поиска инструментов T3: ", ["count"], " раза"]
+      }
+    ]
+  ],
+  "0bbbf11cb77ddc50": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Выполнен поиск инструментов T3",
+        "declined": "Отклонено: поиск инструментов T3",
+        "failed": "Не удалось выполнить поиск инструментов T3",
+        "inProgress": "Поиск инструментов T3",
+        "other": "Поиск инструментов T3",
+        "stopped": "Остановлено: поиск инструментов T3"
+      }
+    ]
+  ],
+  "b4ed5e8267765416": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Виджеты экрана «Домой» заданы ", ["count"], " раза"],
+        "many": ["Виджеты экрана «Домой» заданы ", ["count"], " раз"],
+        "one": ["Виджет экрана «Домой» задан ", ["count"], " раз"],
+        "other": ["Виджеты экрана «Домой» заданы ", ["count"], " раза"]
+      }
+    ]
+  ],
+  "47aa325158f38dbc": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Попытка задать виджеты экрана «Домой»: ", ["count"], " раза"],
+        "many": ["Попытка задать виджеты экрана «Домой»: ", ["count"], " раз"],
+        "one": ["Попытка задать виджет экрана «Домой»: ", ["count"], " раз"],
+        "other": ["Попытка задать виджеты экрана «Домой»: ", ["count"], " раза"]
+      }
+    ]
+  ],
+  "b987a78de71290c0": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Список виджетов экрана «Домой» получен ", ["count"], " раза"],
+        "many": ["Список виджетов экрана «Домой» получен ", ["count"], " раз"],
+        "one": ["Список виджетов экрана «Домой» получен ", ["count"], " раз"],
+        "other": ["Список виджетов экрана «Домой» получен ", ["count"], " раза"]
+      }
+    ]
+  ],
+  "a08fea400d088350": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Попытка получить список виджетов экрана «Домой»: ", ["count"], " раза"],
+        "many": ["Попытка получить список виджетов экрана «Домой»: ", ["count"], " раз"],
+        "one": ["Попытка получить список виджетов экрана «Домой»: ", ["count"], " раз"],
+        "other": ["Попытка получить список виджетов экрана «Домой»: ", ["count"], " раза"]
+      }
+    ]
+  ],
+  "08021c171417a26b": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Виджеты экрана «Домой» удалены ", ["count"], " раза"],
+        "many": ["Виджеты экрана «Домой» удалены ", ["count"], " раз"],
+        "one": ["Виджет экрана «Домой» удалён ", ["count"], " раз"],
+        "other": ["Виджеты экрана «Домой» удалены ", ["count"], " раза"]
+      }
+    ]
+  ],
+  "e80093ecda79faa5": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Попытка удалить виджеты экрана «Домой»: ", ["count"], " раза"],
+        "many": ["Попытка удалить виджеты экрана «Домой»: ", ["count"], " раз"],
+        "one": ["Попытка удалить виджет экрана «Домой»: ", ["count"], " раз"],
+        "other": ["Попытка удалить виджеты экрана «Домой»: ", ["count"], " раза"]
+      }
+    ]
+  ],
+  "c9dfe145a351c5d0": "Виджет экрана «Домой»",
+  "1af685287efb70ed": "Home Screen widgets aren't supported on this platform. The next version of the DoeDesk phone app can add this widget.",
+  "a0a40e4f3b7652dd": [["label"], ": записи"],
+  "6bfbb7478e35f0f6": "словарь",
+  "08af79b31299d04c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " через ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "1d39176684bf17b3": "Не удалось вставить инструкции навыка. Выберите полный локальный файл навыка, доступный для чтения.",
+  "2b91c896adb9fe08": "Remove the voice note before sending. Masked and Redacted chats accept dictation as text only.",
+  "c626556267b04869": "Продиктованный текст не отправлен. Сохраните ключи из исходного черновика в защищённом виде или удалите их и повторите отправку.",
+  "215ec8bfe5df602c": "Инструкции навыка ещё вставляются в сообщение.",
+  "3f03e263cdc77407": "Отправьте снова, когда они появятся в черновике.",
+  "1774ab1bf4f8947d": "Общая ширина панели",
+  "b782e83d7a9d58a7": "Использовать одну ширину правой панели во всех тредах. Если выключено, каждый тред сохраняет свою ширину.",
+  "73002d07c97d5cdf": "Сбросить общую ширину панели к значению по умолчанию",
+  "7617d40445b3d64c": "Использовать одинаковую ширину правой панели во всех тредах",
+  "ecc1823f3b7b99dc": ["Аккаунт ", ["label"], " для ", ["owner"], " на ", ["host"]],
+  "371d90deafc56de4": ["Аккаунт ", ["label"], " для ", ["repository"], " на ", ["host"]],
+  "54603e12d94d2b7d": ["Аккаунт ", ["label"], " · ", ["environment"]],
+  "d9d03bb9f1e156ab": ["Аккаунт ", ["label"]],
+  "639231705b9eebf8": "Выбранный вход больше не активен, поэтому используется аккаунт по умолчанию.",
+  "cdea84304882e4b6": [
+    "Вход, от имени которого читаются и пишутся пул-реквесты в ",
+    ["repository"],
+    ". «По умолчанию» следует правилу владельца ",
+    ["owner"],
+    " в настройках контроля версий."
+  ],
+  "a21254b9f28477f8": ["Аккаунт ", ["label"], " для ", ["repository"]],
+  "ee6b90e6f14ca6b5": [
+    "По умолчанию (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
+  "affaa9baf4210546": "По умолчанию",
+  "9074ac3bf0bf490a": [
+    "Этот вход больше не активен, поэтому ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " использует аккаунт по умолчанию."
+  ],
+  "4e1b110c75783939": "Сбросить переопределение",
+  "8c55d525001ecbb6": "Владельцы репозиториев",
+  "4e15e440ba9dc3f5": "Репозитории",
+  "3835b3c7433ed636": [
+    ["variable"],
+    " задана на сервере, поэтому переопределяет этот выбор, пока её не уберут."
+  ],
+  "aaa9c9ba42349d8f": ["Удалить переопределение для ", ["name"]],
+  "a53fb5c2c4ea1862": "Аккаунт по умолчанию",
+  "db7510b9fd01d062": "Переопределения",
+  "4b0d04596075e4c8": "Все репозитории используют аккаунт по умолчанию. Добавьте переопределение, чтобы использовать другой вход для владельца или репозитория.",
+  "1c62629150f90c20": "Все репозитории этого владельца",
+  "d474542c17ada902": "Добавить переопределение"
 }

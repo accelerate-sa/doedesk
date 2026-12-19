@@ -18,9 +18,10 @@ export interface CloudAccountSource {
  * A source that could not confirm its state emits no client id, or a "client_init" placeholder.
  * Only a confirmed state carries a real one.
  */
+const PLACEHOLDER_CLIENT_IDS = new Set(["client_init", "client_DUMMY_ID"]);
 const isConfirmedClient = (
   client: { readonly id?: string | null | undefined } | null | undefined,
-) => Boolean(client?.id) && client?.id !== "client_init";
+) => Boolean(client?.id) && !PLACEHOLDER_CLIENT_IDS.has(client?.id ?? "");
 
 interface CloudAccountSignIn {
   readonly _tag: "SignIn";

@@ -67,7 +67,7 @@ export function PullRequestEditScreen() {
       : !permissions.connected
         ? m(msg("Reconnect to save changes."))
         : !canWrite
-          ? m(msg("This device isn't allowed to change source control on this environment."))
+          ? m(msg("This device isn't allowed to change source control on this computer."))
           : params.field === "comment"
             ? m(msg("You can't edit this comment."))
             : m(
@@ -136,6 +136,7 @@ export function PullRequestEditScreen() {
         title={{ text: title, subtitle: `#${params.number} · ${params.repository}` }}
       />
       <ScrollPage
+        lazy
         gap={12}
         paddingTop={16}
         paddingBottom={24}

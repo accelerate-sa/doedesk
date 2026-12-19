@@ -66,9 +66,7 @@ export function MissingWorkspaceCard(props: {
       {canMove ? (
         <View layout={{ gap: 8 }}>
           <Button
-            label={
-              workspace.changeProject ? m(msg("Change project folder")) : m(msg("Choose folder"))
-            }
+            label={workspace.changeProject ? m(msg("Change folder")) : m(msg("Choose folder"))}
             fullWidth
             onPress={() =>
               navigation.push("ThreadWorkspaceFolder", {
@@ -79,7 +77,7 @@ export function MissingWorkspaceCard(props: {
             }
           />
           <Button
-            label={m(msg("Continue without project"))}
+            label={m(msg("Continue without folder"))}
             fullWidth
             onPress={() =>
               navigation.push("ThreadWorkspace", {
@@ -109,7 +107,9 @@ export function ThreadWorkspaceSheet() {
   const focused = useIsFocused();
   const params = useRoute().params as DetailRoutes["ThreadWorkspace"];
   const { environmentId, threadId, mode } = params;
-  const thread = useAtomValue(environmentThreadShells.threadShellAtom({ environmentId, threadId }));
+  const thread = useAtomValue(
+    environmentThreadShells.threadWorkspaceAtom({ environmentId, threadId }),
+  );
   const current = useAtomValue(projectAtomOrNone(environmentId, thread?.projectId));
   const allProjects = useAtomValue(environmentProjects.projectsAtom);
   const projects = allProjects.filter(
@@ -163,8 +163,8 @@ export function ThreadWorkspaceSheet() {
     >
       <Text key="intro" fontSize={14} color={theme.secondary} numberOfLines={0}>
         {mode === "scratch"
-          ? m(msg("This thread will continue in an empty folder. Its conversation stays here."))
-          : m(msg("The conversation stays with the thread. Files stay in their current folder."))}
+          ? m(msg("This chat will continue in an empty folder. Its conversation stays here."))
+          : m(msg("The conversation stays with the chat. Files stay in their current folder."))}
       </Text>
       {mode === "project" && source ? (
         <View key="source" layout={{ gap: 4 }}>
@@ -250,7 +250,7 @@ export function ThreadWorkspaceSheet() {
             >
               <Icon name="folder" size={20} color={theme.iconMuted} />
               <Text fontSize={15} fontWeight="medium" color={theme.foreground} layout={{ flex: 1 }}>
-                {m(msg("No project"))}
+                {m(msg("No folder"))}
               </Text>
               <Icon
                 name={selection === "scratch" ? "checkmark.circle.fill" : "circle"}
@@ -273,7 +273,7 @@ export function ThreadWorkspaceSheet() {
             ? m(msg("Working…"))
             : mode === "scratch"
               ? m(msg("Continue"))
-              : m(msg("Move thread"))
+              : m(msg("Move chat"))
         }
         tone="primary"
         fullWidth

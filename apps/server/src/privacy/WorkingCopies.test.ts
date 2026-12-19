@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- The working copy and its confinement use native filesystem paths and synchronous checks.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -7,6 +7,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   type ChatAttachment,
   ChatAttachmentId,
+  pastedSecretReference,
   GENERAL_PROTECTION,
   EXTRA_PROTECTION,
   ProjectId,
@@ -1108,6 +1109,18 @@ describe("a file attached to a message", () => {
         assert.include(inCopy(), "Falcon");
         assert.notInclude(inCopy(), NAME);
 
+        for (const input of [
+          { text: "Listen.", attachments: [{ ...memo, mimeType: "audio/wav" }] },
+          { text: "Listen.", attachments: [{ ...memo, name: "note.m4a" }] },
+          {
+            text: pastedSecretReference("KEY", "/home/secrets/files/" + "a".repeat(32)),
+            attachments: [],
+          },
+        ]) {
+          const blocked = yield* Effect.flip(copies.prepareTurn({ threadId: THREAD, ...input }));
+          assert.strictEqual(blocked.reason, "fileNotAdded");
+        }
+
         // A file that cannot be de-identified is not sent, and is listed with its reason.
         const blob: ChatAttachment = {
           type: "file",
@@ -1595,8 +1608,8 @@ describe("the paths around a chat", () => {
 });
 
 describe("a provider session that carries chats in copies", () => {
-  type Runtime = ProviderAdapter.ProviderAdapterV2SessionRuntime;
-  type TurnInput = ProviderAdapter.ProviderAdapterV2TurnInput;
+  type Runtime = ProviderAdapter.ProviderAdapterSessionRuntime;
+  type TurnInput = ProviderAdapter.ProviderAdapterTurnInput;
 
   /** A provider's session that keeps what it was started with and reports what it is told to. */
   const fakeRuntime = (events: ReadonlyArray<unknown>) => {

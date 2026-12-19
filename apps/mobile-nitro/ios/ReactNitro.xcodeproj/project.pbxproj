@@ -106,6 +106,11 @@
 			path = "ReactNitroShare";
 			sourceTree = "<group>";
 		};
+		D30000063080000000000001 /* T3Intents */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = "T3Intents";
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -136,6 +141,7 @@
 				B85AA9EA305B1D50002C8DF6 /* ReactNitro */,
 				D10000063080000000000001 /* ReactNitroWidgets */,
 				D20000063080000000000001 /* ReactNitroShare */,
+				D30000063080000000000001 /* T3Intents */,
 				B85AA9E9305B1D50002C8DF6 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -171,6 +177,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				B85AA9EA305B1D50002C8DF6 /* ReactNitro */,
+				D30000063080000000000001 /* T3Intents */,
 			);
 			name = "ReactNitro";
 			packageProductDependencies = (
@@ -194,6 +201,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				D10000063080000000000001 /* ReactNitroWidgets */,
+				D30000063080000000000001 /* T3Intents */,
 			);
 			name = "ReactNitroWidgets";
 			productName = "ReactNitroWidgets";
@@ -350,7 +358,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = ARK85ZXQ4Z;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				APP_DISPLAY_NAME = "T3Nitro Dev";
+				APP_DISPLAY_NAME = "DoeDesk Nitro Dev";
 				APP_URL_SCHEME = "t3nitro-dev";
 				PRODUCT_BUNDLE_IDENTIFIER = com.t3tools.nitrotrial.dev;
 				MARKETING_VERSION = 1.0.0;
@@ -386,7 +394,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = ARK85ZXQ4Z;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				APP_DISPLAY_NAME = T3Nitro;
+				APP_DISPLAY_NAME = "DoeDesk Nitro";
 				APP_URL_SCHEME = t3nitro;
 				PRODUCT_BUNDLE_IDENTIFIER = com.t3tools.nitrotrial;
 				MARKETING_VERSION = 1.0.0;
@@ -417,7 +425,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
-				APP_DISPLAY_NAME = "T3Nitro Dev Widgets";
+				APP_DISPLAY_NAME = "DoeDesk Nitro Dev Widgets";
 				APP_URL_SCHEME = "t3nitro-dev";
 				CODE_SIGN_ENTITLEMENTS = ReactNitroWidgets/ReactNitroWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
@@ -445,7 +453,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
-				APP_DISPLAY_NAME = "T3Nitro Widgets";
+				APP_DISPLAY_NAME = "DoeDesk Nitro Widgets";
 				APP_URL_SCHEME = t3nitro;
 				CODE_SIGN_ENTITLEMENTS = ReactNitroWidgets/ReactNitroWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
@@ -473,7 +481,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
-				APP_DISPLAY_NAME = "T3Nitro Dev";
+				APP_DISPLAY_NAME = "DoeDesk Nitro Dev";
 				APP_URL_SCHEME = "t3nitro-dev";
 				CODE_SIGN_ENTITLEMENTS = ReactNitroShare/ReactNitroShare.entitlements;
 				CODE_SIGN_STYLE = Automatic;
@@ -501,7 +509,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
-				APP_DISPLAY_NAME = T3Nitro;
+				APP_DISPLAY_NAME = "DoeDesk Nitro";
 				APP_URL_SCHEME = t3nitro;
 				CODE_SIGN_ENTITLEMENTS = ReactNitroShare/ReactNitroShare.entitlements;
 				CODE_SIGN_STYLE = Automatic;

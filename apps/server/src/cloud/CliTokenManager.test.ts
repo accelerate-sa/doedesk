@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -56,7 +57,6 @@ const run = <A, E>(
     tokens: CliTokenManager.CloudCliTokenManager["Service"],
   ) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig>,
 ) => {
-  const secrets = new Map<string, Uint8Array>();
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -82,14 +82,12 @@ const run = <A, E>(
     return yield* body(tokens);
   }).pipe(
     Effect.provide(
-      Layer.mergeAll(
-        Layer.mock(ServerSecretStore.ServerSecretStore)({
-          get: (name) => Effect.sync(() => Option.fromNullishOr(secrets.get(name))),
-          set: (name, value) => Effect.sync(() => void secrets.set(name, value)),
-          remove: (name) => Effect.sync(() => void secrets.delete(name)),
-        }),
-        ServerConfig.layerTest(process.cwd(), { prefix: "t3-cloud-account-" }),
-      ).pipe(Layer.provideMerge(NodeServices.layer)),
+      ServerSecretStore.layer.pipe(
+        Layer.provideMerge(
+          ServerConfig.layerTest(process.cwd(), { prefix: "doedesk-cloud-account-" }),
+        ),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
     ),
   );
 };

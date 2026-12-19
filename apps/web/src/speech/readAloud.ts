@@ -1,6 +1,7 @@
+import { m } from "~/i18n/messages";
 import { msg } from "gt-react";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { m } from "~/i18n/messages";
+import { getMessages } from "gt-react";
 import { readThreadShell } from "~/state/entities";
 import { prepareReadAloudMath } from "./readAloudMath";
 import {
@@ -184,7 +185,7 @@ export const readAloudController = createReadAloudController(
         measured ? timedWords().followLevels(listener) : playbackLevels(audio, listener),
     };
   },
-  m,
+  getMessages,
   prepareReadAloudMath,
 );
 

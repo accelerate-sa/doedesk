@@ -37,11 +37,17 @@ import { ProjectScreen, ProjectsScreen } from "./ProjectsScreen.tsx";
 import { ProvidersScreen } from "./ProvidersScreen.tsx";
 import { ScheduledTaskBranchScreen, ScheduledTaskThreadScreen } from "./ScheduledTaskPickers.tsx";
 import { ScheduledTaskScreen, ScheduledTasksScreen } from "./ScheduledTasksScreen.tsx";
+import { HomeWidgetsScreen } from "./HomeWidgetsScreen.tsx";
 import { SERVER_SETTINGS_TITLES, ServerSettingsScreen } from "./ServerSettingsScreen.tsx";
 import { SettingsScreen } from "./SettingsScreen.tsx";
 import { IssueTrackerScreen, SourceControlProviderScreen } from "./SourceControlScreens.tsx";
 import { ThreadRowsScreen } from "./ThreadRowsScreen.tsx";
-import { CloudVoiceScreen, VoiceModelsScreen, VoiceScreen } from "./VoiceScreens.tsx";
+import {
+  CloudVoiceScreen,
+  VoiceAdvancedScreen,
+  VoiceModelsScreen,
+  VoiceScreen,
+} from "./VoiceScreens.tsx";
 
 const SettingsStack = createSheetSplitNavigator<
   SettingsRoutes & DetailRoutes & Pick<UsageRoutes, "UsageAccount">
@@ -69,12 +75,14 @@ const StandardNavigationTabsScreen = standardSettings(NavigationTabsScreen);
 const StandardChatScreen = standardSettings(ChatScreen);
 const StandardKeyboardScreen = standardSettings(KeyboardScreen);
 const StandardVoiceScreen = standardSettings(VoiceScreen);
+const StandardVoiceAdvancedScreen = standardSettings(VoiceAdvancedScreen);
 const StandardVoiceModelsScreen = standardSettings(VoiceModelsScreen);
 const StandardCloudVoiceScreen = standardSettings(CloudVoiceScreen);
 const StandardProvidersScreen = standardSettings(ProvidersScreen);
 const StandardSourceControlProviderScreen = standardSettings(SourceControlProviderScreen);
 const StandardIssueTrackerScreen = standardSettings(IssueTrackerScreen);
 const StandardScheduledTasksScreen = standardSettings(ScheduledTasksScreen);
+const StandardHomeWidgetsScreen = standardSettings(HomeWidgetsScreen);
 const StandardScheduledTaskScreen = standardSettings(ScheduledTaskScreen);
 const StandardProjectsScreen = standardSettings(ProjectsScreen);
 const StandardProjectScreen = standardSettings(ProjectScreen);
@@ -103,18 +111,18 @@ export function SettingsTab() {
         name="Environments"
         component={EnvironmentsScreen}
         getId={() => "Environments"}
-        options={{ title: m(msg("Environments")) }}
+        options={{ title: m(msg("Computers")) }}
       />
       <SettingsStack.Screen
         name="Environment"
         component={StandardEnvironmentScreen}
-        options={{ title: m(msg("Environment")) }}
+        options={{ title: m(msg("Computer")) }}
       />
       <SettingsStack.Screen
         name="AddEnvironment"
         component={AddEnvironmentScreen}
         getId={() => "AddEnvironment"}
-        options={{ title: m(msg("Add Environment")) }}
+        options={{ title: m(msg("Add Computer")) }}
       />
       <SettingsStack.Screen
         name="Notifications"
@@ -143,7 +151,7 @@ export function SettingsTab() {
         name="ThreadRows"
         component={StandardThreadRowsScreen}
         getId={() => "ThreadRows"}
-        options={{ title: m(msg("Thread rows")) }}
+        options={{ title: m(msg("Chat rows")) }}
       />
       <SettingsStack.Screen
         name="NavigationTabs"
@@ -168,6 +176,12 @@ export function SettingsTab() {
         component={StandardVoiceScreen}
         getId={() => "Voice"}
         options={{ title: m(msg("Voice")) }}
+      />
+      <SettingsStack.Screen
+        name="VoiceAdvanced"
+        component={StandardVoiceAdvancedScreen}
+        getId={() => "VoiceAdvanced"}
+        options={{ title: m(msg("Advanced")) }}
       />
       <SettingsStack.Screen
         name="VoiceModels"
@@ -212,6 +226,12 @@ export function SettingsTab() {
         options={{ title: m(msg("Scheduled tasks")) }}
       />
       <SettingsStack.Screen
+        name="HomeWidgets"
+        component={StandardHomeWidgetsScreen}
+        getId={() => "HomeWidgets"}
+        options={{ title: m(msg("Home Screen widgets")) }}
+      />
+      <SettingsStack.Screen
         name="ScheduledTask"
         component={StandardScheduledTaskScreen}
         options={({ route }) => ({
@@ -233,12 +253,12 @@ export function SettingsTab() {
         name="Projects"
         component={StandardProjectsScreen}
         getId={() => "Projects"}
-        options={{ title: m(msg("Projects")) }}
+        options={{ title: m(msg("Folders")) }}
       />
       <SettingsStack.Screen
         name="Project"
         component={StandardProjectScreen}
-        options={{ title: m(msg("Project")) }}
+        options={{ title: m(msg("Folder")) }}
       />
       <SettingsStack.Screen
         name="About"
@@ -274,7 +294,7 @@ export function SettingsTab() {
       <SettingsStack.Screen
         name="ConnectOnboarding"
         component={ConnectOnboardingScreen}
-        options={{ title: m(msg`Set up ${{ product: "T3 Connect" }}`) }}
+        options={{ title: m(msg`Set up ${{ product: "DoeDesk Connect" }}`) }}
       />
       <SettingsStack.Screen
         name="Labs"
@@ -286,7 +306,7 @@ export function SettingsTab() {
         name="Archive"
         component={ArchiveScreen}
         getId={() => "Archive"}
-        options={{ title: m(msg("Archived threads")) }}
+        options={{ title: m(msg("Archived chats")) }}
       />
       <SettingsStack.Screen
         name="OverflowChats"

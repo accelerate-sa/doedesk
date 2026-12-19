@@ -29,13 +29,13 @@ export type Tone = "success" | "merged" | "danger" | "warning" | "muted";
 export function toneColor(theme: Theme, tone: Tone): string {
   switch (tone) {
     case "success":
-      return theme.done;
+      return theme.online;
     case "merged":
       return theme.merged;
     case "danger":
       return theme.danger;
     case "warning":
-      return theme.warning;
+      return theme.warningForeground;
     case "muted":
       return theme.secondary;
   }
@@ -383,7 +383,7 @@ export function mergeUnavailableReason(
     return resolve(
       msg`Reopen this ${select({ term: kind }, { mr: "merge request", cr: "change request", other: "pull request" })} before merging.`,
     );
-  if (!canWrite) return resolve(msg("This environment connection is read-only."));
+  if (!canWrite) return resolve(msg("This computer connection is read-only."));
   if (!pr.capabilities.actions.includes("merge"))
     return resolve(msg("This provider does not support merging here."));
   if (!pr.viewerPermissions.actions.includes("merge"))

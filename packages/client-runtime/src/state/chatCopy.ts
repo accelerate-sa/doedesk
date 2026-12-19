@@ -18,7 +18,7 @@ import type {
 import { providerNotConfinableReason } from "@t3tools/contracts";
 import { collectComposerInlineTokens } from "@t3tools/shared/composerInlineTokens";
 import { valueKey } from "@t3tools/shared/privacyKnownValues";
-import { mFallback, msg, part, plural } from "gt-i18n";
+import { mSource, msg, part, plural } from "gt-i18n";
 import type { M, Msg } from "gt-i18n";
 
 /**
@@ -31,7 +31,7 @@ export type { WorkingCopyAttachedFile };
 
 export const checkSentence = (
   { phase, busy }: Pick<NonNullable<WorkingCopyStatus["check"]>, "phase" | "busy">,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string => {
   if (phase === "checking") return resolve(msg`Checking for private information…`);
   if (phase === "longer") return resolve(msg`This check is taking a little longer than usual.`);
@@ -156,14 +156,11 @@ export const LEFT_OUT_REASONS: Readonly<Record<WorkingCopyWithheldReason, string
 };
 
 /** How many of the files given were reviewed by the person, as "12 of 200 reviewed by you". */
-export const reviewedOfSentence = (
-  reviewed: number,
-  files: number,
-  resolve: M = mFallback,
-): string => resolve(msg`${{ reviewed }} of ${{ files }} reviewed by you`);
+export const reviewedOfSentence = (reviewed: number, files: number, resolve: M = mSource): string =>
+  resolve(msg`${{ reviewed }} of ${{ files }} reviewed by you`);
 
 /** What a row of the list says under the file's name. Null when the name alone says it. */
-export const chatFileNote = (row: ChatFileRow, resolve: M = mFallback): string | null => {
+export const chatFileNote = (row: ChatFileRow, resolve: M = mSource): string | null => {
   switch (row.state) {
     case "missing":
       return resolve(msg("No longer in the folder"));
@@ -227,7 +224,7 @@ const COPY_REFUSALS: Readonly<Record<string, string>> = {
 };
 
 /** What to say when a change to a chat's files, or to a waiting change, was refused. */
-export const copyRefusalSentence = (failure: unknown, resolve: M = mFallback): string => {
+export const copyRefusalSentence = (failure: unknown, resolve: M = mSource): string => {
   const reason =
     isRecord(failure) && failure._tag === "WorkingCopyError" && typeof failure.reason === "string"
       ? failure.reason
@@ -432,7 +429,7 @@ export const settledAndStillWaiting = (
 };
 
 /** Said when the person asked for a change and the server held it again instead. */
-export const notMadeSentence = (count: number, resolve: M = mFallback): string =>
+export const notMadeSentence = (count: number, resolve: M = mSource): string =>
   resolve(
     msg`${plural(
       { count },
@@ -507,7 +504,7 @@ const HELD_REASONS: Readonly<Record<WorkingCopyHeldReason, string>> = {
 /** The sentence under a waiting change. A reason from a newer server is said in general words. */
 export const heldReasonSentence = (
   change: Pick<HeldChange, "reason">,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string =>
   resolve(
     HELD_REASONS[change.reason] ??
@@ -529,7 +526,7 @@ export const HELD_KIND_LABELS: Readonly<Record<HeldChange["kind"], string | Msg>
 export const heldActionLabel = (
   action: HeldAction,
   change: Pick<HeldChange, "reason">,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string => {
   switch (action) {
     case "apply":
@@ -549,7 +546,7 @@ export const heldActionLabel = (
 export const settledSentence = (
   settled: Pick<SettledChange, "outcome"> & { readonly savedName?: string | null },
   name: string | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string => {
   switch (settled.outcome) {
     case "applied":
@@ -573,7 +570,7 @@ export const settledSentence = (
 };
 
 /** Said before a chat is deleted while changes of its AI still wait: they go with it. */
-export const deleteDiscardsWaitingSentence = (count: number, resolve: M = mFallback): string =>
+export const deleteDiscardsWaitingSentence = (count: number, resolve: M = mSource): string =>
   resolve(
     msg`${plural(
       { count },
@@ -668,7 +665,7 @@ const NOT_CONFINABLE_REASONS: Readonly<Record<string, (tool: string) => string |
 export const notConfinableSentence = (
   confinement: Extract<ToolConfinement, { kind: "notConfinable" }>,
   tool: string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string => {
   const known = NOT_CONFINABLE_REASONS[confinement.reason];
   return resolve(
@@ -989,7 +986,7 @@ const UNREAD_MARKS = msg("Unread marks");
  */
 export const foundValueLabel = (
   item: Pick<DeidentifyItem, "source" | "origin" | "kind" | "label">,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string => {
   if (item.source === "manual") return resolve(MARKED_BY_HAND);
   if (item.origin === "unreadable") return resolve(UNREAD_WRITING);
@@ -1089,7 +1086,7 @@ const FOUND_CATEGORY_LABELS: Readonly<Record<string, string | Msg>> = {
   manual: MARKED_BY_HAND,
 };
 
-export const foundCategoryLabel = (category: FoundCategory, resolve: M = mFallback): string => {
+export const foundCategoryLabel = (category: FoundCategory, resolve: M = mSource): string => {
   const known = FOUND_CATEGORY_LABELS[category];
   return known === undefined ? category : resolve(known);
 };

@@ -101,8 +101,9 @@ it can still use it.
 
 ## For one folder
 
-Ask your AI to add a server for one folder only, or to switch one off there. In the file,
-`projectSettingsOverrides`, keyed by the folder's project id, changes these for one folder:
+Ask your AI to add a server for one folder only, or to switch one off there. Select the folder
+in **Settings → Tools** to see the servers it adds, sign in to or out of one, or remove it. In the
+file, `projectSettingsOverrides`, keyed by project id, changes these for one folder:
 
 ```json
 {

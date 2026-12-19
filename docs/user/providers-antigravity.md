@@ -2,7 +2,7 @@
 
 > Gemini through Antigravity can be used in Masked and Redacted chats on a Mac, on Windows and on Linux. If a Masked chat says its sign-in cannot be reached, sign in to Antigravity again in **Settings → AI accounts**: a sign-in made before this update, or in Antigravity itself, is kept where a Masked chat cannot read it. See [Which AI tools work on confidential files](./ai-tools.md).
 
-DoeDesk runs Google's official Antigravity ACP agent on your selected environment, with a T3-managed CLI installation and sign-in separate from your terminal or IDE.
+DoeDesk runs Google's official Antigravity ACP agent on your selected environment, with a DoeDesk-managed CLI installation and sign-in separate from your terminal or IDE.
 
 ## Set up Antigravity
 
@@ -40,8 +40,9 @@ API keys are stored outside `settings.json`, and ambient `GEMINI_API_KEY` / Goog
 
 - **Project skills**: Loaded in priority order from `.gemini/skills`, `.agents/skills`, then `.agent/skills`.
 - **Global skills**: Loaded from `~/.gemini/config/skills` or `~/.gemini/antigravity-cli/skills` (list `~/.agents/skills` in `~/.gemini/config/skills.json` or `.agents/skills.json` to include it).
-- **Global MCP servers**: Servers in `~/.gemini/config/mcp_config.json` are available in Antigravity threads. A new session waits up to 5 seconds for them to start before the first turn, so a broken server delays it. While that file lists servers, Antigravity does not write titles or commit messages, so T3 Code uses another provider for them when one is ready.
-- **Attachments**: Images go directly to the model; PDFs and text files load as documents; videos and other files pass a saved file path (supported videos go natively to Gemini models). Audio goes directly when your Antigravity version accepts audio input and the file is AAC, FLAC, MP3, M4A or MP4 audio, OGG, WAV, or WebM. Each audio file can be up to 20 MiB, and images, audio, and documents in one message share a 50 MiB limit. Audio that does not meet these limits passes a saved file path.
+- **Global rules**: `~/.gemini/AGENTS.md`, `~/.gemini/GEMINI.md` and the rule files in `~/.gemini/config/rules` apply to Unmasked Antigravity chats.
+- **Global MCP servers**: Servers in `~/.gemini/config/mcp_config.json` are available in Unmasked Antigravity chats. A new session gives its profile MCP servers up to 10 seconds to finish starting before the first turn. While that file lists servers, Antigravity does not write titles or commit messages, so DoeDesk uses another provider for them when one is ready.
+- **Attachments in Unmasked chats**: Images go directly to the model; PDFs and text files load as documents; videos and other files pass a saved file path (supported videos go natively to Gemini models). Audio goes directly when your Antigravity version accepts audio input and the file is AAC, FLAC, MP3, M4A or MP4 audio, OGG, WAV, or WebM. Each audio file can be up to 20 MiB, and images, audio, and documents in one message share a 50 MiB limit. Audio that does not meet these limits passes a saved file path. In Masked or Redacted chats, use [dictation](./voice-input.md) instead of attaching audio.
 
 ## Multiple accounts and removal
 

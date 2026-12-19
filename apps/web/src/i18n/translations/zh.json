@@ -48,6 +48,7 @@
     ["organization"],
     "'s policy does not allow folder worktree layout commands."
   ],
+  "68ecf3560292ff70": "Let Claude and Codex shorten long chats while they work so you spend less time waiting. Codex applies the change on the next turn.",
   "5d32a2f2dc3fa825": "使用默认值",
   "9166fb07e13f1ba7": "在你回来后",
   "6df173423afc9e8e": "缓存过期前（测试版）",
@@ -212,11 +213,16 @@
   "9cc3c721b0c8d818": "尚不清楚是否已关联",
   "e4a5c813644623b8": "已关联",
   "925784e5630d12ab": "此应用未连接到该机器",
-  "e4e3a0e32860a38a": "你在该机器上的会话无法创建配对码",
+  "e4e3a0e32860a38a": "你在该机器上的登录状态无法创建配对码",
   "82410ee7e0b0a43f": "没有其他机器可访问的地址",
   "16dce40186d05bc8": [["target"], " 无法反向关联：该机器上的关联环境已关闭。"],
-  "84ba1ade86e347d3": [["target"], " 无法反向关联：你在该机器上的会话无法创建关联。"],
-  "8568ddd1a91a3dc7": [["target"], " 无法反向关联：你在 ", ["source"], " 上的会话无法创建配对码。"],
+  "84ba1ade86e347d3": [["target"], " 无法反向关联：你在该机器上的登录状态无法创建关联。"],
+  "8568ddd1a91a3dc7": [
+    ["target"],
+    " 无法反向关联：你在 ",
+    ["source"],
+    " 上的登录状态无法创建配对码。"
+  ],
   "228db7a2da45aef5": [["target"], " 无法反向关联：此应用没有可访问 ", ["source"], " 的地址。"],
   "4cc505ac3795d0e4": "无法访问",
   "9734646e5b74dc5a": "配对码被拒绝",
@@ -396,8 +402,8 @@
     " 需要 body、headers 或 query 下的路径，以及一个值。"
   ],
   "56bee13ecd65205d": "安全存储，绝不会展示给智能体",
-  "8e204ff0a93b163a": "不会出现在对话中，而是存放在一个私密文件里，此智能体的命令可在 24 小时内读取",
-  "a378af4be3c2c500": "不会出现在对话中，而是存放在私密文件里，此智能体的命令可在 24 小时内读取",
+  "8e204ff0a93b163a": "不会出现在聊天中，而是存放在一个私密文件里，此智能体的命令可在 24 小时内读取",
+  "a378af4be3c2c500": "不会出现在聊天中，而是存放在私密文件里，此智能体的命令可在 24 小时内读取",
   "a5d0450a81e31cfa": "粘贴凭据",
   "5b9acf8a434c232e": "已安全保存并保密",
   "383ec0d25615ca90": ["请使用类似 ", ["example"], " 的 1Password 引用。"],
@@ -2294,7 +2300,7 @@
   "cf8ae88059c0f90f": "PR",
   "aa9d6b9fc5e5238a": "已关联的 issue",
   "f6ee86dff72ea9ff": "提供方",
-  "bbb06b41a032f146": "运行中的子代理",
+  "bbb06b41a032f146": "运行中的子智能体",
   "62d0b7045746d0a3": "时间和状态",
   "064952735a6b1186": "间隔",
   "671bbeb40c37e051": "为移动端添加动态工作流",
@@ -2334,7 +2340,6 @@
   "fa8574804caba656": ["在 ", ["step"], " 休眠中"],
   "2f83677044ff3a39": ["正在排队等待 ", ["pool"]],
   "9857884318f5d36c": ["运行 ", ["run"]],
-  "b587ba15d20394a8": [["count"], " 个运行进行中"],
   "6826ad7049c1da32": "等待中",
   "3f4c4394275ba960": ["正在等待 ", ["step"]],
   "96e261ec462ae465": "已完成",
@@ -2411,6 +2416,11 @@
   ],
   "5108b0db204b3c49": ["Update DoeDesk on ", ["host"], "."],
   "1bac9f2b328d0f1a": ["请在此设备和 ", ["host"], " 上开启自动日期与时间，然后重试。"],
+  "2aea3aa805c8854b": [
+    "This device's session on ",
+    ["host"],
+    " expired. Retry, or sign out of DoeDesk Connect and sign in again."
+  ],
   "27070f8173f4a22b": "Check that this device is signed in to the same DoeDesk Connect account as the host.",
   "a75dba9484df8611": [
     "On ",
@@ -2434,6 +2444,11 @@
   "f477b05468765f6c": "A VPN, firewall, or ad blocker on this device can block DoeDesk Connect.",
   "78e71c35396e1200": "此设备上的 VPN、防火墙或 DNS 过滤器可能会阻止隧道连接。",
   "1a91e028fcc66d25": "请尝试其他网络，或添加 Tailscale 地址等直连线路。",
+  "484b05191f1f1b71": [
+    "This device's sign-in to ",
+    ["host"],
+    " does not grant the required access. Retry, or sign out of DoeDesk Connect and sign in again."
+  ],
   "a13e24621d73dee1": [
     "此设备在 ",
     ["host"],
@@ -2477,6 +2492,7 @@
   "b9eed25c3bf57dc2": ["DoeDesk on ", ["host"], " was too busy to answer."],
   "8abbb805af80b2a5": "配对信息无效。",
   "f0d1a3ad1f6a872f": ["该地址指向另一台机器 ", ["host"], "。请将其添加为独立环境。"],
+  "c9fa639c856c9500": "Only an address DoeDesk Connect found can be paired directly.",
   "9e0bfb0117e752dd": "环境 URL 无效。",
   "78b74c9039fcde9a": "只能编辑已保存的 bearer 环境。",
   "3aebd53b885b54da": "已保存的 bearer 凭据不可用。",
@@ -2991,10 +3007,10 @@
   "a4cec41b7334e4c0": "分支已与上游分叉。请先变基或合并。",
   "ffc50cdf55ade72c": "拉取",
   "773c05ddfc6e1fd3": "分支已是最新，无需操作。",
-  "4ff099da295322ea": "工作树没有改动。请先修改再提交。",
+  "4ff099da295322ea": "工作树没有更改。请先修改再提交。",
   "3185100fcff5e9b5": "当前无法提交。",
   "208b09bf47d09af2": "游离 HEAD：请先检出一个分支再推送。",
-  "4c0ada2e443d6ec8": "推送前请先提交或贮藏本地改动。",
+  "4c0ada2e443d6ec8": "推送前请先提交或贮藏本地更改。",
   "967be4590b4e8cee": "分支落后于上游。请先拉取或变基再推送。",
   "2f6451d740159f3f": "推送前请添加名为 “origin” 的远端。",
   "ab6c5c4ec7614435": "当前无法推送。",
@@ -3206,6 +3222,7 @@
   "217df3eaf284d623": ["The doedesk@", ["version"], " update failed."],
   "271334d88b8554f9": "服务器更新失败。",
   "bea831d808c58a30": "服务器更新失败：",
+  "fcb19c7d1c81d7fe": "DoeDesk tools",
   "7d58eea9b7b3617b": "无法同步环境数据。",
   "1f18ce565b54190e": [
     [
@@ -3362,7 +3379,6 @@
   "2623428ac6566efa": [["count"], " 小时"],
   "0494da6b334ce1dc": [["count"], " 天"],
   "99176868269d7231": "更多",
-  "d45dc451f6f567a2": "整理",
   "768276567a03861e": "收尾",
   "9d8419ae066f8832": "重新排序",
   "a0e3354bdf2fe7d5": "置顶",
@@ -3596,7 +3612,6 @@
   "8596c2ed86e11334": "无效的语音流响应。",
   "f821e2d5a7b9f13b": "语音连接已关闭。请重新录制。",
   "08a665e9d68c0120": "无法连接到实时转写。",
-  "83d4b58f3b272668": "语音录制最长五分钟。",
   "e5dd1bc7e06d05c5": "无法发送麦克风音频。",
   "2aa7bc5b038bc9b2": "无法完成实时转写。",
   "35bce3e0c031e2f9": "上下文压缩失败",
@@ -3684,8 +3699,6 @@
     ]
   ],
   "55be5bf2ac6ed38e": [["first"], " 和 ", ["second"]],
-  "3ba83a8f5113c3a1": [["items"], ", ", ["next"]],
-  "b3b574a4fc90cc14": [["items"], " 和 ", ["last"]],
   "645318050ff9cf71": "已思考",
   "fa44b4c161a9e427": ["已思考（×", ["count"], "）"],
   "db156f54150910d9": [
@@ -5377,7 +5390,7 @@
   "54c8274338c255ec": "更改版本控制",
   "f66e29b8b0fff02b": "提交、推送、管理分支和仓库，以及修改 pull request。",
   "1d97fd51ea7cfe62": "读取文件",
-  "58d242340f308726": "浏览主机文件、搜索工作区和查看本地改动。",
+  "58d242340f308726": "浏览主机文件、搜索工作区和查看本地更改。",
   "96abb2b9f5588524": "写入文件",
   "47767104cca3319b": "编辑工作区文件，并将计划保存到磁盘。",
   "5986a583df122852": "查看访问权限",
@@ -5737,7 +5750,6 @@
   "e692e031f82cd6d3": "编辑器",
   "9cabf6351248fa9d": "在编辑器中打开",
   "e24e37b097fc521a": ["在 ", ["editor"], " 中打开"],
-  "1ca4b851c96e5ea6": ["Cannot open ", ["targetPath"], " because no computer is selected."],
   "4b4f401252a0a5d1": [
     "No available editor can open ",
     ["targetPath"],
@@ -6291,7 +6303,7 @@
       }
     ]
   ],
-  "145baffff9aafcf6": "开始新对话以切换提供方",
+  "145baffff9aafcf6": "开始新聊天以切换提供方",
   "a59a8052e7086b09": "This chat does not support switching providers after it has started.",
   "d8c1c4901eec77fe": "The chat has changed. Select a message to rewind again.",
   "a37b65ddbb318e95": "Timed out waiting for the chat to rewind.",
@@ -6307,7 +6319,7 @@
   "687716a9a272fdbc": ["无法下载 ", ["name"]],
   "42c2b330d1501e1d": "附件不可用。",
   "e4213495c52a2956": "无法中断当前这一轮。",
-  "5a396eeba2174be7": "无法添加到对话",
+  "5a396eeba2174be7": "无法添加到聊天",
   "730483f0d07d3c11": "输入框正忙，请在就绪后重试。",
   "f5a1fd5547d2ca88": "Messages from apps need a started chat.",
   "94dd8557c6472b2a": "无法发送应用的消息。",
@@ -6318,7 +6330,7 @@
   "04c97ae61f290b83": "发送第一条消息后才能开始侧聊。",
   "c9fa21ae20f7a5dd": "Available once the chat's worktree is set up.",
   "f8abce94738017ae": "无法压缩上下文。",
-  "b5c3bd0f05b3cde3": "对话当前无法接收输入。",
+  "b5c3bd0f05b3cde3": "聊天当前无法接收输入。",
   "a4207f6bc2774754": [
     [
       "count",
@@ -6386,8 +6398,6 @@
   "0a11016604287688": "在浏览器页面中查找",
   "1e4799a24780496c": "复制提示词链接",
   "e7c030ee935e6eff": "复制包含仓库与模型的提示词链接",
-  "39314babd17a059d": "复制 PR 链接",
-  "265e4860b60cc85f": "Copy chat",
   "4e87b2502f8fd6f1": "Link pull request to chat",
   "521642b9445bb6f1": "显示已关联项",
   "ee6c5844f9bfa854": "与访客共享",
@@ -6507,7 +6517,6 @@
   "f844c41fac2d339c": "当前",
   "69154433587763c0": "没有匹配的操作。",
   "bd804e12d62e8eda": "No matching commands, folders, or chats.",
-  "55d9530a0a1374e0": ["设置 · ", ["section"]],
   "0462710704f77d56": "跟随系统",
   "4aba6b8ab9dc0484": "浅色",
   "cfa1cbe98de1978a": "深色",
@@ -6600,16 +6609,16 @@
   "7dab178ea6843399": "自动",
   "6e8e98131150825a": ["提交 ", ["sha"]],
   "dd2bf8db8f44ab76": "未提交的更改",
-  "bdad1a43dd00bd8f": "改动",
+  "bdad1a43dd00bd8f": "更改",
   "47e42af053fd291e": ["第 ", ["count"], " 轮"],
   "08ee131f304c3cfa": "提交",
   "7a5d1c9379d91c1d": "最近一轮",
   "98b28d934fd1a647": "Folder",
   "e1672565cc9545a3": "正在加载工具调用差异…",
   "fe4b289ff5686116": "正在加载检查点差异…",
-  "8fa199f02cb1cd36": "正在加载未提交的改动…",
+  "8fa199f02cb1cd36": "正在加载未提交的更改…",
   "77db329b7ed9ed27": "正在加载提交…",
-  "3f0383fb3807f7e0": "正在加载改动…",
+  "3f0383fb3807f7e0": "正在加载更改…",
   "6a04fa75dce373d6": "此选择没有可用的差异文件内容。",
   "9f481f15058d36fd": ["差异范围：", ["scope"]],
   "796b2a85a59aadcf": ["打开提交 ", ["sha"]],
@@ -6641,8 +6650,8 @@
   "e3bb0984fbe0d8db": "开启差异自动换行",
   "14971f92754134f4": "关闭自动换行",
   "a03251d945b936ec": "开启自动换行",
-  "8efc1a41d8bcc24f": "显示空白字符改动",
-  "952373cdc545df22": "隐藏空白字符改动",
+  "8efc1a41d8bcc24f": "显示空白字符更改",
+  "952373cdc545df22": "隐藏空白字符更改",
   "f6cda4f7a8ff1ba6": "隐藏测试文件",
   "ecbb9b90f0a72d45": [
     [
@@ -6655,10 +6664,10 @@
   ],
   "af9108e599eef9ba": "隐藏文件树",
   "58087f17fa326f0f": "显示文件树",
-  "0940e342864b9ff4": "正在显示已跟踪的改动。无法加载未跟踪的改动。刷新以重试。",
-  "528d326efd26ea0b": "正在显示已跟踪的改动。正在检查未跟踪的文件…",
+  "0940e342864b9ff4": "正在显示已跟踪的更改。无法加载未跟踪的更改。刷新以重试。",
+  "528d326efd26ea0b": "正在显示已跟踪的更改。正在检查未跟踪的文件…",
   "6655640e377adfe6": "此预览超出大小限制。显示的更改不完整。总计包含所有更改。",
-  "c935146ed628e321": "此预览超出大小限制。显示的改动不完整。",
+  "c935146ed628e321": "此预览超出大小限制。显示的更改不完整。",
   "d8b3515d930dbead": [
     "此工具调用更改了 ",
     ["recorded"],
@@ -6667,7 +6676,7 @@
     " 个。"
   ],
   "89a9b0978998f956": "内容为空。",
-  "86baff2955934c9e": "此选择没有净改动。",
+  "86baff2955934c9e": "此选择没有净更改。",
   "0c034466ee848dbd": "此选择没有可用的补丁。",
   "3305c46717f8dac4": [
     [
@@ -6679,9 +6688,9 @@
     ]
   ],
   "311f529785cd0043": "显示测试文件",
-  "5b7b7366f302e12a": "调整“改动”文件区的宽度",
+  "5b7b7366f302e12a": "调整“更改”文件区的宽度",
   "9223c987b1aa4fd1": [["section"], " 文件"],
-  "3e9ddb26c2c59bcc": "改动",
+  "3e9ddb26c2c59bcc": "更改",
   "d293587abc871e7c": "未提交的更改",
   "8f3906e1adcda127": "最近一轮",
   "c35ff689e28afdcf": "轮次",
@@ -6717,7 +6726,7 @@
   "b787aa9ced655c64": "笔记本电脑",
   "1dee05196915a0c0": "迷你电脑",
   "e72aa4c8d6e56a06": "工作站",
-  "02f954df6654aca8": "正在拉取最新改动…",
+  "02f954df6654aca8": "正在拉取最新更改…",
   "d200c02e56cb9211": "正在启动版本控制操作…",
   "ee305820609daa52": [
     "创建 ",
@@ -6918,7 +6927,7 @@
     "。你可以继续使用此引用，或创建功能引用并在其上运行相同操作。"
   ],
   "4baef1042216985d": [
-    "没有可提交的改动，因此无法命名功能分支。请自行创建分支，或继续在 ",
+    "没有可提交的更改，因此无法命名功能分支。请自行创建分支，或继续在 ",
     ["branch"],
     " 上操作。"
   ],
@@ -7058,24 +7067,8 @@
   "665d27df5960e6b2": "正在等待你的电脑…",
   "c65de112b48a66ed": "添加配对链接",
   "bc8ab792af1d656f": "在你的电脑上运行：",
-  "0ba14e4e920cfa00": "或下载桌面应用",
-  "0e79b7a6508a6286": "然后",
-  "363b9991fa23d36b": [
-    "如果已安装 ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "t3"
-    },
-    "，可跳过安装。如果安装后找不到",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3"
-    },
-    "，请将安装程序提示的文件夹添加到 PATH。"
-  ],
+  "c83852c95cb47750": "Download the desktop app",
+  "cc80ddab04b4b37e": "Install the DoeDesk desktop app on that computer, then run this command in a terminal:",
   "ba27e7c4e7a7e907": "无法打开快捷键文件",
   "36c667ef3056f8c7": "打开文件时发生未知错误。",
   "72a2da9567734e5e": [
@@ -7493,42 +7486,21 @@
   "29a18fcd5f9d57b0": [["serverLabel"], " 已更新"],
   "4b827101f8a6eebf": ["桌面应用已重新启动，版本为 ", ["version"], "。"],
   "553f5e4b46613007": ["Reconnected on doedesk@", ["version"], "."],
-  "90d7f42565532a9d": "复制更新命令时剪贴板 API 不可用。",
-  "a44c52a5872e5f6a": "无法将更新命令复制到剪贴板。",
-  "d301890d58e8e79d": "复制重新启动命令时剪贴板 API 不可用。",
-  "2bf4d5fc40e2f0fa": "无法将重新启动命令复制到剪贴板。",
   "17816b4b1005aca4": [
     "Update the DoeDesk desktop apps on ",
     ["servers"],
     "? They will close and relaunch on those machines."
   ],
   "4b615738deb70c94": "全部更新",
-  "fcd997c4fbc229c5": "已复制更新命令",
-  "8b21f11b7c0996f8": "已复制重启命令",
-  "00662e21d3287842": [
-    "Run `",
-    ["command"],
-    "` on ",
-    ["serverLabel"],
-    ", then restart doedesk with your usual options."
-  ],
-  "c9bcb7a0d1a69e07": [
-    "Stop doedesk on ",
-    ["serverLabel"],
-    ", then relaunch with `",
-    ["command"],
-    "` using the same subcommand and options. This does not update an installed doedesk command."
-  ],
-  "bb3c0629dd10fa7b": "无法复制更新命令",
   "3f42e0306048e3e9": [
     "Update the DoeDesk desktop app that runs the ",
     ["serverLabel"],
     "? It will close and relaunch on that machine."
   ],
   "791034d8f578b489": "复制更新命令",
-  "e57d9acafee56822": "复制重启命令",
   "bbcecf4812943489": "更新",
   "0f653542ff9c0cae": ["为 ", ["serverLabel"], " ", ["action"]],
+  "b856005594fb0faf": "Update DoeDesk on that computer using the same source you installed it from.",
   "048a22fa4de22f96": "请在那台机器上更新桌面应用以更新此服务器。",
   "8df5e79b235d946a": ["正在重新生成…（", ["count"], "）"],
   "d5c00487eb087c4c": ["重新生成标题（", ["count"], "）"],
@@ -7562,17 +7534,6 @@
   "bc5ec5a92e253965": "自定义…",
   "0dd9c50df357f591": ["标为未读（", ["count"], "）"],
   "fc5b2a4b55f5fcc0": ["删除（", ["count"], "）"],
-  "e7a370a8c732c022": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Failed to snooze ", ["count"], " chat"],
-        "other": ["Failed to snooze ", ["count"], " chats"]
-      }
-    ]
-  ],
-  "de44fbe6ad334106": "Failed to snooze chats",
   "a317a39719fb52bf": [
     [
       "count",
@@ -7597,10 +7558,7 @@
   "bc906546ffe6698a": ["Delete chat \"", ["title"], "\"?"],
   "1eea5b4967296240": "This permanently clears conversation history for this chat.",
   "a7c783438aca0afd": "Failed to delete chat",
-  "6b504027210e3bb2": ["Folders: ", ["projects"]],
   "ccd56e7e68ef9aac": "Search folders",
-  "90a281ebed30fa10": "Search folders...",
-  "65046fec0ef1fff0": ["Folder settings for ", ["project"]],
   "68d8b1bec216fe5d": "Chat search results",
   "0a97d29c0dd39473": "Couldn't search chat messages",
   "583e90aa5d166e04": "No chats found",
@@ -7625,32 +7583,9 @@
   "663f4b255cfd45d7": "已搞定",
   "3fa8f2db539948b2": "加载中",
   "4ca6e570d3bf4d50": "Could not load older chats. Retry",
-  "97049f2ae858e2ea": "No matching folders.",
   "7ddd265353e41cf5": "No folders yet",
   "625d7c0229c94752": "Show all folders",
   "99890f143826286c": "No chats yet",
-  "57f6a7a84e965183": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " 个请求"]
-      }
-    ],
-    "等待超过 ",
-    ["thresholdSeconds"],
-    " 秒。"
-  ],
-  "f9bc0acb1ca61d7a": "隐藏请求",
-  "6e31427d97fded16": "显示请求",
-  "c53fad41bd81565b": "部分请求响应较慢",
-  "66a2c5194e53910c": [
-    "开始于 ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "5a1318ba39deca58": [
     {
       "i": 1,
@@ -7678,6 +7613,7 @@
   "4f55be1fe16f685e": "它在另一台机器上，本机的智能体读不到它。请移除它，或切回那台机器再发送。",
   "edc49e42e6e68c6f": "Current chat",
   "8ecc43f4d8c3f9cc": ["Chat, ", ["title"]],
+  "1f39205a950be18d": "Some chats could not be updated",
   "91dd9851247de1ac": "此环境",
   "02158996aa76f7f1": "正在搜索…",
   "4fb8f22ba6bb3b31": "搜索失败",
@@ -7706,6 +7642,7 @@
   "3cfff9baf0809826": "访客请求",
   "fdfb7966ab932a7c": "需要输入",
   "ffcfc3d5389fdadb": "Open chat",
+  "6d4d7fa4e32da95c": "This chat is in its own window",
   "f3de0e2fedbaace6": "无法加载此会话",
   "d6ae07014c991a94": "Chat unavailable",
   "bf4c8f27074d0422": "This chat is on a computer this app is not connected to.",
@@ -7983,9 +7920,7 @@
     },
     " 项"
   ],
-  "56f37ff8ca568059": "堆叠",
-  "6831e9a46cbd8939": "链",
-  "3326a14ee3ac5341": "添加到对话",
+  "3326a14ee3ac5341": "添加到聊天",
   "54346cbaeca965aa": "复制",
   "e210444d674a40d1": "粘贴",
   "c84cb9c747bf311d": "全选",
@@ -8028,20 +7963,6 @@
   "66b997d9d8a1cf38": "No terminal sessions for this chat yet.",
   "9484aa306327a044": "Runs when a worktree chat starts, and when its folder is restored",
   "71d1f0719050cddb": "Runs when a chat's worktree is removed",
-  "1a76f4b5526ab8ac": "Let this folder run its worktree commands?",
-  "367986013b6c1e75": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " sets up worktree chats with its own commands from ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3.json"
-    },
-    ". They run on this computer with your permissions, outside any agent sandbox. You are asked again whenever their text changes."
-  ],
   "46807acd02a4ff72": "批准并继续",
   "720e66619feea1db": ["新工作树中的仓库：", ["selection"]],
   "2dbf8e827eb27536": "筛选仓库",
@@ -8211,15 +8132,12 @@
   "3c857a9759c68dc6": "正在重新生成…",
   "a63790d180d14271": "重新生成标题",
   "9d28d58651b90271": "标为未读",
-  "37217296b2d03faf": "移至项目…",
-  "73b1134b02efda15": "在另一台机器上继续…",
-  "e11b7291dab5e338": "Show all folders",
-  "67e4f470a455ad23": ["按 ", ["project"], " 筛选"],
+  "3ecec373c764f512": "Move to folder…",
   "b4ee6e5547daceb1": "Turn into folder",
+  "bdc5b2a508c1aec1": "Continue on another computer…",
   "662e3aee2fab6995": "自动标为已搞定",
   "b342eb56e62beedd": "跟随设置",
   "8f769eaef1b7d7e8": "从不",
-  "f84f0df066b9c31c": "Chat",
   "ca1f581a6e02a4ab": "Chat ID",
   "b7ced384db49504b": "Archive chat",
   "22cdd22bba830acc": "删除",
@@ -8531,7 +8449,6 @@
   "3a4c225aaed3fca1": "This computer does not support linking this pull request.",
   "9133f5853fb54758": "关联更新被中断。",
   "a2aa9ead8070e476": "无法移除文件夹",
-  "347d633c4d0f5f91": "Could not start without a folder",
   "21db41cd2ce37666": "模型偏好未保存",
   "66e62841a76eeb10": "无法加载已保存的模型偏好，请重试。",
   "de8fbb2569e34724": "收藏未保存",
@@ -8541,7 +8458,6 @@
   "8df2dbefb38f01e9": "设置未保存",
   "98fbae839ccbf26f": ["无法在 ", ["label"], " 上保存：", ["error"]],
   "b17960a16cc445b4": "保存失败，请重新连接后再保存。",
-  "917a4fde1c0f4874": "请更新旧版服务器后再保存此设置。",
   "158b67f0784443e2": "Setting saved on some computers",
   "e75521c17d51ef09": ["已在 ", ["environments"], " 上保存。"],
   "5ddd22b70b76ed3e": "在侧边面板中打开",
@@ -8561,9 +8477,6 @@
   "81af351059a24139": "This computer's server does not support pinning yet. Update the server to use Pin.",
   "439a47f073c9b06a": "This computer's server does not support reordering pinned chats yet. Update the server to reorder pins.",
   "1fa28b54bcd8eca6": "Update this computer's server to reorder active chats.",
-  "c1800a3e0f53adea": "Unpin chat \"this chat\"?",
-  "cc40dec713803bc6": ["Unpin chat \"", ["title"], "\"?"],
-  "997a324064d78e88": "This will move the chat out of your pinned section.",
   "2a97716398036556": "Chat deleted, but navigation failed",
   "e7948a6f2bea1555": "无法撤销归档",
   "c3a4ff574be03697": "This chat is the only one linked to this worktree:",
@@ -9063,13 +8976,13 @@
   "d3287679a6193a80": "运行中",
   "2188eee8f81b0f51": "打开子智能体",
   "b90e87f4b7125237": "详情",
-  "16dc67f5429d8bae": "后台任务",
   "cd4d7b3556bc9fdf": "粘贴的图片尚未复制完成。请稍后再粘贴一次。",
   "3a630343c380cc91": "终端输出无法添加到问题回答中。",
   "f18898795b277134": "先回答或关闭问题，再将其添加到聊天中。",
   "8178a60ae9696668": "请更新此服务器，才能在回答问题时发送文件",
   "ed9c6eb7c5321dcf": "请重新添加中断的文件，或将其移除",
   "9c1fd8d1616cfe23": "请重新添加中断的文件，或将它们移除",
+  "ed740185f0e9cd97": "Secret keys can only be used in an existing Unmasked chat. Send the first message without a key.",
   "2221248c726b52db": "请至少选择一个模型。",
   "971b21465081ce11": "就绪后发送",
   "e847c4fa08f1dd2f": "Resume chat",
@@ -9123,7 +9036,6 @@
   "e38bf97205b942a4": "Choose a folder above to start a chat",
   "b198557c2db37891": "Connect an AI tool to send a message",
   "aa043d5d3cbc027c": "使用建议的提示词",
-  "1729510a38d64340": "实时转写",
   "f8f53a7be3e36bb7": [
     "切换到",
     " ",
@@ -9173,14 +9085,14 @@
     },
     "？"
   ],
-  "2ce5b965862599cc": "你有未提交的改动。它们会带到另一个分支；如果有冲突，则无法切换。",
+  "2ce5b965862599cc": "你有未提交的更改。它们会带到另一个分支；如果有冲突，则无法切换。",
   "c4280e2f9ff0e319": "切换分支",
   "2369e92930d2d529": "从这里开始编辑？",
-  "987f9aa263ef7cfd": "对话将回退到这条消息之前，你的提示词和附件会回到输入框。选择“同时还原仓库”还会撤销你在此会话的仓库工作树中自己做的修改。项目文件夹本身的文件保持不变。",
-  "2028c02df18f2ccd": "对话将回退到这条消息之前，你的提示词和附件会回到输入框。选择“同时还原文件”还会撤销你自己做的修改。",
+  "987f9aa263ef7cfd": "聊天将回退到这条消息之前，你的提示词和附件会回到输入框。选择“同时还原仓库”还会撤销你在此会话的仓库工作树中自己做的修改。项目文件夹本身的文件保持不变。",
+  "2028c02df18f2ccd": "聊天将回退到这条消息之前，你的提示词和附件会回到输入框。选择“同时还原文件”还会撤销你自己做的修改。",
   "cf29d70fe35f9529": "同时还原仓库",
   "95021203628e2378": "同时还原文件",
-  "c1c9ebabaa960f8c": "回退并保留改动",
+  "c1c9ebabaa960f8c": "回退并保留更改",
   "a1aa5adb2216d8b8": ["来自 ", ["title"], " 的审批"],
   "a78c8455ab1af621": "无法提交审批决定。",
   "3c3c80c2618f768d": [
@@ -9347,9 +9259,7 @@
   "50fbd8d1734a2f2a": "正在转写…",
   "bcf43ae7b6c16ae5": "正在整理…",
   "21755d6e9eaa5f1c": "开始语音输入",
-  "3a81dfd73de98e14": "取消语音输入",
   "6d1165b931746846": "跳过",
-  "7a69052b947a709b": "完成语音输入",
   "f2b995a78c426a3c": ["暂存的提示词：", ["count"], " 条。打开暂存。"],
   "fdef2f64c0315320": "暂存",
   "d016468aeddc1f00": "（空）",
@@ -9649,7 +9559,6 @@
   "1b701d046029f013": "无法在浏览器中打开文件",
   "e302f2ff8b95e12b": "复制相对路径失败",
   "62464c2e857ca14f": "复制完整路径失败",
-  "b0f0eb1ac68d5dc8": "剪贴板 API 不可用。",
   "c0da2587fc795ced": "预览媒体",
   "ca22903258f8a238": "在内置浏览器中打开",
   "46377bad527326ed": "下载",
@@ -9705,10 +9614,11 @@
     },
     " 应用"
   ],
+  "c6db766aac11cf9e": ["Turn off ", ["server"], " for agents in DoeDesk"],
   "247271111f0b1553": ["登录 ", ["server"]],
   "03266c0790a8be16": ["已登录 ", ["server"]],
   "b80fd5732d9c5266": [["server"], " needs a sign-in in DoeDesk"],
-  "40444c5493b45927": "代理需要此登录才能使用该服务器。你将在浏览器中完成登录。",
+  "40444c5493b45927": "智能体需要此登录才能使用该服务器。你将在浏览器中完成登录。",
   "8aecbd38f1facf71": "请在浏览器中批准访问。之后浏览器会打开一个可能无法加载的页面：复制该页面的地址并粘贴到这里。",
   "2281dc87b05d4a4c": "正在开始登录…",
   "f91296e641fed934": "打开登录页面",
@@ -9749,8 +9659,6 @@
   "f63797c21bb56041": "Open parent chat",
   "54667f9a590bed16": "加载更早的轮次",
   "95e434270986b514": "正在加载更早的轮次…",
-  "d4f75b155683fe16": "正在加载跳过的轮次…",
-  "d97ed11658559960": "加载跳过的轮次",
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " token"],
   "be8f34b3eb795bd9": "无法加载工作记录，点击重试。",
   "af6bc7ae73374c91": "正在加载工作记录",
@@ -9886,7 +9794,7 @@
   "edc383735f7efaa6": "计划操作",
   "b873028b281c2720": "已复制！",
   "493f112918702671": "复制到剪贴板",
-  "83573caaca81c9e4": "收起计划",
+  "83573caaca81c9e4": "折叠计划",
   "ab327fb1fdb92a79": "展开计划",
   "0a9329ecdd07ae0d": "正在保存…",
   "ab72d114d0d156a9": "保存",
@@ -9998,7 +9906,7 @@
   "aa48b4d278b7fae5": "正在输入框中编辑",
   "49414ffb9aed57ab": "从队列中移除",
   "4c926801a9d685d8": "Sent by DoeDesk",
-  "a2aaca7ff8310186": "打开对话",
+  "a2aaca7ff8310186": "打开聊天",
   "7635dd64bbbe10ec": "打开自动化",
   "a5f0bcfda41e0b8c": "继续朗读",
   "945aec5c9eb93728": "暂停朗读",
@@ -10022,7 +9930,7 @@
   "3309fa956eec1984": "Adds this side chat to the main chat's next message.",
   "45c215da3febd92d": "删除侧聊",
   "62f78eb2a68beddf": "关闭侧聊",
-  "a5e57fdfde50aade": "添加到对话",
+  "a5e57fdfde50aade": "添加到聊天",
   "492a438bf9dbd45d": "这段侧聊已删除。",
   "255a537ab23ddd2d": "这个会话已不可用。",
   "90510af5f89db263": "Could not load this chat",
@@ -10179,7 +10087,6 @@
   "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "不可用",
   "9086c514bf648d6b": [["count"], " 个 CPU"],
-  "84abaaf04253aea5": "工作在等待空闲的 CPU 或磁盘，因此智能体运行缓慢。",
   "74e11fa4858279e7": "内存",
   "1c528b5b00db717f": ["可用 ", ["available"]],
   "2a38ecc77815d9a8": "系统释放内存时智能体会反复等待。",
@@ -10376,38 +10283,42 @@
   "a5c773ea160bd33a": "关闭查找",
   "4a4f474fd09e90fd": ["正在移至 ", ["machine"]],
   "735861fe5a3126ac": ["已在 ", ["machine"], " 上继续"],
-  "54636ba8f7b5d514": "此会话是通过受限关联移到这里的",
-  "e12d120334726a46": [
-    "在你将其设为普通会话之前，它的智能体只能更改 ",
+  "9f0aa4971aa513d8": "This chat was moved here over a limited link",
+  "9e11324f3f5c0027": [
+    "Its agent can change only what ",
     ["origin"],
-    " 在这里启动的内容，且不能使用这台机器的关联。"
+    " started here and cannot use this computer's links, until you make it a normal chat."
   ],
-  "f98692d4248cd7c5": "无法将其设为普通会话",
-  "7f7d9cafe0ef59ce": "设为普通会话",
+  "2723cc9ff7f3eafd": "Could not make it a normal chat",
+  "5b8bf0b678fe85d7": "Make it a normal chat",
   "25acf871e04fd9e1": ["本轮结束后将移至 ", ["machine"]],
   "baf64071cc2e04c5": "发送消息会让它留在这里。",
   "a7035bda0397843c": "无法取消移动",
   "7741c39a6118bd1b": "留在这里",
   "9fc74d4e879282e0": ["正在移至 ", ["machine"], "…"],
-  "fa8c2a354a92a66a": ["此会话已在 ", ["machine"], " 上继续"],
+  "0b5ca302fcbe7ae1": ["This chat continues on ", ["machine"]],
   "99203222db28dd1c": "此副本为只读。",
   "be370e07948a1bd6": ["在 ", ["machine"], " 上打开"],
   "8b89c0dbe806dc05": ["无法移至 ", ["machine"]],
   "54aa046892677e0e": "重试",
-  "ad21c43bec138cbf": ["无法将会话移至 ", ["machine"]],
-  "eb1ec0903b8ed338": "这台机器没有已关联的机器。",
+  "72ee09f4b081c53d": ["Could not move the chat to ", ["machine"]],
+  "34e14ee96dbb863c": "This computer has no linked computers.",
   "36b67972144524cb": "在设置中关联一台",
-  "6984eaf8ef935d1e": "移动会话",
+  "657b3fa71c8a8cc5": "Computer to continue on",
+  "140e9caa5dd25169": "Add folder and move",
+  "62be9dd1fffd411f": "Move chat",
   "66e4b3e778f6dc5b": ["移至 ", ["machine"]],
-  "5c22704c8f35eb62": "在另一台机器上继续",
-  "f174b5d3c91658f9": "会话会连同对话和代码一起移动，包括尚未推送的提交和未提交的更改。此副本将变为只读。",
-  "619892264737e0aa": "正在询问已关联的机器…",
+  "041dd861d99b42d7": "Continue on another computer",
+  "353fd83a123ea9a2": "Only Unmasked chats can move to another computer.",
+  "40137bb48b6204ec": "The chat moves with its files, including unpushed commits and uncommitted changes. This copy becomes read-only.",
+  "e3b5bdeeed781da1": "Your chat and its files will move to the computer you choose. You can still read the chat here.",
+  "0bd0b1a04b93853c": "Asking linked computers…",
   "560be3ec0622a04c": "运行中",
   "f854bef94bef8739": "失败",
   "5eec9a47686ed263": "已停止",
   "db9a5b6f1dab6330": "已完成",
   "65bbf3b7249632b8": "未开始",
-  "cf150e6c044e17b2": ["打开 ", ["title"], " 对话"],
+  "cf150e6c044e17b2": ["打开 ", ["title"], " 聊天"],
   "008cfd4cecc13fd4": ["停止工作流 ", ["label"]],
   "361f4766debfdde5": ["折叠 ", ["label"]],
   "4e611ce6c4dbc245": ["展开 ", ["label"]],
@@ -10440,10 +10351,10 @@
   "63cba75f47f3e20a": "闲置",
   "0591b6893eeba4d0": "未知",
   "318dd11ac35246e4": "打开侧聊",
-  "0f8308bcf13f9677": "在此对话中打开上下文转移",
+  "0f8308bcf13f9677": "在此聊天中打开上下文转移",
   "f1026d907399cab9": "打开子智能体",
-  "6742274b2a6874d7": "在此对话中打开父智能体",
-  "2f99392641dd648d": "在此对话中打开分叉",
+  "6742274b2a6874d7": "在此聊天中打开父智能体",
+  "2f99392641dd648d": "在此聊天中打开分叉",
   "67fdb0af8ad27015": "Open parent chat in this chat",
   "a65c9f2879b15f0a": "Related chats",
   "a0670e2dc3d3c7af": ["在 ", ["label"], " 上打开"],
@@ -10561,7 +10472,6 @@
   "77dfbefcf82a7a2e": "权限请求",
   "d59f43c16eeb635a": "应用访问审批",
   "bc19acf16bc1916c": "应用访问请求",
-  "9c65d76ca030950f": "等待批准",
   "b7419ed1c775db7e": "提供方进程已退出。请中断或重新开始这次运行后再回应。",
   "d7dd8bda8962c48f": "粘贴的文本",
   "fe4de810346fe1ef": ["Review masking for ", ["label"]],
@@ -10613,7 +10523,6 @@
   "e294915783acc627": "工具调用失败",
   "8ecb601325fea12b": ["打开 ", ["title"]],
   "a3e92ec389fdc608": "Open created chat",
-  "26f19b29f7ec5525": "Open subagent chat",
   "aec92ac66bd5bbda": [
     {
       "t": "span",
@@ -10897,7 +10806,7 @@
       {
         "other": [
           ["repositories"],
-          " 没有这些轮次之前的快照，因此保留了改动。请在那里检查未提交的改动。"
+          " 没有这些轮次之前的快照，因此保留了更改。请在那里检查未提交的更改。"
         ]
       }
     ]
@@ -10968,14 +10877,12 @@
   "42508215e37784c2": "Don't ask",
   "0e91b4d2362cd685": "Change files and run commands without asking.",
   "f3e628efe079a3fc": [["organization"], " 将会话权限限制为 ", ["mode"], "。"],
-  "56231bdea4e60ee0": "Computer and worktree",
   "4a5b2fa42b4f00e5": "分支与 PR",
-  "aa3c0b142e86e0b7": "改动",
+  "aa3c0b142e86e0b7": "更改",
   "89b47ad6c14843e3": "服务器",
   "bc3eb65b3b8e1dd9": "会话关系",
   "ae019410a77801db": "智能体任务",
   "8adb8d5bf0dd8021": "机器负载",
-  "cbe29abb29b7b6e7": "环境与工作树",
   "eff1bc5c16169972": "项目脚本",
   "65ffeb57c792abf4": "谱系和侧边聊天",
   "be81ceabbb653b72": ["正在编辑 ", ["label"]],
@@ -11069,7 +10976,6 @@
   "da42facd035a4101": "从来源下载失败。",
   "0eb20c05c6f7254f": "已达到附件数量上限。",
   "ee0fa654072fd5eb": "草稿拒绝了这个附件（重复或已达到附件上限）。",
-  "039df9e164b8d20c": "Switch response model for this chat",
   "7622fc5f36567f48": "在新的侧聊中问一个旁支问题",
   "fc03ea4f0b8998b7": "与 /side 相同",
   "cdba0f49a3696806": "以全新的上下文重新开始，之前的消息仍会显示",
@@ -11239,7 +11145,7 @@
   "0550e4adbe79adcf": "无法将排队的消息移到暂存区",
   "486d0cee0fb48dda": "该消息仍在队列中。",
   "4b8bc85206949238": ["一条消息最多可有 ", ["max"], " 个附件。"],
-  "e52142cc42fac170": "之前的编辑已保存，请检查新改动后再次保存。",
+  "e52142cc42fac170": "之前的编辑已保存，请检查新更改后再次保存。",
   "52174c81d384c1b8": "无法打开浏览器",
   "8431b608a2a2db79": "侧聊已创建，但没有同步到此客户端。",
   "e83195b8efce45d6": "这段侧聊已不可用。",
@@ -12008,7 +11914,7 @@
   "fe5152e353840f46": "特大",
   "316ac452c3c225a4": "竖屏",
   "82a09d4d33882f96": "横屏",
-  "6c6205b3a994634c": "让设备悬浮在对话上方",
+  "6c6205b3a994634c": "让设备悬浮在聊天上方",
   "139dbbc06b2cbf27": "关闭设备面板",
   "7c916d3cbe84d426": "笔记本支架",
   "6e22cbe17bed242f": "帐篷支架",
@@ -12226,7 +12132,7 @@
   "fb7f161a96a63695": "正在加载差异…",
   "b69b7d542a6b90d3": "重试加载差异",
   "77b6eadd6d957a32": "部分差异预览",
-  "d0cb6c38a4897276": "此文件过大，无法完整显示。统计包含全部改动。",
+  "d0cb6c38a4897276": "此文件过大，无法完整显示。统计包含全部更改。",
   "0b4cc8a51ae0f25f": "折叠全部文件夹",
   "da8a86d407f89058": "展开全部文件夹",
   "7e23a7462deca63c": "已删除",
@@ -13456,7 +13362,7 @@
   "19cf537d0519677f": "截取屏幕截图",
   "65e5249652a40535": "截图 · 按住 Shift 点击可录制",
   "bdfd50409fc94532": "关闭悬浮预览",
-  "fcb0c27fdfa168c2": "让预览悬浮在对话上方",
+  "fcb0c27fdfa168c2": "让预览悬浮在聊天上方",
   "7ad96f31631500a0": "返回",
   "7b997d0cd8ace5ec": "前进",
   "ceb444e5e6a5e6f0": "在系统浏览器中打开",
@@ -14646,7 +14552,6 @@
   "ec4bf0bce12d6b9c": "正在关联…",
   "3e42814d5a07cf27": "关联",
   "2fa87a620c5db1e0": "关联 PR",
-  "23f2b45061b632a2": "Attach a pull request to this chat by its URL, or by its number for this chat's repository.",
   "0c29d9cc83d6b7a4": "无法保存维护者权限",
   "0132728080519974": [
     "复制 ",
@@ -14872,9 +14777,9 @@
   "b220feac2662ad6e": "已查看",
   "5ed25b84783d8069": "这些勾选保存在此处，而非托管平台",
   "ca67d4891e3a5259": "无法读取你的勾选",
-  "0e7b7ed3ae845fce": "此计数只涵盖改动的一部分",
+  "0e7b7ed3ae845fce": "此计数只涵盖更改的一部分",
   "c9ad21889a59a7f5": "此差异的一部分未显示",
-  "8a52f98a7c002b34": "请基于完整改动添加行内评论",
+  "8a52f98a7c002b34": "请基于完整更改添加行内评论",
   "e92e5e418cebaf3e": "差异选项",
   "e6aa7d6cb8c10fb1": [
     "正在加载 ",
@@ -14902,7 +14807,7 @@
     ],
     " 没有文件更改。"
   ],
-  "3d254f51c3c13c52": "此提交没有文件改动。",
+  "3d254f51c3c13c52": "此提交没有文件更改。",
   "dfe5565a158d0542": "不在当前差异中的对话",
   "4133604b272aa20f": "不在已加载差异中的对话",
   "bd862e2901e43c32": [
@@ -14948,11 +14853,11 @@
       "v": "v"
     }
   ],
-  "1c70364624c9ff9d": "此改动的文件数超过托管平台一次能返回的勾选数量，因此计数偏小，下方部分勾选框初始为空。",
-  "d01be46a5dda7091": "托管平台未提供此差异的一部分：二进制文件，或体积过大无法内联显示的改动。",
-  "0af8911d9ea884e3": "评论会锚定到整个改动，请切换到“全部提交”再写评论。",
+  "1c70364624c9ff9d": "此更改的文件数超过托管平台一次能返回的勾选数量，因此计数偏小，下方部分勾选框初始为空。",
+  "d01be46a5dda7091": "托管平台未提供此差异的一部分：二进制文件，或体积过大无法内联显示的更改。",
+  "0af8911d9ea884e3": "评论会锚定到整个更改，请切换到“全部提交”再写评论。",
   "41997756eb5309f0": "差异选项",
-  "d9bb5198dee0cfb9": "隐藏空白字符改动",
+  "d9bb5198dee0cfb9": "隐藏空白字符更改",
   "c6f9bb1c747cc0f0": "自动换行",
   "cc988b75573bfe24": "堆叠",
   "1ca9279177fc7377": "并排",
@@ -15347,7 +15252,7 @@
   "6b9d2b7e175ebfa0": "正在检查堆叠归属…",
   "d3e7281c3d7f33f1": "自动合并",
   "d37a348d26551bcc": [
-    "收起 ",
+    "折叠 ",
     [
       "term",
       "select",
@@ -15503,12 +15408,12 @@
   "17d60a07476eb42f": "审查者",
   "ab8222ce9132da09": "描述",
   "6c14b6f2efbf820c": "请在“设置 → 版本控制与 issue”中检查审查导览模型。",
-  "0ca61af04ea4ec60": "正在阅读改动…",
+  "0ca61af04ea4ec60": "正在阅读更改…",
   "8ef41b4800721c82": "正在编写审查导览",
   "0c73e4c861a65a24": "还没有审查导览",
   "da5fce0e699f036b": "无法编写审查导览",
-  "62130ebf52fc7259": "智能体正在阅读此改动。改动较大时需要几分钟。你可以离开，就绪后会收到通知。",
-  "d2b16acc2521e9f2": "导览会按阅读顺序带你查看改动中的代码，并指出需要维护者判断的问题。",
+  "62130ebf52fc7259": "智能体正在阅读此更改。更改较大时需要几分钟。你可以离开，就绪后会收到通知。",
+  "d2b16acc2521e9f2": "导览会按阅读顺序带你查看更改中的代码，并指出需要维护者判断的问题。",
   "67a00ee3872d64a9": "正在重写此导览。新版本就绪后会通知你。",
   "2039a182936c952f": "编写于最近一次推送之前。",
   "89fe22755a8eca0f": "无法重写此导览。请在“设置 → 版本控制”中检查审查导览模型。",
@@ -15657,18 +15562,6 @@
   "0bfeccb3889fefd7": "评论",
   "c92c71007261fb79": "已提交审查",
   "1549a5d96bbb3b25": "批准",
-  "30f9faf608c0b074": [
-    [
-      "term",
-      "select",
-      {
-        "cr": "change request",
-        "mr": "MR",
-        "other": "PR"
-      }
-    ],
-    " 已批准"
-  ],
   "0521b5748d7f17ca": "请求修改",
   "3b15f9504d621ef8": "无法提交审查",
   "796008d45d7ae861": "托管平台拒绝了该审查。你的草稿仍保留，可再次尝试。",
@@ -16253,23 +16146,6 @@
   "7c5965fd825c7b1e": "Dismiss from chat",
   "5f029a6440de2840": "已关联项不可用",
   "a21e23f7fa3aee2d": "The chat's computer is not available.",
-  "7079fde621bea037": [
-    [
-      "openCount",
-      "plural",
-      {
-        "other": [["openCount"], " 个开放"]
-      }
-    ],
-    " · ",
-    [
-      "linkCount",
-      "plural",
-      {
-        "other": [["linkCount"], " 个已关联"]
-      }
-    ]
-  ],
   "106c1bf3308a8c33": "关注中：检查完成、有人评论或分支出现冲突时，智能体会被唤醒",
   "15a560968264b0ed": "打开",
   "a4e0e1e0bad3dcd8": "没有已关联的 PR",
@@ -16743,19 +16619,13 @@
   "d63271c7d563fbea": "删除",
   "a71dbfe78544267d": ["删除 ", ["title"]],
   "fb251db4b273aebf": "Archived chat action failed",
-  "2670fe65b60c9671": "Loading archived chats",
-  "9b613c6d4cd17b56": "Could not load archived chats",
-  "a666c62168f8ceb4": "No archived chats",
-  "04d53af09208c6d8": "Checking connected computers.",
-  "e62f9edddd998a5e": "Archived chats will appear here.",
   "5792186af998d39a": [
-    "Archived",
-    " ",
+    "归档于 ",
     {
       "i": 1,
       "v": "v"
     },
-    " · Created ",
+    " · 创建于 ",
     {
       "i": 2,
       "v": "v"
@@ -16809,7 +16679,6 @@
   "c70997735272aa6c": "复制 token，在另一个客户端中使用此后端可访问的主机地址配对。",
   "13488d9b83ff07dc": "分享",
   "5adbfd44f824ee4e": "访问本机的方式",
-  "8da0cf9e4d783da6": "仅复制配对码",
   "ee9a4237b04b3cf5": "此端点不提供二维码。其他设备扫描回环链接会连接到自身；请复制 URL，在本机上使用。",
   "415be9664d98e332": "此设备",
   "ee9249732796c1e0": "在其他应用中使用（MCP）",
@@ -16861,7 +16730,6 @@
   "e05df18a60c4310e": "共享策略",
   "1a242d5421628927": "控制后台任务达到设定间隔后是否允许运行。",
   "77fdf9a4e5c0285d": "在后台刷新远程分支状态。",
-  "a28418c4fb8f07c2": "秒",
   "ec045fc4902f8611": "提供方状态检查间隔",
   "bae66b38e31db722": "刷新提供方的可用状态、版本和认证状态。模型目录是否更新取决于“提供方更新检查”设置。",
   "4105164e21ea3baf": "主机电源监测",
@@ -17178,6 +17046,11 @@
     "Another doedesk at ",
     ["path"],
     " runs first in a new terminal. Remove it to use DoeDesk's."
+  ],
+  "b45992594dbe45e8": [
+    "Run DoeDesk's CLI as `doedesk` from any terminal in WSL (",
+    ["distro"],
+    ")."
   ],
   "8434dec162b4a9f8": "Run DoeDesk's CLI as `doedesk` from any terminal.",
   "497204e7b2dfae2d": ["已安装在 ", ["path"], "。打开新终端即可使用。"],
@@ -17694,7 +17567,7 @@
   "a12ba629b93d7100": [["label"], " 详情"],
   "a8f05727e4d69325": "已复制追踪 ID",
   "2cf70b56d2730517": "复制完整追踪 ID",
-  "9af1bc483925f286": ["收起 ", ["name"]],
+  "9af1bc483925f286": ["折叠 ", ["name"]],
   "5ea671b718c8311f": ["展开 ", ["name"]],
   "c46e85ad555813b3": "未找到仍在运行的后代进程。",
   "37ebcf30468d3996": ["根进程 ", ["name"]],
@@ -17837,7 +17710,9 @@
   "ead3fcfb887f845b": "添加线路",
   "cc0b642bad761dcd": "正在使用",
   "9270e2da9105b813": "登录被拒绝",
+  "695ece094e5dc91c": "Removed when you sign out of DoeDesk Connect or switch accounts.",
   "191fa21f1cfda1ef": "主机拒绝了此设备的登录。请通过“添加线路”重新配对此地址。",
+  "90e626ecdd7fb976": "Pair this address so it keeps working without DoeDesk Connect. The host lists this device under Sharing & access.",
   "219bc3612d646a01": "移除线路",
   "e2095f820dbc3072": ["通过 ", ["route"]],
   "b6c07ff58fac32f9": "此浏览器",
@@ -18059,7 +17934,7 @@
     ]
   ],
   "fce3c612dd8fcf83": "没有关联",
-  "cf9b02151c1da7f2": "收起",
+  "cf9b02151c1da7f2": "折叠",
   "32579446d2d58b56": "在地图上显示",
   "5bd3710d01a7adb0": "按名称筛选这些机器",
   "e8d82adfda357fd2": "按名称筛选",
@@ -18277,7 +18152,7 @@
   "b5bff551bd7a6858": "输入框：开始或结束听写",
   "2f33fd4ba878579a": "队列：发送第一条排队消息",
   "f86dc7ceaa1160a9": "队列：编辑最后一条排队消息",
-  "c08f5feaa6b6b142": "Pull Request: Copy Link or Chat",
+  "63051e4c3024b33c": "Copy Link: Right Panel or Chat",
   "7becdc6f3255bcdb": "侧边栏：切换显示",
   "1f7a97cb2d7aeefd": "导航：后退",
   "c772c85d5f2f8eea": "导航：前进",
@@ -18402,25 +18277,28 @@
   "9d32746c0e493ffb": "测试版",
   "a6f77a48312051c1": "Group sidebar chats by folder. Pinned chats stay on top, and Snoozed and Settled stay below the folders.",
   "694a8c8ba1753af5": "Boring sidebar (group by folder)",
+  "320d0b6d999783f0": "In the sidebar, choose Add to group… or Move to group… (under Organize if shown). Forks and agent-started chats join automatically. Subagents stay separate.",
+  "8f7ba99ba5a34f87": "Chat groups",
+  "dc6998ada1f52dc5": "Tint a chat group and its chats with the group's icon color.",
   "2140403a76772df9": "Show folder chats on two lines: the title, then the items you place on the sidebar chat card in Appearance.",
   "6601877529f4e924": "双行文件夹列表",
   "1be5e085f4e1ed20": "Share a chat with a guest who watches it live in a browser and sends messages you approve. Sign in to DoeDesk Connect to use guest links.",
   "8d64869059ad6f90": "访客链接",
   "1716a29d1df7c006": "Linked computers",
+  "e8a097a0bd0c66c2": "link peer another computer vps agents work there handoff pairing code",
   "d6959839cbb7f658": "Run multi-step workflows from files in the workflows folder of this server's DoeDesk home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.",
   "b43641ed4dc3539a": "工作流",
   "1740c3938dd7faa9": "每个工作流在历史中保留的已跳过运行数量。较早的已跳过运行会被删除；执行过操作的运行始终保留。",
   "a8db80235fa5f820": "将保留的已跳过运行数重置为默认值",
   "b02798098387a77e": "保留的已跳过运行",
   "bb45f1f3e73b1a88": "各不相同",
-  "29ab0972d1681363": "Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan. Needs Codex 0.165+. Claude chats update on restart.",
   "ab8c13ed56c1c28b": "建议下一条提示词",
   "cea057438c993a2c": "Lets every AI tool share the MCP servers that need a sign-in (OAuth). DoeDesk signs in once and keeps the sign-in out of each tool's config. Servers signed in elsewhere sign in again here. Open chats switch over when their AI tool restarts.",
   "889c35cc22f62748": "MCP 网关",
   "a9a30551ce8c448f": "Simlock 设备主机",
   "93d9c781a951e5be": "On a Mac, clone new worktrees from a checkout cached in the DoeDesk home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
   "eaa192350a5a77de": "快速创建工作树",
-  "c883c4e2a030429c": "所选机器使用的智能体反馈模式不同。",
+  "8d51ff1224ad5b3a": "The selected computers use different agent feedback modes.",
   "81db114dcfa23e26": "智能体反馈",
   "a362f1ad7970e568": [
     "Share a chat with a guest who watches it live in a browser and sends messages you approve. Needs DoeDesk Connect: link this machine in",
@@ -18431,16 +18309,6 @@
       "c": "Sharing & access"
     },
     ". Turning it off stops every guest link."
-  ],
-  "bff0033ea41eb38e": [
-    "让此处的智能体在你的其他机器上工作，也让其他机器的智能体在此处工作。请在每台机器上开启此功能，然后在",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "连接"
-    },
-    "中关联它们。关闭时，不会通过关联启动新任务；正在运行的任务会继续完成。"
   ],
   "391ebc51dd7498b7": [
     "Let the Device panel lease simulators and emulators from your own",
@@ -18557,7 +18425,7 @@
   "390b19792f7b1601": [
     "忘记 ",
     ["label"],
-    "？此处的代理将不再在那里工作；如果 ",
+    "？此处的智能体将不再在那里工作；如果 ",
     ["label"],
     " 有响应，它们在那里的会话也会结束。"
   ],
@@ -18835,7 +18703,6 @@
   "cb07d6a2663a0d1d": "尚未配置操作。",
   "b6153d9339da71e2": "标为已搞定时",
   "bb6cd3da051f9de8": "预览 · 仅限桌面端",
-  "5790d2ab528c6e11": "Commands that run in this folder's checkout or its worktree, with optional shortcuts.",
   "ad1f1aefc728e522": "各工作副本的操作不同",
   "05cca2c86b13b183": "请在上方选定一个工作副本后编辑其操作列表。在此添加操作会将其加入所有选中的工作副本。",
   "90e03ca401b2b7cc": "t3.json 无效",
@@ -18843,7 +18710,6 @@
   "df4cf566c6d08a4b": "导入脚本",
   "2aaeffe4fe3d29d7": "从 t3.json 导入",
   "84f1752d64c3152e": "直接添加此工作副本声明的操作，无需先编辑。",
-  "3b893da0373ab50e": "添加操作",
   "e08d64b0d446f217": "This provider is not available on this computer.",
   "ac497701853768ee": [["provider"], " 已关闭。"],
   "200ff55eaf23c2f1": [["provider"], " 不可用。"],
@@ -19231,7 +19097,6 @@
   "0cd1d572e8d4d0de": "启动智能体会话时传给 pi --mode rpc 的额外 CLI 参数。",
   "5de5b5e2925cbf52": "作用范围为一个仓库、项目或工作区。请在该项的 Bitbucket 设置中创建。",
   "9e5b039959e38eb3": "使用 API token 而不是访问 token。",
-  "cdeb60d92a16086a": "可访问你的 Atlassian 账户能访问的所有仓库。请授予其仓库和 pull request 的读写权限，以及 read:user:bitbucket 和 read:workspace:bitbucket。",
   "733db4a56e82c7a4": "git.cafe token，优先于 CAFE_TOKEN 和 cafe 登录使用，因此无需登录 CLI 即可使用 GitCafe。",
   "cac6fd72a138de86": "例如：--chrome",
   "517b443f80c8d58e": "例如：300000",
@@ -19410,12 +19275,12 @@
   "7cf85962765685ae": "只需下载一次到所选环境，朗读回复时文本不会离开该环境。",
   "5022f68899d7f68b": "搜索语音模型",
   "a895ce2cca36dcc5": "朗读模型",
-  "885e0aee8c35a656": "无法加载语音模型。请检查所选环境和提供商配置。",
-  "261386581f512a13": "语音提供商",
+  "885e0aee8c35a656": "无法加载语音模型。请检查所选环境和提供方配置。",
+  "261386581f512a13": "语音提供方",
   "9ed2e7d282523c0e": [["environment"], " 没有 ", ["company"], " API 密钥。请使用密钥按钮添加。"],
   "effc8d20d853fff8": ["此环境没有 ", ["company"], " API 密钥。请使用密钥按钮添加。"],
-  "281d3070965b1ad3": "使用“复制”旁边的播放按钮朗读已完成的回复。托管提供商会通过所选环境接收回复文本；本地模型在该环境上运行。",
-  "6245b7bc0bbe2c25": "朗读提供商",
+  "281d3070965b1ad3": "使用“复制”旁边的播放按钮朗读已完成的回复。托管提供方会通过所选环境接收回复文本；本地模型在该环境上运行。",
+  "6245b7bc0bbe2c25": "朗读提供方",
   "2852779774344558": "已选择的环境（不可用）",
   "53e6bb4bce806746": "环境不可用",
   "16686b85fec51704": "系统语音",
@@ -19425,7 +19290,7 @@
   "22ad648f364e866c": ["朗读回复所用的 ", ["company"], " 模型。"],
   "46358e5ef2c56554": "朗读模型",
   "19e2a9ff13a49122": "语音",
-  "eebf4c72cea52c81": "留空则使用提供商的默认声音。",
+  "eebf4c72cea52c81": "留空则使用提供方的默认声音。",
   "3a00471c7a24c9ca": "默认",
   "191adbb054026bc0": "朗读声音",
   "97f5396b2104de65": "搜索声音",
@@ -19436,7 +19301,7 @@
   "8e581086faee8a75": "朗读正文和行内标识符，不朗读代码块。",
   "a7ed9f047a895afc": "朗读时跳过代码块",
   "c4bc14284dfb850e": "试听",
-  "327315889483ee44": "使用所选语音提供商播放一段简短示例。",
+  "327315889483ee44": "使用所选语音提供方播放一段简短示例。",
   "2708f52201cf8916": "This is DoeDesk. Your AI tool’s response is ready to read aloud.",
   "95be9183d2878d55": "停止试听",
   "92d17671e6a4dff8": "播放试听",
@@ -19681,13 +19546,13 @@
   "587680cf8c576047": [["label"], " 的更多操作"],
   "72d9ee76f49fdc3f": "隐藏线路",
   "ef20582ba8216c2d": "从此设备移除…",
-  "aaa7548f8f1caed4": ["隧道已连接。请将此 URL 提供给 ChatGPT 等托管代理：", ["url"]],
+  "aaa7548f8f1caed4": ["隧道已连接。请将此 URL 提供给 ChatGPT 等托管智能体：", ["url"]],
   "3736d629a6b45e3c": [
     "DoeDesk Connect is unreachable right now, so a hosted agent can use this URL after the tunnel recovers: ",
     ["url"]
   ],
-  "1172f362d3063199": ["请将此 URL 提供给 ChatGPT 等托管代理：", ["url"]],
-  "f43cde9caafdd870": ["请将此 URL 提供给在本机上运行的代理：", ["url"]],
+  "1172f362d3063199": ["请将此 URL 提供给 ChatGPT 等托管智能体：", ["url"]],
+  "f43cde9caafdd870": ["请将此 URL 提供给在本机上运行的智能体：", ["url"]],
   "0b8848a71cc0a151": ["Give this URL to an agent that can reach this computer: ", ["url"]],
   "99c7a20449aa219e": "Enable DoeDesk Connect",
   "b70730a1ebad51b0": "Your session does not have permission to manage DoeDesk Connect access.",
@@ -19741,6 +19606,9 @@
   "0f484a0f0e6fd385": ["正在加载 ", ["environments"], " 上的定时任务"],
   "b8a4f85c2d1fe38e": ["无法加载定时任务：", ["environments"]],
   "8e9ec7138b378b59": [["environments"], " 上没有任务"],
+  "faab207ae3158c75": "Daily at 09:00",
+  "14954347400aca07": "Upcoming deadlines",
+  "309cb790d31344c0": "List deadlines in the next seven days and name the source file for each one.",
   "c234d189cb320d47": "从未运行",
   "fc52382a95ac165d": "运行中",
   "5ff891d376a6312e": "成功",
@@ -19822,6 +19690,7 @@
   "54a91ff60df73f67": "运行环境",
   "3af6b855fc86faeb": "Unavailable computer",
   "7fb7c49543b38696": "例如：检查 Sentry issue",
+  "0489f8468b4331bb": "e.g. Upcoming deadlines",
   "38775e05c299a255": "Select a folder",
   "855b8ea5de8616f2": "工作副本路径",
   "86d681e02962bb29": "提示词",
@@ -20098,7 +19967,7 @@
   "6a994710fa6038b8": "应用内通知",
   "098fc5b5ee771514": "Folder Grouping",
   "6b63c69d70c64d5c": "Folder order",
-  "557a6e22489fb58d": "运行中分组",
+  "557a6e22489fb58d": "工作中分组",
   "b2d8b75444f8bf3e": "Auto-settle inactive chats",
   "3307e664ce37856a": "Keep chats with a PR",
   "98258d0f26663a30": "Auto-settle merged chats",
@@ -20109,8 +19978,7 @@
   "50ae4184e50fc9f0": "输入框上下文",
   "e387469f5fc5f7b1": "Sidebar chat rows",
   "7ab7e47220db2448": "差异文件默认状态",
-  "705185649eb930eb": "差异空白字符改动",
-  "462923364881e9ec": "自动打开 PR 与改动面板",
+  "705185649eb930eb": "差异空白字符更改",
   "086390aaf8ac8864": "在斜杠菜单中显示技能",
   "a8b9148b7c375981": "富文本输入框",
   "707775b217e0ff0b": "发送快捷键",
@@ -20142,7 +20010,7 @@
   "c4a47560be9e0910": "Reset folder grouping to default",
   "f61e99e78cf45492": "Folder grouping",
   "0327214458f562a2": "Reset folder order to default",
-  "a5169b903d6a9126": "重置“运行中”分区为默认值",
+  "a5169b903d6a9126": "重置“工作中”分组为默认值",
   "3ab816eed991790d": "确认操作",
   "4eb6ec087020ac5a": "重置取消置顶确认为默认值",
   "66abfdc2c29da8fb": "Confirm chat unpinning",
@@ -20161,6 +20029,7 @@
   "82543348aaa9171f": "Developer mode",
   "76fe26bbd888a7eb": [["modifierLabel"], " + Enter 发送多行提示词"],
   "1c1ab7ec5097e10c": ["始终 ", ["modifierLabel"], " + Enter"],
+  "102422467d22ce3f": "Show the panel when your agent starts another agent to help with a task.",
   "0c806b0d379af99e": "输入时显示 Markdown 格式效果。",
   "38eb041dfa98da64": "重置富文本输入框为默认值",
   "eeaf7e17a6924e98": "选择 Enter 是发送提示词还是插入换行",
@@ -20209,7 +20078,7 @@
   "968e6c674606ef15": "重置屏幕阅读器播报为默认值",
   "cf3b5702e6f5eed7": "Start the window title with the chat's status, like Needs approval, and its name, so screen readers read them first when you switch apps. Taskbars, shared screens, and time trackers see it too.",
   "ca90d2aed2c19d8e": "重置屏幕阅读器窗口标题为默认值",
-  "a97964cc6a5c7b10": "选择新增和删除内容（包括改动计数）的颜色。",
+  "a97964cc6a5c7b10": "选择新增和删除内容（包括更改计数）的颜色。",
   "6f943acc4c3b13f1": "重置差异颜色为默认值",
   "18b4948181700915": "蓝色与橙色",
   "fe215b38cb1b07f6": "红色与绿色",
@@ -20218,12 +20087,11 @@
   "d33f7093cbebf21c": "重置差异布局为默认值",
   "4bc8c3519ef58ed0": "设置差异面板是否默认忽略仅涉及空白字符的改动。",
   "98342a19dc0f7bb5": "重置差异空白更改为默认值",
-  "3938ffd87b2fa1a5": "默认隐藏空白字符改动",
+  "3938ffd87b2fa1a5": "默认隐藏空白字符更改",
   "53ae361d4ac01e63": "打开差异或 pull request 的“代码”标签页时，文件默认展开还是折叠。",
   "ff16061e72d7207b": "重置默认差异文件状态为默认值",
   "2af9803f8d97f2e2": "折叠",
   "0f2f621b14cb9594": "展开",
-  "ac6e0ccffc526b89": "优先打开关联的 pull request；否则在改动至少 3 个文件或 50 行时打开“改动”面板。",
   "04f0afcb696860e0": "重置主动面板为默认值",
   "e236d9498b1d538f": "When to compact an idle Claude chat over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.",
   "04bc8141d4e08d3b": "Reset compact idle chats to default",
@@ -21060,7 +20928,7 @@
   "63311fb8f9ae9917": "Write the instructions each selected computer should use.",
   "e45109c8a2f99a65": "提交标题不超过 60 个字符，pull request 说明保持简短直白。",
   "d368f8bcfca38fdd": "自定义提交与 pull request 指令",
-  "dbfe853f1c951250": "为 pull request 添加“导览”标签页。智能体会解释改动，并指出需要审查的决策。",
+  "dbfe853f1c951250": "为 pull request 添加“导览”标签页。智能体会解释更改，并指出需要审查的决策。",
   "1376d0133ea47960": "审查导览",
   "d5369c73812d6bce": "必须是编程智能体：它会分多步阅读 pull request。关闭时使用文案模型；若文案模型是文本生成器，则改用 Codex 或 Claude。",
   "dec43e2a35a7a286": "审查导览模型",
@@ -21137,7 +21005,7 @@
     "/ 30 秒"
   ],
   "cabd8a3de13ec801": "任何本地文件",
-  "4d6851557ad60082": "未提交的改动",
+  "4d6851557ad60082": "未提交的更改",
   "768b9a26068535b1": "已编辑的跟踪文件",
   "80efb3b748eec039": ["每台机器均为 ", ["counts"]],
   "5e9a71834e966ddc": "Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use the DoeDesk home folder.",
@@ -21217,7 +21085,7 @@
   "3a8efe91af5691da": "包括已忽略的文件，但不含 node_modules。",
   "57b6da999c6ba69d": "删除未跟踪和已忽略的文件，包括 .env。",
   "1076a32182269155": "保留改动和未跟踪的文件。删除已忽略的文件，包括 .env。",
-  "574584b1cd0a6a88": "保留有本地改动的工作树",
+  "574584b1cd0a6a88": "保留有本地更改的工作树",
   "4c9d23857ae8ff93": "产物与日志",
   "e065d797ff57c64b": "删除旧浏览器产物",
   "bd4222786f070821": "删除保存超过设定天数的浏览器截图和录制。旧的截图和录制链接将无法打开。",
@@ -21235,7 +21103,7 @@
   "9e2be427e443b069": "继承",
   "d292627e33bc2cc2": "自定义",
   "a899361f5deb3476": "任何本地文件",
-  "8c92f29a2b29adb5": "未提交的改动",
+  "8c92f29a2b29adb5": "未提交的更改",
   "deb572d6e83f3818": "已编辑的跟踪文件",
   "d359c0e820b71a1f": "Traces 端点",
   "e3c9ceb7fbf1f7e7": "Metrics 端点",
@@ -21616,14 +21484,15 @@
   "11592ace39c0c917": "Reset chat title instructions to default",
   "4a1a459e284d0d3e": "标题保持简短，开头点明主题。",
   "66029954dc3532cb": "MCP 服务器",
-  "c2bd661a64635587": "MCP servers apply to the whole computer. Select All folders to change them.",
+  "f3975a052ed3a3c2": "These servers apply to the whole computer. Select All folders to change them.",
   "f0636125267e255b": ["无法退出登录：", ["server"]],
   "7f29049c25857579": ["已退出登录：", ["server"]],
   "50c4ca8304c74866": ["无法移除 ", ["server"]],
   "e63d54d19bfab6c5": ["已移除 ", ["server"]],
+  "cf3d1aaf7572c56f": ["Remove ", ["server"], " from DoeDesk"],
   "3945df5ce3096fc9": ["退出登录：", ["server"]],
   "ca1bdac0c5379462": ["重新检查 ", ["server"]],
-  "4f9386d0bebc066a": [["server"], " 的更多操作"],
+  "d5e14f01c2476df7": ["Turn ", ["server"], " back on for agents in DoeDesk"],
   "68175de4e6df4d1d": ["移除 ", ["server"], "？"],
   "9dfc114ad2115827": "Found in your AI tools",
   "ac0e43322ffe0fa7": "显示来自以下来源的服务器",
@@ -21659,9 +21528,10 @@
   "1513719fec2eab1c": "已登录",
   "09699211838572a5": "需要登录",
   "4cfc9c05b5b568d7": "其他服务器",
+  "cf781fa71c1107d5": "Agents in DoeDesk will stop loading this server. The original config stays in place. You can turn it back on under Found in your agents.",
+  "73a094698b1997c2": "DoeDesk signs out unless another configuration uses this sign-in.",
+  "36aa3ecdf163f138": "Agents stop getting it from DoeDesk.",
   "ce3e67b64d87bb9c": "正在退出登录…",
-  "54850d14004cd4a2": "AI tools stop getting it from DoeDesk, and DoeDesk signs out of it.",
-  "8626b676855450b6": "AI tools stop getting it from DoeDesk.",
   "8024cde98d794286": "Servers from your AI tools' own configs. Adding one copies it to DoeDesk without changing their files.",
   "47ffa15df7292233": "Reading your AI tools' configs…",
   "212a47c7f334fea5": "Couldn't read your AI tools' configs",
@@ -21670,9 +21540,9 @@
   "ae1dd68af3ea5ffc": "All AI tools",
   "e9f4c03a60bb16e0": "来源",
   "1c5d25b5c3efcf91": "SSE 传输",
-  "21e94917129d1ec8": "已添加",
+  "3c766236db179d26": "Added",
   "3b7f35692d960ae2": "不支持",
-  "954a6cf2ca4a8afd": "添加",
+  "b4ce606f830ca86e": "Add",
   "885c3f0f158e54e3": "系统等宽字体",
   "fcb3d30a4941a9ff": "重置界面字体为默认值",
   "cd06083d34011f56": "代码块和终端以外的界面。",
@@ -21744,8 +21614,6 @@
   "d6680863aecd5aad": "根据 Handy 的参考基准测试，在所选语言上兼顾准确率与速度。",
   "99c5bc662e896a52": "在此参考硬件上比“推荐”更快，准确率也够用。",
   "56f4cf580fe3fccc": "准确率更高，但所选语言的参考处理耗时更长。",
-  "842f60f1e7756e7f": "实时预览",
-  "a7e74fc6f2e96237": "说话时就会在草稿中显示文字，无需等到录音结束。",
   "0e49a875f4e8853c": "翻译",
   "e8ec4ed1bb30bb41": "可将其他语言的语音转为英文。开启“翻译为英文”即可使用。",
   "07eef13e9bd59a25": "添加词语，以逗号分隔",
@@ -21772,7 +21640,6 @@
   "dc6f407ba5e69d41": "模型内存",
   "eeb001ea5e6cefc8": "无法卸载模型",
   "ab732b0fa2fbcd09": "流式转写",
-  "ee06631d954671d1": "边录音边转写。关闭后会在停止录音后转写，适合实时转写跟不上录音的情况。",
   "8fa4062d32019264": "此模型不支持原生流式转写。",
   "4bf3d831ca39ec14": "硬件",
   "be6d7b9987b33ec2": "Auto uses the computer’s GPU when it has one.",
@@ -21805,7 +21672,6 @@
   "170505c0489f4421": "关闭模型测试",
   "a836a4f621b15434": "Apple Speech（不可用）",
   "f08f50f15e5fb4d4": "管理密钥",
-  "84f46bbfb6d142e3": "输入",
   "c24ee4d1a8a1787a": "语音输入会使用此列表中排在最前且已连接的麦克风。",
   "6b881c141776e1a9": "听写快捷键",
   "e8cf331376ab432d": "听写快捷键模式",
@@ -21813,8 +21679,6 @@
   "4bd49aa9ad3673e4": "转写方式",
   "d8f0cf01b570f653": [["label"], " 无法在本地转写音频。请选择其他位置。"],
   "74f386d545336418": "将语音转为文本的位置。",
-  "cb197e3b23ebaaa1": "Chosen computer (unavailable)",
-  "320abe0769b33737": "unavailable computer",
   "466fedece1f482ae": "模型",
   "b04d07a7e53f477b": "用于转写你的听写内容的 OpenRouter 模型。",
   "5e9c9a38a3605adb": "正在检查模型支持哪些语言…",
@@ -21885,7 +21749,6 @@
   "d2093947a3362732": ["选项 ", ["position"], " 至少需要一个可选值。"],
   "34a4998e4c2bc901": ["选项 ", ["position"], " 有一个可选值没有值。"],
   "57566b470456f551": ["选项 ", ["position"], "：可选值“", ["choiceId"], "”被重复使用。"],
-  "c407a37a035c8612": "Multiple hosts match this SSH destination. Select the computer to edit its hosts.",
   "95718a00df63ac3d": "Expo 模拟器",
   "7d2a93d7aab29b08": [
     "最多同时 ",
@@ -21962,14 +21825,11 @@
   "d24360a12084d5f5": "Connect a computer to save this setting.",
   "3bb7f5848dd09137": "Connect the selected checkouts, or update their computers, to reset this override.",
   "83281dc42b1c3c93": "Connect the computers to reset these overrides.",
+  "544ad53db6b00c00": "This setting no longer exists in the DoeDesk version this environment runs.",
   "bb07d11abf370eed": "后台策略详情",
   "0a8e9faa011e7f80": ["重置 ", ["title"], " 为默认值"],
   "c0b6755ebd063022": "重置覆盖设置为默认值",
   "e84e6c201ab89df1": "恢复为继承的值",
-  "249d75bddf0e8542": "This connection lacks permission to change settings on the primary computer.",
-  "3e0927c313eefdc3": "Reconnect the selected computer to change this setting.",
-  "78e2ae1876308601": "Environment-wide setting. Select a computer to change it.",
-  "dd505bb2c77a6bd9": "Saved on this device. Select All folders to change it.",
   "ccbead9531c6f3ea": "Mixed across selected computers",
   "e31d1aae9cac6ae0": "Overridden for this folder",
   "d8e7674da43f3186": "继承自仓库的 t3.json",
@@ -22043,6 +21903,7 @@
   "31ca09a5a167e0ab": "排版 高级 提示词 代码 终端 字体 字号 单独",
   "a21b972592cbd8b3": "排版 文本 灰度 抗锯齿 macos 细",
   "11d55d2e33a6a8b3": "长行 代码块 差异 文件预览",
+  "eac34d267f0e3cc9": "right side panel diff changes browser resize size every all chats",
   "4bc9c8f199937a22": "combine matching repositories computers sidebar",
   "39194bef4bf64ce3": "隐藏 显示 侧边栏 标签页 PR 拉取请求 问题 用量",
   "2fea401eb27de3d9": "sort folders sidebar manual created recent",
@@ -22056,7 +21917,6 @@
   "c5fe746ec731243f": "无障碍 a11y 屏幕阅读器 nvda jaws voiceover orca 讲述人 语音 播报 朗读 消息 活动 步骤",
   "d52775d3ff94cebe": "accessibility a11y screen reader nvda jaws voiceover orca narrator window title tab title alt tab taskbar chat status order working approval",
   "da95254852b510b8": "beta share guest invite link teammate watch doedesk connect tunnel",
-  "5100b41c18d510a4": "测试版 关联 另一台机器 vps 对等 智能体 在那里工作 委派",
   "d0529ff91b865c44": "masking anonymize personal data PII OCR document reading entity detection provider Azure AWS Google Presidio Mistral Reducto own service API key sign in account",
   "04dd0cf7ebb7e998": "image screenshot photo redact black box censor OCR reading tool scan PDF attachment withhold cover graphics drawing unreadable",
   "161bae6664b097b5": "sealed confidential documents worker small model local server endpoint Chat Completions Responses API key",
@@ -22071,7 +21931,6 @@
   "be1ae8795916d52f": "privacy policy legal version",
   "250a9fc4b7e8bbda": "测试版 工作流 workflow 持久 运行 自动化 步骤 计划 webhook 文件夹",
   "ad9c3407cab83d7a": "工作流 历史 保留 删除 旧的 已跳过 运行 webhook workflow history retention skipped runs",
-  "7e4e0b984dd8e00d": "测试版 tab 自动补全 预测 下一条消息 claude codex 幽灵文本",
   "68cb5aca87d53d1d": "测试版 mcp 服务器 网关 gateway 登录 oauth 令牌 claude codex 连接器 代理",
   "6c09c8eca7fa5da8": "Simlock 设备主机（早期测试）",
   "f64cfb78d6194173": "测试版 alpha simlock callstack 模拟器 ios android 池 租用 网关",
@@ -22108,7 +21967,6 @@
   "70b8c36ffa9244b8": "差异 忽略 空格 编辑 默认",
   "3d6868c98d7d9bc1": "折叠 展开 收起 文件 PR pr 代码 标签页",
   "569646fa8c570d95": "堆叠 拆分 并排 统一 内联 视图",
-  "3e887183b5762f70": "主动 自动打开 差异 PR pr 右侧面板 智能体 完成",
   "4a474a930795b92a": "命令 菜单 美元 $ 斜杠 /",
   "6f260bda07e34519": "输入框 富文本 tiptap 粗体 斜体 markdown 样式 所见即所得",
   "6aa85bf2d9d5f5e1": "enter 回车 command ctrl 多行 提示词 换行 输入框",
@@ -22196,23 +22054,23 @@
   "461a015c5a76d153": "命令 脚本 设置 运行 开发服务器 工作副本 工作树 t3.json 导入",
   "fa837fdbe5649031": "跟踪的文件夹 多仓库 工作区 code-workspace 重新扫描 添加文件夹",
   "d4537f2d57a1fedd": "Computer icon",
-  "1101a5eddb2993e3": "机器 图标 侧边栏 mac mini studio 笔记本 台式机 服务器 云 vm",
+  "ddaddddb98b7be0d": "computer glyph sidebar mac mini studio laptop desktop server cloud vm",
   "5c848638dd4603b3": "关闭 开启 禁用 启用 本地服务器 智能体 仅远程 重启",
   "58a065da212cdd50": "网络访问",
-  "9664d6196205ab00": "公开 后端 远程 配对 本地机器 网络接口 主机 重启",
+  "e7dc8a58cc036ec4": "expose backend remote pairing local computer interfaces host restart",
   "e40a92cba662a890": "serve magicdns 端点 远程 安全 网络",
   "01dece065b5e9a9c": "windows subsystem linux distro second server folders stop windows backend restart wsl only",
   "8e35418e7d8df684": "托管隧道 云 其他设备 远程 隧道 限制 t3 chat",
   "cbd886a9eb4918dc": "MCP URL",
-  "7d0153532b939385": "外部 代理 chatgpt claude codex 托管 机器人 oauth 服务器 地址 复制",
+  "7d0153532b939385": "外部 智能体 chatgpt claude codex 托管 机器人 oauth 服务器 地址 复制",
   "efb4e110a57f62a5": "doedesk connect devices approve deny trust revoke pairing code security account",
   "8ff171e5aaff7018": "离线时保留 webhook",
   "7aac7644454368a2": "webhook automations offline queue mailbox doedesk connect",
   "2871d7ead7da3488": "移动 推送通知 实时活动 云 隧道",
   "918229b38ab2c831": "预览隧道",
   "f3ad6fb1c4a347e5": "localhost 回环 端口转发 在此设备上打开 浏览器 标签页 串流 安全 port forwarding",
+  "b33170f529f000d0": "This computer",
   "c9830652a255727f": "连接 服务器 后端 本地 远程 访问 管理员 权限 范围 配对链接 二维码 已授权的客户端 客户端连接 撤销 端点",
-  "7a08bf5ecf7df3eb": "关联 对等 另一台机器 vps 智能体 在那里工作 移交 配对码",
   "9613bc648d2ccf12": "add pair backend host code ssh config agent tunnel saved doedesk connect",
   "4bfcc5874edbfbc4": "负载均衡",
   "ded1b1d15d9a5425": "automatic machine computer resources cpu memory capacity preference weight shared folders",
@@ -22243,7 +22101,7 @@
   "8e37da8f57090188": ["目前没有机器可以切换到 ", ["label"], "。这只会保存更新通道。"],
   "1591611d81463719": "此连接无法测试设备主机。",
   "3d8cc5aa8ce45400": "Failed to save folder actions",
-  "6e3ed65e6d847101": "没有可用的机器，或另一处操作改动正在保存。",
+  "6e3ed65e6d847101": "没有可用的机器，或另一处操作更改正在保存。",
   "6122526b8479a6bd": "操作未保存",
   "ea3ec5f842d5906b": "This connection cannot change computer settings.",
   "05476974bd86ae23": [
@@ -22284,7 +22142,6 @@
   "5724fd35ccb37df8": "Only folders can be added as folders",
   "0cce98da41cd2b79": "Drop files on a chat to attach them.",
   "daa852246901be81": "Drop folders to add folders",
-  "48fd5559566d388a": "关闭通知",
   "8331636ba4228be0": [["agent"], "（共享）"],
   "c153f5c952ec25fd": [["count"], " 台机器需要处理"],
   "dbf65348c52b51c2": [["count"], " 台机器内存不足"],
@@ -22297,12 +22154,10 @@
   "20de429f218cecde": [["name"], " 负载过高"],
   "cc68f10e6c5a1150": "系统释放内存时智能体会反复等待，因此可能停止响应。停止占用最多的智能体可以帮助其余智能体。",
   "86bfd4007360f1b2": "磁盘满后智能体会失败。请删除不再需要的工作树。",
-  "08e5ef49b3015424": [
+  "183eba9c243c1ca0": [
     ["free"],
-    " left where DoeDesk keeps its data and worktrees. AI tools fail once it is full. Remove worktrees you no longer need."
+    " left where DoeDesk keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
   ],
-  "79c1175191d93fb9": "大部分时间工作都在等待空闲的 CPU，因此智能体和构建运行缓慢。",
-  "a6932d527b6e3772": "大部分时间工作都在等待磁盘读写，因此智能体运行缓慢。",
   "3bcac46e6636e88c": [["count"], " 个核心"],
   "c49a17fe2c9e1346": "关闭通知",
   "4845d80ee1fe19a3": "直到恢复正常",
@@ -22365,11 +22220,10 @@
       "count",
       "plural",
       {
-        "other": [0, " 个子代理正在运行"]
+        "other": [0, " 个子智能体正在运行"]
       }
     ]
   ],
-  "4eee0e126aaba815": "忽略已唤醒通知",
   "57547b68bf57238e": "Wake chat now",
   "36965e40e30c52c2": "Waiting to sync with its computer",
   "374dac09151d4578": "待同步",
@@ -22392,7 +22246,6 @@
   "db45278f48b184d8": "Unpin chat",
   "4851fe12e61ec84b": "忽略已唤醒通知",
   "4fca00950ff1db87": "正在重新生成标题",
-  "6bf3499c98fc67f2": "已唤醒",
   "367a5c0ecba80e91": "Un-settle chat",
   "7f637caa1c2e55b6": "Settle chat",
   "a50ebf873ed7e8af": [
@@ -22457,6 +22310,7 @@
   "f2b9f0ec0a0cdd88": "无法开始下载更新",
   "090e7070ddac5217": "正在检查更新…",
   "8c7ca771b5379228": "无法全部更新",
+  "4bf3858a881c2958": ["Update DoeDesk to ", ["version"], " manually on this machine."],
   "59872434619c8cae": [["tooltip"], "：", ["detail"]],
   "27800417c1db21cd": "更新说明",
   "9dd53d8800e2c835": "Apple Silicon 上的 Intel 版本",
@@ -22890,8 +22744,8 @@
       "v": "v"
     }
   ],
+  "f7c71bdb49d08eff": "DoeDesk cannot show limits for ChatGPT connections. View your usage in ChatGPT, or use a Codex CLI subscription login to see limits here.",
   "2cd4213c736eacba": "No provider on the selected computers reports subscription limits.",
-  "87f5d0c61b335f38": "用已连接的账户在 ChatGPT 中查看用量。",
   "d57eef71f53204b9": "费用",
   "794c799ae95f95cd": "未定价",
   "f22f04439026c7a9": "token",
@@ -23672,5 +23526,903 @@
   "3c0251c48f1b09b1": "打开导览",
   "f105ebba00bd4f07": "无法开始生成审查导览",
   "9aff987d7d1f2410": "要恢复更新，请在桌面应用中打开“设置”→“关于”，然后选择“切换到稳定版”。",
-  "e2df128c745e08bc": "切换到稳定版"
+  "e2df128c745e08bc": "切换到稳定版",
+  "a412efdadf33bfca": "此模型支持音频。你可以在语音设置中开启原始音频。",
+  "86e2b95d33827ca8": "语音设置",
+  "fb3692e31c480e22": "录音",
+  "e5b62c3f63ffccc9": "当模型支持音频时，直接附加录音，无需转写。",
+  "50b334d6f70f8d11": "原始音频",
+  "80b5e637e4e2b99b": "评论必须锚定到差异中的某一行。",
+  "d168aa43f84324d6": "检查项目和基准分支",
+  "ae5217891f33d8de": "智能体可访问 24 小时",
+  "e2e8254c030c566c": "对智能体隐藏",
+  "9be4e622660e62f6": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个运行进行中"]
+      }
+    ]
+  ],
+  "fb333d76045b519b": "此设备已不可用。请重新打开以继续。",
+  "b4761d662bed1fc9": "无法从最后一条回复分叉。",
+  "4794fd5ae2302a97": ["始终允许 ", ["count"], " 项"],
+  "cb0cedce492117a7": "已缓存",
+  "4b4347a583a51a97": "需要你",
+  "2b33fbdee40824e8": "需要你",
+  "94d9357656f20c22": ["等待你操作 · ", ["tasks"]],
+  "c28f422543af48ca": "在此项目中始终允许",
+  "73ae933280f91012": "正在同步会话...",
+  "5ef0f0c490befdec": ["已拒绝 · ", ["label"]],
+  "dd7a0e610bf902ea": ["已停止 · ", ["label"]],
+  "9853fc48123a72bc": ["失败 · ", ["label"]],
+  "07376fb60aafbb40": ["已拒绝 · ", ["path"]],
+  "fab434b13ad60559": ["已停止 · ", ["path"]],
+  "ab679a5ba95bf9b2": ["未能创建 ", ["label"]],
+  "ff98175d9ea0ed3b": ["未能编辑 ", ["label"]],
+  "2c35be7a859941f0": ["正在创建 ", ["label"]],
+  "c58b93a7d1fc5b54": "issue",
+  "5649bccf3f4872ad": ["无法打开 ", ["targetPath"], "，因为未选择环境。"],
+  "cfbdf75fdb0c8102": "自定义前端",
+  "3fe91fa543770231": "配置…",
+  "a348c948219c6dbf": "恢复内置前端",
+  "7ce4baaec52762dd": "返回主窗口以开始侧聊。",
+  "646a8bc95b317f8c": "复制会话",
+  "a98430e73239726f": "添加项目",
+  "7bb1f03cc97c271a": "添加项目失败",
+  "49bebc42afdc9546": "文件夹名称末尾有空白字符，项目路径无法保留这些字符。请重命名文件夹后重新选择。",
+  "01059eb93804de5a": "添加项目",
+  "b7d923328bbaa631": ["添加面板 (", ["shortcut"], ")"],
+  "0deb66c028bd202e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["稍后处理 ", ["count"], " 个会话失败"]
+      }
+    ]
+  ],
+  "a775ec2c21165f4b": "无法将会话设为稍后处理",
+  "f6781685f0d26730": "添加到分组…",
+  "78b96e6088c4cb45": "从分组中移除",
+  "2a75a0477e58f02c": ["项目：", ["projects"]],
+  "055d31a92a3431ab": [["projects"], " · ", ["environments"]],
+  "c5411f9b4e5753a8": "搜索项目…",
+  "a39800db88f2d5c6": [["project"], " 的项目设置"],
+  "44ef83b3044fe629": "未能更新会话分组",
+  "69b4919df47f81df": "请检查连接并重试。",
+  "3f6d72fd4277b411": "添加到分组",
+  "1d712cbfb1c36bc6": "分组名称",
+  "c14ef1651db95d7f": "打开会话",
+  "4d6f7abb7c73b034": "堆叠",
+  "0c48e9d021669ff5": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [
+          ["count"],
+          " 个 ",
+          [
+            "term",
+            "select",
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
+          ]
+        ]
+      }
+    ]
+  ],
+  "75564189a4660dd1": "在终端中查找",
+  "f438fadd0a448d3c": ["隐藏终端（", ["shortcut"], "）"],
+  "e78f574e0e98f656": "隐藏终端",
+  "7e8476e7306acabe": "允许此项目运行其工作树命令吗？",
+  "eb50e9faa38ad9eb": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 使用 ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "t3.json"
+    },
+    " 中自己的命令来准备工作树线程。这些命令在此环境的机器上以你的权限运行，不受任何智能体沙盒限制。命令内容每次更改时都会再次询问你。"
+  ],
+  "d5fee41d56b41893": "文件片段",
+  "da60b023e109ece8": ["图片附件，", ["name"], "，", ["size"], "，", ["status"]],
+  "c15e52da0ef2e91b": "移至分组…",
+  "acddde18cffaf642": "移至分组",
+  "f5abe37d221769d7": "新建分组…",
+  "d485924edc843cf7": "无法在没有项目的情况下开始",
+  "44b60fcd0e8fdf12": "此连接无权更改所选环境上的设置。",
+  "54604e3f4e62f601": ["取消置顶分组“", ["name"], "”？"],
+  "a7c968e6e1d16e87": "这会将分组中的会话移出置顶区域。",
+  "d1b05dce314d9c1e": "取消置顶会话“此会话”？",
+  "d76787f796274a3c": ["取消置顶会话“", ["title"], "”？"],
+  "6695b76e97426e7a": "这会将会话移出置顶区域。",
+  "636ff2633ab8e813": "使用内置前端",
+  "49e356fb6a8bc6f1": ["保存到输入框 (", ["shortcut"], ")"],
+  "b667ece21d884a48": ["保存并发送 (", ["shortcut"], ")"],
+  "5b77aa0071e5b735": "发送",
+  "3c8a9de1773bb67a": "放弃你的评论？",
+  "abac141768d80661": "继续编辑",
+  "9aea90dd2673afd1": "调整命令输出高度",
+  "d95c0ec500affcbd": "隐藏",
+  "a3a757da09429992": "后台任务",
+  "f375755981ab2e2b": "请先解决密钥名称重复的问题再发送。",
+  "32137d14e14a2f21": "请先保护或移除待处理的密钥再发送。",
+  "107939c6a1f8b95e": "此题需要选择选项。回答后，请在草稿中检查粘贴的密钥。",
+  "ceb38970ff933095": "未能保护所有密钥，请重试。",
+  "6f4555929091e289": "保护密钥",
+  "c26bcadea290b1d5": ["全部保护（", ["count"], "）"],
+  "dfbb301a7642e809": "环境已断开",
+  "af3f008d527296eb": "停止语音输入",
+  "6756ae8537340415": "按 Esc 放弃录音",
+  "44efb3045fac788d": "取消下载",
+  "f0b5887a12663c84": "按下麦克风即可开始听写。",
+  "392217ef284328ee": ["读取 ", ["label"], " 上的会话"],
+  "44217ed844aab32e": ["不再询问是否登录 ", ["server"]],
+  "7833bb766b06f6d4": "不再询问",
+  "34866ffe6c166212": "停用",
+  "f43fa890850a3e27": "已停用",
+  "6e033e6754f40bdd": "启用",
+  "015a485547489ae6": "暂无消息",
+  "e899a947a2091ee6": "密钥名称",
+  "0754bbb9be3c7dbc": "原样粘贴",
+  "9b20df3e21a3d401": "重命名",
+  "8cbef9d49220e19b": "密钥名称重复",
+  "8322e484448eb9c1": "替换现有密钥",
+  "17a26127d9e6c769": "创建分组",
+  "7b4d06aad54be0a2": "Chats stay in their current lists.",
+  "fe7cbb7c366db384": "完整密钥会显示在草稿中，发送后也会出现在聊天记录中。",
+  "b1ce6149856a7fd3": "等待你操作",
+  "8fb2556815ae2a75": "打开子智能体会话",
+  "63765670d612e2c0": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个活跃智能体"]
+      }
+    ]
+  ],
+  "0a669d9783403000": "打开差异",
+  "e7f7a1847aaf1a15": "未找到麦克风",
+  "d7cb45af5c78b157": "本地检出或工作树",
+  "0f8f5455c3cd666f": ["已创建 ", ["label"]],
+  "e33b2780c2056117": ["已编辑 ", ["label"]],
+  "9b9e4718603d7ee4": "切换这个会话使用的回复模型",
+  "18617c48ad63b6fb": "从最后一条回复分叉",
+  "3a642798c6a63f6d": "暂存的线程提及属于另一个环境",
+  "766a05f89d701f65": "请在能读取这些线程的环境中恢复这条提示词。",
+  "fca93266dde179b4": "暂存前请先保护或移除待处理的密钥。",
+  "1d693f240f41851d": "引用",
+  "fa7de5b27d4622aa": "在新标签页中打开",
+  "dcb66ca96253d444": "在输入框中引用选区",
+  "d1e9fedec3944e77": "评论选区",
+  "742ebcf8df19d4d8": "评论",
+  "04251538afa1eaf4": "所有者",
+  "ee4d104c54e60bd3": "智能体",
+  "c58ba8b3cb30b7ea": "导入项目及其会话",
+  "f77d000c0710f066": "启用",
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 想要合并到 ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "8ee720af9d54a762": "无法预览",
+  "21143872c444ccc5": "无法加载构件",
+  "8a1f9bbe21d7c3c8": "上一页",
+  "5eb8c8980296dbfb": "下一页",
+  "c317fa79a76d4963": "源代码",
+  "552a619e54d5a384": "此版本没有构件",
+  "fbbc0fcfaa7c13a2": "构件",
+  "f398801cdffd7c63": "你已批准",
+  "7a05b13179a956f4": "没有写入权限时，你的批准会显示，但不计入必需的审查。",
+  "a3d03da7c8b9912e": [
+    "关联于",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d2645d42c8609ac7": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已关联 ", ["count"], " 个"]
+      }
+    ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个开放"]
+      }
+    ]
+  ],
+  "dbffeb94bb6f66bb": "复制其他",
+  "414c9ade40857df8": "编号",
+  "f123603fdca4349c": "检查失败",
+  "f73f0112ae73e143": "你的审查",
+  "a96d64f451f486ff": "检查运行中",
+  "c4da46c1c7f9360f": "需要审查",
+  "8bab2d861adc005b": "可以合并",
+  "6b283ade3bc91978": "检查通过",
+  "9ac86d9a92dfda2c": "当前",
+  "bbfee7d6375fc94b": ["第 ", ["position"], " 个，共 ", ["count"], " 个"],
+  "f52752fa2ecef485": "当前",
+  "1def7da6605df6de": "最近会话",
+  "8e36744e6d4d7f62": "松开以打开",
+  "45b09710cf223ed7": "在屏幕上隐藏检测到的电子邮箱、IP 地址和 API 密钥。部分信息可能仍然可见。发送和复制的文本保持不变。",
+  "772d0adcbd112f30": "Open a chat in its own window, from its title or right-click menu.",
+  "5fc224ab51aaa63f": "Chat pop-out windows",
+  "a81738c75c1f0847": "直播模式",
+  "2b918a120ee107fa": "直播 屏幕共享 隐私 密钥",
+  "ce7343f1a6a75184": "beta popout pop out detach floating standalone chat window",
+  "c5c414a4a5df7d17": "Open chats at your last message",
+  "b248f0d328e78d43": "正在加载已归档会话",
+  "27c561953cf60eb0": "无法加载已归档会话",
+  "e15dec65e9af7991": "没有已归档会话",
+  "d0091af66f464127": "正在检查已连接的环境。",
+  "de02a440be900529": "你归档的会话会保留在这里，并可随时恢复。",
+  "478049513e5dde48": "归档会话",
+  "f0e943bdf993c7da": "通过侧边栏中的会话菜单。",
+  "96e36e0333af5535": "已搞定的会话",
+  "ce399c8daf2eb57c": "已从“已搞定”中清除。",
+  "6926af8ef81aa40a": "台式机",
+  "e29138233134f2b1": "手机",
+  "b496347fa0c25ab7": "平板电脑",
+  "cf351d5d12aa11e4": "机器人",
+  "a04b8b310b86dada": "仅复制配对码",
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "other": "秒"
+      }
+    ]
+  ],
+  "985671631c3dd1db": [
+    "已安装在 WSL (",
+    ["distro"],
+    ") 的 ",
+    ["path"],
+    "。打开新的 WSL 终端即可使用。"
+  ],
+  "ca0f6bae3560bbc1": [
+    "Installed in WSL (",
+    ["distro"],
+    ") at ",
+    ["path"],
+    ", which is not on your PATH yet. Add its folder to your PATH to run `doedesk`."
+  ],
+  "2a2a42b92a143046": "此设备主机已不存在。",
+  "ab997b43212e2afa": "此设备主机已不存在。",
+  "a18ad75272919742": "最近会话：下一个",
+  "ce5ca2a15e248983": "最近会话：上一个",
+  "5e8bbccb58ddd7fe": "聊天：引用选中内容",
+  "b81f5fc9003057ee": "会话：上一轮",
+  "173fd40dfa216f55": "会话：下一轮",
+  "30d79ff11cedf981": "会话：切换已读和未读",
+  "36cb362e5532a52c": "关闭简洁侧边栏",
+  "2538540e3b2f58ed": "开启简洁侧边栏",
+  "ccc1e5c173b087a2": "简洁侧边栏（按项目分组）",
+  "5e44213d3518a6cd": "测试版 分组 相关 会话 侧边栏 机器 添加到分组 移至分组 整理 按主题 项目 分叉 子智能体",
+  "99c4949cd0ea1f7b": "beta chat group tint colour background highlight sidebar",
+  "76d55f86413808ad": "分组颜色背景",
+  "8c876bf61f962449": "对于支持的提供方，每轮回复完成后在空输入框中预测下一条消息。网页和桌面端按 Tab 使用，移动端按空格使用。每次预测都会在你的套餐上产生一次额外的缓存请求。已打开的会话可能需要重启才能应用更改。",
+  "bfe8496c33b2169d": "后台压缩",
+  "ef9d2fa913e924e7": "此 MCP 服务器已不存在。",
+  "53504c3ce6a2d7d3": "默认操作",
+  "863dde9b86f04626": "此环境中的每个项目都会继承，除非另行覆盖。",
+  "eafd7a8385a152ce": "在每个项目的工作副本或工作树中运行，可设置快捷键。",
+  "fc15ae821dce55c3": "在此工作副本或其工作树中运行，可设置快捷键。",
+  "35d8256c1b3e02ba": "添加",
+  "1fc8349c3ff7e61a": "你的项目",
+  "6a1b4100eb1d93cb": "可访问你的 Atlassian 账户能访问的所有仓库。",
+  "f747f15315fb3022": "创建 API 令牌",
+  "077259073ec2e2e7": "暂无定时任务",
+  "8720730f7ea3535c": "Choose a folder and a time. When your task runs, the result appears in a chat in the sidebar.",
+  "b4a448c0c71dc178": "运行方式",
+  "007a765ab70443ef": "按时运行",
+  "9267358c7f6a87a7": "The task starts at its scheduled time if the computer is running.",
+  "f7f0a9d69c94e53c": "在自己的工作区中",
+  "4ce15579e4080e97": "In the folder you choose",
+  "97a623ff8f124677": "项目工作副本或全新工作树，使用你选择的模型。",
+  "686e8c353118ca39": "The agent works on the task with the model you chose.",
+  "ff19f24f49d49faf": "As a chat",
+  "a9ad7f4e8ea0ece7": "Open the chat in the sidebar to read the result.",
+  "6c58d7f5133ae3a8": "从示例开始",
+  "e28153207f21dbf5": "每天 02:00",
+  "c7ad0565a997b609": "每晚检查依赖",
+  "a9578aef80c2bf95": "更新过时的依赖，测试通过后创建 PR。",
+  "e8026bc1ecebaeb9": "工作日 09:30",
+  "90fc242e314d8070": "New documents",
+  "4e185b626e9a46a3": "Summarize documents added since yesterday and list any requests for a reply.",
+  "6e3e60deba762662": "分拣新 issue",
+  "4d9fd9a664938601": "为昨天以来新建的 issue 添加标签并总结。",
+  "3a213909e52af774": "每 6 小时",
+  "59b2126cc3651bcb": "Recent changes",
+  "7d682ce5abcb4f6f": "List files updated in the last six hours and summarize each change.",
+  "6cb54d08789d796f": "关注不稳定的测试",
+  "0b56144cfba079e9": "重新运行不稳定的测试套件，并报告失败两次的测试。",
+  "b2c855fe7aff25cf": "运行于",
+  "43ce31475247915b": "自动更新提供商 CLI",
+  "f1dda22dd1fee9bf": "在没有智能体工作时安装较新的提供商 CLI。需要启用提供商更新检查；固定版本或手动安装的 CLI 将保持不变。",
+  "51bac5d7ec223674": "所有环境",
+  "4982cc81f15d2b83": [
+    [
+      "count",
+      "plural",
+      {
+        "other": "天"
+      }
+    ]
+  ],
+  "80d58a3fd4e4212a": "项目",
+  "ab87d14b862648c5": "此文本生成器已不存在。",
+  "1ed037385c0ab77b": "此项目的服务器",
+  "c05d6d0dace18dc4": "只有在此项目中工作的智能体才会获取它们。",
+  "87fb3f6be3f8e816": ["撤销对 ", ["tool"], " 的批准"],
+  "88159ef0732ea254": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " 个 MCP 服务器需要处理"],
+        "other": [["count"], " 个 MCP 服务器需要处理"]
+      }
+    ]
+  ],
+  "7acaee18e3a7470e": ["需要在 ", ["provider"], " 中登录"],
+  "30a9a76e5bc07697": ["在 ", ["provider"], " 中启动失败"],
+  "2c61b7165fa9c4bb": "使用此处设置的标头。此项目中的每个智能体都会获取它。",
+  "c81395b5770debd2": "无需登录。此项目中的每个智能体都会获取它。",
+  "1f78b910c2f0f606": "流式转录",
+  "9650fe80711554d9": "此模型可以在录音时转录语音。",
+  "929573e3cfc82ae9": "一次只能下载或更改一个模型。请等待当前操作完成后重试。",
+  "79223fd2dc2e037f": "边录音边转写。无论是否开启，草稿都要等到停止录音后才会更新。关闭后会在停止录音后转写，适合转写跟不上录音的情况。",
+  "49948e775d2c43a0": ["此环境无法转写音频：", ["reason"], "。"],
+  "a00f790f49e96b07": "未下载",
+  "5d91deb6e6c5cb88": "就绪",
+  "d659486fcc3a2f0b": ["首次听写将使用 ", ["label"], "，音频会留在这台电脑上。"],
+  "d72471303c3d1414": "识别",
+  "5f56e603cfa1d39e": "多个主机匹配这个 SSH 目标。请选择要编辑其主机的环境。",
+  "ee3a7b625ec7399d": "此连接无权更改主环境上的设置。",
+  "68449937bfdab97c": "请重新连接所选环境以修改此设置。",
+  "2e31de228d8d4aa6": "这是环境级设置，请先选择一个环境再修改。",
+  "ef28651b439c7ef2": "保存在此设备上，请选择“所有项目”后更改。",
+  "ab8f35e31aabf233": "测试版 压缩 上下文 上下文窗口 摘要 停顿 compact codex claude pi opencode",
+  "d2f2aa0fd4e21fc9": "tab complete Tab 补全 自动补全 预测下一条提示词 下一条消息 Claude Codex 幽灵文本",
+  "c6fcc247fc1ddb08": "重置下一个提示词建议为默认值",
+  "5941295d99a5750d": [["count"], " 台机器上有任务正在等待磁盘 I/O"],
+  "761dcc4ab9495a43": "等待磁盘 I/O",
+  "7a223883fd320bba": [["name"], " 上有任务正在等待磁盘 I/O"],
+  "a2ef71d438eccb33": "部分任务正在等待空闲的 CPU。",
+  "17fa2f20e4ca5c3f": "部分任务正在等待磁盘读取或写入完成。",
+  "9d6de3f9f1e0df0e": "macOS can include local agents and their tools in DoeDesk’s memory total.",
+  "732c14a6b638dfa1": [
+    "Local agents and their tools use about ",
+    ["usage"],
+    ". macOS can include this in DoeDesk’s memory total."
+  ],
+  "0d3c18666db35887": ["分组「", ["name"], "」的操作"],
+  "cc14f7fd3ff30f8e": "New chat in group",
+  "e63f39d2dec63ede": "取消置顶分组",
+  "9f574222c0dc9b59": "置顶分组",
+  "d13b02f1d40e3334": "重新打开分组",
+  "dd34a9899eea60c4": "完成分组",
+  "1a6b9a352e22522d": "唤醒分组",
+  "4f6d4b853f5e7adc": "稍后提醒我处理此分组",
+  "3054a3b9fe618eeb": ["分组：", ["name"]],
+  "44f4b38d4af447bd": [
+    "在 ",
+    [
+      "machines",
+      "plural",
+      {
+        "other": [["machines"], " 台机器"]
+      }
+    ],
+    "上",
+    "更新 ",
+    [
+      "providers",
+      "plural",
+      {
+        "other": [["providers"], " 个提供方"]
+      }
+    ]
+  ],
+  "5758f87ffa26c1a3": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个环境"]
+      }
+    ]
+  ],
+  "6595ad358d877e28": "筛选环境",
+  "df402692553d8fd4": "其他输出",
+  "4b3c32488aeb6888": ["此设备在 ", ["host"], " 上的登录状态已过期"],
+  "4f999b756625e3c9": ["此设备对 ", ["host"], " 的访问权限已被撤销"],
+  "3f3d694dd7edd8d5": ["DoeDesk on ", ["host"], " did not receive this device's sign-in"],
+  "1a7f72e8fbfaac82": "DoeDesk Connect rejected this device's sign-in proof",
+  "cf1c93e2ad7c95c0": ["DoeDesk on ", ["host"], " rejected this device's sign-in proof"],
+  "99764ff16fb386f2": ["此设备没有访问 ", ["host"], " 的权限"],
+  "296de0abdaad2844": [
+    "此设备在 ",
+    ["host"],
+    " 上的登录状态已过期。请使用 ",
+    ["host"],
+    " 提供的新配对链接重新配对。"
+  ],
+  "055014fc8f5555d6": [
+    "此设备对 ",
+    ["host"],
+    " 的访问权限已被撤销。请重试，或在 ",
+    ["host"],
+    " 上重新批准此设备。"
+  ],
+  "f74bda2f439dc17e": [
+    "此设备对 ",
+    ["host"],
+    " 的访问权限已被撤销。请使用 ",
+    ["host"],
+    " 提供的新配对链接重新配对。"
+  ],
+  "b8aed5c472d7e49d": "Retry. If it keeps failing, sign out of DoeDesk Connect and sign in again.",
+  "16c7db717f07a9cc": [
+    "请检查 ",
+    ["host"],
+    " 前面的反向代理是否移除了 Authorization 请求头，或使用 ",
+    ["host"],
+    " 提供的新配对链接重新配对此设备。"
+  ],
+  "f6b8265f592c9ff9": [
+    "请重试。如果仍然失败，请检查此设备与 ",
+    ["host"],
+    " 之间的代理，或重新配对此设备。"
+  ],
+  "be9c037310085460": [
+    "此设备在 ",
+    ["host"],
+    " 上的登录未授予所需的访问权限。请使用 ",
+    ["host"],
+    " 提供且包含所需权限的配对链接重新配对。"
+  ],
+  "32b0e434c47b76e3": [
+    "DoeDesk on ",
+    ["host"],
+    " did not accept this device's sign-in. Retry, or sign out of DoeDesk Connect and sign in again."
+  ],
+  "57b997ea239b01eb": "环境未收到此请求的凭据。",
+  "4e35f20768655e8d": "环境的登录状态已过期。",
+  "3db2fe8775c0c11c": "环境的登录状态已被撤销。",
+  "dfed99393c514126": "此环境的登录状态已过期。请刷新页面或重新配对此设备。",
+  "e86e515f1ecc08b7": "此环境的登录状态已被撤销。请重新配对此设备以恢复访问权限。",
+  "1e8399e4f616e26d": "磁盘 I/O",
+  "e8b1eff0331c7115": "等待时间很长",
+  "4c87b38125336ea7": "等待时间较长",
+  "3706b4712aa54731": "请先连接到此环境，再进行直接配对。",
+  "3fd4b961061f251b": "Connect to this environment through DoeDesk Connect before pairing directly.",
+  "1418eb1db50ff2d1": "Update DoeDesk on this computer to pair directly.",
+  "2f27f3ecb9bf8c15": ["环境无法签发配对码：", ["cause"]],
+  "fdf05ae83a79abfe": "此环境已不再保存。",
+  "515cd49a93147b17": "此设备无法签署配对请求。",
+  "cbbdb06a88f3a3f2": "You signed out of DoeDesk Connect while pairing.",
+  "621b9cb6cfa5b290": "直接配对",
+  "7277ba8fdbec9bf4": "已直接配对",
+  "d26940b4c84bc412": "无法直接配对",
+  "cf60d69dc03bf548": "配对期间，此线路已更改或移除。",
+  "7fb949a3145125c8": "正在配对…",
+  "8f854df0cff4fba4": "移回此处",
+  "42b160509203f90d": "显示窗口",
+  "4e4aef4304d3d46b": "返回主窗口",
+  "fdce7a834dd0dc4e": "弹出到独立窗口",
+  "1fc9a5b50f2757e7": "无法打开会话窗口",
+  "9bcd5d376f71671d": "此浏览器标签页位于主窗口",
+  "8d5cae422ef84b98": "返回主窗口以查看浏览器",
+  "33f48a29f21532b7": "会话：弹出到独立窗口",
+  "1157f537c401b4c1": "显示子智能体",
+  "812a2837be6f89a7": "此会话还没有子智能体。",
+  "af78759c2937cec5": "此会话中还没有子智能体。",
+  "9a471246c0b75e69": "子智能体",
+  "87c43dba480dd8e0": "查看并打开此会话正在运行的子智能体。",
+  "37369a29116b293b": "返回子智能体列表",
+  "8d085c9ed0273724": "停止整个工作流",
+  "e7f34f4a3a1ad8ad": "停止子智能体",
+  "dff03ea9a1e7f90c": "关闭右侧面板",
+  "06dea1c0b1c820eb": "在面板中打开子智能体",
+  "ab3eb29c2afd79f9": "需要输入",
+  "bb587c71ad619254": "无法加载子智能体",
+  "56a3cb02e961194c": "暂无子智能体",
+  "1108860eb12b1a2c": "自动打开子智能体、PR 与更改面板",
+  "7ad26bec3fb98d1c": "Open the subagents panel automatically",
+  "5343a6d5a58c9fee": "优先打开运行中的子智能体和关联的 pull request；否则在更改至少 3 个文件或 50 行时打开“更改”面板。",
+  "03f05e395eb0ecad": "主动 自动打开 子智能体 智能体 差异 PR pr 右侧面板 完成",
+  "c3a48b9bbe9004ae": "显示已用比例",
+  "3c6389b97a0c96f7": "让用量限制条从已用 0% 增长到 100%，而不是随剩余额度减少。",
+  "c63e9a5eafa16acb": "用量 限制 进度条 方向 已用 剩余 额度 百分比",
+  "8df7cab528d61531": "已用",
+  "e0baa87d79ec7ed5": [["label"], "：已用 ", ["used"], "%，", ["resetsIn"]],
+  "ce5c14971ba74aae": [["label"], "：已用 ", ["used"], "%"],
+  "cdf3d054142d3cdc": [
+    ["label"],
+    "：已用 ",
+    ["used"],
+    "%，窗口剩余 ",
+    ["timeLeft"],
+    "%，",
+    ["resetsIn"]
+  ],
+  "10751469b037b920": [["label"], "：已用 ", ["used"], "%，窗口剩余 ", ["timeLeft"], "%"],
+  "1ce8ed8a85af072d": ["已用 ", ["used"], "% · 窗口剩余 ", ["timeLeft"], "%"],
+  "aaece382549a115a": [["name"], "：已用 ", ["used"], "%"],
+  "ca834f7ebabb9f37": [["label"], "：", ["accounts"], " 个账号共已用 ", ["used"], "%"],
+  "39b83a62239554fc": "将用量限制进度条方向重置为默认值",
+  "1d28859f957f9a4b": "已用",
+  "4817dcff4ca87b3a": ["此时应已用 ", ["elapsed"], "%"],
+  "291741e84bb0c0fd": "缩放图片附件",
+  "0385e3e3daecde0e": "将附加图片的长边缩放至最多 2000px。关闭后可在 10 MB 以内保留原始尺寸；部分提供商可能会在长对话中拒绝过大的图片。仅保存在此设备上。",
+  "1665f300c7036112": "将图片附件缩放重置为默认设置",
+  "299583213d216715": "缩放 压缩 2000px 原图 原始分辨率 照片 截图 上传 输入框",
+  "ade31d8f3cd4a6ba": [
+    "复制 ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "变更请求",
+        "mr": "MR",
+        "other": "PR"
+      }
+    ],
+    " 链接"
+  ],
+  "c1326b53eb15df5e": [
+    "已复制 ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "变更请求",
+        "mr": "MR",
+        "other": "PR"
+      }
+    ],
+    " 链接"
+  ],
+  "11e0375b8134ab22": "已复制文件路径",
+  "b8cf40695721fb68": "复制文件路径失败",
+  "2eb72a7acdbc040b": "复制浏览器 URL 时剪贴板 API 不可用。",
+  "1ea98fb1513b6a6b": "无法将浏览器 URL 复制到剪贴板。",
+  "59cd571af059f811": "复制浏览器 URL",
+  "c0f31b9d40b4aa85": "已复制浏览器 URL",
+  "d5b4e63a37c269b0": "复制浏览器 URL 失败",
+  "b05ae817465ddd3d": "复制议题链接时剪贴板 API 不可用。",
+  "8b6b2e00da0850df": "无法将议题链接复制到剪贴板。",
+  "00db45070352eb0e": "复制议题链接",
+  "c1239f4991e5cfc4": "已复制议题链接",
+  "6e4585dde54a2de5": "复制议题链接失败",
+  "05194d9cc16021dc": "复制文件夹路径时剪贴板 API 不可用。",
+  "d5e3da8fe4351191": "无法将文件夹路径复制到剪贴板。",
+  "bffc0568e5a8a02f": "复制文件夹路径",
+  "0a764ad416af5d9f": "已复制文件夹路径",
+  "8b7fe7c0b46f87af": "复制文件夹路径失败",
+  "105692901fd804b5": "复制提交 SHA 时剪贴板 API 不可用。",
+  "6073fdce618424d0": "无法将提交 SHA 复制到剪贴板。",
+  "2c3e0ec0fbb00819": "复制提交 SHA",
+  "a045b52b2f442f74": "已复制提交 SHA",
+  "04e228d8ab05eeb2": "复制提交 SHA 失败",
+  "cb6e80b32c4159b4": "排队",
+  "a49146194dd37d55": "等待当前轮次结束，然后开始新一轮。",
+  "db00c929f2ff47c0": "引导或开始",
+  "8f978068b714399f": "当前轮次可以接收新输入时进行引导；否则与“排队”相同，在会话空闲时开始新一轮。",
+  "7434809c62781474": "排队中",
+  "bbf04c5214fca9bb": "发送方式",
+  "0f383e3376d7de0b": ["正在检查 ", ["target"], " 的访问权限…"],
+  "375a5129f8602c27": [["target"], " 在此应用中已关闭。"],
+  "99cddd640ca89e9f": "开启后即可无需配对码直接关联。",
+  "36f90da0385c22bf": ["正在连接到 ", ["target"], "…"],
+  "a225a064cdcfc41a": [["target"], " 尚未批准此设备。"],
+  "9a0dec0467a9d35e": ["无法连接到 ", ["target"], "。"],
+  "3fe9969734931757": [["target"], " is not online in DoeDesk."],
+  "53ffa91161528b1b": "Start DoeDesk there, then reconnect to link without a pairing code.",
+  "fa895ba7c209a3e5": [
+    "你在 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 上的会话无法创建配对码。"
+  ],
+  "906ff163a619191c": "改用配对码",
+  "fd57ce952a2aa416": "可选",
+  "22061727f95c9104": "门控脚本",
+  "b751a2090c6d9411": "在每次计划运行前执行。仅当它以 0 退出时才启动代理。",
+  "f80e32a081fb3147": "恢复会话",
+  "afa99739f00a3690": "与访客共享…",
+  "7e902de2e09b5afc": "唤醒",
+  "232e5d23fb153493": "归档",
+  "f9849d33b5718e2e": "取消置顶",
+  "3929694003d683ca": "删除…",
+  "fcdec2506ba52c87": "整理",
+  "73d28359cd450c43": "重命名…",
+  "1d0c0c1419decff5": "置顶",
+  "aefb74928bd5de6a": "搞定",
+  "4412f47232ce48f8": "移交",
+  "5ca008b1629ffacb": ["PR：", ["count"]],
+  "41c31c6ea26aba37": "整理",
+  "cdba86ce40c29852": "交接",
+  "1957ad8996a70911": [
+    "排队中 (#",
+    ["position"],
+    ", ",
+    [
+      "state",
+      "select",
+      {
+        "locked": "已锁定",
+        "mergeable": "可合并",
+        "other": "等待检查",
+        "queued": "等待中",
+        "unmergeable": "无法合并"
+      }
+    ],
+    ")"
+  ],
+  "00965e5fc25107db": ["中断 (", ["shortcut"], ")"],
+  "d01cbbcbbb3545c6": "上移",
+  "020d18c320e5dd3f": "下移",
+  "f706aecb14cff5d5": ["输入：", ["tokens"], ", ", ["cached"], " 已缓存"],
+  "4dfea773d58f15a8": ["输入：", ["tokens"]],
+  "a9de1f058a7e1f55": ["输出：", ["tokens"]],
+  "eaf3beb8101eccd9": "未选择任何选项",
+  "6a1d62b29c4562f0": "Labs 功能尚不稳定",
+  "14ec4910069c85aa": "Everything in Labs is still being built. Features here can change, break, or go away in any update, and some act on your chats and computers.",
+  "66825eec862c9c1c": "只开启你想尝试的功能。之后可以随时在这里关闭。",
+  "454bb336dd9f898e": "返回",
+  "0cba1f5dd57f69fe": "我明白了",
+  "7fb7ec3e37bcad13": "无法保存，请重试。",
+  "a1cf50ddc345b7f3": "搜索已归档的会话",
+  "7396d44bd1e6a2d7": "清除搜索",
+  "17465962a6b31078": "没有匹配的已归档会话",
+  "bf48d23c0e9359d6": "请尝试其他标题、项目或环境。",
+  "50423d47fe8e463f": "此副本无法安装更新。请直接运行 AppImage，或在 Ubuntu 或 Debian 上安装 .deb 软件包。",
+  "c38ec1ad5100c82e": "需要手动更新",
+  "bfd4ecb7c3b3287e": "打开下载页面",
+  "280f5129804c69ed": [["label"], "（可选）"],
+  "025dcc42eb22e58a": "在你的最后一条消息处打开线程",
+  "3b2d9ef9d4799c03": "打开线程",
+  "a4b4399b75cd2179": "将你最后发送的消息显示在顶部、回复显示在其下方，而不是跳到末尾。",
+  "1b8cfc667adcf52e": "将在最后一条消息处打开线程重置为默认值",
+  "e49e4b1059a2797c": "滚动 位置 锚定 跳转 底部 末尾 最后消息 回复 开头 阅读",
+  "f2e105ed82b1ed6f": "正在加载跳过的项目…",
+  "6b499328e2821246": "加载跳过的项目",
+  "8e13d7c081a05ceb": "编辑分组",
+  "a84ad33dc6483e51": "Ungroup chats",
+  "4ee6b4e9f9d6e111": "更改分组的名称、图标和颜色。",
+  "6e2bc642c17e5d14": "移除图标",
+  "69d1141bccec3edb": "编辑分组",
+  "24afa07da52a0f86": "Ungroup chats",
+  "59ca3b2b117d0f54": "工作",
+  "afbbef0baf3004c3": "代码",
+  "24d6ed67b6dcbe09": "文件",
+  "a3a314ba1c5a1eb1": "状态",
+  "ef680014dbe0b225": "物品",
+  "09836b4f20f745f2": "地点",
+  "fa2be7d39b4fcad2": "工作与技术",
+  "a20c235845dc6f7e": "想法与状态",
+  "f98a3eced4876b0c": "娱乐与生活",
+  "99787fcc8906b220": "表情",
+  "9f218771174cc38d": "字母图标",
+  "d181b3bad4079daa": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已撰写 ", ["count"], " 份 T3 反馈"]
+      }
+    ]
+  ],
+  "e7c9da1231bedb7a": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试撰写 ", ["count"], " 份 T3 反馈"]
+      }
+    ]
+  ],
+  "99d5c1ebf7b55fa5": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "已撰写 T3 反馈",
+        "declined": "已拒绝撰写 T3 反馈",
+        "failed": "撰写 T3 反馈失败",
+        "inProgress": "正在撰写 T3 反馈",
+        "other": "正在撰写 T3 反馈",
+        "stopped": "已停止撰写 T3 反馈"
+      }
+    ]
+  ],
+  "7691b8f075264bbf": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已搜索 T3 工具 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "8da6d26f2524bdc3": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试搜索 T3 工具 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "0bbbf11cb77ddc50": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "已搜索 T3 工具",
+        "declined": "已拒绝搜索 T3 工具",
+        "failed": "搜索 T3 工具失败",
+        "inProgress": "正在搜索 T3 工具",
+        "other": "正在搜索 T3 工具",
+        "stopped": "已停止搜索 T3 工具"
+      }
+    ]
+  ],
+  "b4ed5e8267765416": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已设置主屏幕小组件 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "47aa325158f38dbc": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试设置主屏幕小组件 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "b987a78de71290c0": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已列出主屏幕小组件 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "a08fea400d088350": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试列出主屏幕小组件 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "08021c171417a26b": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已删除主屏幕小组件 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "e80093ecda79faa5": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试删除主屏幕小组件 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "c9dfe145a351c5d0": "主屏幕小组件",
+  "1af685287efb70ed": "Home Screen widgets aren't supported on this platform. The next version of the DoeDesk phone app can add this widget.",
+  "a0a40e4f3b7652dd": [["label"], "条目"],
+  "6bfbb7478e35f0f6": "词典",
+  "08af79b31299d04c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        "（经由 ",
+        {
+          "i": 3,
+          "v": "v"
+        },
+        "）"
+      ]
+    }
+  ],
+  "1d39176684bf17b3": "无法插入技能说明。请选择完整且可读的本地技能文件。",
+  "2b91c896adb9fe08": "Remove the voice note before sending. Masked and Redacted chats accept dictation as text only.",
+  "c626556267b04869": "听写内容未发送。请先安全保存或移除原草稿中的密钥，然后重新发送。",
+  "215ec8bfe5df602c": "仍在把技能说明插入这条消息。",
+  "3f03e263cdc77407": "说明出现在草稿中后请再次发送。",
+  "1774ab1bf4f8947d": "共享面板宽度",
+  "b782e83d7a9d58a7": "在所有会话中使用统一的右侧面板宽度。关闭后，每个会话会保留各自的宽度。",
+  "73002d07c97d5cdf": "重置共享面板宽度为默认值",
+  "7617d40445b3d64c": "在所有会话中使用相同的右侧面板宽度",
+  "ecc1823f3b7b99dc": [["host"], " 上 ", ["owner"], " 使用的 ", ["label"], " 账户"],
+  "371d90deafc56de4": [["host"], " 上 ", ["repository"], " 使用的 ", ["label"], " 账户"],
+  "54603e12d94d2b7d": [["label"], " 账户 · ", ["environment"]],
+  "d9d03bb9f1e156ab": [["label"], " 账户"],
+  "639231705b9eebf8": "所选登录账户已不再登录，因此使用默认账户。",
+  "cdea84304882e4b6": [
+    "读写 ",
+    ["repository"],
+    " 中拉取请求所用的登录账户。默认值遵循版本控制设置中 ",
+    ["owner"],
+    " 所有者的设置。"
+  ],
+  "a21254b9f28477f8": [["repository"], " 使用的 ", ["label"], " 账户"],
+  "ee6b90e6f14ca6b5": [
+    "默认（",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    "）"
+  ],
+  "affaa9baf4210546": "默认",
+  "9074ac3bf0bf490a": [
+    "此登录账户已不再登录，因此 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 使用默认账户。"
+  ],
+  "4e1b110c75783939": "清除覆盖",
+  "8c55d525001ecbb6": "仓库所有者",
+  "4e15e440ba9dc3f5": "仓库",
+  "3835b3c7433ed636": ["服务器上设置了 ", ["variable"], "，因此在取消设置前它会覆盖此选择。"],
+  "aaa9c9ba42349d8f": ["移除 ", ["name"], " 的覆盖"],
+  "a53fb5c2c4ea1862": "默认账户",
+  "db7510b9fd01d062": "覆盖",
+  "4b0d04596075e4c8": "所有仓库都使用默认账户。添加覆盖即可为某个所有者或仓库使用其他登录账户。",
+  "1c62629150f90c20": "此所有者的所有仓库",
+  "d474542c17ada902": "添加覆盖"
 }

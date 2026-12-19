@@ -1,3 +1,5 @@
+import { useQuietThreadShellSelector } from "~/state/entities";
+import { useDeveloperMode } from "~/doedesk/product";
 import { useAtomValue } from "@effect/atom-react";
 import { defaultHandoffTarget } from "@t3tools/client-runtime/state/peerLinks";
 import {
@@ -9,11 +11,12 @@ import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
-import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { useEnvironmentMachines } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
-import { threadHandoffDialogThreadAtom, threadHandoffEnvironment } from "~/state/threadHandoff";
+import { threadHandoffDialog, threadHandoffEnvironment } from "~/state/threadHandoff";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { DialogWindow } from "../DialogWindow";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { Button } from "../ui/button";
 import {
@@ -31,14 +34,13 @@ import { useHandoffProject } from "./useHandoffProject";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 
 export function ThreadHandoffDialogHost() {
-  const threadRef = useAtomValue(threadHandoffDialogThreadAtom);
-  if (threadRef === null) return null;
+  const request = useAtomValue(threadHandoffDialog.atom);
+  if (request === null) return null;
+  const close = () => threadHandoffDialog.close(request);
   return (
-    <ThreadHandoffDialog
-      key={`${threadRef.environmentId}:${threadRef.threadId}`}
-      threadRef={threadRef}
-      onClose={() => appAtomRegistry.set(threadHandoffDialogThreadAtom, null)}
-    />
+    <DialogWindow key={request.id} onWindowClosed={close}>
+      <ThreadHandoffDialog threadRef={request.threadRef} onClose={close} />
+    </DialogWindow>
   );
 }
 
@@ -50,6 +52,12 @@ function ThreadHandoffDialog({
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const developerMode = useDeveloperMode();
+  const unmasked = useQuietThreadShellSelector(
+    threadRef,
+    (shell) => shell?.privacyMode === "unmasked",
+  );
+  const view = useOwnerWindow();
   const machines = useEnvironmentMachines();
   const targets = useEnvironmentQuery(
     threadHandoffEnvironment.options({
@@ -72,7 +80,7 @@ function ThreadHandoffDialog({
 
   // The move outlasts the dialog: the thread's own notice shows how it goes.
   const move = (projectId?: ProjectId) => {
-    if (chosen === undefined) return;
+    if (!unmasked || chosen === undefined) return;
     onClose();
     void start({
       environmentId: threadRef.environmentId,
@@ -87,7 +95,7 @@ function ThreadHandoffDialog({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Could not move the thread to ${{ machine: chosen.label }}`,
+          title: gt`Could not move the chat to ${{ machine: chosen.label }}`,
           ...(error instanceof Error ? { description: error.message } : {}),
         }),
       );
@@ -104,20 +112,29 @@ function ThreadHandoffDialog({
       <DialogPopup className="max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            <T>Continue on another machine</T>
+            <T>Continue on another computer</T>
           </DialogTitle>
           <DialogDescription>
-            <T>
-              The thread moves with its conversation and its code, including commits you have not
-              pushed and uncommitted changes. This copy becomes read-only.
-            </T>
+            {!unmasked ? (
+              <T>Only Unmasked chats can move to another computer.</T>
+            ) : developerMode ? (
+              <T>
+                The chat moves with its files, including unpushed commits and uncommitted changes.
+                This copy becomes read-only.
+              </T>
+            ) : (
+              <T>
+                Your chat and its files will move to the computer you choose. You can still read the
+                chat here.
+              </T>
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           {targets.data === null && targets.error === null ? (
             <p className="flex items-center gap-2 text-muted-foreground text-sm">
               <Spinner size="sm" />
-              <T>Asking linked machines…</T>
+              <T>Asking linked computers…</T>
             </p>
           ) : targets.data === null ? (
             <p role="alert" className="text-destructive text-sm">
@@ -125,14 +142,21 @@ function ThreadHandoffDialog({
             </p>
           ) : options.length === 0 ? (
             <p className="text-muted-foreground text-sm">
-              {gt`This machine has no linked machines.`}{" "}
-              <Link to="/settings/connections" className="underline" onClick={onClose}>
+              {gt`This computer has no linked computers.`}{" "}
+              <Link
+                to="/settings/connections"
+                className="underline"
+                onClick={() => {
+                  if (view !== window) void window.desktopBridge?.revealWindow();
+                  onClose();
+                }}
+              >
                 {gt`Link one in Settings`}
               </Link>
             </p>
           ) : (
             <RadioGroup
-              aria-label={gt`Machine to continue on`}
+              aria-label={gt`Computer to continue on`}
               value={chosen?.environmentId ?? ""}
               onValueChange={(value) => setPicked(value as EnvironmentId)}
             >
@@ -177,13 +201,15 @@ function ThreadHandoffDialog({
               else move(project.projectId);
             }}
             disabled={
-              chosen === undefined || (needsProject && !project.projectId && !project.clone)
+              !unmasked ||
+              chosen === undefined ||
+              (needsProject && !project.projectId && !project.clone)
             }
           >
             {project.clone
-              ? gt`Add project and move`
+              ? gt`Add folder and move`
               : chosen === undefined
-                ? gt`Move thread`
+                ? gt`Move chat`
                 : gt`Move to ${{ machine: chosen.label }}`}
           </Button>
         </DialogFooter>

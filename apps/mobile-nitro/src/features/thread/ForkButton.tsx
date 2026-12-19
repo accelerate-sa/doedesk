@@ -5,6 +5,7 @@ import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thr
 import {
   type OrchestrationV2ProjectedTurnItem,
   type ScopedThreadRef,
+  type RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
@@ -57,9 +58,20 @@ const SPINNER_LAYOUT = { width: 16, height: 16 } as const;
 export const ForkButton = memo(function ForkButton(props: {
   readonly threadRef: ScopedThreadRef;
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
+  /** Precomputed from the current thread's projection to avoid per-row threadAtom subscriptions. */
+  readonly canFork?: boolean | undefined;
 }) {
-  const theme = useTheme();
-  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
+  if (props.canFork !== undefined) {
+    if (!props.canFork || props.projectedItem.item.runId === null) return null;
+    return <ForkButtonAction threadRef={props.threadRef} projectedItem={props.projectedItem} />;
+  }
+  return <SubscribedForkButton threadRef={props.threadRef} projectedItem={props.projectedItem} />;
+});
+
+function SubscribedForkButton(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
+}) {
   const { projectedItem, threadRef } = props;
   const sourceRef = useMemo(
     () =>
@@ -68,7 +80,7 @@ export const ForkButton = memo(function ForkButton(props: {
         : { environmentId: threadRef.environmentId, threadId: projectedItem.sourceThreadId },
     [threadRef, projectedItem.sourceThreadId],
   );
-  const canFork = useAtomValue(environmentThreadDetails.threadAtom(sourceRef), (scoped) =>
+  const canFork = useAtomValue(environmentThreadDetails.quietThreadAtom(sourceRef), (scoped) =>
     canForkProjectedAssistantItem({
       projectedItem,
       capabilities:
@@ -78,23 +90,54 @@ export const ForkButton = memo(function ForkButton(props: {
               ?.capabilities,
     }),
   );
-  const [busy, setBusy] = useState(false);
-  const runId = projectedItem.item.runId;
-  if (!canFork || runId === null) return null;
+  if (!canFork || projectedItem.item.runId === null) return null;
+  return <ForkButtonAction threadRef={threadRef} projectedItem={projectedItem} />;
+}
 
-  const fork = async () => {
-    const { environmentId } = props.threadRef;
+function ForkButtonAction(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
+}) {
+  const theme = useTheme();
+  const { projectedItem } = props;
+  const { fork, busy } = useForkFromRun(props.threadRef);
+  const runId = projectedItem.item.runId;
+  if (runId === null) return null;
+
+  return (
+    <Pressable
+      onPress={() => {
+        void fork({ sourceThreadId: projectedItem.sourceThreadId, runId });
+      }}
+      disabled={busy}
+      layout={FORK_BUTTON_LAYOUT}
+    >
+      {busy ? (
+        <ActivityIndicator layout={SPINNER_LAYOUT} />
+      ) : (
+        <Icon name="arrow.triangle.branch" size={13} color={theme.iconSubtle} />
+      )}
+    </Pressable>
+  );
+}
+
+export function useForkFromRun(threadRef: ScopedThreadRef) {
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
+  const [busy, setBusy] = useState(false);
+  const fork = async ({ sourceThreadId, runId }: { sourceThreadId: ThreadId; runId: RunId }) => {
+    if (busy) return;
+    const { environmentId } = threadRef;
     const targetThreadId = ThreadId.make(randomUUID());
     const sourceTitle =
-      appAtomRegistry.get(environmentThreadShells.threadShellAtom(props.threadRef))?.title ??
-      mNow(msg("Thread"));
+      appAtomRegistry.get(environmentThreadShells.threadShellAtom(threadRef))?.title ??
+      mNow(msg("Chat"));
     const title = mNow(msg`${{ title: sourceTitle }} fork`);
     setBusy(true);
     impactHaptic();
     const result = await runAtomCommand(appAtomRegistry, threadEnvironment.forkFromRun, {
       environmentId,
       input: {
-        sourceThreadId: projectedItem.sourceThreadId,
+        sourceThreadId,
         targetThreadId,
         runId,
         title,
@@ -109,7 +152,7 @@ export const ForkButton = memo(function ForkButton(props: {
       setBusy(false);
       void showAlert(
         mNow(msg("Could not confirm fork")),
-        mNow(msg("Reconnect and check the thread list before trying again.")),
+        mNow(msg("Reconnect and check the chat list before trying again.")),
       );
       return;
     }
@@ -120,7 +163,7 @@ export const ForkButton = memo(function ForkButton(props: {
         mNow(msg("Fork created")),
         mNow(
           msg(
-            "Its thread data did not reach this client. Reconnect and try opening it from the thread list.",
+            "Its chat data did not reach this client. Reconnect and try opening it from the chat list.",
           ),
         ),
       );
@@ -131,18 +174,5 @@ export const ForkButton = memo(function ForkButton(props: {
     navigation.push("Thread", { environmentId, threadId: targetThreadId, title, subtitle: "" });
   };
 
-  return (
-    <Pressable
-      onPress={() => {
-        if (!busy) void fork();
-      }}
-      layout={FORK_BUTTON_LAYOUT}
-    >
-      {busy ? (
-        <ActivityIndicator layout={SPINNER_LAYOUT} />
-      ) : (
-        <Icon name="arrow.triangle.branch" size={13} color={theme.iconSubtle} />
-      )}
-    </Pressable>
-  );
-});
+  return { fork, busy };
+}

@@ -11,18 +11,21 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import {
+  type EnvironmentProject,
+  shellSnapshotSequence,
+} from "@t3tools/client-runtime/state/shell";
 import { msg, plural, part } from "gt-i18n";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 
 import { m as mNow, type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import type { AddProjectRoutes, SettingsRoutes } from "../../routes.ts";
-import { environmentPresentations } from "../../state/environments.ts";
+import { environmentPresentations, environmentShell } from "../../state/environments.ts";
 import { projectEnvironment, projectGroupsAtom } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { environmentThreadShells } from "../../state/threads.ts";
+import { environmentThreadShells, readUnloadedThreadCount } from "../../state/threads.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import {
   ActionRow,
@@ -59,18 +62,18 @@ export function ProjectsScreen() {
     />
   );
   return (
-    <SettingsPage>
+    <SettingsPage lazy>
       <GroupedSection key="add">
         <GroupedRow
           icon="plus"
-          title={m(msg("Add project"))}
+          title={m(msg("Add folder"))}
           subtitle={m(msg("Clone a repository, open a folder, or start a new one"))}
           chevron
           onPress={() => navigation.push("AddProject", undefined)}
         />
       </GroupedSection>
       {groups.length === 0 ? (
-        <Note>{m(msg("Connect an environment with projects to manage them."))}</Note>
+        <Note>{m(msg("Connect a computer with folders to manage them."))}</Note>
       ) : null}
       {open.length > 0 ? (
         <GroupedSection footer={m(msg("Grouped as Settings → General says."))}>
@@ -102,8 +105,8 @@ export function ProjectScreen() {
   const group = useAtomValue(projectGroupsAtom).find((entry) => entry.key === groupKey);
   if (group === undefined) {
     return (
-      <SettingsPage>
-        <Note>{m(msg("This project is no longer on a connected environment."))}</Note>
+      <SettingsPage lazy>
+        <Note>{m(msg("This folder is no longer on a connected computer."))}</Note>
       </SettingsPage>
     );
   }
@@ -164,15 +167,6 @@ function ProjectOverview(props: { readonly group: ProjectGroup<EnvironmentProjec
         input: { projectId: member.id, ...input },
       }),
     );
-  const remove = (targets: ReadonlyArray<EnvironmentProject>) =>
-    void runAll(targets, (member) =>
-      runAtomCommand(appAtomRegistry, projectEnvironment.delete, {
-        environmentId: member.environmentId,
-        input: { projectId: member.id, force: true },
-      }),
-    ).then((removed) => {
-      if (removed && targets.length === members.length) navigation.goBack();
-    });
   const plan = (targets: ReadonlyArray<EnvironmentProject>) =>
     planProjectRemoval(
       {
@@ -181,22 +175,47 @@ function ProjectOverview(props: { readonly group: ProjectGroup<EnvironmentProjec
         hasOtherMembers: false,
         displayName,
         threads,
+        unloadedThreadCount: readUnloadedThreadCount(targets, threads),
+        snapshotSequence: (environmentId) =>
+          shellSnapshotSequence(
+            appAtomRegistry.get(environmentShell.stateValueAtom(environmentId)),
+          ),
       },
       m,
     );
+  // The plan each row was armed with: later renders may hold threads its prompt never counted.
+  const armedRemovals = useRef(new Map<string, ReturnType<typeof plan>>());
+  const removalRow = (key: string, targets: ReadonlyArray<EnvironmentProject>) => {
+    const removal = plan(targets);
+    return {
+      confirmTitle: removal.confirmationMessage,
+      onArm: () => armedRemovals.current.set(key, removal),
+      onConfirm: () => {
+        const armed = armedRemovals.current.get(key) ?? removal;
+        void runAll(targets, (member) =>
+          runAtomCommand(appAtomRegistry, projectEnvironment.delete, {
+            environmentId: member.environmentId,
+            input: { projectId: member.id, force: true, ...armed.confirmedThreads(member) },
+          }),
+        ).then((removed) => {
+          if (removed && targets.length === members.length) navigation.goBack();
+        });
+      },
+    };
+  };
   const trimmed = name.trim();
 
   return (
-    <SettingsPage>
-      <GroupedSection title={m(msg("Project"))} footer={checkoutCount(members.length, m)}>
+    <SettingsPage lazy>
+      <GroupedSection title={m(msg("Folder"))} footer={checkoutCount(members.length, m)}>
         <FieldRow
-          placeholder={m(msg("Project name"))}
+          placeholder={m(msg("Folder name"))}
           defaultValue={displayName}
           onChange={setName}
         />
         <ActionRow
           icon="checkmark.circle"
-          title={m(msg("Save project name"))}
+          title={m(msg("Save folder name"))}
           busy={pending}
           disabled={trimmed === "" || trimmed === displayName || !members.every(connected)}
           onPress={() => void update({ title: trimmed })}
@@ -206,18 +225,18 @@ function ProjectOverview(props: { readonly group: ProjectGroup<EnvironmentProjec
         title={m(msg("Organize"))}
         {...(canOrganize
           ? {}
-          : { footer: m(msg("Connect every machine with this project to change this.")) })}
+          : { footer: m(msg("Connect every machine with this folder to change this.")) })}
       >
         <ToggleRow
           title={m(msg({ context: "verb, keep the project at the top" })`Pin`)}
-          description={m(msg("Pinned projects come first in project pickers."))}
+          description={m(msg("Pinned folders come first in folder pickers."))}
           value={props.group.pinned}
           disabled={!canOrganize || pending}
           onChange={(pinned) => void update({ pinned })}
         />
         <ToggleRow
-          title={m(msg("Archive project"))}
-          description={m(msg("Hidden from project pickers. Threads and files are kept."))}
+          title={m(msg("Archive folder"))}
+          description={m(msg("Hidden from folder pickers. Chats and files are kept."))}
           value={props.group.archived}
           disabled={!canOrganize || pending}
           onChange={(archived) => void update({ archived })}
@@ -227,7 +246,7 @@ function ProjectOverview(props: { readonly group: ProjectGroup<EnvironmentProjec
         {members.flatMap((member) => [
           <TextBlock
             key={`${member.environmentId}:${member.id}`}
-            title={labelOf(member) ?? m(msg("Environment"))}
+            title={labelOf(member) ?? m(msg("Computer"))}
             lines={[member.workspaceRoot]}
           />,
           ...(members.length > 1
@@ -236,10 +255,9 @@ function ProjectOverview(props: { readonly group: ProjectGroup<EnvironmentProjec
                   key={`${member.environmentId}:${member.id}:remove`}
                   icon="minus.circle"
                   title={m(msg("Remove checkout"))}
-                  confirmTitle={plan([member]).confirmationMessage}
                   destructive
                   disabled={pending || !connected(member)}
-                  onConfirm={() => remove([member])}
+                  {...removalRow(`${member.environmentId}:${member.id}`, [member])}
                 />,
               ]
             : []),
@@ -252,18 +270,17 @@ function ProjectOverview(props: { readonly group: ProjectGroup<EnvironmentProjec
           title={
             members.length === 1
               ? m(msg("Repositories"))
-              : m(msg`Repositories · ${{ environment: labelOf(member) ?? m(msg("Environment")) }}`)
+              : m(msg`Repositories · ${{ environment: labelOf(member) ?? m(msg("Computer")) }}`)
           }
         />
       ))}
       <GroupedSection>
         <ConfirmRow
           icon="trash"
-          title={m(msg("Remove project"))}
-          confirmTitle={plan(members).confirmationMessage}
+          title={m(msg("Remove folder"))}
           destructive
           disabled={pending || !members.every(connected)}
-          onConfirm={() => remove(members)}
+          {...removalRow("project", members)}
         />
       </GroupedSection>
       {error === null ? null : <Note tone="danger">{error}</Note>}

@@ -1,4 +1,11 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import {
+  createTerminalPasteSession,
+  hostPlatformFromOs,
+  resolveModifiedTerminalInput,
+  type HostPlatform,
+  type PendingModifier,
+} from "@t3tools/client-runtime/mobile-terminal-input";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { KnownTerminalSession } from "@t3tools/client-runtime/state/terminal";
 import {
@@ -47,12 +54,6 @@ import { alert, confirm } from "../../ui/uikit.ts";
 import { useAppearanceTypography } from "../../ui/fonts.ts";
 import { useTheme } from "../../ui/theme.ts";
 import {
-  hostPlatformFromOs,
-  type HostPlatform,
-  type PendingModifier,
-  resolveModifiedTerminalInput,
-} from "./terminalInput.ts";
-import {
   type PendingTerminalLaunch,
   takePendingTerminalLaunch,
   useInitialTerminalLaunchLocation,
@@ -66,7 +67,6 @@ import {
   resolveTerminalSessionLabel,
   type TerminalMenuSession,
 } from "./terminalMenu.ts";
-import { createTerminalPasteSession } from "./terminalPaste.ts";
 import { getMobileTerminalTheme } from "./terminalTheme.ts";
 import { cacheTerminalGridSize, getCachedTerminalGridSize } from "./terminalUiState.ts";
 import {
@@ -249,7 +249,7 @@ function ThreadTerminal(props: {
   const terminalTheme = getMobileTerminalTheme(activeThemeId, appearance);
   const presentation = useAtomValue(environmentPresentations.presentationAtom(environmentId));
   const isEnvironmentReady = presentation?.connection.phase === "connected";
-  const environmentLabel = presentation?.entry.target.label ?? m(msg("Environment"));
+  const environmentLabel = presentation?.entry.target.label ?? m(msg("Computer"));
   const { project, threadShellWorktreePath, threadDetailWorktreePath } = useTerminalThread({
     environmentId,
     threadId,
@@ -633,7 +633,7 @@ function ThreadTerminal(props: {
           title={m(msg("Terminal unavailable"))}
           detail={m(
             msg(
-              "This thread does not have a workspace root yet, so there is nowhere to open a shell.",
+              "This chat does not have a workspace root yet, so there is nowhere to open a shell.",
             ),
           )}
         />

@@ -21,7 +21,6 @@ import type { ReactNode } from "react";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { initializeI18n } from "~/i18n/initializeI18n";
 import type { DeidentifyClient } from "~/privacy/deidentifyClient";
 
 import { act, render } from "../../../test/render";
@@ -705,7 +704,6 @@ const INTERFACES = [
 
 /** The app in one of its languages: its words, and the direction its pages run in. */
 const inInterface = async ({ language, dir }: (typeof INTERFACES)[number]) => {
-  initializeI18n();
   const translations = language === "en" ? null : await getTranslationsSnapshot(language);
   document.documentElement.dir = dir;
   return {

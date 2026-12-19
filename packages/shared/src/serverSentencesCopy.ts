@@ -1,4 +1,4 @@
-import { mFallback, msg, part, plural } from "gt-i18n";
+import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 // The server writes these in English and stays English; a client says them in its language.
@@ -236,7 +236,7 @@ const FILES_NOT_REVIEWED =
  * A sentence the server wrote, in the app's language when it is one of the fixed sentences a
  * person meets in ordinary use. Any other text is returned as the server wrote it.
  */
-export function serverSentence(text: string, resolve: M = mFallback): string {
+export function serverSentence(text: string, resolve: M = mSource): string {
   const fixed = FIXED.get(text.trim());
   if (fixed !== undefined) return resolve(fixed);
   const notChecked = STATUS_NOT_CHECKED.exec(text.trim());
@@ -306,7 +306,7 @@ export function serverSentence(text: string, resolve: M = mFallback): string {
  */
 export function sealedToolTitle(
   label: string | null | undefined,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | undefined {
   const tool = label
     ?.trim()

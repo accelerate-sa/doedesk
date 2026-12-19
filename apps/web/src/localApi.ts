@@ -4,13 +4,12 @@ import type {
   ContextMenuSource,
   LocalApi,
 } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 
 import { isWebUrl } from "./browser/webUrl";
 import { requestConfirmDialog } from "./confirmDialog";
 import { dismissContextMenu, showContextMenuFallback } from "./contextMenuFallback";
 import { readBrowserClientSettings, writeBrowserClientSettings } from "./clientPersistenceStorage";
-import { m } from "./i18n/messages";
 import { isMacPlatform } from "./lib/utils";
 
 let cachedApi: LocalApi | undefined;
@@ -41,6 +40,7 @@ export function createLocalApi(): LocalApi {
     },
     shell: {
       openExternal: async (url) => {
+        const m = await getMessages();
         if (window.desktopBridge) {
           const opened = await window.desktopBridge.openExternal(url);
           if (!opened) {
@@ -50,9 +50,19 @@ export function createLocalApi(): LocalApi {
         }
 
         if (!isWebUrl(url)) throw new Error(m(msg("Unable to open link.")));
-        window.open(url, "_blank", "noopener,noreferrer");
+        // `noopener` makes open() return null even on success, so open a blank tab to detect a
+        // blocked pop-up, then navigate it through a `noreferrer` link to keep our origin private.
+        const opened = window.open("", "_blank");
+        if (!opened) throw new Error(m(msg("Unable to open link.")));
+        opened.opener = null;
+        const link = opened.document.createElement("a");
+        link.href = url;
+        link.rel = "noreferrer";
+        opened.document.body.append(link);
+        link.click();
       },
       openSystemSettings: async (pane) => {
+        const m = await getMessages();
         if (!window.desktopBridge) {
           throw new Error(m(msg("Unable to open System Settings.")));
         }
@@ -67,7 +77,9 @@ export function createLocalApi(): LocalApi {
         items: readonly ContextMenuItem<T>[],
         position?: { x: number; y: number },
         source?: ContextMenuSource,
+        options?: { minWidth: number },
       ): Promise<T | null> => {
+        const m = await getMessages();
         if (
           window.desktopBridge &&
           usesNativeContextMenu({
@@ -78,7 +90,7 @@ export function createLocalApi(): LocalApi {
         ) {
           return window.desktopBridge.showContextMenu(items, position, source) as Promise<T | null>;
         }
-        return showContextMenuFallback(items, position, source);
+        return showContextMenuFallback(items, position, source, m, options?.minWidth);
       },
       // Unlike native menus, the DOM fallback needs dismissal when underlying state disappears;
       // with no fallback menu open this does nothing.
