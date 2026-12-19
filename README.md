@@ -10,6 +10,7 @@
   <a href="https://doedesk.com/download">Download</a> ·
   <a href="https://doedesk.com">Website</a> ·
   <a href="./docs/user/privacy.md">How protection works</a> ·
+  <a href="./docs/user/t3-code.md">Differences from T3 Code</a> ·
   <a href="./COMMERCIAL-LICENSE.md">Commercial licence</a>
 </p>
 

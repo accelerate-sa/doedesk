@@ -100,10 +100,35 @@ on the `doedesk` branch; `main` on the fork follows upstream).
 
 GitHub also refuses pushes to pingdotgg/t3code from this account (it has read access only).
 
-To take in a T3 Code release: `git fetch upstream --tags`, `git merge v<version>` into `doedesk`,
-resolve, delete every workflow the merge brought back (`git rm` anything in `.github/workflows/`;
-the pre-push hook refuses to push them), and run the checks.
-Merging T3 Code does not by itself make a release.
+### Keeping up with T3 Code
+
+Integrate **one stable tag at a time**. Keep the upstream commit as a merge parent,
+even if several tags will ship together. A merge is not a release. Between tags,
+use `git merge-tree --write-tree --name-only --no-messages HEAD <candidate>` in a
+clean checkout to estimate conflicts without changing the index or working tree.
+Exit 1 means conflicts; a clean preview says nothing about behavior.
+
+1. Fetch the selected tag from `upstream` and record its commit and the two starting
+   points: the previous upstream base and the pre-merge DoeDesk tip. Review the
+   upstream range for changes to data access, providers, voice, tools, updates and
+   migrations, including new entry points in files that merge cleanly.
+2. Merge the pinned commit with `git merge --no-ff --no-commit <commit>` on a local
+   integration branch. If reusing recorded resolutions with Git rerere, leave
+   automatic staging off and review each reuse. Never accept a whole side by path
+   for privacy, auth or provider code. Remove any reintroduced GitHub workflows;
+   the pre-push hook refuses them.
+3. Take compatible fixes directly. Adapt features that cross a privacy boundary.
+   Keep general features available without Developer mode and compare developer
+   features against upstream in an Unmasked chat. Regenerate the files below.
+4. Compare the result to **both parents**. For each path changed upstream but still
+   identical to old DoeDesk, identify the replacement or the reason for excluding
+   it. Also check the reverse: a file identical to upstream may have lost a DoeDesk
+   safeguard. Review overlapping edits separately; ancestry is not proof of parity.
+5. Exercise the same flow with Developer mode off and on, in Unmasked and protected
+   chats. Check affected clients and remote access. Run targeted privacy and client
+   tests, then `vp run check:changed <pre-merge-DoeDesk-tip>` on the integrated tree.
+   Keep [the public comparison](../user/t3-code.md) current: update its upstream
+   base, changed behavior and exceptions separately from the published release notes.
 
 Three files are regenerated after the merge, never merged by hand: the lockfile (`vp i`), the
 translation catalogs (`vp run i18n:generate` in `apps/web`, `apps/mobile` and `apps/desktop`;

@@ -78,11 +78,10 @@ Developer mode to get any of these:
 
 ## Developer mode
 
-DoeDesk is built on T3 Code, a tool for software developers. **Developer mode**, in
-**Settings → General**, turns DoeDesk back into T3 Code with DoeDesk's privacy features added.
-It adds only what programmers use: the terminal, Git with source control, diffs and worktrees,
-pull requests and issues, simulators and devices, and code editor integrations. Everything else
-is there with or without it.
+Turn on **Settings → General → Developer mode** for the terminal, Git, diffs, worktrees,
+pull requests, issues, simulators, devices and code editor integrations. This does not switch
+off chat protection or change the AI tools DoeDesk offers.
+See [How DoeDesk differs from T3 Code](./t3-code.md).
 
 The pages below, and several of the ones above, were written for T3 Code and for programmers.
 Three things to know when reading them:
