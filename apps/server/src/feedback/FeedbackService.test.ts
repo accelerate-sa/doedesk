@@ -388,6 +388,7 @@ const withHarness = <A, E>(
           id: threadId,
           projectId,
           title: "Feedback thread",
+          privacyMode: "unmasked",
           providerInstanceId: instanceId,
           modelSelection,
           runtimeMode: "full-access",
@@ -747,6 +748,12 @@ it.effect(
           Effect.flip(feedback.submit({ ...input, ...report }, caller)).pipe(
             Effect.map((error) => error.message),
           );
+        // The fork has no explicit privacy mode, so even an approved trace would be unsafe.
+        for (const userRequested of [true, false]) {
+          expect(
+            yield* refused({ userRequested }, { source: "mcp", threadId: forkThreadId }),
+          ).toContain("protected chats");
+        }
         // Only a thread can show the user a requested report to approve.
         expect(yield* refused({ userRequested: true }, { source: "cli" })).toBe(
           "A report the user asks for is shown to them for approval in their thread, and this call has no active thread turn, so nothing was sent.",

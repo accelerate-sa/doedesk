@@ -51,6 +51,8 @@ cannot run an Unmasked chat.
 - **Browser and tools.** A protected chat can use the [built-in browser](./browser.md)
   with de-identified page content. It cannot use the Claude extension in your personal
   Chrome profile, supply raw secret files to the agent or create Home Screen widgets.
+- **Agent feedback.** Agents cannot send [bug reports](./telemetry.md#agent-feedback) from
+  protected chats, even on request. A report could include restored names.
 - **Moving work.** You can connect from another device to the computer running a
   protected chat. Moving the chat itself to a different computer requires Unmasked
   mode. Those are different operations.

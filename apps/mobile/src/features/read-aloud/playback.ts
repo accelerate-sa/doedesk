@@ -20,6 +20,7 @@ import { mobilePreferencesAtom } from "../../state/preferences";
 import { environmentSession } from "../../state/session";
 import { createAudioPlaybackSession, disposeAudioPlayer } from "../../lib/audioSession";
 import { uuidv4 } from "../../lib/uuid";
+import { CLOUD_READ_ALOUD_BLOCKED, readingDestination } from "./chatReadAloud";
 import { runSpeech } from "../voice-input/voiceDestination";
 
 function pauseInBackground(settings: ReadAloudSettings) {
@@ -174,7 +175,18 @@ export const readAloudController = createReadAloudController(
         voice: voices.some((voice) => voice.identifier === settings.voice) ? settings.voice : "",
       });
     }
-    const speech = await environmentReadAloud.start(text, settings, signal, from);
+    const destination = readingDestination(readAloudController.getSnapshot().id, settings);
+    if (!destination) {
+      const m = await getMessages();
+      throw new Error(m(CLOUD_READ_ALOUD_BLOCKED));
+    }
+    const speech = await environmentReadAloud.start(
+      text,
+      settings,
+      signal,
+      from,
+      destination.threadId,
+    );
     const rate = speech.rate(settings.speed);
     // AVPlayer plays a stream of unknown length only at 1×, so iOS waits for the whole speech
     // to play it faster or slower.

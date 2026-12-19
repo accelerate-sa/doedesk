@@ -46,7 +46,7 @@ On a computer, relay diagnostics are off unless you set `DOEDESK_RELAY_DIAGNOSTI
 
 ## Agent feedback
 
-Optional tool for agents to report DoeDesk bugs or missing capabilities. Reports go to DoeDesk Cloud, and only while usage data is on. Configure in **Settings → Labs → Agent feedback**:
+Agents can report DoeDesk bugs or missing capabilities from an **Unmasked** chat. Masked and Redacted chats cannot submit reports, even on request, because a report could include restored names or conversation text. Reports go to DoeDesk Cloud only while usage data is on. Configure this in **Settings → Labs → Agent feedback**:
 
 - **Off** (default): Feedback tools and `doedesk feedback` are disabled.
 - **When I ask**: Agents submit a report only when you ask, shown as an interactive approval card before anything leaves your machine.

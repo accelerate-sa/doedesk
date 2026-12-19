@@ -871,6 +871,44 @@ describe("CodexAdapter protected sessions", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("refuses to resume a copy without a cwd when its MCP configuration is unreadable", () =>
+    Effect.gen(function* () {
+      const { harness, thread, controller } = yield* openCodexHarness({
+        scenario: "resume-unreadable-mcp",
+        client: {
+          onRequest: (method, _params, _ctrl, fallback) =>
+            method === "config/read"
+              ? Effect.fail(codexRpcError(method, -32001, "Server overloaded"))
+              : fallback(),
+        },
+      });
+      const copy: WorkingCopy = {
+        threadId: thread.threadId,
+        work: "/copy/work",
+        temp: "/copy/temp",
+        real: "/private",
+        mode: "redacted",
+      };
+      setWorkingCopyLookup({
+        byFolder: (cwd) => (cwd === copy.work ? copy : undefined),
+        byThread: (id) => (id === copy.threadId ? copy : undefined),
+      });
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() =>
+          setWorkingCopyLookup({ byFolder: () => undefined, byThread: () => undefined }),
+        ),
+      );
+      yield* harness.session
+        .resumeThread({ providerThread: thread.currentProviderThread() })
+        .pipe(Effect.flip);
+      assert.deepEqual(controller.requests().findLast((r) => r.method === "config/read")?.params, {
+        cwd: copy.work,
+        includeLayers: false,
+      });
+      assert.isFalse(controller.requests().some((r) => r.method === "thread/resume"));
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("asks on Windows for a session of its own for each chat", () =>
     Effect.gen(function* () {
       for (const [platform, shared] of [

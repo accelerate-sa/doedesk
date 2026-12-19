@@ -49,6 +49,8 @@ vi.mock("../../state/atom-registry", async () => {
   const Option = await import("effect/Option");
   return { appAtomRegistry: { get: () => Option.some({ environmentId: "host" }) } };
 });
+const chat = vi.hoisted(() => ({ privacyMode: "unmasked" }));
+vi.mock("../../state/entities", () => ({ readThreadShell: () => chat }));
 vi.mock("../../state/preferences", () => ({ mobilePreferencesAtom: {} }));
 vi.mock("../../state/session", () => ({
   environmentSession: { preparedConnectionValueAtom: () => null },
@@ -121,7 +123,7 @@ it.each(["ios", "android"] as const)("syncs system controls on %s", async (os) =
   vi.mocked(createAudioPlayer).mockReturnValue(
     player as unknown as ReturnType<typeof createAudioPlayer>,
   );
-  const run = readAloudController.start("cloud", "reply", {
+  const run = readAloudController.start("preview", "reply", {
     ...DEFAULT_READ_ALOUD_SETTINGS,
     provider: "openrouter",
     speed: 1.25,
@@ -224,7 +226,7 @@ it("keeps a reply resumable when recording takes focus while playback activates"
     const { status } = readAloudController.getSnapshot();
     if (status === "playing" || status === "error") settled.resolve(status);
   });
-  void readAloudController.start("cloud", "reply", {
+  void readAloudController.start("preview", "reply", {
     ...DEFAULT_READ_ALOUD_SETTINGS,
     provider: "xai",
     speed: 1.25,
@@ -298,7 +300,7 @@ it.each(["system", "xai"] as const)(
       if (["paused", "playing"].includes(readAloudController.getSnapshot().status))
         paused.resolve();
     });
-    const run = readAloudController.start("activation", "reply", {
+    const run = readAloudController.start("preview", "reply", {
       ...DEFAULT_READ_ALOUD_SETTINGS,
       provider,
       environmentId: EnvironmentId.make("host"),
@@ -337,7 +339,7 @@ it("reads an iOS stream again from the current word at a new speed", async () =>
   });
   const restarted = Promise.withResolvers<unknown>();
   try {
-    const run = readAloudController.start("stream", "reply", {
+    const run = readAloudController.start("host:chat:reply", "reply", {
       ...DEFAULT_READ_ALOUD_SETTINGS,
       provider: "xai",
       speed: 1.25,
@@ -349,7 +351,16 @@ it("reads an iOS stream again from the current word at a new speed", async () =>
       return { kind: "audio" } as unknown as ReturnType<typeof startSpeechSynthesis>;
     });
     void readAloudController.setSpeed(1.5);
-    expect(await restarted.promise).toMatchObject({ speed: 1.5 });
+    expect(await restarted.promise).toMatchObject({ speed: 1.5, threadId: "chat" });
+    const requests = vi.mocked(startSpeechSynthesis).mock.calls.length;
+    chat.privacyMode = "masked";
+    try {
+      await readAloudController.setSpeed(1.75);
+      expect(readAloudController.getSnapshot().status).toBe("error");
+      expect(startSpeechSynthesis).toHaveBeenCalledTimes(requests);
+    } finally {
+      chat.privacyMode = "unmasked";
+    }
     expect(player.setPlaybackRate).not.toHaveBeenCalled();
     readAloudController.stop();
     await run;

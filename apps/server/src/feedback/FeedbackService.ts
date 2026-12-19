@@ -38,9 +38,11 @@ import { scrubFeedback } from "./scrubFeedback.ts";
 /** A requested report needs a thread with an active turn to show the user its card. */
 export class FeedbackApprovalError extends Schema.TaggedError<FeedbackApprovalError>()(
   "FeedbackApprovalError",
-  {},
+  { privateChat: Schema.optional(Schema.Boolean) },
 ) {
   override get message() {
+    if (this.privateChat)
+      return "Agent feedback is unavailable in protected chats. Nothing was sent.";
     return "A report the user asks for is shown to them for approval in their thread, and this call has no active thread turn, so nothing was sent.";
   }
 }
@@ -102,6 +104,10 @@ const make = Effect.fn("FeedbackService.make")(function* (
         ? undefined
         : ((yield* threads.getThreadShell(caller.threadId).pipe(Effect.mapError(storageError))) ??
           undefined);
+    // Both feedback fields and conversation traces can contain restored client details.
+    if (caller.threadId !== undefined && thread?.privacyMode !== "unmasked") {
+      return yield* new FeedbackApprovalError({ privateChat: true });
+    }
     const project =
       thread === undefined
         ? undefined
