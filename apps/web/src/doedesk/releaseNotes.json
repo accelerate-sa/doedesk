@@ -1,12 +1,20 @@
 {
-  "version": "2026.12.18",
-  "base": "0.1.15",
+  "version": "2026.12.19",
+  "base": "0.1.17",
   "en": [
-    "Masked and Redacted chats now reuse the same scan when checking duplicate files together, including repeated sections of large PDFs.",
-    "DoeDesk covers a little more around private details in images and scanned pages. This helps hide letter edges and dots that fall outside the scanned word."
+    "In Unmasked chats, turn on Raw audio in Settings → Voice to send your recording directly to a model that accepts audio. Masked and Redacted chats allow only local dictation.",
+    "You can keep typing while you dictate. If you cancel dictation, your edits stay in the message.",
+    "Dictation now keeps Arabic words separate. Read Aloud recognizes the start of a sentence after an Arabic question mark even without a space.",
+    "When you resume a protected Codex chat, DoeDesk checks which tools are available from the de-identified copy. Agents cannot send bug reports from protected chats.",
+    "DoeDesk downloads desktop updates in the background. You decide when to restart and install them.",
+    "On Windows, we fixed an update failure that could occur when a single DoeDesk process was still running."
   ],
   "ar": [
-    "إذا أضفت الملف نفسه أكثر من مرة، يكتفي DoeDesk بقراءته مرة واحدة عند فحص النسخ معًا. وينطبق ذلك أيضًا على الأجزاء المتطابقة من ملفات PDF الكبيرة.",
-    "وسّعنا قليلًا مساحة التغطية حول البيانات الخاصة في الصور والصفحات الممسوحة ضوئيًا. يساعد ذلك على إخفاء أطراف الحروف والنقاط التي تقع خارج حدود الكلمة."
+    "في وضع «دون إخفاء»، فعّل «إرسال الصوت كما هو» من إعدادات الصوت لإرسال تسجيلك مباشرة إلى نموذج يقبل الصوت. أما في وضعي «إخفاء» و«طمس»، فيمكنك إملاء النص محليًا فقط.",
+    "يمكنك مواصلة الكتابة أثناء الإملاء. وإذا ألغيت الإملاء، تبقى تعديلاتك في الرسالة.",
+    "يحافظ الإملاء الآن على المسافات بين الكلمات العربية. وتتعرّف القراءة بصوت عالٍ على بداية الجملة بعد علامة الاستفهام العربية حتى لو لم تترك مسافة بعدها.",
+    "عند استئناف محادثة محمية مع Codex، يتحقق DoeDesk من الأدوات المتاحة له في نسخة الملفات التي أخفى منها البيانات الشخصية. ولا يستطيع المساعد إرسال بلاغات عن الأخطاء من المحادثات المحمية.",
+    "ينزّل DoeDesk تحديثات تطبيق الكمبيوتر في الخلفية، وتختار أنت متى تعيد تشغيل التطبيق لتثبيتها.",
+    "أصلحنا مشكلة كانت تمنع تثبيت التحديث على Windows إذا بقيت عملية واحدة من عمليات DoeDesk قيد التشغيل."
   ]
 }
