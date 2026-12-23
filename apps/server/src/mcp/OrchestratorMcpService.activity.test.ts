@@ -37,6 +37,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
+import * as SecretRequests from "../secrets/SecretRequests.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 
@@ -82,6 +83,8 @@ const layerService = (
   threads: Partial<ThreadManagementService.ThreadManagementService["Service"]>,
 ) =>
   OrchestratorMcpService.layer.pipe(
+    // Secrets check the chat's mode themselves; fresh, so they read these threads and not the base's.
+    Layer.provide(Layer.fresh(SecretRequests.layer)),
     Layer.provide(
       Layer.effect(
         ThreadManagementService.ThreadManagementService,
@@ -1206,7 +1209,11 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
     () =>
       Effect.gen(function* () {
         const dispatched: Array<OrchestrationV2ServerCommand> = [];
-        const shell = makeShell({ threadId: parentThreadId, title: "Parent" });
+        const unmasked = {
+          ...makeShell({ threadId: parentThreadId, title: "Parent" }),
+          privacyMode: "unmasked" as const,
+        };
+        let shell: OrchestrationV2ThreadShell = unmasked;
         const projection = () => {
           const card = dispatched.find((command) => command.type === "secret_request.record");
           return makeProjection(shell, {
@@ -1282,6 +1289,17 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
           }
           expect(dispatched).toEqual([]);
 
+          // A saved file would hold the real value where a private chat's agent can read it.
+          shell = { ...unmasked, privacyMode: "masked" };
+          for (const saved of [{ value: "482916" }, { fields }]) {
+            const refused = yield* service
+              .requestSecret(makeScope(), { label: "PIN", reason: "Unlocks it.", ...saved })
+              .pipe(Effect.flip);
+            expect(refused.message).toContain("unmasked chat");
+          }
+          expect(dispatched).toEqual([]);
+          shell = unmasked;
+
           yield* service.requestSecret(makeScope(), {
             label: "Staging login",
             reason: "Signs in the QA account.",
@@ -1304,7 +1322,10 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
         const outcomes = ["declined", "cancelled", "pending"] as const;
         const results = yield* Effect.forEach(outcomes, (outcome) => {
           const dispatched: Array<OrchestrationV2ServerCommand> = [];
-          const shell = makeShell({ threadId: parentThreadId, title: "Parent" });
+          const shell = {
+            ...makeShell({ threadId: parentThreadId, title: "Parent" }),
+            privacyMode: "unmasked" as const,
+          };
           const projection = () => {
             const card = dispatched.find((command) => command.type === "secret_request.record");
             return makeProjection(shell, {

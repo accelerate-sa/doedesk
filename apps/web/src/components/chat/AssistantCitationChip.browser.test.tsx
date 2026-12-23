@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   dispose: vi.fn(),
   transcribeCalls: 0,
   transcript: null as Promise<string> | null,
+  privacyMode: undefined as "unmasked" | undefined,
 }));
 const environment = vi.hoisted(() => ({
   environmentId: "environment",
@@ -43,6 +44,11 @@ vi.mock(import("../../state/session"), async (importOriginal) => ({
     environmentId === preparedConnection.environmentId
       ? Option.some(preparedConnection)
       : Option.none()) as never,
+}));
+vi.mock(import("../../state/entities"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useQuietThreadShellSelector: ((_ref: unknown, select: (shell: unknown) => unknown) =>
+    select({ privacyMode: mocks.privacyMode })) as never,
 }));
 vi.mock(import("../../state/environments"), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -139,6 +145,7 @@ function setup() {
   mocks.observeSource.mockReset().mockReturnValue(mocks.dispose);
   mocks.dispose.mockClear();
   mocks.transcript = null;
+  mocks.privacyMode = undefined;
   const source = document.createElement("p");
   source.textContent = "hello";
   document.body.append(source);
@@ -369,6 +376,8 @@ describe("citation comment voice persistence across thread switches", () => {
 
   it("preserves an in-flight citation comment transcript on thread A after switching to thread B", async () => {
     using source = setup();
+    // Only an Unmasked chat may send audio to another computer.
+    mocks.privacyMode = "unmasked";
     chooseAudioDestination({
       kind: "environment",
       environmentId: EnvironmentId.make("environment"),
@@ -422,6 +431,8 @@ describe("citation comment voice persistence across thread switches", () => {
 
   it("saves typed text and keeps transcribing when a KeepAlive thread hides, while Cancel and Escape discard dictation", async () => {
     using source = setup();
+    // Only an Unmasked chat may send audio to another computer.
+    mocks.privacyMode = "unmasked";
     chooseAudioDestination({
       kind: "environment",
       environmentId: EnvironmentId.make("environment"),

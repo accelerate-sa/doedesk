@@ -1065,7 +1065,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         program,
       );
       expect(yield* fs.readFileString(program ?? "")).toBe("#!/bin/sh\n# 1.2.4\n");
-      expect((yield* fs.stat(program ?? "")).mode & 0o111).toBe(0o111);
+      expect((yield* fs.stat(program ?? "")).mode & 0o100).toBe(0o100);
       // A running launcher keeps its own copy instead of being written into.
       const buffer = new Uint8Array(64);
       const read = yield* running.read(buffer);

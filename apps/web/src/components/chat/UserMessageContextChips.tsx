@@ -675,8 +675,11 @@ export function UserMessageContextReferenceChip(props: {
   onExpandImage: (image: ChatImageAttachment) => void;
   onExpandVideo: (file: ChatFileAttachment) => void;
   onOpenFile: (file: ChatFileAttachment) => void;
+  /** The file also shows as a card, which holds its review button. */
+  hasFileCard: boolean;
 }) {
   const m = useMessages();
+  const { onFileDeidentify } = use(TimelineRowCtx);
   const locale = useFormattingLocale();
   const copyMarkdown = formatComposerContextReference({
     kind: props.reference.kind,
@@ -691,7 +694,7 @@ export function UserMessageContextReferenceChip(props: {
     onExpandImage: props.onExpandImage,
     onExpandVideo: props.onExpandVideo,
     onOpenFile: props.onOpenFile,
-    onDeidentifyFile: use(TimelineRowCtx).onFileDeidentify,
+    onDeidentifyFile: props.hasFileCard ? undefined : onFileDeidentify,
     m,
     locale,
   });

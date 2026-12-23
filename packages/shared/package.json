@@ -490,6 +490,10 @@
       "types": "./src/HostProcess.ts",
       "import": "./src/HostProcess.ts"
     },
+    "./testing/chromiumGpu": {
+      "types": "./src/testing/chromiumGpu.ts",
+      "import": "./src/testing/chromiumGpu.ts"
+    },
     "./testing/gitRepositoryEnv": {
       "types": "./src/testing/gitRepositoryEnv.ts",
       "import": "./src/testing/gitRepositoryEnv.ts"

@@ -970,6 +970,7 @@ function UserTimelineRow({
             if (preview) onImageExpand(preview);
           }}
           onOpenFile={onFileOpen}
+          hasFileCard={filesAboveText && otherUserFiles.some((file) => file.id === attachment?.id)}
           onExpandVideo={(file) => {
             const preview = buildAttachmentVideoPreview(ctx.activeThreadEnvironmentId, file);
             if (preview) onImageExpand(preview);

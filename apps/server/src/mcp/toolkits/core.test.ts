@@ -380,10 +380,12 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
               McpToolAccessTestkit.liveThreadShell(threadId, {
                 runtimeMode: "approval-required",
                 activeRunId: RunId.make("mcp-core-run"),
+                privacyMode: "unmasked",
               }),
               McpToolAccessTestkit.liveThreadShell(fullAccessThreadId, {
                 runtimeMode: "full-access",
                 activeRunId: RunId.make("mcp-core-full-run"),
+                privacyMode: "unmasked",
               }),
             ],
           }),

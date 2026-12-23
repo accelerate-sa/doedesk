@@ -140,7 +140,7 @@ it("navigates from a section label in the compact search overlay and closes on b
   await expect.element(page.getByRole("button", { name: "Search settings" })).toBeVisible();
 
   await page.getByRole("button", { name: "Search settings" }).click();
-  await page.getByRole("heading", { name: "Agents" }).click();
+  await page.getByRole("heading", { name: "AI" }).click();
   await expect.element(page.getByRole("button", { name: "Search settings" })).toBeVisible();
 
   let documentEscapes = 0;

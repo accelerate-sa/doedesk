@@ -373,18 +373,18 @@ describe("AgentAwarenessRelay", () => {
       });
       yield* setShell(sibling);
       yield* relay.publishThread(SECOND_THREAD_ID);
-      assert.equal(publications[3]?.state?.updatedAt, DateTime.formatIso(later));
+      assert.equal(publications[2]?.state?.updatedAt, DateTime.formatIso(later));
       yield* setShell({ ...sibling, activityRunStatus: null, pendingRuntimeRequest: null });
       yield* relay.publishThread(SECOND_THREAD_ID);
-      assert.equal(publications[4]?.state?.phase, "waiting_for_approval");
-      assert.equal(publications[4]?.state?.updatedAt, publications[1]?.state?.updatedAt);
+      assert.equal(publications[3]?.state?.phase, "waiting_for_approval");
+      assert.equal(publications[3]?.state?.updatedAt, publications[1]?.state?.updatedAt);
 
       yield* setShell(waitingChild({ pendingRuntimeRequest: null }));
       yield* relay.publishThread(CHILD_THREAD_ID);
       yield* TestClock.adjust("5 seconds");
       yield* relay.drain;
-      assert.equal(publications.length, 6);
-      assert.equal(publications[5]?.state?.phase, "completed");
+      assert.equal(publications.length, 5);
+      assert.equal(publications[4]?.state?.phase, "completed");
     }),
   );
 
@@ -698,43 +698,39 @@ describe("AgentAwarenessRelay", () => {
       }),
   );
 
-  it.effect(
-    "re-reads a waiting thread without repeating its alert, so renames still reach it",
-    () =>
-      Effect.gen(function* () {
-        const { relay, currentShell, currentProject, publications } = yield* makeTestRelay();
-        yield* relay.start();
-        yield* Ref.set(
-          currentShell,
-          shell({
-            pendingRuntimeRequest: {
-              id: RuntimeRequestId.make("parent-request"),
-              kind: "command",
-              createdAt: DateTime.makeUnsafe(NOW),
-            },
-          }),
-        );
-        yield* relay.publishThread(THREAD_ID);
-        assert.equal(publications[0]?.state?.phase, "waiting_for_approval");
-        const before = publications.length;
-        // A later thread event moves the thread's time without changing the wait.
-        yield* Ref.update(currentShell, (thread) =>
-          thread === null
-            ? null
-            : { ...thread, updatedAt: DateTime.makeUnsafe("2026-09-04T12:00:00.013Z") },
-        );
-        yield* TestClock.adjust("12 minutes");
-        yield* relay.drain;
-        assert.equal(publications.length, before);
+  it.effect("re-reads a waiting thread without repeating its alert, even after a rename", () =>
+    Effect.gen(function* () {
+      const { relay, currentShell, currentProject, publications } = yield* makeTestRelay();
+      yield* relay.start();
+      yield* Ref.set(
+        currentShell,
+        shell({
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("parent-request"),
+            kind: "command",
+            createdAt: DateTime.makeUnsafe(NOW),
+          },
+        }),
+      );
+      yield* relay.publishThread(THREAD_ID);
+      assert.equal(publications[0]?.state?.phase, "waiting_for_approval");
+      const before = publications.length;
+      // A later thread event moves the thread's time without changing the wait.
+      yield* Ref.update(currentShell, (thread) =>
+        thread === null
+          ? null
+          : { ...thread, updatedAt: DateTime.makeUnsafe("2026-09-04T12:00:00.013Z") },
+      );
+      yield* TestClock.adjust("12 minutes");
+      yield* relay.drain;
+      assert.equal(publications.length, before);
 
-        // A project rename emits no thread event; the sweep picks it up with the wait's own time.
-        yield* Ref.update(currentProject, (project) => ({ ...project, title: "Renamed project" }));
-        yield* TestClock.adjust("4 minutes");
-        yield* relay.drain;
-        assert.equal(publications.length, before + 1);
-        assert.equal(publications[before]?.state?.projectTitle, "Renamed project");
-        assert.equal(publications[before]?.state?.updatedAt, publications[0]?.state?.updatedAt);
-      }),
+      // Names never leave this computer, so the sweep has nothing to send for a rename either.
+      yield* Ref.update(currentProject, (project) => ({ ...project, title: "Renamed project" }));
+      yield* TestClock.adjust("4 minutes");
+      yield* relay.drain;
+      assert.equal(publications.length, before);
+    }),
   );
 
   it.effect("publishes a tombstone when a completed thread is settled through a domain event", () =>

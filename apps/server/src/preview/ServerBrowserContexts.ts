@@ -69,7 +69,7 @@ interface Options {
   readonly idleBrowserMs?: number;
   readonly onContextClose?: (context: BrowserContext) => void;
   readonly browserType?: Pick<BrowserType, "launch" | "launchPersistentContext">;
-  readonly fs?: Pick<typeof NodeFSP, "mkdir" | "rm">;
+  readonly fs?: Pick<typeof NodeFSP, "mkdir" | "rm" | "stat">;
 }
 
 const UA_PLATFORMS: Partial<Record<NodeJS.Platform, string>> = {
@@ -137,12 +137,16 @@ export const presentAsChrome = async (
 
 // From a volume other than the system's (an external disk), macOS Chrome cannot start its GPU
 // process: the first frame or screenshot kills the whole browser. The GPU thread still runs in-process.
-const gpuProcessUnusable = async (platform: NodeJS.Platform, executable: string) => {
-  if (platform !== "darwin") return false;
-  const device = (path: string) => NodeFSP.stat(path).then((stats) => stats.dev);
+const externalVolumeArgs = async (
+  platform: NodeJS.Platform,
+  executable: string,
+  fs: Pick<typeof NodeFSP, "stat">,
+): Promise<string[]> => {
+  if (platform !== "darwin") return [];
+  const device = (path: string) => fs.stat(path).then((stats) => stats.dev);
   return Promise.all([device(executable), device("/")]).then(
-    ([browser, system]) => browser !== system,
-    () => false,
+    ([browser, system]) => (browser !== system ? ["--in-process-gpu"] : []),
+    () => [],
   );
 };
 
@@ -172,7 +176,6 @@ export class ServerBrowserContexts {
     const env = this.options.env ?? process.env;
     // A page's override never reaches its workers, so the browser itself must name Chrome.
     const userAgent = chromeUserAgent(this.options.chrome);
-    const inProcessGpu = await gpuProcessUnusable(this.options.chrome.platform, executable);
     return {
       executable,
       env,
@@ -181,7 +184,7 @@ export class ServerBrowserContexts {
         "--force-device-scale-factor=2",
         "--disable-blink-features=AutomationControlled",
         ...(userAgent ? [`--user-agent=${userAgent}`] : []),
-        ...(inProcessGpu ? ["--in-process-gpu"] : []),
+        ...(await externalVolumeArgs(this.options.chrome.platform, executable, this.fs())),
       ],
       ignoreDefaultArgs: ["--enable-automation"],
       headless: true,

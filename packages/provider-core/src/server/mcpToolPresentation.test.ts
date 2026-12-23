@@ -2,11 +2,9 @@ import { describe, expect, it } from "@effect/vitest";
 import { mcpToolPresentation } from "./mcpToolPresentation.ts";
 
 describe("mcpToolPresentation", () => {
-  it("names DoeDesk's own server by the product for a tool it has no sentence for", () => {
-    expect(mcpToolPresentation({ toolName: "mcp__t3-code__ask_documents" }).toolSource).toEqual({
-      key: "mcp:t3-code",
-      name: "DoeDesk",
-      kind: "integration",
+  it("never presents DoeDesk's own tool as an integration, even one it has no sentence for", () => {
+    expect(mcpToolPresentation({ toolName: "mcp__t3-code__not_registered_yet" })).toEqual({
+      title: "not registered yet",
     });
   });
 

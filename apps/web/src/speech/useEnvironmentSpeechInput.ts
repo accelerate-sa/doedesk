@@ -315,6 +315,7 @@ export function useEnvironmentSpeechInput(params: HookInput) {
   const latestSetupRef = useRef(setup);
   const latest = {
     input,
+    submitDisabled: params.disabled,
     cleanupPrepared,
     session,
     destinationSession,
@@ -405,7 +406,8 @@ export function useEnvironmentSpeechInput(params: HookInput) {
   }, [input.ownerKey, input.disabled, session]);
 
   const submitAfterDictation = useStableCallback((submit: (text: string) => void) => {
-    if (latestRef.current.input.disabled || state.phase === "preparing") return;
+    // A private chat that cannot dictate still sends what was typed.
+    if (latestRef.current.submitDisabled || state.phase === "preparing") return;
     if (!session || !voiceInputBlocksSubmission(state)) {
       submit(latestRef.current.input.readDraft().text);
       return;

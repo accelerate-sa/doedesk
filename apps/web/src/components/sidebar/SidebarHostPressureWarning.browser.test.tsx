@@ -95,6 +95,7 @@ const warning = (
 
 const idleShell = {
   title: "Big build",
+  privacyMode: "unmasked",
   handoff: null,
   runtime: null,
   archivedAt: null,

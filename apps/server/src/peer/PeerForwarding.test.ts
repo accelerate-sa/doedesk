@@ -490,15 +490,27 @@ const seedLaptopThreads = Layer.effectDiscard(
   Effect.gen(function* () {
     const eventSink = yield* EventSink.EventSinkV2;
     const shells = [
-      liveThreadShell(ThreadId.make("thread:laptop-full"), { runtimeMode: "full-access" }),
-      liveThreadShell(ThreadId.make("thread:laptop-other"), { runtimeMode: "full-access" }),
+      liveThreadShell(ThreadId.make("thread:laptop-full"), {
+        runtimeMode: "full-access",
+        privacyMode: "unmasked",
+      }),
+      liveThreadShell(ThreadId.make("thread:laptop-other"), {
+        runtimeMode: "full-access",
+        privacyMode: "unmasked",
+      }),
       liveThreadShell(ThreadId.make("thread:laptop-plan"), {
         runtimeMode: "full-access",
         interactionMode: "plan",
+        privacyMode: "unmasked",
+      }),
+      liveThreadShell(ThreadId.make("thread:laptop-masked"), {
+        runtimeMode: "full-access",
+        privacyMode: "masked",
       }),
       {
         ...liveThreadShell(ThreadId.make("thread:laptop-from-desk"), {
           runtimeMode: "full-access",
+          privacyMode: "unmasked",
         }),
         // Work another environment's link started on this laptop.
         linkOrigin: { sessionId: "session:desk", label: "DoeDesk · Desk" },
@@ -966,6 +978,14 @@ it.effect("refuses what a linked environment cannot take before anything leaves"
         threadId: boxThread,
       });
       expect(failureOf(unknown)).toMatchObject({ code: "invalid_request" });
+      expect(yield* Ref.get(b.bearers)).toEqual([]);
+
+      // What runs there is not kept to a Masked chat's copy.
+      const masked = yield* a.call("thread:laptop-masked", "t3_thread_read", {
+        environmentId: box.environmentId,
+        threadId: boxThread,
+      });
+      expect(failureOf(masked)).toMatchObject({ code: "capability_denied" });
       expect(yield* Ref.get(b.bearers)).toEqual([]);
 
       // The box sees only the link's credential, so one that may not control

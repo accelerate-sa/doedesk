@@ -360,6 +360,10 @@ it("keeps a protected draft off a remote audio destination even with voice messa
     expect(mocks.statusRequests).toEqual([]);
     expect(mocks.microphoneRequests).toEqual([]);
     expect(mocks.transcribeCalls).toEqual([]);
+    // Only the microphone is closed: what was typed is still sent.
+    const submit = vi.fn();
+    mocks.voice.submitAfterDictation(submit);
+    expect(submit).toHaveBeenCalledOnce();
   } finally {
     localStorage.removeItem(key);
   }

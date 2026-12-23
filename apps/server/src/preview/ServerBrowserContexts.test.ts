@@ -12,6 +12,7 @@ const launches = {
   persistent: vi.fn<BrowserType["launchPersistentContext"]>(),
   mkdir: vi.fn().mockResolvedValue(undefined),
   rm: vi.fn().mockResolvedValue(undefined),
+  stat: vi.fn(async (path: string) => ({ dev: path.startsWith("/Volumes/") ? 2 : 1 })),
 };
 
 const makeContext = () => {
@@ -62,6 +63,7 @@ const options = () => ({
   fs: {
     mkdir: launches.mkdir,
     rm: launches.rm,
+    stat: launches.stat as never,
   },
 });
 

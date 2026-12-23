@@ -18,7 +18,7 @@ import { releaseLaunchSplashForWelcome } from "../../lib/launch-splash";
 import { resetRootStack } from "../../lib/root-stack-reset";
 import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNavigation";
 import { environmentCatalog } from "../../connection/catalog";
-import { accountSheetPresentedAtom, openAccount } from "../layout/account-presentation";
+import { accountSheetPresentedAtom, openAccount } from "../layout/account-sheet";
 
 // Backgrounds match the native splash and the edges of the welcome artwork.
 const palettes = {

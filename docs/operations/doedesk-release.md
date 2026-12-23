@@ -49,8 +49,9 @@ a run that started on time can finish after 23:00.
    ordinary fixes. Skip documentation, tests, refactoring and infrastructure alone. If the
    tip mixes ready and unfinished work, defer rather than silently including unfinished work.
    Write the English and Arabic notes for this version and correct upstream base. Run
-   `vp run check:changed` against the release base. Push only the notes commit on top of the
-   reviewed candidate, without force. Recheck the remote tip. The **final** SHA is the input
+   `vp run check:changed <previous-tag> --timeout 5400` (a T3 Code merge selects most of the suite,
+   which runs past the default 15 minutes; a `TIMEOUT` line is not a pass). Push only the
+   notes commit on top of the reviewed candidate, without force. Recheck the remote tip. The **final** SHA is the input
    to every build, test, signature and tag.
 4. Require green full CI on that SHA, all platform checks below and a valid signing approval.
    The weekly job has standing maintainer approval for routine signing and publication only

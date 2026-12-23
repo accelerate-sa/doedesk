@@ -1310,7 +1310,7 @@ it("opening the right panel keeps the chat on screen", async () => {
 
   // The chat once rendered forever here, and the app's error screen replaced both.
   await vi.waitFor(() =>
-    expect(document.querySelector("[data-active-tab='true']")).toHaveTextContent("Diff"),
+    expect(document.querySelector("[data-active-tab='true']")).toHaveTextContent("Changes"),
   );
   await expect.element(page.getByTestId("composer-editor")).toBeVisible();
 });

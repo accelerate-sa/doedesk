@@ -18,8 +18,17 @@ import {
 
 import * as NodeVM from "node:vm";
 
+import { chromiumTestArgs } from "@t3tools/shared/testing/chromiumGpu";
+
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
 import { SessionControl } from "./SessionControl.ts";
+
+const launchChromium = (args: ReadonlyArray<string> = []) =>
+  chromium.launch({
+    headless: true,
+    // As ServerBrowserContexts launches it.
+    args: ["--disable-gpu", ...args, ...chromiumTestArgs()],
+  });
 
 describe("snapshot deadline diagnostics", () => {
   const never = () => new Promise<never>(() => {});
@@ -129,7 +138,7 @@ describe("server browser element refs", () => {
   let cdp: CDPSession;
 
   beforeAll(async () => {
-    browser = await chromium.launch({ headless: true });
+    browser = await launchChromium();
   });
   afterAll(async () => {
     await browser?.close();
@@ -486,10 +495,7 @@ describe("server browser snapshot screenshot", () => {
 
   beforeAll(async () => {
     // ServerBrowserContexts launches with these, and the capture scale depends on them.
-    browser = await chromium.launch({
-      headless: true,
-      args: ["--disable-gpu", "--force-device-scale-factor=2"],
-    });
+    browser = await launchChromium(["--force-device-scale-factor=2"]);
   });
   afterAll(async () => {
     await browser?.close();

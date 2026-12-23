@@ -117,6 +117,7 @@ const seedThread = Effect.fn("seedSignInThread")(function* (options: {
       modelSelection,
       runtimeMode: "full-access",
       interactionMode: "default",
+      privacyMode: "unmasked",
       branch: null,
       worktreePath: null,
       createdBy: "user",

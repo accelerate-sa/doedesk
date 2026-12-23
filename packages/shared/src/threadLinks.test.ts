@@ -375,7 +375,7 @@ describe("hosted thread links", () => {
         "See [Dotted](t3-thread://v2/local/task.foo).",
         "Did you check [There](t3-thread://v2/there/t1)?",
         "([There](t3-thread://v2/there/t1)?)",
-        "https://app.t3.codes/threads/there/t1?.x",
+        "https://app.doedesk.com/threads/there/t1?.x",
         "[There](t3-thread://v2/there/t1)",
         "[There](t3-thread://v2/there/t1)",
         "`https://app.doedesk.com/threads/there/t1`",

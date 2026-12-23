@@ -31,7 +31,7 @@ type HostRef = ReturnType<typeof Server.host>;
 
 const TRACK_MISMATCH = new ServerSelfUpdateError({
   reason:
-    "This Stable build can't update from the Nightly track on its own. Switch the update track back to Stable, or use Review beside Update track to retry the switch to Nightly.",
+    "To resume updates, open Settings → About in the desktop app and choose Switch to Stable.",
   trackMismatch: { buildChannel: "latest", savedChannel: "nightly" },
 });
 

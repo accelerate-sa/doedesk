@@ -40,7 +40,7 @@ import { linkedEnvironmentPrefillAtom } from "./linkedEnvironmentPrefill";
 import { splitEnvironmentSections } from "./environmentSections";
 import { leaveSettingsPage } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
-import { openAccount } from "../layout/account-presentation";
+import { openAccount } from "../layout/account-sheet";
 
 type ConnectionsNewRouteParams = {
   readonly mode?: string;

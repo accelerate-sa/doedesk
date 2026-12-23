@@ -127,7 +127,7 @@ export function draftTerminalLabel(
 const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   draftId: DraftId;
   composer: ComposerThreadDraftState | null;
-  fallbackLabel: string | null;
+  fallbackLabel: string;
   project: ProjectFaviconProject | null;
   projectIconFallbacks: ReadonlyArray<ProjectFaviconProject>;
   projectDisplayName: string | null;
@@ -173,7 +173,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   const preview =
     promptPreview.length > 0
       ? promptPreview
-      : attachmentCount === 0 && props.fallbackLabel !== null
+      : attachmentCount === 0
         ? props.fallbackLabel
         : gt`${plural(
             { count: attachmentCount },
@@ -415,7 +415,7 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
             composer={composer}
             fallbackLabel={
               draftTerminalLabel(session, props.terminalLabels) ??
-              (pendingOwners.has(draftId) ? gt`API key` : null)
+              (pendingOwners.has(draftId) ? gt`API key` : gt`New chat`)
             }
             project={props.projectByKey.get(projectKey) ?? null}
             projectIconFallbacks={

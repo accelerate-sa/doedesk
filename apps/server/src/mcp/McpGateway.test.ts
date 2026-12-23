@@ -279,6 +279,7 @@ const seedThreads = Effect.gen(function* () {
       modelSelection,
       runtimeMode: "full-access" as const,
       interactionMode: "default" as const,
+      privacyMode: "unmasked" as const,
       branch: null,
       worktreePath: null,
       createdBy: "user" as const,

@@ -36,7 +36,7 @@ import { usePaneRole } from "../../components/ui/Pane";
 import { useGT, useMessages } from "gt-react-native";
 import { useDeveloperMode } from "../../doedesk/product";
 import { LOCK_SYMBOL } from "../privacy/privacySymbols";
-import { openAccount } from "../layout/account-presentation";
+import { openAccount } from "../layout/account-sheet";
 
 export function SettingsRouteScreen() {
   const list = useSettingsListPlacement();

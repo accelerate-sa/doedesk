@@ -128,7 +128,7 @@ it("shows a shortcut stop as Stopping without guarding the action that replaces 
     />,
   );
   await act(() =>
-    (screen.getByRole("button", { name: "Resume thread" }).element() as HTMLButtonElement).click(),
+    (screen.getByRole("button", { name: "Resume chat" }).element() as HTMLButtonElement).click(),
   );
   expect(props.onResume).toHaveBeenCalledTimes(1);
 });

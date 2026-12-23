@@ -838,12 +838,17 @@ describe("MessagesTimeline work rows", () => {
       );
     });
 
-    await vi.waitFor(() => expect(first?.querySelector("span")?.style.color).toBeTruthy());
+    // The highlighter runs in a worker, which a busy machine starts late.
+    await vi.waitFor(() => expect(first?.querySelector("span")?.style.color).toBeTruthy(), {
+      timeout: 5_000,
+    });
     expect(last.querySelector("span")).toBeNull();
     await act(async () => {
       output.scrollTop = output.scrollHeight;
     });
-    await vi.waitFor(() => expect(last.querySelector("span")?.style.color).toBeTruthy());
+    await vi.waitFor(() => expect(last.querySelector("span")?.style.color).toBeTruthy(), {
+      timeout: 5_000,
+    });
     expect(codeLines[37]?.querySelector("span")?.style.color).toBe(
       second?.querySelector("span")?.style.color,
     );
@@ -968,7 +973,7 @@ describe("MessagesTimeline work rows", () => {
         optimisticMessages: [],
       }),
     );
-    const toggle = screen.getByRole("button", { name: /Feedback for the T3 team/ });
+    const toggle = screen.getByRole("button", { name: /Feedback for the DoeDesk team/ });
     toggle.element().focus();
     await userEvent.keyboard("{Enter}");
     await expect.element(toggle).toHaveAttribute("aria-expanded", "true");

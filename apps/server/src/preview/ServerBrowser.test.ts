@@ -6,6 +6,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { chromiumTestArgs } from "@t3tools/shared/testing/chromiumGpu";
 import { it } from "@effect/vitest";
 import {
   EnvironmentId,
@@ -3037,11 +3038,18 @@ it.effect("a page's file picker goes to the controller and takes its uploaded fi
   ).pipe(Effect.provide(layer)),
 );
 
+const launchChromium = () =>
+  chromium.launch({
+    headless: true,
+    // As ServerBrowserContexts launches it.
+    args: ["--disable-gpu", ...chromiumTestArgs()],
+  });
+
 /** A controlling viewer on a real Chromium page; `click` presses and releases at a point. */
 const realSelectPage = (html: string) =>
   Effect.gen(function* () {
     const chromiumBrowser = yield* Effect.acquireRelease(
-      Effect.promise(() => chromium.launch({ headless: true })),
+      Effect.promise(() => launchChromium()),
       (launched) => Effect.promise(() => launched.close()),
     );
     const context = yield* Effect.promise(() => chromiumBrowser.newContext());
@@ -4109,7 +4117,7 @@ it.live(
     Effect.scoped(
       Effect.gen(function* () {
         const chromiumBrowser = yield* Effect.acquireRelease(
-          Effect.promise(() => chromium.launch({ headless: true })),
+          Effect.promise(() => launchChromium()),
           (launched) => Effect.promise(() => launched.close()),
         );
         realContextOverride = yield* Effect.promise(() => chromiumBrowser.newContext());
