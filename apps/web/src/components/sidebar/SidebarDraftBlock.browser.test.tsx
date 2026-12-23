@@ -155,7 +155,10 @@ it("lists empty drafts by terminal label while their terminal exists, active or 
 
   // A folder just added has no chat to stand for it in the list, so its empty draft does.
   await screen.rerender(block(null, new Set([`${environmentId}:idle-project`])));
-  await expect.element(rows.nth(1)).toHaveAccessibleName("New chat, Unsent draft");
+  // Newest first, and the two drafts can be a millisecond apart or share one.
+  await expect
+    .element(screen.getByRole("button", { name: "New chat, Unsent draft", exact: true }))
+    .toBeVisible();
   expect(rows.elements()).toHaveLength(2);
 });
 
